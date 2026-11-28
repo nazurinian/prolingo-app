@@ -15,6 +15,7 @@ const entries = (connection, workspaceId) => {
   return [
     body(tree, card, 'text'), body(tree, card, 'meaning'),
     body(tree, card, 'text', {}, { ...preferences, edgeRate: 18, edgePitch: 10 }),
+    body(tree, card, 'text', {}, { ...preferences, edgeTextVoiceId: 'en-US-AnaNeural' }),
     body(tree, card, 'text', { full: true }),
     planBookAtomicGeneration(tree, null, 'mainTitle', 'text', preferences),
     planBookAtomicGeneration(tree, card, 'heading', 'meaning', preferences),
@@ -53,4 +54,25 @@ export async function inspectA3Zip(blob) {
     digests[fingerprint] = digest;
   }
   return { version: manifest.packageVersion, paths, digests, references: manifest.references.length };
+}
+
+export async function simulateMissingA3SplitBytes(connection, fingerprint) {
+  if (connection.dbName !== 'prolingo_text_library_d3b_qa_a3_destination' || !/^rf-sha256-[a-f0-9]{64}$/u.test(fingerprint)) {
+    throw Error('Staging fault requires the disposable A3 destination and a Split RF');
+  }
+  const name = connection.audio.name;
+  const id = name.split('__').at(-1) + '|' + fingerprint;
+  const db = await new Promise((resolve, reject) => {
+    const request = indexedDB.open(name);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('audioBlob', 'readwrite');
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+      tx.objectStore('audioBlob').delete(id);
+    });
+  } finally { db.close(); }
 }

@@ -44,9 +44,12 @@ assert.equal(explicit({ scope: 'segment', startSegmentId: start.id, channel: 'me
 const unit = explicit({ scope: 'unit', blockId: p1.id, unitId: p1.units[1].id }, {}, { unit: { sequence: 'meaning-only', repeat: 'twice' } });
 assert(unit.entries.every(item => item.kind === 'split' && item.channel === 'meaning'));
 assert.equal(unit.repeatLimit, 2);
-const tapFrom = explicit({ scope: 'from-here', startSegmentId: start.id, tapFrom: true },
-  { manualSegmentPlaybackChannelMode: 'meaning-text' }, { from: { sequence: 'text-only' } });
-assert.deepEqual(tapFrom.entries.slice(0, 3).map(item => item.channel), ['meaning', 'text', 'text']);
+const completeFull = explicit({ scope: 'from-here', startSegmentId: p1.units[0].segments[0].id },
+  { playbackRepresentationMode: 'full' });
+assert.equal(completeFull.entries[0].kind, 'full');
+assert.equal(completeFull.entries[0].cardId, p1.id);
+assert.equal(explicit({ scope: 'from-here', startSegmentId: p1.units[0].segments[0].id, boundary: 'unit' },
+  { playbackRepresentationMode: 'full' }).entries[0].kind, 'split');
 const shuffled = explicit({ scope: 'document' }, { playbackOrderMode: 'shuffle' });
 assert.deepEqual(shuffled.cardOrder, [c1.id, p2.id, c2.id, p1.id]);
 for (const block of tree.blocks) assert.deepEqual(shuffled.ordered.filter(item => item.blockId === block.id).map(item => item.id),
@@ -85,7 +88,7 @@ for (const [before, next, delay] of [
 ]) assert.equal(resolveBookStepDelay(before, next, timing), delay);
 assert.equal(resolveBookStepDelay(heading, segment(scene), timing, true), 500);
 assert.deepEqual([false, true].flatMap(tap => [false, true].map(continueFromHere => resolveBookTextClick({ tap, continueFromHere }))),
-  ['select', 'select', 'channel', 'tap-from']);
+  ['select', 'select', 'channel', 'from-here']);
 console.log('PASS G-P3 selection intent truth table and G-P4 normalized timing and single-edge precedence');
 
 const navPlan = explicit({ scope: 'from-here', startSegmentId: start.id, boundary: 'unit' }, {}, { from: { repeat: 'twice' } });
@@ -136,6 +139,22 @@ assert.equal(stoppedOnId.step.channel, 'meaning');
 const resumed = await sessionRun(navPlan, stoppedOnId);
 assert.deepEqual(resumed[0], [1, bookStepIdentity(stoppedOnId.step), 'meaning']);
 assert(resumed.every(step => step[0] === 1));
+const conflictingManual = { manualSegmentPlaybackChannelMode: 'text-only', manualSegmentRepeatMode: 'custom', manualSegmentRepeatCount: 3 };
+const blankTree = structuredClone(tree);
+const skippedId = p1.units[0].segments[3].id;
+const blankBlock = blankTree.blocks.find(block => block.id === p1.id);
+blankBlock.segments.find(row => row.id === skippedId).meaning = '';
+blankBlock.units[0].segments.find(row => row.id === skippedId).meaning = '';
+for (const [sequence, firstChannels] of [['text-meaning', ['text', 'meaning']], ['meaning-text', ['meaning', 'text']]]) {
+  const plan = explicit({ scope: 'from-here', startSegmentId: start.id, boundary: 'unit' }, conflictingManual,
+    { from: { sequence, repeat: 'twice' } }, blankTree);
+  const expected = [...firstChannels.map(channel => [bookStepIdentity(segment(start)), channel]), [`split:${skippedId}`, 'text']];
+  assert.deepEqual(await sessionRun(plan), [0, 1].flatMap(pass => expected.map(step => [pass, ...step])));
+  assert.deepEqual(await sessionRun(plan, { pass: 1, index: 1, step: plan.entries[1] }), expected.slice(1).map(step => [1, ...step]));
+  assert.equal(readBookTransportTarget({ plan, expanded: new Map(), cursor: { pass: 0, index: 0, step: plan.entries[0] } }, 'prev'), null);
+  assert.equal(readBookTransportTarget({ plan, expanded: new Map(), cursor: { pass: 1, index: 2, step: plan.entries[2] } }, 'next'), null);
+}
+console.log('PASS HF1-RF03 whole-Card Full eligibility, both From Here sequences with blank channels, conflicting Manual repeat, exact restart/continue and bounded navigation');
 const titled = { ...tree, metadata: { ...tree.metadata, bookMainTitleV1: { mode: 'custom', en: 'Journey', id: 'Perjalanan' } } };
 const titledShuffle = explicit({ scope: 'document' }, { playbackOrderMode: 'shuffle', repeatMode: 'twice' }, {}, titled);
 assert.equal(titledShuffle.entries[0].heading.slot, 'mainTitle');

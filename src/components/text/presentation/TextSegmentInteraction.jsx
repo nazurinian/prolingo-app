@@ -1,6 +1,6 @@
-import React, { useContext } from 'react';
+import React from 'react';
 import { SHARED_SEMANTIC_COLORS } from './sharedDesignTokens.js';
-import { BookReaderInteractionContext } from './BookReaderInteractionContext.js';
+import { useTextSegmentActivation } from './BookReaderInteractionContext.js';
 
 /**
  * Reusable inline Segment target. `interactive` is a capability, not an audio or
@@ -12,9 +12,8 @@ export const TextSegmentInteraction = ({
   active = false, speaking = false, paused = false, focused = false, fullChannelHighlighted = false,
   title, accessibleLabel, className = '', dataAttributes = {}, onActivate
 }) => {
-  const book = useContext(BookReaderInteractionContext);
-  const selected = book?.pending?.segmentId === segmentId && book.pending.channel === channel;
-  const bookLabel = book?.tap === false ? `Select ${channel === 'meaning' ? 'ID' : 'EN'} sentence` : accessibleLabel;
+  const interaction = useTextSegmentActivation(id => onActivate?.(id));
+  const selected = interaction.isSelected(segmentId, channel);
   const fullHighlightTone = paused
     ? SHARED_SEMANTIC_COLORS.paused.segmentFull
     : channel === 'meaning'
@@ -35,19 +34,18 @@ export const TextSegmentInteraction = ({
       if (event.key !== 'Enter' && event.key !== ' ') return;
       event.preventDefault();
     }
-    if (book) book.activate(segmentId, channel);
-    else onActivate?.(segmentId);
+    interaction.activate(segmentId, channel);
   };
   return <span
     {...dataAttributes}
     data-book-selected-channel={selected ? channel : undefined}
-    aria-pressed={book && interactive ? Boolean(selected) : undefined}
+    aria-pressed={interaction.book && interactive ? Boolean(selected) : undefined}
     data-text-player-segment={segmentId}
     data-text-player-segment-active={active ? 'true' : undefined}
     data-text-search-focus-segment={focused ? 'true' : undefined}
     {...(interactive ? {
       role: 'button', tabIndex: disabled ? -1 : 0, 'aria-disabled': disabled ? 'true' : undefined,
-      onClick: activate, onKeyDown: activate, title, 'aria-label': bookLabel,
+      onClick: activate, onKeyDown: activate, title, 'aria-label': interaction.label(channel, accessibleLabel),
       style: { font: 'inherit', lineHeight: 'inherit', color: 'inherit', boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' }
     } : {})}
     className={selected ? classes + ' ring-1 ring-indigo-400' : classes}

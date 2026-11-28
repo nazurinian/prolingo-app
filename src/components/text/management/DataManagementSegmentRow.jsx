@@ -43,7 +43,8 @@ export default function DataManagementSegmentRow({
   getDraft,
   setDraft,
   clearDraft,
-  compact = false
+  compact = false,
+  book = false
 }) {
   const [splitOpen, setSplitOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
@@ -222,7 +223,7 @@ export default function DataManagementSegmentRow({
             >
               <option value="space">space</option>
               <option value="line">line</option>
-              <option value="paragraph">paragraph</option>
+              {!book && <option value="paragraph">paragraph</option>}
               <option value="none">none</option>
             </select>
           </label>

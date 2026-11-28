@@ -10,7 +10,7 @@ const fields = ['browserVoice', 'edgeVoice', 'localVoice', 'playbackRate'];
 const fieldClass = 'block w-full min-w-0 min-h-9 rounded border border-slate-300 bg-white px-2 dark:border-slate-700 dark:bg-slate-900';
 const buttonClass = 'min-h-9 rounded border border-slate-300 px-2 font-semibold disabled:opacity-45 dark:border-slate-700';
 
-export function BookQaBodyAudioPanel({ connection, workspace, optionsFor, getBrowserVoice, setGlobal, onOpen }) {
+export function BookQaBodyAudioPanel({ connection, workspace, optionsFor, getBrowserVoice, setGlobal }) {
   const [channel, setChannel] = useState('text');
   const [open, setOpen] = useState(false);
   const [cardId, setCardId] = useState('');
@@ -23,11 +23,7 @@ export function BookQaBodyAudioPanel({ connection, workspace, optionsFor, getBro
   const [repairOpen, setRepairOpen] = useState(false);
   const active = useRef(null);
   useEffect(() => () => active.current?.abort(), [connection]);
-  const toggle = event => {
-    const next = event.currentTarget.open;
-    setOpen(next);
-    if (next) onOpen();
-  };
+  const toggle = event => setOpen(event.currentTarget.open);
   const panelClass = 'mx-2 mb-2 rounded-lg border border-slate-300 p-2 text-sm dark:border-slate-700';
   if (!open) return <details className={panelClass} data-book-body-audio="true" onToggle={toggle}>
     <summary className="cursor-pointer font-semibold">Body audio</summary>

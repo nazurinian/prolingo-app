@@ -218,7 +218,7 @@ The [A3 report](A3_Book_QA_Native_Data_Management_Report.md) and [Indonesian che
 
 ## A3-G capability update
 
-The owner authorized A3-G after a conditional independent A3 engineering GO and deferred A3 manual acceptance into the combined A3 + A3-G owner UAT. Neither package has passed that manual gate.
+The owner authorized A3-G after a conditional independent A3 engineering GO. Guided owner UAT subsequently recorded Data Management **10/10 PASS** and integrated playback/recovery **8 PASS, 2 PARTIAL**. Recovery from JSON plus Portable, duplicate import prevention, selective compatibility, actual Sonia/Ana variants and Book/Table/Legacy isolation passed within that guided scope. Live Legacy and wider physical acceptance remain **NOT CONFIRMED**.
 
 | Capability | Boundary |
 | --- | --- |
@@ -230,3 +230,17 @@ The owner authorized A3-G after a conditional independent A3 engineering GO and 
 | Portable Full Conversation | Exact import proofs survive transfer and reimport. Playback requires trusted local composition before authorizing derived Full and may use verified Split fallback. |
 
 See the [A3-G report](A3G_Book_QA_Implementation_Report.md) and [combined Indonesian checklist](A3_A3G_Book_QA_Integrated_Manual_UAT_ID.md). Production activation remains **NO-GO**.
+
+## A3G-HF1 capability update
+
+| Capability | Current scope |
+|---|---|
+| Book Sentence separators | `space`, `line`, `none` through native create/edit. Paragraph boundaries use persistent Sections. |
+| Notebook interaction | Both bilingual orders and measured Notebook fragments use the same Book sentence activation as other inline styles. |
+| From Here | One From Here profile across the exact authored suffix and all repeats. Whole eligible Cards can use Full. Partial starting Cards and Unit scopes use Split. |
+| Card Split coverage | The connected Reader checks scoped exact committed references and readable bytes on the active Workspace, including after reconnect, content/profile changes, import, refresh and exact-byte repair. Verifying, Missing and other diagnostics have separate labels. |
+| A4 audio | DEFERRED. Exact voice/rate/pitch profile management, Browser/Edge/local pin, Full Unit and scoped Local First priority, central Card Audio Settings Manager. |
+| A5-A/B/C | DEFERRED. Profile/Scope/Boundary/Sequence/Repeat in player, stable waiting and scoped Reset. Per-Card Sentence List Follow suspension with separate ownership and explicit Return, nested carousel, Full Structured/Clear, Segment Study Box, truthful highlights and clearer Notes/Text Separator labels. The floating Return button was cancelled. |
+| A6/release | DEFERRED. Physical devices, native TTS/background, silence reduction, preference persistence, live Legacy safety, migration and release gates. Production and canonical v2 activation remain **NO-GO**. |
+
+Independent HF1 review and targeted owner retest are **NOT CONFIRMED**. [HF1 report](A3G_HF1_Book_QA_Integrated_UAT_Correction_Report.md) · [Indonesian checklist](A3G_HF1_Book_QA_Manual_Retest_ID.md)

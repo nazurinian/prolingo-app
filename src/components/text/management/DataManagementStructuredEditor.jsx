@@ -962,6 +962,7 @@ export default function DataManagementStructuredEditor({
                                     setDraft={setDraft}
                                     clearDraft={clearDraft}
                                     compact={compact}
+                                    book={book}
                                   />
                                 ))}
                               </div>
@@ -1012,7 +1013,7 @@ export default function DataManagementStructuredEditor({
                                   >
                                     <option value="space">space</option>
                                     <option value="line">line</option>
-                                    <option value="paragraph">paragraph</option>
+                                    {!book && <option value="paragraph">paragraph</option>}
                                     <option value="none">none</option>
                                   </select>
                                 </label>

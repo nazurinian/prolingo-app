@@ -2,6 +2,7 @@ import React, { useCallback, useContext, useMemo, useRef, useState } from 'react
 import { BookReaderInteractionContext } from './BookReaderInteractionContext.js';
 import { ChevronRight, Play, Radio, Square } from 'lucide-react';
 import { matchesStructuredPlaybackControl } from '../../../domain/playback/nowPlayingDomain.js';
+import { describeBookSplitCoverage } from '../../../domain/text/textStructuredAudioCoverageDomain.js';
 import {
   DEFAULT_TEXT_CARD_PRESENTATION_STATE,
   DEFAULT_TEXT_WORKSPACE_STYLE_STATE,
@@ -454,7 +455,9 @@ export const SharedCardReadingSurface = ({
   );
 
   const standaloneSelectionStore = useSharedReaderSelectionStore(workspaceKey);
-  const followPlayback = useContext(BookReaderInteractionContext)?.follow !== false;
+  const bookInteraction = useContext(BookReaderInteractionContext);
+  const followPlayback = bookInteraction?.follow !== false;
+  const bookCoverageDetails = bookInteraction ? describeBookSplitCoverage(coverage) : '';
   const usesExternalSelectionOwner = Boolean(
     cardSelectionState !== null
     || typeof onSelectCardUnit === 'function'
@@ -859,7 +862,7 @@ export const SharedCardReadingSurface = ({
                 <>
                   <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
                   <span className="text-slate-500 dark:text-slate-400" data-shared-card-readiness="true">
-                    Audio {coverage.ready}/{coverage.total} ready
+                    Audio {coverage.ready}/{coverage.total} ready{bookCoverageDetails ? ` · ${bookCoverageDetails}` : ''}
                   </span>
                 </>
               )}

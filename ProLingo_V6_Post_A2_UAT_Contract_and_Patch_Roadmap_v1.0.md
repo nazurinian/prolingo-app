@@ -221,12 +221,12 @@ Four interactions, two independent toggles. Need explicit selected target + chan
 
 | Tap | Continue | Click text | Bottom Play when idle |
 |---|---|---|---|
-| OFF | OFF | Select/focus SG + channel only | Play selected target once by applicable manual policy (ordinary default once) |
-| OFF | ON | Select/focus SG only | Start From Here with configured sequence/scope/repeat |
+| OFF | OFF | Select/focus SG + channel only | Play the selected Sentence with the Manual Segment sequence and repeat |
+| OFF | ON | Select/focus SG + channel only | Start From Here with configured sequence/scope/repeat |
 | ON | OFF | Select + play clicked EN/ID channel, no continuation | Explicit manual controls remain available |
-| ON | ON | Select + Play Segment sequence, then From Here continuation | Applicable selected From Here command |
+| ON | ON | Select and immediately run the complete From Here profile from that Sentence | Active transport Pause/Resume |
 
-User wants selection without sound when Tap OFF, and subsequent Global Player Play honors selection/Continue. Clarify during implementation: selected pending target when idle must take precedence over saved resume only on explicit selection intent; ordinary passive browse and Follow/Return must not silently retarget transport. Active transport Play remains Pause/Resume of owned session; clicking elsewhere with Tap OFF must not stop it. Explicit manual play can replace session. If explicit manual repeat is 2×/Custom/Loop, Continue OFF means no later SG, not necessarily single repetition; UI must make this distinction clear. Proposed default single play. EN/ID click with Continue ON triggers Play Segment sequence rather than explicit channel-only command; dedicated EN/ID buttons stay one-shot. Apply across Full Structured/Clear, Card, Focus and Segment with one shared intent resolver. Avoid four independent handlers/state machines. Access Tap/Continue as compact Reader controls + settings; explicit From Here button at relevant Unit/selection anchor.
+Explicit pending selection takes precedence over saved resume when transport is idle. Passive browsing and Follow/Return leave playback ownership intact. Active transport Play pauses or resumes the owned session. Tap OFF allows selection during playback without interrupting it. Direct Tap with Continue OFF plays the clicked channel once. With Continue ON, the clicked channel identifies selection and the From Here profile governs the first Sentence, every subsequent Sentence and every repeat. At a complete eligible Card start a Full request can use Full. Partial starting Cards and Unit bounds use Split, and later eligible complete Cards may use Full. Apply the same intent in each Reader level and supported bilingual layout. Keep explicit From Here at the Unit or selected Sentence anchor.
 
 ### 6.3 Shuffle only Global; order and repeat
 
@@ -410,7 +410,9 @@ Use one applicable delay between adjacent playable steps. The A3-G planning rule
 
 **Exit:** Playback contract and safe UAT navigation accepted. Sol hands Neon stable shared APIs and preference ownership; no new independent player in UI.
 
-**A3-G checkpoint.** Book intents, frozen transport and resume, shared Reader interaction and hierarchical timing now use the existing scoped playback runtime. The UAT-only navigation opens the isolated Book and explicitly authorized Table surfaces in separate documents. The Legacy tab remains gated because its native bootstrap can write Text v1. Portable Full Conversation imports retain proof and require local trust for Full playback. The combined owner UAT and A3-G independent review remain **NOT CONFIRMED**. [Implementation report](A3G_Book_QA_Implementation_Report.md) · [Recovery checkpoint](A3G_Book_QA_Recovery_Checkpoint.md)
+**A3-G checkpoint.** Book intents, frozen transport and resume, shared Reader interaction and hierarchical timing use the scoped playback runtime. The UAT-only navigation opens isolated Book and authorized Table in separate documents. Live Legacy remains gated because its native bootstrap can write Text v1. Portable Full Conversation imports retain proof and require local trust for Full playback. Owner guided UAT recorded Data Management **10/10 PASS** and integrated playback and recovery **8 PASS, 2 PARTIAL**. JSON and Portable recovery, duplicate import prevention, selective compatibility, actual Sonia/Ana variants and Book/Table/Legacy playback isolation passed within the guided scope. Remaining checklist and live Legacy acceptance status is **NOT CONFIRMED**. [Implementation report](A3G_Book_QA_Implementation_Report.md)
+
+**A3G-HF1 review checkpoint.** The four corrections cover Book separator options, measured Notebook bilingual activation, unified From Here policy and Full eligibility, and active-Workspace verified Split coverage. Existing separators are `space`, `line` and `none`. Use persistent Sections for paragraph boundaries. Retest these changes before A4 authorization. [Implementation and verification](A3G_HF1_Book_QA_Integrated_UAT_Correction_Report.md) · [Owner retest](A3G_HF1_Book_QA_Manual_Retest_ID.md)
 
 ### 11.4 A4 — Sidebar, Workspace Control Center & audio profiles (Neon; Sol review for logic)
 
@@ -420,6 +422,7 @@ Use one applicable delay between adjacent playable steps. The A3-G planning rule
 - A4-B audio settings: Browser voice catalog, Edge Generate voice/rate/pitch, Workspace Narrator/Speaker, EN/ID playback rate/priority; correct default/reset enabled only when changed, slider commit policy and voice catalog consistency (Natural flag/country labels/sort where applicable), unavailable voice truthful. Expose exact recorded profile selector incl same-voice differing render settings. Never confuse render rate and playback rate; choosing another profile must not replace audio.
 - A4-C audio library and transfer UI: coverage groups from HF2, scoped generation/verify/cancel/export, explicit Portable vs Listening, actual selected alternate/profile filters. Central Card Audio Settings Manager lists all authored Cards with same existing overrides; optional future bulk override not necessary. Full Structured/Clear shortcut planned A5. Legacy historical Audio Sidebar assertion disposition only as relevant to changed UI.
 - Show Split Complete separately from Full Card Ready/Missing. Preserve exact selection by engine, voice, render rate, pitch, and relevant fingerprint fields. Owner verification with actual alternate-rate and pitch recordings remains open.
+- Clarify Browser voice, Edge recording voice and custom local pin. Design Full Section/Turn playback for the actual selected scope. Local First should try compatible verified Full Unit, then compatible local Split, then Browser TTS for eligible missing channels. Preserve exact RFs, trusted composition and byte proofs.
 - A4 acceptance: real native commands/session paths, no mock UI, changes reflected across workspace/Card, preserve saved prefs and exact fingerprint, reset/flicker tests, generation/error/cancel smoke, responsive/keyboard. Core changes requiring Sol approval separated; no duplicate settings store.
 
 **Exit:** Complete discoverable Control Center with audio profile management and consistent state, ready for Reader/Player UI.
@@ -430,11 +433,15 @@ Use one applicable delay between adjacent playable steps. The A3-G planning rule
 
 During ordinary waits keep media identity, channel, source, voice, and authored cursor stable. Update them when the next actual media step starts. Keep the media label as the media identity through “Between audio steps” and show “Waiting for next audio” in a separate stable status area. Apply this to Play All information, active Card/Unit, and Global Player. Preserve truthful Pause, Stop, waiting and timeline state and implement the agreed Follow Playback and Return to Playing contract.
 
+Explain which action invokes each Playback Profile. Show the active Profile, Scope, Boundary, Sequence and Repeat, and preserve the scoped Reset contract.
+
 **Exit:** Shared settings and transport controls match core contract; no ambiguity between Full View and Full Audio, Show and Read, or selection and playback.
 
 ### 11.6 A5-B — nested 3D Focus prototype and integration (Neon)
 
 **Goal:** A genuine Focus carousel with fixed three slots, center always dominant, smooth depth animation. First inspect installed Swiper version/features and suitable effects or other libraries using real prototype. Use existing library if capable; evaluate alternatives only if needed; don't create a custom engine by default. Show prototype with 0/1/2/3/4+ Units, horizontal/vertical, no edge wrap duplicates, fixed center, long text, progressive drag, empty slots, pointer/touch/wheel/keyboard/reduced motion. Confirm owner visual acceptance before full integration; any new dependency requires review/approval. Then wire shared state, inner vs outer scroll, actual playback/follow/return; no accidental tap-triggered playback on swipe. Resolve CSS nesting warning if relevant. Test desktop/mobile and stable Card anchor.
+
+Audit intermittent Previous/Next scrolling across EN/ID transitions. An expanded Sentence List suspends auto-scroll locally while the saved Follow preference stays intact. Restore effective Follow when collapsed and check the destination Card's own Sentence List state. Pause should avoid moving the Reader, and Resume should avoid unnecessary scrolling. Keep the existing explicit Return to Playing action and separate selection, playback cursor and navigation. The owner cancelled the floating Return button.
 
 **Exit:** Focus visual and gesture acceptance, no passive page scroll changing selection, no audio ownership regression.
 
@@ -443,6 +450,8 @@ During ordinary waits keep media identity, channel, source, voice, and authored 
 **Goal:** Final clean reading and consistent visual states. Preserve four Reader levels and same data. Implement Full Clear alternative with Main Title, natural paragraph/dialogue, one top playback group, subdued optional headings, no repetitive metadata, central Card Audio manager shortcut. Keep Full Structured. Card/Focus active header actual narrator/speaker/voice/source. Segment selected edge blue/purple, active background, paired underline, pause and focus distinction; same shared Tap/Continue behavior. Notebook guides and paired underline distinct, Contextual translation inspection no playback. Fit Container vs optional Comfortable, consistent width/alignment/typography all relevant modes, no artificial blank column. AppBar/Reader responsive and no overlapping controls. Verify true Full precision (no fake per-SG highlight), actual source and fallback. Historical Bottom Player/Settings wording assertions updated transparently only where intended.
 
 **Exit:** Owner approves visual interaction in all Reader levels, no duplicate audio engine/override stores, no hierarchy change.
+
+Review Data Management labels such as Notes and Text Separator during A5-C.
 
 ### 11.8 A5-D — integrated Reader/Player gate (Sol focused independent logic verification + human UAT)
 
@@ -475,7 +484,7 @@ Post-Stable: Legacy modernisation v6.1, Table v6.2, content authoring v6.3 as ex
 - Keep prompts short and refer to this addendum, original architecture contract, current capability ledger and exact checkpoint. Sol only for core and acceptance, Neon for UI/prototype. Do not reread entire repo or rerun every historical audit for cosmetic changes; focused scope and escalation for shared persistence/runtime boundaries. Full regression at meaningful gates. Avoid repeated retries for unrelated baseline failures; compare and record evidence.
 - Each patch report: issue IDs and classification; actual starting HEAD; scope and non-goals; reproduction/source anchors; changed-file list; commands/counts/exit codes; evidence of unchanged invariants; manual checklist only affected items; outstanding debt and next phase; GO/CONDITIONAL GO/NO-GO for isolated scope. Explicitly distinguish executor reported vs independent source review vs human verification. Normal/UAT builds sequential after final changes where applicable; preserve final-byte evidence. Do not mark deferred/untested as PASS.
 - Pending UAT evidence: EN local listening confirmed; verify ID local and like-for-like latency; actual cancel/retry, portable reimport and browser restart with recordings only when tested; stress multi-batch manual status not implied by basic Workspace Split; exact Heading audio coverage/controls, manual repeat/resume/From Here settings after A3-G; full physical A6. Existing 12/22 first UAT tally remains historical; second retest records six responses and qualifications, not an automatic 22/22 replacement.
-- Next gate is A3-G independent review and the combined A3 + A3-G owner manual UAT. A4 requires a separate decision after that gate.
+- Next gate is A3G-HF1 independent review and the owner's targeted retest. A4 needs separate approval after that gate. Physical devices, native TTS/background, silence reduction, preference persistence, live Legacy, migration and release retain their existing gates.
 - Cross-phase Reset contract: enable Reset only when normalized effective values differ from the group's defaults, and disable immediately when values manually return to defaults. Commit slider persistence on release. Reset only its settings group. Override Reset restores parent inheritance. Preserve data, recordings, unrelated preferences, existing explicit overrides, and accepted reset-dirty behavior. Avoid unnecessary confirmation, remount, reload, flicker, and repeated writes.
 
 ## 13. Source anchors and verification boundaries

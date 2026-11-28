@@ -163,13 +163,23 @@ export const summarizeTextStructuredAudioCoverage = ({ documentTree, coverageMap
         else if (slot.status === TEXT_AUDIO_COVERAGE_STATUS.OTHER_PROFILE) counts.otherProfile += 1;
         else if (slot.status === TEXT_AUDIO_COVERAGE_STATUS.STALE) counts.stale += 1;
         else if (slot.status === TEXT_AUDIO_COVERAGE_STATUS.DOWNLOADED) counts.downloaded += 1;
+        else if (slot.status === 'verifying') counts.verifying = (counts.verifying ?? 0) + 1;
+        else if (slot.status === 'unverified') counts.unverified = (counts.unverified ?? 0) + 1;
+        else if (slot.status === 'corrupt') counts.corrupt = (counts.corrupt ?? 0) + 1;
         else counts.missing += 1;
       });
     });
   });
   counts.needDownload = counts.metadataOnly + counts.legacyUnverified + counts.downloaded + counts.otherVoice + counts.otherProfile + counts.stale + counts.missing;
+  counts.needDownload += (counts.unverified ?? 0) + (counts.corrupt ?? 0);
   counts.covered = counts.ready;
   return counts;
 };
+
+export const describeBookSplitCoverage = counts => [
+  ['Verifying', counts?.verifying], ['Missing', counts?.missing], ['Stale', counts?.stale],
+  ['Other profile', counts?.otherProfile], ['Metadata only', counts?.metadataOnly],
+  ['Unverified', (counts?.unverified ?? 0) + (counts?.legacyUnverified ?? 0)], ['Corrupt', counts?.corrupt]
+].filter(([, count]) => count > 0).map(([label, count]) => `${label} ${count}`).join(' · ');
 
 export const shouldDownloadTextStructuredCoverageSlot = slot => !slot || slot.status !== TEXT_AUDIO_COVERAGE_STATUS.READY;

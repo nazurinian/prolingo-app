@@ -98,7 +98,7 @@ export const assertBookAudioProvisionalUnbound = (snapshot, fingerprint) => {
 };
 
 // Checks the exact native owners and descriptors both before staging and inside the Text transaction.
-export const resolveBookAudioTarget = (snapshot, entry) => {
+const resolveAudioTarget = (snapshot, entry, splitScope) => {
   if (!entry || typeof entry !== 'object') fail('INVALID_AUDIO_REQUEST', 'Audio target must be an object');
   const { kind, target, fingerprint, descriptor } = entry;
   const atomic = kind === 'heading';
@@ -113,11 +113,12 @@ export const resolveBookAudioTarget = (snapshot, entry) => {
     || (kind === 'full' ? !FULL.test(fingerprint) : !RF.test(fingerprint))
     || !['text', 'meaning'].includes(descriptor?.channel)
     || (entry.binary !== undefined && !isBinary(entry.binary))) fail('INVALID_AUDIO_REQUEST', 'Invalid typed audio target or identity');
-  const document = resolveTextLibraryDocumentTree(snapshot, target.documentId);
-  const block = document?.blocks.find(card => card.id === target.cardId);
+  const document = splitScope ? splitScope.document : resolveTextLibraryDocumentTree(snapshot, target.documentId);
+  const block = splitScope ? splitScope.cards.get(target.cardId) : document?.blocks.find(card => card.id === target.cardId);
   if (snapshot.schemaVersion !== 2 || document?.editorModel !== 'structured-v1'
     || !['paragraph', 'conversation', 'mixed'].includes(document.documentType)
-    || !document.uid || document.uid !== target.documentUid || (requiresCard && (!block?.uid || block.uid !== target.cardUid))) {
+    || document.id !== target.documentId || !document.uid || document.uid !== target.documentUid
+    || (requiresCard && (!block?.uid || block.uid !== target.cardUid))) {
     fail('AUDIO_TARGET_CHANGED', 'Workspace or Card identity does not match the captured target');
   }
   const language = descriptor.channel === 'text' ? document.textLanguage : document.meaningLanguage;
@@ -131,17 +132,18 @@ export const resolveBookAudioTarget = (snapshot, entry) => {
     return { document, block, heading, record: block ?? document, format: 'mp3', content: heading.content };
   }
   if (kind === 'split') {
-    const segment = block.segments.find(item => item.id === target.segmentId);
-    if (!segment?.uid || segment.uid !== target.segmentUid) fail('AUDIO_TARGET_CHANGED', 'Segment no longer belongs to the captured Card');
+    const segment = splitScope ? splitScope.segments.get(target.segmentId) : block.segments.find(item => item.id === target.segmentId);
+    if (!segment?.uid || segment.uid !== target.segmentUid || segment.blockId !== block.id) fail('AUDIO_TARGET_CHANGED', 'Segment no longer belongs to the captured Card');
     if (!isEdge(descriptor)) fail('INVALID_AUDIO_PROFILE', 'Split requires the existing Edge render profile');
     const expected = renderFromSegment(document, segment, descriptor);
     if (!segment[descriptor.channel]?.trim() || expected.renderFingerprint !== fingerprint || !same(expected.descriptor, descriptor)) {
       fail('AUDIO_CONTENT_CHANGED', 'Split fingerprint does not describe this Segment and channel');
     }
     const identity = splitIdentity(segment, descriptor);
-    const variant = variantsFor(snapshot, segment, descriptor.channel).find(item =>
+    const variants = splitScope ? segment.audioVariants.filter(item => item.channel === descriptor.channel) : variantsFor(snapshot, segment, descriptor.channel);
+    const variant = variants.find(item =>
       getTextStructuredAudioVariantKey(item) === getTextStructuredAudioVariantKey(identity));
-    return { document, block, segment, variant, identity, format: 'mp3' };
+    return { document, block, segment, variant, variants, identity, format: 'mp3' };
   }
 
   const derived = descriptor.engine === 'derived';
@@ -172,6 +174,8 @@ export const resolveBookAudioTarget = (snapshot, entry) => {
   }
   return { document, block, expected, dependencies, format: derived ? 'wav' : 'mp3' };
 };
+
+export const resolveBookAudioTarget = (snapshot, entry) => resolveAudioTarget(snapshot, entry);
 
 export const assertBookAudioReferenceCapacity = (snapshot, entries, { bodyOnly = false } = {}) => {
   const groups = new Map();
@@ -240,9 +244,9 @@ export const applyBookQaAudioOperation = (snapshot, entries, now) => {
   return { snapshot: next, result: results };
 };
 
-export const readBookAudioBinding = (snapshot, entry) => {
+const readAudioBinding = (snapshot, entry, splitScope) => {
   let owner;
-  try { owner = resolveBookAudioTarget(snapshot, entry); }
+  try { owner = resolveAudioTarget(snapshot, entry, splitScope); }
   catch (error) {
     if (['AUDIO_TARGET_CHANGED', 'AUDIO_CONTENT_CHANGED', 'INVALID_AUDIO_COMPOSITION'].includes(error.code)) return { status: 'stale' };
     throw error;
@@ -267,8 +271,28 @@ export const readBookAudioBinding = (snapshot, entry) => {
   if (exact?.binary) return same(exact.descriptor, entry.descriptor)
     ? { status: 'bound', binary: exact.binary, variantId: owner.variant.id } : { status: 'corrupt' };
   if (exact) return { status: 'legacy-unverified' };
-  const variants = variantsFor(snapshot, owner.segment, entry.descriptor.channel);
+  const variants = owner.variants;
   const refs = variants.flatMap(variant => Object.values(readBookAudioReferences(variant)));
   return { status: refs.some(ref => ref.descriptor?.contentFingerprint === entry.descriptor.contentFingerprint)
     ? 'other-profile' : refs.length ? 'stale' : variants.length ? 'legacy-unverified' : 'missing' };
+};
+
+export const readBookAudioBinding = (snapshot, entry) => readAudioBinding(snapshot, entry);
+
+// Card coverage may verify many Split slots against the same immutable session
+// snapshot. Reuse its hydrated Workspace and owner lookups for that read pass.
+const coverageScopes = new WeakMap();
+export const readBookSplitCoverageBinding = (snapshot, entry) => {
+  if (entry?.kind !== 'split') fail('INVALID_AUDIO_REQUEST', 'Card coverage expects a Split binding');
+  if (!Object.isFrozen(snapshot)) return readBookAudioBinding(snapshot, entry);
+  const documentId = entry.target?.documentId;
+  let scope = coverageScopes.get(snapshot);
+  if (!scope || scope.documentId !== documentId) {
+    const document = resolveTextLibraryDocumentTree(snapshot, documentId);
+    const blocks = document?.blocks ?? [];
+    scope = { documentId, document, cards: new Map(blocks.map(block => [block.id, block])),
+      segments: new Map(blocks.flatMap(block => block.segments.map(segment => [segment.id, segment]))) };
+    coverageScopes.set(snapshot, scope);
+  }
+  return readAudioBinding(snapshot, entry, scope);
 };

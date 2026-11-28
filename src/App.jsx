@@ -1229,8 +1229,7 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
         })
       : EMPTY_STRUCTURED_MAP
   ), [bookQaMode, structuredTextModeActive, activeTextDocumentTree, textLibrarySnapshot?.audioVariants, structuredTextAudioRuntimeUrls, defaultStructuredTextVoiceId, defaultStructuredMeaningVoiceId, structuredTextSpeakerVoiceMap, structuredTextDownloadResolutionPreferences, structuredTextGlobalAudioPlaybackOrder]);
-  const [bookBodyCoverageConnection, setBookBodyCoverageConnection] = useState(null);
-  const bookBodyCoverage = useBookQaBodyCoverage(bookBodyCoverageConnection === bookQaConnection ? bookQaConnection?.audio : null,
+  const bookBodyCoverage = useBookQaBodyCoverage(bookQaConnection?.audio,
     textLibrarySnapshot, activeTextDocumentTree, structuredTextDownloadResolutionPreferences);
   const normalStructuredTextAudioCoverageMap = useMemo(() => (
     !bookQaMode && structuredTextModeActive && activeTextDocumentTree
@@ -4568,7 +4567,6 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
     repeatCount = null,
     orderedListOverride = null,
     atomicOnly = false,
-    tapFrom = false,
     retained = null
   } = {}) => {
     if (mode !== 'text' || activeTextEditorModel !== 'structured-v1' || !activeTextDocumentTree) return false;
@@ -4584,7 +4582,7 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
     const bookPlan = bookQaMode ? retained?.plan ?? resolveBookPlaybackIntent({
       documentTree: activeTextDocumentTree, preferences: bookPreferences, interaction: bookInteraction,
       command: { workspaceId, workspaceUid, startSegmentId, blockId, unitId, virtualUnit,
-        scope, boundary, channel, cardChannel, playbackChannelMode, atomicOnly, tapFrom }
+        scope, boundary, channel, cardChannel, playbackChannelMode, atomicOnly }
     }) : null;
     if (bookQaMode && !bookPlan) return false;
     const isManualUnitScope = [TEXT_STRUCTURED_PLAYBACK_SCOPES.SEGMENT, TEXT_STRUCTURED_PLAYBACK_SCOPES.UNIT, TEXT_STRUCTURED_PLAYBACK_SCOPES.CARD].includes(scope)
@@ -4727,20 +4725,22 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
     });
   };
 
-  const handleStructuredTextStartFromSegment = (segmentId) => startStructuredTextPlayback({
+  const playStructuredFromHere = (segmentId, {
+    boundary = bookQaMode ? bookInteraction.boundary : TEXT_STRUCTURED_PLAYBACK_SCOPES.DOCUMENT,
+    toggle = false, repeatMode
+  } = {}) => startStructuredTextPlayback({
     startSegmentId: segmentId,
     scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.FROM_HERE,
-    boundary: bookQaMode ? bookInteraction.boundary : TEXT_STRUCTURED_PLAYBACK_SCOPES.DOCUMENT, toggle: true
+    boundary, toggle, repeatMode
   });
+  const handleStructuredTextStartFromSegment = segmentId => playStructuredFromHere(segmentId, { toggle: true });
 
   const handleStructuredTextPlayUnit = (target) => startStructuredTextPlayback({
     ...target, scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.UNIT, repeatMode: 'once', toggle: true
   });
 
   const handleStructuredTextPlayContinue = (segmentId, { scope: boundary } = {}) => boundary
-    ? startStructuredTextPlayback({
-      startSegmentId: segmentId, scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.FROM_HERE, boundary, repeatMode: 'once', toggle: true
-    }) : false;
+    ? playStructuredFromHere(segmentId, { boundary, repeatMode: 'once', toggle: true }) : false;
 
   const handleStructuredTextPlayDocument = () => startStructuredTextPlayback({
     scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.DOCUMENT, toggle: true
@@ -4770,14 +4770,14 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
     }
     setBookPending(null);
     if (action === 'channel') handleStructuredTextPlaySegment(segmentId, channel);
-    else startStructuredTextPlayback({ startSegmentId: segmentId, scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.FROM_HERE, tapFrom: true });
+    else playStructuredFromHere(segmentId);
   };
   const playBookUnitFrom = ({ blockId, unitId }) => {
     const sequence = bookInteraction.from.sequence === 'inherit-global' ? textStructuredPreferences.playbackChannelMode : bookInteraction.from.sequence;
     const channels = resolveStructuredTextPlaybackChannelOrder(sequence);
     const first = structuredTextActivePlaybackList.find(item => item.blockId === blockId && item.unitId === unitId
       && channels.some(channel => String(item[channel] ?? '').trim()));
-    if (first) return startStructuredTextPlayback({ startSegmentId: first.id, scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.FROM_HERE });
+    if (first) return playStructuredFromHere(first.id);
     return false;
   };
   const bookTiming = normalizeBookTiming({ ...textStructuredPreferences, ...bookTimingExtras });
@@ -4803,7 +4803,7 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
       const explicit = getExplicitBookTarget();
       if (explicit) {
         const started = bookInteraction.continueFromHere
-          ? startStructuredTextPlayback({ startSegmentId: explicit.segmentId, scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.FROM_HERE })
+          ? playStructuredFromHere(explicit.segmentId)
           : handleStructuredTextPlaySegment(explicit.segmentId);
         if (started) setBookPending(null);
         return;
@@ -8185,7 +8185,6 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
           workspace={activeTextDocumentTree}
           optionsFor={bookBodyOptionsForChannel}
           getBrowserVoice={resolveStructuredTextChannelVoiceState}
-          onOpen={() => setBookBodyCoverageConnection(bookQaConnection)}
           setGlobal={({ rate, pitch, source }) => {
             setStructuredTextAudioGenerationPreferences(before => normalizeTextStructuredAudioGenerationPreferences({
               ...before, edgeRate: rate, edgePitch: pitch

@@ -153,8 +153,8 @@ export async function checkBookQaA3G({ evaluate, waitFor, navigate, chooseOptIn,
   await toggle('Continue From Here', true);
   await setting('Channel sequence', 'meaning-text', { group: 'Manual Segment' });
   await setting('Channel sequence', 'text-only', { group: 'From Here' });
-  await textTarget(first);
-  await at(first, 'meaning');
+  await textTarget(first, 'meaning');
+  await at(first);
   assert.equal((await now()).scope, 'from-here');
   const viewOwner = (await now()).sessionId;
   for (const view of ['card', 'focus', 'segment', 'full']) {
@@ -162,11 +162,93 @@ export async function checkBookQaA3G({ evaluate, waitFor, navigate, chooseOptIn,
     assert.equal((await now()).sessionId, viewOwner);
   }
   await speakNext();
-  await at(first);
-  await speakNext();
   await at(second);
   await stop();
   pass('G-P3 all four text interaction cases, pending priority and one owner through Full/Card/Focus/Segment view switches');
+
+  const readingStyle = async style => {
+    const open = '[data-shared-reading-settings-toggle][aria-expanded="false"]';
+    const close = '[data-shared-reading-settings-toggle][aria-expanded="true"]';
+    await click(open);
+    await click(`[data-shared-bilingual-style-option="${style}"]`);
+    await waitFor(`document.querySelector('[data-shared-card-bilingual-toolbar]')?.dataset.sharedBilingualStyleEffective === ${q(style)}`);
+    await click(close);
+  };
+  // Widely varying line lengths can legitimately use Notebook's interlinear
+  // fallback. Use short, line-separated pairs to exercise measured fragments.
+  const notebookUnitRows = data.segments.filter(segment => segment.unitId === first.unitId);
+  for (const [index, row] of notebookUnitRows.entries()) {
+    const result = await evaluate(`${host}.session.dispatch({ type: 'segment.update', payload: {
+      id: ${q(row.id)}, text: ${q('Gate ' + (index + 1) + '.')}, meaning: ${q('Pintu ' + (index + 1) + '.')}, joinAfter: 'line'
+    } })`);
+    assert.equal(result.ok, true, JSON.stringify(result.error));
+  }
+  await readingStyle('notebook');
+  await setting('Channel sequence', 'text-only', { group: 'Manual Segment' });
+  await setting('Repeat', 'custom', { group: 'Manual Segment' });
+  await setting('Channel sequence', 'text-meaning', { group: 'From Here' });
+  await setting('Repeat', 'twice', { group: 'From Here' });
+  await setting('Repeat Delay', 0);
+  await toggle('Follow Playback', false);
+  const notebookCases = [];
+  for (const view of ['full', 'card', 'focus']) {
+    await mode(view);
+    for (const order of ['en-id', 'id-en']) {
+      await click(`[data-shared-reading-language-option="${order}"]`);
+      const unit = `[data-shared-card-segment="${first.id}"]`;
+      await waitFor(`Boolean(document.querySelector(${q(unit)}))`);
+      await evaluate(`document.querySelector(${q(unit)}).scrollIntoView({block:'center'}); true`);
+      for (const [tap, from] of [[false, false], [false, true], [true, false], [true, true]]) {
+        await toggle('Tap to Play', tap);
+        await toggle('Continue From Here', from);
+        const target = `[data-shared-notebook-unit="parallel"] [data-notebook-target="${first.id}:meaning"]`;
+        const action = `[data-shared-notebook-unit="parallel"] [data-notebook-action="${first.id}:meaning"]`;
+        const projected = `[data-notebook-target="${first.id}:${order === 'en-id' ? 'text' : 'meaning'}"][data-shared-notebook-role="primary"]`;
+        try { await waitFor(`Boolean(document.querySelector(${q(projected)}))`); }
+        catch (error) {
+          const observed = await evaluate(`Array.from(document.querySelectorAll('[data-shared-notebook-unit]'), el => [el.dataset.sharedNotebookUnit, el.querySelector('[data-shared-notebook-fallback]')?.dataset.sharedNotebookFallback]).slice(0, 8)`);
+          throw new Error(`Notebook ${view}/${order} did not project ${first.id} ${JSON.stringify(observed)}`, { cause: error });
+        }
+        if (order === 'id-en') await click(action);
+        else await click(target);
+        const speechBeforePlay = from || tap ? null : await evaluate('window.__bookQaSpeech.filter(entry => entry[0] === "speak").length');
+        if (!tap) {
+          await phase('idle');
+          await waitFor(`document.querySelector(${q(action)})?.getAttribute('aria-pressed') === 'true'`);
+          await waitFor(`document.querySelector(${q(target)})?.dataset.bookSelectedChannel === 'meaning'`);
+          if (speechBeforePlay !== null) assert.equal(await evaluate('window.__bookQaSpeech.filter(entry => entry[0] === "speak").length'), speechBeforePlay);
+          await control('Start playback');
+        }
+        await at(first, tap && !from ? 'meaning' : 'text');
+        const active = await now();
+        assert.equal(active.scope, from ? 'from-here' : 'segment');
+        if (tap && !from) {
+          assert.equal(active.commandTarget.channel, 'meaning');
+          await speakNext();
+          await phase('idle');
+        } else await stop();
+        notebookCases.push({ view, order, tap, from, scope: active.scope, channel: active.channel });
+      }
+    }
+  }
+  await setting('Channel sequence', 'meaning-text', { group: 'From Here' });
+  const start = third;
+  await click(`[data-notebook-target="${start.id}:text"]`);
+  const authoredSuffix = data.segments.filter(row => row.unitId === start.unitId && row.order >= start.order);
+  const expectedSteps = authoredSuffix.flatMap(row => ['meaning', 'text'].filter(channel => row[channel]?.trim()).map(channel => [row, channel]));
+  const repeatObservation = [];
+  for (const [row, channel] of [...expectedSteps, ...expectedSteps]) {
+    await at(row, channel);
+    const current = await now();
+    repeatObservation.push([current.segment.id, current.channel]);
+    await speakNext();
+  }
+  await phase('idle');
+  await readingStyle('interlinear');
+  await setting('Repeat', 'once', { group: 'From Here' });
+  await setting('Channel sequence', 'text-only', { group: 'From Here' });
+  await click('[data-shared-reading-language-option="en-id"]');
+  pass('HF1-RF02/RF03 Notebook visual and accessible actions across 24 mode/order/intent cases and a complete reversed From Here 2-pass queue');
 
   await mode('focus');
   await toggle('Tap to Play', false);
@@ -198,7 +280,7 @@ export async function checkBookQaA3G({ evaluate, waitFor, navigate, chooseOptIn,
   assert.equal((await now()).sessionId, returning);
   pass('G-P3 explicit Unit From Here, independent Focus, one-shot return and Follow restoration on the next actual sentence');
   const persisted = await probe(`module.readCompleteLibrary(${q(a3gLibrary)})`);
-  return { checks, defaults, pausedWait: waited, persisted, document: data.document.id, currentOwner: (await now()).sessionId };
+  return { checks, defaults, pausedWait: waited, notebookCases, repeatObservation, persisted, document: data.document.id, currentOwner: (await now()).sessionId };
 }
 
 export async function checkBookUatTabBoundaries({ evaluate, waitFor, clickButton, chooseOptIn, probe, readAudit, starting }) {

@@ -20,7 +20,7 @@ import {
   resolveStructuredTextDisplayState
 } from '../../domain/text/textStructuredPlaybackPreferenceDomain.js';
 import { buildTextStructuredRuntimeAudioKey } from '../../domain/text/textStructuredAudioRuntimeDomain.js';
-import { summarizeTextStructuredAudioCoverage, TEXT_AUDIO_COVERAGE_STATUS } from '../../domain/text/textStructuredAudioCoverageDomain.js';
+import { describeBookSplitCoverage, summarizeTextStructuredAudioCoverage, TEXT_AUDIO_COVERAGE_STATUS } from '../../domain/text/textStructuredAudioCoverageDomain.js';
 import { resolveTextStructuredConversationSyncedVoiceProfile } from '../../domain/text/textStructuredVoiceAssignmentDomain.js';
 import { TextStructuredCardAudioPanel } from './TextStructuredCardAudioPanel.jsx';
 import { collectTextStructuredConversationSpeakers } from '../../domain/text/textStructuredSpeakerVoiceProfileDomain.js';
@@ -106,6 +106,8 @@ const coverageBadgeLabel = status => ({
   'metadata-only': 'METADATA ONLY',
   'other-profile': 'OTHER PROFILE',
   'legacy-unverified': 'LEGACY UNVERIFIED',
+  verifying: 'VERIFYING',
+  unverified: 'UNVERIFIED',
   corrupt: 'CORRUPT',
   [TEXT_AUDIO_COVERAGE_STATUS.MISSING]: 'MISSING'
 }[status] || 'MISSING');
@@ -372,12 +374,14 @@ const StructuredPlayerCard = ({
               <span className="font-medium tabular-nums">{segments.length} {isParagraphCard ? 'sentence' : 'segment'}{segments.length === 1 ? '' : 's'}</span>
               <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
               <span className="rounded-md bg-emerald-50/90 dark:bg-emerald-950/40 px-1.5 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">Ready {cardCoverage.covered}/{cardCoverage.total}</span>
-              {cardCoverage.needDownload ? (
+              {bookQaAudioDisabled ? (
+                <span>{describeBookSplitCoverage(cardCoverage) || 'Complete'}</span>
+              ) : cardCoverage.needDownload ? (
                 <span className="rounded-md bg-amber-50/90 dark:bg-amber-950/40 px-1.5 py-0.5 font-semibold text-amber-700 dark:text-amber-300 tabular-nums">Missing {cardCoverage.needDownload}</span>
               ) : (
                 <span className="rounded-md bg-emerald-50/90 dark:bg-emerald-950/40 px-1.5 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">Complete</span>
               )}
-              {cardCoverage.stale > 0 && (
+              {!bookQaAudioDisabled && cardCoverage.stale > 0 && (
                 <span className="rounded-md bg-rose-50/90 dark:bg-rose-950/40 px-1.5 py-0.5 font-semibold text-rose-700 dark:text-rose-300 tabular-nums">Stale {cardCoverage.stale}</span>
               )}
             </div>
@@ -1190,8 +1194,10 @@ export const TextStructuredPlayer = ({
               <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[9px] text-slate-500 dark:text-slate-400" data-text-workspace-compact-readiness="true">
                 <span className="truncate font-medium">{blocks.length} cards • {playableList.length}/{playbackList.length} playable{documentTree?.documentType === 'conversation' ? ` • ${conversationSpeakers.length} speakers` : documentTree?.documentType === 'mixed' ? ` • narrator + ${conversationSpeakers.length} speakers` : ' • single narrator'}</span>
                 <span className="rounded-md bg-emerald-100 dark:bg-emerald-950/40 px-1.5 py-0.5 font-black text-emerald-700 dark:text-emerald-300">READY {documentCoverage?.covered || 0}/{documentCoverage?.total || 0}</span>
-                {documentCoverage?.needDownload ? <span className="rounded-md bg-amber-100 dark:bg-amber-950/40 px-1.5 py-0.5 font-black text-amber-700 dark:text-amber-300">MISSING {documentCoverage.needDownload}</span> : null}
-                {documentCoverage?.stale ? <span className="rounded-md bg-rose-100 dark:bg-rose-950/40 px-1.5 py-0.5 font-black text-rose-700 dark:text-rose-300">STALE {documentCoverage.stale}</span> : null}
+                {bookQaAudioDisabled ? <span>{describeBookSplitCoverage(documentCoverage)}</span> : <>
+                  {documentCoverage?.needDownload ? <span className="rounded-md bg-amber-100 dark:bg-amber-950/40 px-1.5 py-0.5 font-black text-amber-700 dark:text-amber-300">MISSING {documentCoverage.needDownload}</span> : null}
+                  {documentCoverage?.stale ? <span className="rounded-md bg-rose-100 dark:bg-rose-950/40 px-1.5 py-0.5 font-black text-rose-700 dark:text-rose-300">STALE {documentCoverage.stale}</span> : null}
+                </>}
               </div>
             </div>
             <button type="button" disabled={!canPlayWorkspace || generationBusy} onClick={onPlayDocument} className="min-h-10 sm:min-h-9 px-3.5 py-2 sm:py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black disabled:opacity-35 transition-all duration-150 shadow-sm hover:shadow-md active:scale-95 inline-flex items-center gap-1.5 shrink-0" title={stopsWorkspace ? 'Stop Workspace playback' : 'Play Workspace from start'}>{stopsWorkspace ? <Square className="w-3.5 h-3.5 fill-current"/> : <Play className="w-3.5 h-3.5 fill-current"/>}{stopsWorkspace ? 'Stop All' : 'Play All'}</button>

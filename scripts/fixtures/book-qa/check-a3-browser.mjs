@@ -172,6 +172,33 @@ export async function checkBookQaA3({ call, evaluate, waitFor, clickButton, navi
   await createUnit(p1.id);
   await createUnit(c1.id, 'A3 conversation line.', 'Kalimat dialog A3.');
   await createUnit(c1.id);
+  await createUnit(p2.id);
+  const separatorUnit = (await cards()).find(card => card.id === p2.id).units[0].id;
+  const separators = ['space', 'line', 'none'];
+  const optionValues = label => evaluate(`Array.from(document.querySelector(${q(`${root} [aria-label="${label}"]`)}).options, option => option.value)`);
+  assert.deepEqual(await optionValues('Add Sentence joinAfter ' + separatorUnit), separators);
+  for (const separator of separators) {
+    await field('Add Sentence text ' + separatorUnit, `Separator ${separator}`);
+    await field('Add Sentence joinAfter ' + separatorUnit, separator);
+    await click(`[data-dm-add-sentence-submit="${separatorUnit}"]`);
+    await settle();
+  }
+  const readSeparators = async () => (await db(names[0])).snapshot.segments.filter(item => item.unitId === separatorUnit);
+  assert.deepEqual((await readSeparators()).map(row => row.joinAfter), separators);
+  for (const [index, row] of (await readSeparators()).entries()) {
+    assert.deepEqual(await optionValues('Sentence joinAfter ' + row.id), separators);
+    await field('Sentence joinAfter ' + row.id, separators[(index + 1) % separators.length]);
+    await click(`[data-dm-segment-save="${row.id}"]`);
+    await settle();
+  }
+  await bookButton('Refresh library');
+  await waitFor(`${host}.session.getSnapshot().segments.filter(row => row.unitId === ${q(separatorUnit)}).map(row => row.joinAfter).join(',') === 'line,none,space'`);
+  assert.deepEqual((await readSeparators()).map(row => row.joinAfter), ['line', 'none', 'space']);
+  await bookButton('Cards, Units & Sentences');
+  await click(`[data-dm-unit-delete="${separatorUnit}"]`);
+  await bookButton('Confirm change');
+  await settle();
+  pass('HF1-RF01 actual Book create and edit offer only supported separators and persist all 3 values through a native Refresh');
   const tree = (await state()).view.workspace.documentTree;
   const seg = tree.blocks.find(card => card.id === p1.id).segments[0];
   assert.deepEqual(tree.blocks.find(card => card.id === c1.id).units.map(unit => [unit.speakerId, unit.segments.length]), [[speaker.id, 1], [speaker.id, 0]]);
@@ -199,6 +226,28 @@ export async function checkBookQaA3({ call, evaluate, waitFor, clickButton, navi
   const sourceReads = await probe(`module.readA3Audio(${host}, ${q(source.id)})`);
   assert(sourceReads.every(item => item.status === 'ready' && item.digest?.length === 64));
   assert.equal(sourceReads.at(-1).trustedComposition, true);
+  let directFull;
+  if (a3gAudit) {
+    const player = 'window.__bookQaProps("[data-global-player]", "readPlayer", true).readPlayer()';
+    await click('[data-text-main-reader-option="shared"]');
+    await click('[data-shared-reader-mode-option="full"]');
+    await click('[data-shared-reading-language-option="en-id"]');
+    await click('[data-book-playback-settings] summary');
+    await change('[data-book-playback-settings] select:has(option[value="full"])', 'full');
+    await evaluate(`Array.from(document.querySelectorAll('[data-book-interaction] label')).find(el => el.textContent.trim() === 'Continue From Here').querySelector('input').click(); true`);
+    await click(`[data-text-player-segment="${seg.id}"][data-shared-card-channel="meaning"][role="button"]`);
+    await waitFor(`${player}.transport.phase === 'playing' && ${player}.nowPlaying.scope === 'from-here'`);
+    directFull = await evaluate(`(() => {
+      const now = ${player}.nowPlaying;
+      return { requested: now.requestedRepresentation, actual: now.actualRepresentation, precision: now.precision,
+        source: now.source, channel: now.channel, cardId: now.card?.id };
+    })()`);
+    assert.deepEqual(directFull, { requested: 'full', actual: 'full', precision: 'card', source: 'full-artifact', channel: 'text', cardId: p1.id });
+    await click('[data-global-player] [aria-label="Stop playback"]');
+    await change('[data-book-playback-settings] select:has(option[value="full"])', 'split');
+    await evaluate(`Array.from(document.querySelectorAll('[data-book-interaction] label')).find(el => el.textContent.trim() === 'Continue From Here').querySelector('input').click(); true`);
+    pass('HF1-RF03 a direct ID tap at a complete Card start plays its verified recorded EN Full at Card precision');
+  }
   await clickButton('Book Data');
   await bookButton('Cards, Units & Sentences');
   await field('Sentence meaning ' + seg.id, 'Arti baru tanpa mengubah EN.');
@@ -272,10 +321,45 @@ export async function checkBookQaA3({ call, evaluate, waitFor, clickButton, navi
   const beforeAudio = await probe(`module.readA3Audio(${host}, ${q(copy.id)})`);
   assert(beforeAudio.every(row => row.status !== 'ready' && row.digest === null));
   await bookButton('Back to Reader');
+  const copyParagraph = (await state()).view.workspace.documentTree.blocks.find(row => row.blockType === 'paragraph' && row.segments.length);
+  const copySegment = copyParagraph.segments[0];
+  const readinessSelector = `[data-shared-card-id="${copyParagraph.id}"] [data-shared-card-readiness], [data-text-player-card="${copyParagraph.id}"] [data-text-card-compact-readiness]`;
+  const readiness = async (ready, detail = '') => {
+    const read = `document.querySelector(${q(readinessSelector)})?.innerText || ''`;
+    try {
+      await waitFor(`(${read}).toLowerCase().includes(${q(ready.toLowerCase())}) && (${read}).toLowerCase().includes(${q(detail.toLowerCase())})`);
+    } catch (error) {
+      const visible = await evaluate(`Array.from(document.querySelectorAll('[data-text-card-compact-readiness], [data-shared-card-readiness]'), row => row.innerText)`);
+      throw new Error(`Expected ${ready} ${detail} for ${copyParagraph.id}; observed ${JSON.stringify(visible)}`, { cause: error });
+    }
+    return evaluate(read);
+  };
+  const trackCoverage = () => evaluate(`(() => {
+    const audio = ${host}.audio, read = audio.readCoverage;
+    window.hf1 = { reads: [], gate: null };
+    audio.readCoverage = async (entry, snapshot) => {
+      const row = { uid: entry.target.documentUid, fingerprint: entry.fingerprint, voice: entry.descriptor.voiceId };
+      window.hf1.reads.push(row);
+      if (window.hf1.gate) await window.hf1.gate.promise;
+      try { return row.status = await read(entry, snapshot); }
+      catch (error) { row.error = error.code; throw error; }
+    };
+    return true;
+  })()`);
+  const assertBodyClosed = async () => assert.equal(await evaluate(`document.querySelector('[data-book-body-audio]')?.open`), false);
+  await trackCoverage();
+  const jsonOnlyReadiness = await readiness('0/2');
+  await assertBodyClosed();
   await click('[data-book-portable-audio] summary');
   await setFile('[data-book-portable-audio] input[type=file]', zipBytes, zipName, true);
   await clickButton('Import selected files');
   await waitFor(`document.querySelector('[data-book-portable-status]')?.innerText.includes('${sourceReads.length} references committed')`);
+  const importedReadiness = await readiness('2/2');
+  await assertBodyClosed();
+  await waitFor(`window.hf1.reads.length === 3 && window.hf1.reads.every(row => row.status === 'ready')`);
+  const initialReads = await evaluate('window.hf1.reads');
+  assert.equal(new Set(initialReads.map(row => row.fingerprint)).size, 3);
+  assert(initialReads.every(row => row.uid === copy.uid));
   const copyReads = await probe(`module.readA3Audio(${host}, ${q(copy.id)})`);
   assert.deepEqual(copyReads, sourceReads.map(row => ({ ...row, trustedComposition: false })));
   let importedComposition;
@@ -298,9 +382,85 @@ export async function checkBookQaA3({ call, evaluate, waitFor, clickButton, navi
   }
   await clickButton('Import selected files');
   await waitFor(`document.querySelector('[data-book-portable-status]')?.innerText.includes('0 references committed and ${sourceReads.length} already available')`);
+  assert.equal(await evaluate('window.hf1.reads.length'), 3);
   pass('A3-C cancellation, malformed JSON, real stale transaction, atomic new destination, remapped UID lineage and idempotent Portable restore');
 
   await open(names[1], true);
+  await bookButton('Library');
+  await click(`[data-dm-collection="${copy.collectionId}"]`);
+  await click(`[data-dm-workspace="${copy.id}"]`);
+  await bookButton('Back to Reader');
+  const reconnectReadiness = await readiness('2/2');
+  await assertBodyClosed();
+  assert.equal(await evaluate(`document.querySelector('[data-book-portable-audio]').open`), false);
+  await trackCoverage();
+  await clickButton('Book Data');
+  await bookButton('Cards, Units & Sentences');
+  await field('Sentence meaning ' + copySegment.id, 'Terjemahan diubah untuk uji cakupan.');
+  await click(`[data-dm-segment-save="${copySegment.id}"]`);
+  await settle();
+  await bookButton('Back to Reader');
+  const staleReadiness = await readiness('1/2', 'Stale 1');
+  assert.equal(await evaluate('window.hf1.reads.length'), 0);
+  const setVoice = async voice => {
+    const response = await evaluate(`${host}.session.dispatch({ type: 'document.update', payload: { id: ${q(copy.id)}, bodyAudioProfile: {
+      workspaceUid: ${q(copy.uid)}, channel: 'text', kind: 'paragraph', values: { edgeVoice: ${q(voice)} }
+    } } })`);
+    assert.equal(response.ok, true, JSON.stringify(response.error));
+  };
+  await evaluate('window.hf1.gate = Promise.withResolvers(); true');
+  await setVoice('en-US-AnaNeural');
+  const pendingReadiness = await readiness('0/2', 'Verifying 1');
+  assert(!pendingReadiness.includes('Missing'));
+  await waitFor('window.hf1.reads.length === 1');
+  await change('[data-app-header] select', decoy.id);
+  await waitFor(`${host}.session.getState().view.selection.workspaceId === ${q(decoy.id)}`);
+  await evaluate('window.hf1.gate.resolve(); window.hf1.gate = null; true');
+  await waitFor('window.hf1.reads[0].status || window.hf1.reads[0].error');
+  assert.equal(await evaluate(`document.querySelector(${q(readinessSelector)})`), null);
+  await change('[data-app-header] select', copy.id);
+  await readiness('1/2', 'Stale 1');
+  await waitFor(`window.hf1.reads.some(row => row.status === 'ready' && row.voice === 'en-US-AnaNeural')`);
+  await evaluate('window.hf1.gate = Promise.withResolvers(); true');
+  await setVoice('en-GB-SoniaNeural');
+  await readiness('0/2', 'Verifying 1');
+  const superseded = await evaluate('window.hf1.reads.length - 1');
+  await setVoice('en-GB-LibbyNeural');
+  const otherReadiness = await readiness('0/2', 'Other profile 1');
+  await evaluate('window.hf1.gate.resolve(); window.hf1.gate = null; true');
+  await waitFor(`window.hf1.reads[${superseded}]?.error === 'STALE_RESULT'`);
+  assert.equal(await readiness('0/2', 'Other profile 1'), otherReadiness);
+  await setVoice('en-GB-SoniaNeural');
+  await readiness('1/2', 'Stale 1');
+  await waitFor(`window.hf1.reads.some(row => row.status === 'ready' && row.voice === 'en-GB-SoniaNeural')`);
+  const laterReads = await evaluate('window.hf1.reads');
+  assert(laterReads.length <= 6 && laterReads.every(row => row.uid === copy.uid));
+  await assertBodyClosed();
+  pass('HF1-RF04 verified Card coverage after actual JSON/Portable recovery and reconnect with Body closed, selective stale, alternate profile and switched-workspace read guard');
+  // Restore the fixture text before exercising repair of a currently compatible RF.
+  await clickButton('Book Data');
+  await bookButton('Cards, Units & Sentences');
+  await field('Sentence meaning ' + copySegment.id, copySegment.meaning);
+  await click(`[data-dm-segment-save="${copySegment.id}"]`);
+  await settle();
+  await bookButton('Back to Reader');
+  await readiness('2/2');
+  await probe(`module.simulateMissingA3SplitBytes(${host}, ${q(requests[0].fingerprint)})`);
+  await clickButton('Book Data');
+  await bookButton('Refresh library');
+  await waitFor(`!document.querySelector('[data-book-data-error]') && !${host}.session.getState().pending`);
+  await bookButton('Back to Reader');
+  const missingBytes = await readiness('1/2', 'Metadata only 1');
+  await click('[data-book-portable-audio] summary');
+  await setFile('[data-book-portable-audio] input[type=file]', zipBytes, zipName, true);
+  await clickButton('Import selected files');
+  const repairReadiness = await readiness('2/2');
+  await assertBodyClosed();
+  await waitFor(`document.querySelector('[data-book-portable-audio]')?.innerText.includes('repaired 1')`);
+  await setVoice(null);
+  assert.deepEqual(await probe(`module.readA3Audio(${host}, ${q(copy.id)})`), copyReads);
+  pass('HF1-RF04 Refresh sees missing durable bytes and Portable exact-byte repair restores Ready without opening Body audio');
+  await clickButton('Book Data');
   await bookButton('JSON Transfer');
   await setFile(jsonField, collectionJson, 'collection.json');
   await waitFor(`Boolean(document.querySelector('[data-book-json-preview]'))`);
@@ -346,7 +506,7 @@ export async function checkBookQaA3({ call, evaluate, waitFor, clickButton, navi
   await open(names[0], true);
   assert.deepEqual((await db(names[0])).snapshot, sourcePersisted);
   pass('A3-C Root, Collection preservation/explicit destination and full Library recovery. A3-A confirmed Workspace delete, mobile and isolated reconnect');
-  return { checks, zipName, zip, importedComposition, source: { id: source.id, uid: source.uid }, copy: { id: copy.id, uid: copy.uid },
+  return { checks, zipName, zip, directFull, importedComposition, hf1Coverage: { jsonOnlyReadiness, importedReadiness, reconnectReadiness, staleReadiness, pendingReadiness, otherReadiness, initialReads, laterReads, missingBytes, repairReadiness }, source: { id: source.id, uid: source.uid }, copy: { id: copy.id, uid: copy.uid },
     json: { workspace: JSON.parse(workspaceJson).packageType, collection: JSON.parse(collectionJson).packageType,
       root: rootJson.packs.length, library: libraryJson.packs.length },
     beforeAudio: beforeAudio.map(row => row.status), sourceAudio: sourceReads, afterAudio: copyReads };

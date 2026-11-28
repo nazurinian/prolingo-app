@@ -92,7 +92,8 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
   return {
     dbName: adapter.dbName,
     ...(audio ? { audio: { name: audio.name, submit: audio.submit, readRuntime: audio.readRuntime, getPlaybackReadStamp: audio.getPlaybackReadStamp, generate: audio.generate, generateSequence: audio.generateSequence, repair: audio.repair,
-      exportNormal: audio.exportNormal, exportPortable: audio.exportPortable, importPortable: audio.importPortable, verifyCoverage: audio.verifyCoverage } } : {}),
+      exportNormal: audio.exportNormal, exportPortable: audio.exportPortable, importPortable: audio.importPortable, verifyCoverage: audio.verifyCoverage,
+      readCoverage: audio.readCoverage, getCoverageRevision: audio.getCoverageRevision, subscribeCoverage: audio.subscribeCoverage } } : {}),
     session: {
       getState: session.getState,
       getSnapshot: session.getSnapshot,
@@ -140,6 +141,7 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
         }
         replace(loaded);
         needsRefresh = false;
+        audio?.invalidateCoverage();
       } catch (error) {
         needsRefresh = true;
         throw error;

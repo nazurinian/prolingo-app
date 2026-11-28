@@ -1,6 +1,6 @@
 import { canonicalJsonStringify } from '../domain/text/textCanonicalFingerprintDomain.js';
 import { BOOK_AUDIO_MAX_BYTES, BOOK_AUDIO_MAX_ITEMS, assertBookAudioCompatibleBytes, assertBookAudioProvisionalUnbound, assertBookAudioReferenceCapacity, bookAudioCommitKey, bookAudioError,
-  isBookAudioOperationId, readBookAudioBinding, resolveBookAudioTarget } from '../domain/text/bookQaAudioDomain.js';
+  isBookAudioOperationId, readBookAudioBinding, readBookSplitCoverageBinding, resolveBookAudioTarget } from '../domain/text/bookQaAudioDomain.js';
 import { validateBookAudioBytes } from './audio/bookQaAudioBytes.js';
 import { createBookQaAudioStaging } from './persistence/bookQaAudioStagingService.js';
 import { createDisposableBookAudioCommitter } from './persistence/textDataManagementPersistenceService.js';
@@ -29,6 +29,12 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
   const lifetime = new AbortController();
   let pending = false, generating = false, disposed = false, touched = false, recovered = false;
   let coldRead;
+  let coverageRevision = 0;
+  const coverageListeners = new Set();
+  const invalidateCoverage = () => {
+    coverageRevision++;
+    coverageListeners.forEach(listener => listener());
+  };
   const assertCurrent = () => {
     if (disposed) fail('AUDIO_CONNECTION_CLOSED', 'The audio connection has ended');
   };
@@ -164,6 +170,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
     }
     const fingerprint = canonicalJsonStringify(before), revision = getRevision();
     assertBookAudioReferenceCapacity(before, captured.map(({ entry }) => entry), { bodyOnly: generated || Boolean(portable) });
+    const repaired = [];
     return guarded(async () => {
       let initial;
       try { initial = await recover(); }
@@ -172,7 +179,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
         blockWrites();
         fail('STALE_RESULT', 'Audio operation was captured against an older library snapshot');
       }
-      const entries = [], assets = new Map(), available = [], repaired = [], reused = new Set();
+      const entries = [], assets = new Map(), available = [], reused = new Set();
       let renderedBytes = 0, processed = 0;
       for (const { blob: supplied, entry } of captured) {
         checkCancelled(signal);
@@ -297,7 +304,9 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
         }
         throw Object.assign(bookAudioError(errorCode(error, status), error.message), { status, operationId: job.id, reloadRequired: reconcile });
       }
-    }, signal, Boolean(sequence));
+    }, signal, Boolean(sequence)).finally(() => {
+      if (repaired.length) invalidateCoverage();
+    });
   };
   const generateSequence = async (items, { signal, onProgress } = {}) => {
     assertCurrent();
@@ -354,6 +363,22 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
         return result;
       }, signal);
   };
+  const readVerifiedBinding = async (entry, captured, getBinding = readBookAudioBinding) => {
+    const assertReadScope = () => {
+      assertCurrent();
+      assertReadable();
+      if (captured !== getSnapshot()) fail('STALE_RESULT', 'Audio source changed during runtime read');
+    };
+    assertReadScope();
+    const binding = getBinding(captured, entry);
+    if (binding.status !== 'bound') return { binding, result: binding };
+    const result = await readBoundBookAudioBytes(captured, entry, binding, async (fingerprint, binary) => {
+      const verified = await staging.read(fingerprint, binary);
+      assertReadScope();
+      return verified;
+    });
+    return { binding, result };
+  };
   return {
     name: staging.name,
     get pending() { return pending || generating; },
@@ -363,6 +388,18 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
     generateSequence,
     exportNormal: options => exportAudio(options, exportBookNormalAudio),
     verifyCoverage: options => exportAudio(options, verifyBookAudioCoverage),
+    getCoverageRevision: () => coverageRevision,
+    subscribeCoverage(listener) {
+      coverageListeners.add(listener);
+      return () => coverageListeners.delete(listener);
+    },
+    invalidateCoverage,
+    // Passive coverage verifies committed bindings and bytes without reserving
+    // the write lock or replacing the snapshot as a side effect of reading.
+    async readCoverage(entry, snapshot) {
+      const { result } = await readVerifiedBinding(entry, snapshot, readBookSplitCoverageBinding);
+      return result.status;
+    },
     exportPortable: options => exportAudio(options, exportBookPortableAudio),
     importPortable: (files, options) => {
       assertCurrent();
@@ -377,12 +414,16 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
       const loaded = await loadState();
       const binding = readBookAudioBinding(loaded.snapshot, requested);
       if (binding.status !== 'bound') fail('AUDIO_REPAIR_UNAVAILABLE', 'Only an existing committed audio proof can be repaired');
-      if ((await staging.read(requested.fingerprint, binding.binary)).status === 'ready') return { status: 'ready' };
+      if ((await staging.read(requested.fingerprint, binding.binary)).status === 'ready') {
+        invalidateCoverage();
+        return { status: 'ready' };
+      }
       const binary = await validateBookAudioBytes(blob, binding.binary.format);
       if (!same(binary, binding.binary)) fail('AUDIO_REPAIR_BYTES_REQUIRED', 'Repair requires bytes matching the committed SHA-256 digest');
       if ((await loadState()).snapshotFingerprint !== loaded.snapshotFingerprint) fail('STALE_RESULT', 'The repair target changed before byte restoration');
       await staging.restoreExactBytes(requested.fingerprint, binary, blob);
       if ((await staging.read(requested.fingerprint, binary)).status !== 'ready') fail('AUDIO_READBACK_FAILED', 'Repaired audio failed verification');
+      invalidateCoverage();
       return { status: 'repaired' };
     }),
     getPlaybackReadStamp() {
@@ -403,16 +444,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
         }).finally(() => { coldRead = null; });
         await coldRead;
       }
-      const captured = getSnapshot();
-      const binding = readBookAudioBinding(captured, entry);
-      if (binding.status !== 'bound') return binding;
-      const result = await readBoundBookAudioBytes(captured, entry, binding, async (fingerprint, binary) => {
-        const verified = await staging.read(fingerprint, binary);
-        assertCurrent();
-        assertReadable();
-        if (captured !== getSnapshot()) fail('STALE_RESULT', 'Audio source changed during runtime read');
-        return verified;
-      });
+      const { binding, result } = await readVerifiedBinding(entry, getSnapshot());
       if (result.status !== 'ready') return result;
       if (withUrl && !urls.has(result.id)) urls.set(result.id, URL.createObjectURL(result.blob));
       return { status: 'ready', ...(withUrl ? { url: urls.get(result.id) } : {}), binary: binding.binary, id: result.id,
@@ -421,6 +453,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
     dispose() {
       disposed = true;
       lifetime.abort();
+      coverageListeners.clear();
       for (const url of urls.values()) URL.revokeObjectURL(url);
       urls.clear();
     }

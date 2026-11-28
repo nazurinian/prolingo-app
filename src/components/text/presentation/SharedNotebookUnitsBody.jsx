@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { measureNotebookParallelFlow } from './notebookParallelFlowLayout.js';
+import { useTextSegmentActivation } from './BookReaderInteractionContext.js';
 import './sharedNotebookParallelFlow.css';
 
 export default function SharedNotebookUnitsBody({
@@ -7,6 +8,7 @@ export default function SharedNotebookUnitsBody({
   primaryClassName, secondaryClassName, primaryLang, secondaryLang,
   guides, spacing, cursorPaused = false, resolveFlags, onActivate, renderFallback, inlineLeadIn
 }) {
+  const interaction = useTextSegmentActivation(onActivate);
   const rootRef = useRef(null);
   const primaryRef = useRef(null);
   const secondaryRef = useRef(null);
@@ -100,6 +102,7 @@ export default function SharedNotebookUnitsBody({
     if (!text) return null;
     const segment = segments[fragment.index];
     const flags = resolveFlags(fragment.index, channel);
+    const selected = interaction.isSelected(segment.id, channel);
     const isNotebookPaused = flags.paused || (flags.fullChannelHighlighted && cursorPaused);
     const isNotebookSpeaking = !isNotebookPaused && (flags.speaking || flags.fullChannelHighlighted);
     return (
@@ -115,7 +118,8 @@ export default function SharedNotebookUnitsBody({
         data-notebook-speaking={isNotebookSpeaking ? 'true' : undefined}
         data-notebook-paused={isNotebookPaused ? 'true' : undefined}
         data-notebook-target={segment.id + ':' + channel}
-        className={`prolingo-notebook-fragment ${className} ${flags.className}${flags.focused ? ' outline outline-1 outline-amber-400' : ''}${flags.segmentDisabled ? '' : ' cursor-pointer'}`}
+        data-book-selected-channel={selected ? channel : undefined}
+        className={`prolingo-notebook-fragment ${className} ${flags.className}${flags.focused ? ' outline outline-1 outline-amber-400' : ''}${flags.segmentDisabled ? '' : ' cursor-pointer'}${selected ? ' ring-1 ring-indigo-400' : ''}`}
         style={{
           ...style, textIndent: 0, overflowWrap: 'normal', hyphens: 'none',
           width: role === 'primary' ? Math.min(fragment.width, fragment.end - fragment.x + 0.5) : fragment.secondaryWidth,
@@ -123,7 +127,7 @@ export default function SharedNotebookUnitsBody({
             ? { textAlign: 'left', textAlignLast: 'start' }
             : { textAlignLast: style.textAlign })
         }}
-        onClick={flags.segmentDisabled ? undefined : () => onActivate(segment.id, channel)}
+        onClick={flags.segmentDisabled ? undefined : () => interaction.activate(segment.id, channel)}
       >{text}</span>
     );
   };
@@ -140,8 +144,9 @@ export default function SharedNotebookUnitsBody({
             ? <span key={segment.id + ':' + channel} className="sr-only" lang={lang}>{text}</span>
             : <button key={segment.id + ':' + channel} type="button" lang={lang}
                 data-notebook-action={segment.id + ':' + channel}
-                aria-label={flags.accessibleLabel + ': ' + text}
-                onClick={() => onActivate(segment.id, channel)}>{text}</button>;
+                aria-label={interaction.label(channel, flags.accessibleLabel) + ': ' + text}
+                aria-pressed={interaction.book ? interaction.isSelected(segment.id, channel) : undefined}
+                onClick={() => interaction.activate(segment.id, channel)}>{text}</button>;
         }))}
     </div>
   );

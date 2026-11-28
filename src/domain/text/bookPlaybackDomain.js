@@ -36,7 +36,7 @@ export const normalizeBookInteraction = value => ({
   globalCount: count(value?.globalCount ?? 3)
 });
 
-export const resolveBookTextClick = ({ tap, continueFromHere }) => !tap ? 'select' : continueFromHere ? 'tap-from' : 'channel';
+export const resolveBookTextClick = ({ tap, continueFromHere }) => !tap ? 'select' : continueFromHere ? 'from-here' : 'channel';
 
 const resolvePolicy = (command, preferences, interaction) => {
   const global = preferences.playbackChannelMode || 'text-only';
@@ -56,8 +56,7 @@ const resolvePolicy = (command, preferences, interaction) => {
     sequence: command.atomicOnly && sequences.has(command.playbackChannelMode) ? command.playbackChannelMode
       : sequences.has(override) ? override : (profile.sequence === 'inherit-global' ? global : profile.sequence),
     repeat: oneShot ? 'once' : profile.repeat || 'once', count: profile.count,
-    order: !oneShot && command.scope === 'document' && preferences.playbackOrderMode === 'shuffle' ? 'shuffle' : 'sequential',
-    firstSequence: command.tapFrom ? manual('segment').sequence : null
+    order: !oneShot && command.scope === 'document' && preferences.playbackOrderMode === 'shuffle' ? 'shuffle' : 'sequential'
   };
 };
 
@@ -105,15 +104,14 @@ export const resolveBookPlaybackIntent = ({ documentTree, preferences, interacti
       const full = requestedRepresentation === 'full' && items.length
         && ['document', 'card', 'from-here'].includes(scope)
         && items.length === resolved.fullList.filter(item => item.blockId === cardId).length
-        && !(scope === 'from-here' && (target.boundary === 'unit' || (cardId === skipStartCard && policy.firstSequence)));
+        && !(scope === 'from-here' && target.boundary === 'unit');
       if (full) {
         for (const channel of channels) {
           if (items.some(item => String(item[channel] ?? '').trim())) entries.push({ kind: 'full', cardId, channel, items, block });
         }
       } else {
         for (const item of items) {
-          const sequence = item.id === target.segmentId && policy.firstSequence ? policy.firstSequence : policy.sequence;
-          for (const { content, channel } of resolveStructuredTextPlaybackChannelSteps(item, sequence)) {
+          for (const { content, channel } of resolveStructuredTextPlaybackChannelSteps(item, policy.sequence)) {
             entries.push({ kind: 'split', cardId, channel, item, content });
           }
         }

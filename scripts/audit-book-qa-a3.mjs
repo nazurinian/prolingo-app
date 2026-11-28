@@ -3,6 +3,8 @@ import { applyTextDataManagementCommand, selectTextDataManagementState } from '.
 import { backfillTextContentUnits } from '../src/domain/text/textContentUnitDomain.js';
 import { createBookJsonExport, inspectBookJson } from '../src/domain/text/bookQaTransferDomain.js';
 import { validateProLingoTextPack } from '../src/domain/text/textPackJsonDomain.js';
+import { buildTextStructuredFullTextPair } from '../src/domain/text/textStructuredSplitFullDomain.js';
+import { buildUnitPreviewExcerpt } from '../src/components/text/presentation/sharedCardPresentationUtils.js';
 
 const now = 1795834800000;
 const empty = () => backfillTextContentUnits({ schemaVersion: 1, initialized: true, activeDocumentId: null, counters: {},
@@ -61,6 +63,30 @@ run('block.update', { id: p1, heading: { en: 'Edited heading' } }, scope);
 assert.equal(snapshot.blocks.find(b => b.id === p1).metadata.bookHeadingV1.id, 'Judul');
 assert.deepEqual(selectTextDataManagementState(snapshot, { selection: scope }).workspace.presentation.cards.map(c => c.id), [p1, c1, p2]);
 console.log('PASS A3-B bilingual heading, Scene threshold, empty same-Speaker Turns, identity-preserving edit and Mixed order');
+
+const section = run('contentUnit.create', { blockId: p1, kind: 'paragraph' }, scope).id;
+const sectionScope = { ...scope, cardId: p1, unitId: section };
+const lead = run('segment.create', { blockId: p1, unitId: section, text: 'First.', meaning: 'Satu.', joinAfter: 'space' }, sectionScope).id;
+const body = run('segment.create', { blockId: p1, unitId: section, text: 'AlphaBeta', meaning: 'AlfaBeta', joinAfter: 'line' }, sectionScope).id;
+run('segment.create', { blockId: p1, unitId: section, text: 'Last.', meaning: 'Akhir.', joinAfter: 'none' }, sectionScope);
+const bodyUid = snapshot.segments.find(row => row.id === body).uid;
+const assertSeparators = () => {
+  const block = selectTextDataManagementState(snapshot, { selection: sectionScope }).workspace.documentTree.blocks.find(row => row.id === p1);
+  const full = buildTextStructuredFullTextPair({ block });
+  assert.equal(full.text.content, 'First. AlphaBeta\nLast.');
+  assert.equal(full.meaning.content, 'Satu. AlfaBeta\nAkhir.');
+  const unit = block.units.find(row => row.id === section);
+  assert.equal(buildUnitPreviewExcerpt(unit, 'en-id'), full.text.content);
+  assert.equal(buildUnitPreviewExcerpt(unit, 'id-en'), full.meaning.content);
+};
+assertSeparators();
+const split = run('paragraphSegment.split', { id: body, parts: [{ text: 'Alpha', meaning: 'Alfa', joinAfter: 'none' }, { text: 'Beta', meaning: 'Beta' }] }, sectionScope);
+assertSeparators();
+run('paragraphSegments.merge', { ids: [body, split.createdIds[0]] }, sectionScope);
+assertSeparators();
+assert.equal(snapshot.segments.find(row => row.id === body).uid, bodyUid);
+assert.equal(snapshot.segments.find(row => row.id === lead).joinAfter, 'space');
+console.log('PASS HF1-RF01 bilingual Reader and Full render text reconstruct all supported separators before split, after split and after merge');
 
 const pack = createBookJsonExport(snapshot, { workspaceId: mixed, collectionId: collection }, 'workspace', now);
 assert.equal(validateProLingoTextPack(pack).pack.audioBinaryIncluded, false);
