@@ -15,6 +15,7 @@ import { checkBookQaCore1, core1Libraries } from './fixtures/book-qa/check-a4-co
 import { checkBookQaCore2, core2Libraries } from './fixtures/book-qa/check-a4-core2-browser.mjs';
 import { checkBookQaCore3, core3Libraries } from './fixtures/book-qa/check-a4-core3-browser.mjs';
 import { checkBookQaA4UiPackageA, packageALibraries } from './fixtures/book-qa/check-a4-ui-package-a-browser.mjs';
+import { checkBookQaA4UiPackageB, packageBLibraries } from './fixtures/book-qa/check-a4-ui-package-b-browser.mjs';
 import { build } from 'esbuild';
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -41,6 +42,7 @@ const core1Audit = process.env.BOOK_QA_A4_CORE1_AUDIT === '1';
 const core2Audit = process.env.BOOK_QA_A4_CORE2_AUDIT === '1';
 const core3Audit = process.env.BOOK_QA_A4_CORE3_AUDIT === '1';
 const packageAAudit = process.env.BOOK_QA_A4_UI_PACKAGE_A_AUDIT === '1';
+const packageBAudit = process.env.BOOK_QA_A4_UI_PACKAGE_B_AUDIT === '1';
 const readerRefinement = process.env.BOOK_QA_HF1_READER_AUDIT;
 const nativeSpeech = ['native', 'hf2-native'].includes(readerRefinement);
 const companionByLibrary = { ...(audioAudit ? bookAudioAuditLibraries : {}), ...(bodyAudit ? bodyAuditLibraries : {}),
@@ -48,7 +50,7 @@ const companionByLibrary = { ...(audioAudit ? bookAudioAuditLibraries : {}), ...
   ...(hardeningAudit ? hardeningAuditLibraries : {}), ...(demoAudit ? demoAuditLibraries : {}),
   ...(readerRefinement ? readerRefinementLibraries : {}), ...(a3Audit ? a3Libraries : {}), ...(a3gAudit ? a3gLibraries : {}),
   ...(core1Audit ? core1Libraries : {}), ...(core2Audit ? core2Libraries : {}), ...(core3Audit ? core3Libraries : {}),
-  ...(packageAAudit ? packageALibraries : {}) };
+  ...(packageAAudit ? packageALibraries : {}), ...(packageBAudit ? packageBLibraries : {}) };
 const bodyRequests = [];
 const evidenceDir = process.env.BOOK_QA_EVIDENCE_DIR || await fs.mkdtemp(path.join(os.tmpdir(), 'prolingo-book-qa-evidence-'));
 const evidenceFile = path.join(evidenceDir, 'a1a-bookqa-main-app.png');
@@ -227,13 +229,13 @@ const startServer = async (serveRoot, uatMode) => {
         response.end(probeBundle);
         return;
       }
-      if (uatMode && (audioAudit || bodyAudit || headingAudit || portableAudit || hardeningAudit || a3Audit || core1Audit || core2Audit || packageAAudit) && ['/__book_audio_440.mp3', '/__book_audio_660.mp3'].includes(pathname)) {
+      if (uatMode && (audioAudit || bodyAudit || headingAudit || portableAudit || hardeningAudit || a3Audit || core1Audit || core2Audit || packageAAudit || packageBAudit) && ['/__book_audio_440.mp3', '/__book_audio_660.mp3'].includes(pathname)) {
         const frequency = pathname.includes('440') ? '440' : '660';
         response.setHeader('Content-Type', 'audio/mpeg');
         response.end(await fs.readFile(path.join(root, 'scripts/fixtures/a1b-1a', 'tone-' + frequency + '.mp3')));
         return;
       }
-      if (uatMode && (bodyAudit || headingAudit || portableAudit || hardeningAudit || demoAudit || readerRefinement || a3Audit || core3Audit) && pathname === '/api/tts' && request.method === 'POST') {
+      if (uatMode && (bodyAudit || headingAudit || portableAudit || hardeningAudit || demoAudit || readerRefinement || a3Audit || core3Audit || packageBAudit) && pathname === '/api/tts' && request.method === 'POST') {
         const buffers = [];
         for await (const chunk of request) buffers.push(chunk);
         const body = JSON.parse(Buffer.concat(buffers).toString());
@@ -281,7 +283,7 @@ const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'prolingo-a1a-bookqa-'))
 const browserPath = process.env.P15_BROWSER_PATH || process.env.A1_BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const launchBrowser = () => spawn(browserPath, [
   '--headless=new', '--disable-gpu', '--disable-extensions', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0',
-  ...(bodyAudit || headingAudit || portableAudit || hardeningAudit || demoAudit || readerRefinement || a3gAudit || core1Audit || core2Audit
+  ...(bodyAudit || headingAudit || portableAudit || hardeningAudit || demoAudit || readerRefinement || a3gAudit || core1Audit || core2Audit || packageBAudit
     ? ['--autoplay-policy=no-user-gesture-required'] : []),
   `--user-data-dir=${profile}`, 'about:blank'
 ], { windowsHide: true, stdio: 'ignore' });
@@ -840,6 +842,9 @@ try {
   if (packageAAudit) {
     report.packageA = await runCoreAudit(args => checkBookQaA4UiPackageA({ ...args, call, root }));
   }
+  if (packageBAudit) {
+    report.packageB = await runCoreAudit(args => checkBookQaA4UiPackageB({ ...args, call, root, bodyRequests }), true);
+  }
   const productionScripts = (await fs.readdir(path.join(productionRoot, 'assets'))).filter(name => name.endsWith('.js'));
   const productionSources = await Promise.all(productionScripts.map(name => fs.readFile(path.join(productionRoot, 'assets', name), 'utf8')));
   report.production = {
@@ -850,6 +855,7 @@ try {
   if (a3Audit) assert(productionSources.every(source => !source.includes('data-book-data-manager')), 'Production must exclude the Book Data manager');
   if (a3gAudit) assert(productionSources.every(source => !source.includes('data-uat-tabs') && !source.includes('data-uat-legacy-gate')), 'Production must exclude the three-tab UAT shell');
   if (packageAAudit) assert(productionSources.every(source => !source.includes('data-book-qa-audio-studio') && !source.includes('data-book-qa-sidebar')), 'Production must exclude Package A Book QA UI');
+  if (packageBAudit) assert(productionSources.every(source => !source.includes('data-book-qa-cards-manager') && !source.includes('data-book-qa-audio-library') && !source.includes('data-book-qa-transfer-section')), 'Production must exclude Package B Book QA UI');
   if (demoAudit) assert(productionSources.every(source => !source.includes('Initialize A2 demo library')), 'Production must exclude the A2 initializer');
   if (bodyAudit) {
     report.production.bookBodyAudioPanelAbsent = productionSources.every(source => !source.includes('data-book-body-audio-status'));

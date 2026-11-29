@@ -1,18 +1,27 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Check, ChevronDown, ChevronRight, Loader2, RefreshCcw, ShieldCheck, AlertTriangle, X, Layers
 } from 'lucide-react';
 import { SHARED_CONTROL_TOKENS } from '../presentation/sharedDesignTokens.js';
 import { getBookRecordedProfileKey } from '../../../domain/text/bookQaRecordedProfileDomain.js';
+import { TEXT_STRUCTURED_AUDIO_SOURCE_MODES } from '../../../domain/text/textStructuredPlaybackPreferenceDomain.js';
 import {
+  buildBookCatalogRequestKey,
   formatBookChannelLabel,
   formatBookQaError,
+  formatBookSourceLabel,
   formatEdgeVoiceFriendlyName,
+  formatOriginLabel,
   formatRecordedProfileSummary,
   formatRecordedProfileTechnicalTuple,
   formatSignedHz,
-  formatSignedPercent
+  formatSignedPercent,
+  summarizeBookCatalogPolicy
 } from './bookQaAudioUiUtils.js';
+
+const subscribeNoop = () => () => {};
+const getZero = () => 0;
+const getNull = () => null;
 
 export default function BookQaExactProfilePicker({
   open,
@@ -38,14 +47,41 @@ export default function BookQaExactProfilePicker({
   const activeRequestRef = useRef(0);
   const controllerRef = useRef(null);
 
-  const sessionState = connection?.session?.getState?.() || null;
+  const subscribeSession = connection?.session?.subscribe ?? subscribeNoop;
+  const getSessionState = connection?.session?.getState ?? getNull;
+  const sessionState = useSyncExternalStore(subscribeSession, getSessionState, getNull);
+
+  const subscribeCoverage = connection?.audio?.subscribeCoverage ?? subscribeNoop;
+  const getCoverageRevision = connection?.audio?.getCoverageRevision ?? getZero;
+  const coverageRevision = useSyncExternalStore(subscribeCoverage, getCoverageRevision, getZero);
+
   const sessionRevision = sessionState?.revision ?? null;
   const sessionDisposed = Boolean(sessionState?.disposed);
   const scopeReady = Boolean(connection?.audio?.verifyProfileCatalog && catalogScope?.workspaceId && catalogScope?.workspaceUid);
 
-  const requestKey = open && scopeReady && !sessionDisposed
-    ? `${catalogScope.workspaceUid}:${catalogScope.kind || ''}:${catalogScope.speakerId || ''}:${channel}:${sessionRevision}:${reloadNonce}`
-    : null;
+  const liveChannelOptions = useMemo(() => (
+    typeof optionsFor === 'function' ? optionsFor(channel) : {}
+  ), [optionsFor, channel]);
+
+  const activeSourceMode = liveChannelOptions?.audioSourceMode || TEXT_STRUCTURED_AUDIO_SOURCE_MODES.LOCAL_FIRST;
+
+  const requestKey = useMemo(() => {
+    if (!open || !scopeReady || sessionDisposed) return null;
+    return buildBookCatalogRequestKey({
+      connection,
+      scope: catalogScope,
+      channels: [channel],
+      optionsByChannel: { [channel]: liveChannelOptions },
+      revision: sessionRevision,
+      coverageRevision,
+      reloadNonce
+    });
+  }, [open, scopeReady, sessionDisposed, connection, catalogScope, channel, liveChannelOptions, sessionRevision, coverageRevision, reloadNonce]);
+
+  const latestRef = useRef({ requestKey: null, catalogScope: null, channel: 'text', liveChannelOptions: {} });
+  useLayoutEffect(() => {
+    latestRef.current = { requestKey, catalogScope, channel, liveChannelOptions };
+  }, [requestKey, catalogScope, channel, liveChannelOptions]);
 
   const cancelInFlight = useCallback(() => {
     if (controllerRef.current) {
@@ -64,34 +100,37 @@ export default function BookQaExactProfilePicker({
     const controller = new AbortController();
     controllerRef.current = controller;
     const requestId = ++activeRequestRef.current;
+    const capturedKey = requestKey;
     const expectedRevision = connection.session.getState().revision;
-    const coverageRevision = connection.audio.getCoverageRevision();
+    const expectedCoverageRevision = connection.audio.getCoverageRevision();
+    const { catalogScope: capturedScope, channel: capturedChannel, liveChannelOptions: capturedOptions } = latestRef.current;
+
     const isCurrent = () => (
       !controller.signal.aborted
       && requestId === activeRequestRef.current
+      && latestRef.current.requestKey === capturedKey
       && !connection.session.getState()?.disposed
       && connection.session.getState()?.revision === expectedRevision
-      && connection.audio.getCoverageRevision() === coverageRevision
+      && connection.audio.getCoverageRevision() === expectedCoverageRevision
     );
-
-    const optionsByChannel = { [channel]: optionsFor ? optionsFor(channel) : {} };
 
     void connection.audio.verifyProfileCatalog({
       expectedRevision,
       isCurrent,
       signal: controller.signal,
-      scope: catalogScope,
-      optionsByChannel
+      scope: capturedScope,
+      optionsByChannel: { [capturedChannel]: capturedOptions }
     }).then(result => {
       if (!isCurrent()) return;
+      if (result?.revision !== expectedRevision || result?.coverageRevision !== expectedCoverageRevision) return;
       controllerRef.current = null;
-      setRequestState({ key: requestKey, status: 'ready', catalog: result, error: null });
+      setRequestState({ key: capturedKey, status: 'ready', catalog: result, error: null });
     }).catch(err => {
-      if (requestId !== activeRequestRef.current) return;
+      if (requestId !== activeRequestRef.current || latestRef.current.requestKey !== capturedKey) return;
       controllerRef.current = null;
       const formatted = formatBookQaError(err);
       setRequestState({
-        key: requestKey,
+        key: capturedKey,
         status: err?.code === 'AUDIO_CANCELLED' ? 'cancelled' : 'error',
         catalog: null,
         error: formatted
@@ -104,7 +143,7 @@ export default function BookQaExactProfilePicker({
         controllerRef.current = null;
       }
     };
-  }, [requestKey, connection, catalogScope, channel, optionsFor, cancelInFlight]);
+  }, [requestKey, connection, cancelInFlight]);
 
   const status = !open
     ? 'idle'
@@ -128,6 +167,11 @@ export default function BookQaExactProfilePicker({
 
   const currentPinKey = useMemo(() => (currentPin ? getBookRecordedProfileKey(currentPin) : null), [currentPin]);
   const priorityKeys = useMemo(() => new Set((currentPriority || []).map(p => getBookRecordedProfileKey(p)).filter(Boolean)), [currentPriority]);
+
+  const policy = useMemo(
+    () => (catalog ? summarizeBookCatalogPolicy(catalog, channel, activeSourceMode) : null),
+    [catalog, channel, activeSourceMode]
+  );
 
   const slotTotals = useMemo(() => {
     const slots = (catalog?.slots || []).filter(slot => slot.channel === channel);
@@ -171,17 +215,13 @@ export default function BookQaExactProfilePicker({
 
   if (!open) return null;
 
-  const preferredRecording = currentPin || (currentPriority?.[0] ?? null);
-  const permittedAlternatives = currentPin
-    ? (currentPriority || []).filter(item => getBookRecordedProfileKey(item) !== currentPinKey)
-    : (currentPriority || []).slice(1);
-
   const toggleTech = key => setExpandedTechKeys(prev => ({ ...prev, [key]: !prev[key] }));
 
   return (
     <section
       data-book-qa-profile-picker="true"
       data-book-qa-profile-picker-mode={mode}
+      data-book-qa-profile-picker-source={activeSourceMode}
       aria-label={`Exact Recorded Profile Picker for ${scopeLabel}`}
       className="rounded-2xl border-2 border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 shadow-lg p-3.5 sm:p-4 space-y-3.5"
     >
@@ -190,9 +230,17 @@ export default function BookQaExactProfilePicker({
           <p className="text-[10px] font-black uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
             {mode === 'pin' ? 'Choose Exact Recorded Profile Pin' : 'Add Exact Recorded Profile to Priority'}
           </p>
-          <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-            {scopeLabel} · {formatBookChannelLabel(channel)}
-          </h4>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+              {scopeLabel} · {formatBookChannelLabel(channel)}
+            </h4>
+            <span
+              data-book-qa-picker-source-badge={activeSourceMode}
+              className="rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-[10px] font-bold text-slate-700 dark:text-slate-200"
+            >
+              Source: {formatBookSourceLabel(activeSourceMode)}
+            </span>
+          </div>
         </div>
         <button
           type="button"
@@ -207,41 +255,165 @@ export default function BookQaExactProfilePicker({
         </button>
       </div>
 
-      {/* Distinct 3-zone policy context: Edge Target vs Preferred Recording vs Permitted Alternatives */}
+      {/* PA-RF01: Saved Preferences at This Scope (distinct from active playback resolution) */}
+      <div
+        data-book-qa-picker-saved-prefs="true"
+        className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]"
+      >
+        <div className="rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/60 dark:bg-slate-800/40 p-2.5 space-y-0.5">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Saved Exact Pin (This Scope)
+          </p>
+          <p className="font-semibold text-slate-800 dark:text-slate-100 break-words">
+            {currentPin ? formatRecordedProfileSummary(currentPin, edgeVoices) : 'None saved at this scope'}
+          </p>
+          {policy && !currentPin && policy.effectivePins.groups.length > 0 && (
+            <p className="text-[10px] text-slate-500 dark:text-slate-400">
+              {policy.effectivePins.mixed
+                ? `Effective inherited pins vary (${policy.effectivePins.groups.length} profiles across scope)`
+                : `Inherited: ${formatRecordedProfileSummary(policy.effectivePins.groups[0].profile, edgeVoices)} (${formatOriginLabel(policy.effectivePins.groups[0].source)})`}
+            </p>
+          )}
+        </div>
+
+        <div className="rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/60 dark:bg-slate-800/40 p-2.5 space-y-0.5">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Saved Ordered Priority (This Scope)
+          </p>
+          <p className="font-semibold text-slate-800 dark:text-slate-100 break-words">
+            {currentPriority?.length > 0
+              ? currentPriority.map((item, idx) => `${idx + 1}. ${formatRecordedProfileSummary(item, edgeVoices)}`).join(' → ')
+              : 'None saved at this scope (inherits parent / default)'}
+          </p>
+          {policy && currentPriority?.length === 0 && policy.effectivePriorityOrigins.length > 0 && (
+            <p className="text-[10px] text-slate-500 dark:text-slate-400">
+              Effective origin: {policy.effectivePriorityOrigins.map(formatOriginLabel).join(' · ')}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* PA-RF01: Authoritative Core1 Effective Playback & Recording Resolution */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
-        <div className="rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/50 p-2.5 space-y-0.5">
+        <div
+          data-book-qa-picker-edge-target="true"
+          className="rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/50 p-2.5 space-y-0.5"
+        >
           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Edge Recording Target
           </p>
-          <p className="font-semibold text-slate-800 dark:text-slate-100 break-words">
-            {currentGenerationTarget?.voiceId
-              ? `${formatEdgeVoiceFriendlyName(currentGenerationTarget.voiceId, edgeVoices)} · ${
-                (currentGenerationTarget.rate || 0) === 0 && (currentGenerationTarget.pitch || 0) === 0
-                  ? 'Default render'
-                  : `${formatSignedPercent(currentGenerationTarget.rate)} / ${formatSignedHz(currentGenerationTarget.pitch)}`
-              }`
-              : 'Default'}
-          </p>
+          {policy ? (
+            policy.generation.groups.length === 0 ? (
+              <p className="font-semibold text-slate-700 dark:text-slate-200">No audible slots</p>
+            ) : policy.generation.mixed ? (
+              <div className="space-y-0.5">
+                <p className="font-bold text-slate-800 dark:text-slate-100">
+                  Mixed across {policy.slotCount} slots
+                </p>
+                {policy.generation.groups.slice(0, 3).map((group, idx) => (
+                  <p key={idx} className="text-[10px] text-slate-600 dark:text-slate-300 break-words">
+                    {formatRecordedProfileSummary(group.profile, edgeVoices)} ({group.count} slot{group.count === 1 ? '' : 's'})
+                  </p>
+                ))}
+              </div>
+            ) : (
+              <p className="font-semibold text-slate-800 dark:text-slate-100 break-words">
+                {formatRecordedProfileSummary(policy.generation.groups[0].profile, edgeVoices)}
+              </p>
+            )
+          ) : (
+            <p className="font-semibold text-slate-800 dark:text-slate-100 break-words">
+              {currentGenerationTarget?.voiceId
+                ? `${formatEdgeVoiceFriendlyName(currentGenerationTarget.voiceId, edgeVoices)} · ${
+                  (currentGenerationTarget.rate || 0) === 0 && (currentGenerationTarget.pitch || 0) === 0
+                    ? 'Default render'
+                    : `${formatSignedPercent(currentGenerationTarget.rate)} / ${formatSignedHz(currentGenerationTarget.pitch)}`
+                }`
+                : 'Verifying…'}
+            </p>
+          )}
         </div>
 
-        <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-800/80 bg-indigo-50/50 dark:bg-indigo-950/30 p-2.5 space-y-0.5">
+        <div
+          data-book-qa-picker-preferred="true"
+          data-book-qa-picker-preferred-state={policy?.preferred.state || 'pending'}
+          className="rounded-xl border border-indigo-200/80 dark:border-indigo-800/80 bg-indigo-50/50 dark:bg-indigo-950/30 p-2.5 space-y-0.5"
+        >
           <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-300">
-            Preferred Exact Recording
+            Preferred Actual Playback
           </p>
-          <p className="font-semibold text-slate-800 dark:text-slate-100 break-words">
-            {preferredRecording ? formatRecordedProfileSummary(preferredRecording, edgeVoices) : 'Follows recording target'}
-          </p>
+          {!policy ? (
+            <p className="text-slate-500 dark:text-slate-400">Verifying active policy…</p>
+          ) : policy.preferred.state === 'disabled-tts-only' ? (
+            <p className="font-semibold text-slate-700 dark:text-slate-200">
+              Disabled (Browser TTS Only — saved pin &amp; priority preserved)
+            </p>
+          ) : policy.preferred.state === 'none-active' ? (
+            <p className="font-semibold text-amber-800 dark:text-amber-200">
+              None active under {formatBookSourceLabel(activeSourceMode)} (falls back to Browser TTS)
+            </p>
+          ) : policy.preferred.state === 'empty' ? (
+            <p className="text-slate-500 dark:text-slate-400">No audible slots in scope</p>
+          ) : policy.preferred.state === 'uniform' ? (
+            <div className="space-y-0.5">
+              <p className="font-semibold text-slate-800 dark:text-slate-100 break-words">
+                {formatRecordedProfileSummary(policy.preferred.groups[0].profile, edgeVoices)}
+              </p>
+              <p className="text-[10px] text-indigo-700 dark:text-indigo-300">
+                {policy.preferred.groups[0].readyCount}/{policy.preferred.groups[0].count} ready
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-0.5">
+              <p className="font-bold text-indigo-900 dark:text-indigo-100">
+                Mixed across {policy.slotCount} slots
+              </p>
+              {policy.preferred.groups.slice(0, 3).map((group, idx) => (
+                <p key={idx} className="text-[10px] text-slate-700 dark:text-slate-200 break-words">
+                  {formatRecordedProfileSummary(group.profile, edgeVoices)} ({group.readyCount}/{group.count} ready)
+                </p>
+              ))}
+              {policy.preferred.missingCount > 0 && (
+                <p className="text-[10px] text-amber-700 dark:text-amber-300">
+                  {policy.preferred.missingCount} slot{policy.preferred.missingCount === 1 ? '' : 's'} with no recorded candidate
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
-        <div className="rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/50 p-2.5 space-y-0.5">
+        <div
+          data-book-qa-picker-alternatives="true"
+          data-book-qa-picker-alternatives-state={policy?.permittedAlternates.state || 'pending'}
+          className="rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/50 p-2.5 space-y-0.5"
+        >
           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Permitted Local Alternatives
           </p>
-          <p className="font-semibold text-slate-700 dark:text-slate-200 break-words">
-            {permittedAlternatives.length > 0
-              ? `${permittedAlternatives.length} ordered fallback${permittedAlternatives.length === 1 ? '' : 's'}`
-              : 'None configured'}
-          </p>
+          {!policy ? (
+            <p className="text-slate-500 dark:text-slate-400">Verifying…</p>
+          ) : policy.permittedAlternates.state === 'disabled-tts-only' ? (
+            <p className="font-semibold text-slate-600 dark:text-slate-300">
+              Disabled (Browser TTS Only)
+            </p>
+          ) : policy.permittedAlternates.state === 'disabled-custom-local' ? (
+            <p className="font-semibold text-amber-800 dark:text-amber-200">
+              None — Custom Local uses only the applicable pin (saved priority is not used as fallback)
+            </p>
+          ) : policy.permittedAlternates.state === 'none' ? (
+            <p className="font-semibold text-slate-700 dark:text-slate-200">None permitted</p>
+          ) : (
+            <div className="space-y-0.5">
+              {policy.permittedAlternates.state === 'mixed' && (
+                <p className="font-bold text-slate-800 dark:text-slate-100">Varies across scope</p>
+              )}
+              {policy.permittedAlternates.groups.slice(0, 3).map((group, idx) => (
+                <p key={idx} className="text-[10px] text-slate-700 dark:text-slate-200 break-words">
+                  {formatRecordedProfileSummary(group.profile, edgeVoices)} ({group.readyCount}/{group.count} ready)
+                </p>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

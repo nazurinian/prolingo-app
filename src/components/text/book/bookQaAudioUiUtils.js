@@ -1,20 +1,27 @@
+import { canonicalJsonStringify } from '../../../domain/text/textCanonicalFingerprintDomain.js';
 import {
   BOOK_BODY_CHANNELS,
   BOOK_BODY_PROFILES,
+  getBookCardScopeProfile,
   getBookWorkspaceScopeProfile,
   getBookScopedPriority,
   isBookCardOwnAudioDirty,
+  isBookSegmentAudioDirty,
   isBookWorkspaceAudioDirty
 } from '../../../domain/text/bookQaAudioOverrideDomain.js';
 import { resolveBookBodyEffectiveAudio } from '../../../domain/text/bookQaBodyAudioDomain.js';
 import { getBookRecordedProfileKey } from '../../../domain/text/bookQaRecordedProfileDomain.js';
 import {
   buildTextStructuredSegmentSpeakerIdentityMetadata,
-  getTextStructuredSpeakerRegistry
+  getTextStructuredSpeakerRegistry,
+  getTextStructuredSpeakerVoiceProfileV2
 } from '../../../domain/text/textStructuredSpeakerIdentityDomain.js';
 import { getTextStructuredAudioSyncProfile } from '../../../domain/text/textStructuredAudioSyncProfileDomain.js';
 import { getTextStructuredPlaybackRateProfile } from '../../../domain/text/textStructuredPlaybackRateProfileDomain.js';
 import { getTextStructuredLocalAudioProfile } from '../../../domain/text/textStructuredLocalAudioProfileDomain.js';
+import { getTextStructuredVoiceOverrideProfile } from '../../../domain/text/textStructuredVoiceAssignmentDomain.js';
+import { getTextStructuredAudioDownloadProfile } from '../../../domain/text/textStructuredAudioDownloadProfileDomain.js';
+import { getTextStructuredAudioPlaybackOrder } from '../../../domain/text/textStructuredAudioPlaybackOrderDomain.js';
 import { buildTextStructuredRuntimeAudioKey } from '../../../domain/text/textStructuredAudioRuntimeDomain.js';
 import { TEXT_STRUCTURED_AUDIO_SOURCE_MODES } from '../../../domain/text/textStructuredPlaybackPreferenceDomain.js';
 import {
@@ -152,12 +159,24 @@ export const formatBookQaError = error => {
     return { code, reloadRequired: false, message: 'Another audio operation is in progress. Wait for it to finish and try again.' };
   }
   if (code === 'AUDIO_CANCELLED') {
-    return { code, reloadRequired: false, message: 'Verification was cancelled.' };
+    return { code, reloadRequired: false, message: 'Audio operation was cancelled. Any already-committed recordings were preserved.' };
+  }
+  if (code === 'AUDIO_PLAN_STALE') {
+    return { code, reloadRequired: false, stalePlan: true, message: 'Library state or audio coverage changed after this preview was created. Preview again before generating.' };
+  }
+  if (code === 'AUDIO_PREREQUISITE_UNAVAILABLE') {
+    return { code, reloadRequired: false, message: 'Required Split sentence recordings were unavailable for Full composition. Preview again to inspect missing prerequisites.' };
+  }
+  if (code === 'AUDIO_LOCK_UNAVAILABLE') {
+    return { code, reloadRequired: false, message: 'Audio storage lock is currently held by another tab or operation. Wait a moment and try again.' };
+  }
+  if (code === 'INVALID_AUDIO_PLAN' || code === 'INVALID_AUDIO_SCOPE') {
+    return { code, reloadRequired: false, message: message || 'This audio preview or scope is no longer valid. Preview again.' };
   }
   if (code === 'OUT_OF_SCOPE') {
     return { code, reloadRequired: true, message: 'Target Workspace or Speaker changed. Refresh or reselect before retrying.' };
   }
-  if (/closed|disposed/i.test(code) || /closed|disposed/i.test(message)) {
+  if (code === 'AUDIO_CONNECTION_CLOSED' || /closed|disposed/i.test(code) || /closed|disposed/i.test(message)) {
     return { code: code || 'SESSION_CLOSED', reloadRequired: true, message: 'Session is no longer active. Reconnect or refresh.' };
   }
   return { code, reloadRequired: Boolean(error?.reloadRequired), message };
@@ -319,21 +338,27 @@ export const readWorkspaceProfileState = (documentTree, { kind, channel, speaker
   if (!documentTree) return null;
   const scoped = getBookWorkspaceScopeProfile(documentTree, kind, channel, speakerId);
   const isSpeaker = kind === 'conversation' && Boolean(speakerId);
-  const metadata = documentTree.metadata || {};
+
+  const voiceProfile = getTextStructuredVoiceOverrideProfile(documentTree);
+  const speakerVoiceV2 = getTextStructuredSpeakerVoiceProfileV2(documentTree);
+  const downloadProfile = getTextStructuredAudioDownloadProfile(documentTree);
+  const rateProfile = getTextStructuredPlaybackRateProfile(documentTree);
+  const localProfile = getTextStructuredLocalAudioProfile(documentTree);
+  const orderProfile = getTextStructuredAudioPlaybackOrder(documentTree);
 
   const nativeBrowser = isSpeaker
-    ? metadata.speakerVoiceProfilesV2?.[channel]?.[speakerId] ?? null
-    : metadata.voiceOverridesV1?.channels?.[channel] ?? null;
+    ? speakerVoiceV2?.[channel]?.[speakerId] ?? voiceProfile.speakerIds?.[channel]?.[speakerId] ?? null
+    : voiceProfile.channels?.[channel] ?? null;
   const nativeEdge = isSpeaker
-    ? metadata.audioDownloadProfileV1?.speakerIds?.[channel]?.[speakerId] ?? null
-    : metadata.audioDownloadProfileV1?.channels?.[channel] ?? null;
+    ? downloadProfile.speakerIds?.[channel]?.[speakerId] ?? null
+    : downloadProfile.channels?.[channel] ?? null;
   const nativeRate = isSpeaker
-    ? metadata.playbackRateProfileV1?.speakerIds?.[channel]?.[speakerId] ?? null
-    : metadata.playbackRateProfileV1?.channels?.[channel] ?? null;
+    ? rateProfile.speakerIds?.[channel]?.[speakerId] ?? null
+    : rateProfile.channels?.[channel] ?? null;
   const nativeLocalVoice = isSpeaker
-    ? metadata.localAudioProfileV1?.speakerIds?.[channel]?.[speakerId] ?? null
-    : metadata.localAudioProfileV1?.channels?.[channel] ?? null;
-  const nativeOrder = !isSpeaker ? metadata.audioPlaybackOrderV1?.channels?.[channel] ?? null : null;
+    ? localProfile.speakerIds?.[channel]?.[speakerId] ?? null
+    : localProfile.channels?.[channel] ?? null;
+  const nativeOrder = !isSpeaker ? orderProfile.channels?.[channel] ?? null : null;
 
   const explicitBrowserVoice = own(scoped, 'browserVoice') ? scoped.browserVoice : nativeBrowser;
   const explicitEdgeVoice = own(scoped, 'edgeVoice') ? scoped.edgeVoice : nativeEdge;
@@ -387,5 +412,296 @@ export const profileKeysMatch = (a, b) => {
   const ka = getBookRecordedProfileKey(a);
   const kb = getBookRecordedProfileKey(b);
   return Boolean(ka && kb && ka === kb);
+};
+
+const connectionIdMap = new WeakMap();
+let nextConnectionToken = 1;
+export const getConnectionToken = connection => {
+  if (!connection || typeof connection !== 'object') return 'none';
+  let token = connectionIdMap.get(connection);
+  if (!token) {
+    token = `conn-${nextConnectionToken++}`;
+    connectionIdMap.set(connection, token);
+  }
+  return token;
+};
+
+/**
+ * Extracts a pure, deterministic, serializable snapshot of channel options
+ * (excluding Browser SpeechSynthesisVoice DOM objects) for stable semantic request keys.
+ */
+export const extractSerializableAudioChannelOptions = options => {
+  const prefs = options?.preferences || {};
+  return {
+    audioSourceMode: options?.audioSourceMode ?? TEXT_STRUCTURED_AUDIO_SOURCE_MODES.LOCAL_FIRST,
+    globalRate: options?.globalRate ?? 1,
+    globalPlaybackOrder: options?.globalPlaybackOrder ?? null,
+    globalRecordedPins: options?.globalRecordedPins ?? null,
+    browserVoiceName: options?.browserVoiceName ?? null,
+    preferences: {
+      edgeTextVoiceId: prefs.edgeTextVoiceId ?? null,
+      edgeMeaningVoiceId: prefs.edgeMeaningVoiceId ?? null,
+      edgeRate: prefs.edgeRate ?? 0,
+      edgePitch: prefs.edgePitch ?? 0,
+      playbackTextVoiceName: prefs.playbackTextVoiceName ?? null,
+      playbackMeaningVoiceName: prefs.playbackMeaningVoiceName ?? null
+    }
+  };
+};
+
+/**
+ * PA-RF02: Complete, stable semantic request key for verifyProfileCatalog.
+ * Captures connection identity, full owner scope (Workspace/Card/Sentence/Speaker/kind/channels),
+ * serializable channel options, authoritative Text revision, coverage revision, and reload nonce.
+ */
+export const buildBookCatalogRequestKey = ({
+  connection,
+  scope,
+  channels = ['text'],
+  optionsByChannel = {},
+  revision = null,
+  coverageRevision = 0,
+  reloadNonce = 0
+}) => {
+  if (!connection || !scope?.workspaceId || !scope?.workspaceUid) return null;
+  const normalizedChannels = [...channels];
+  const serializedOptions = Object.fromEntries(
+    normalizedChannels.map(ch => [ch, extractSerializableAudioChannelOptions(optionsByChannel[ch])])
+  );
+  return canonicalJsonStringify({
+    connectionToken: getConnectionToken(connection),
+    dbName: connection.dbName ?? null,
+    audioName: connection.audio?.name ?? null,
+    scope: {
+      workspaceId: scope.workspaceId,
+      workspaceUid: scope.workspaceUid,
+      cardId: scope.cardId ?? null,
+      cardUid: scope.cardUid ?? null,
+      segmentId: scope.segmentId ?? null,
+      segmentUid: scope.segmentUid ?? null,
+      kind: scope.kind ?? null,
+      speakerId: scope.speakerId ?? null,
+      channels: normalizedChannels
+    },
+    optionsByChannel: serializedOptions,
+    revision,
+    coverageRevision,
+    reloadNonce
+  });
+};
+
+/**
+ * PA-RF01: Summarizes the authoritative Core1 catalog projection for a channel without
+ * inventing playback candidates from saved pins/priorities. Accurately distinguishes:
+ * - Local First (priority order), Custom Local (applicable pin only), TTS Only (disabled)
+ * - Uniform effective selection vs mixed aggregate scopes where Cards/Speakers differ.
+ */
+export const summarizeBookCatalogPolicy = (catalog, channel, audioSourceMode = TEXT_STRUCTURED_AUDIO_SOURCE_MODES.LOCAL_FIRST) => {
+  const slots = (catalog?.slots || []).filter(slot => slot.channel === channel);
+  const splitSlots = slots.filter(slot => slot.representation === 'split');
+  const fullSlots = slots.filter(slot => String(slot.representation || '').startsWith('full'));
+  const targetSlots = splitSlots.length > 0 ? splitSlots : slots;
+
+  const isTtsOnly = audioSourceMode === TEXT_STRUCTURED_AUDIO_SOURCE_MODES.TTS_ONLY;
+  const isCustomLocal = audioSourceMode === TEXT_STRUCTURED_AUDIO_SOURCE_MODES.CUSTOM_LOCAL;
+
+  const preferredMap = new Map();
+  let preferredMissingCount = 0;
+  const alternateMap = new Map();
+  const generationMap = new Map();
+  const effectivePinMap = new Map();
+  const effectivePriorityOrigins = new Set();
+
+  for (const slot of targetSlots) {
+    if (slot.generation?.profile) {
+      const gKey = getBookRecordedProfileKey(slot.generation.profile) || slot.generation.fingerprint || 'gen';
+      const existing = generationMap.get(gKey) || { profile: slot.generation.profile, count: 0, readyCount: 0, statuses: {} };
+      existing.count += 1;
+      if (slot.generation.status === 'ready') existing.readyCount += 1;
+      existing.statuses[slot.generation.status] = (existing.statuses[slot.generation.status] || 0) + 1;
+      generationMap.set(gKey, existing);
+    }
+
+    const effRecorded = slot.effective?.recorded;
+    if (effRecorded?.pin?.profile) {
+      const pinKey = `${getBookRecordedProfileKey(effRecorded.pin.profile) || 'legacy'}:${effRecorded.pin.source || ''}`;
+      const existing = effectivePinMap.get(pinKey) || {
+        profile: effRecorded.pin.profile,
+        source: effRecorded.pin.source,
+        exact: Boolean(effRecorded.pin.exact),
+        status: effRecorded.pin.status,
+        count: 0
+      };
+      existing.count += 1;
+      effectivePinMap.set(pinKey, existing);
+    }
+    if (effRecorded?.priority?.source) {
+      effectivePriorityOrigins.add(effRecorded.priority.source);
+    }
+
+    if (slot.preferred?.profile) {
+      const pKey = getBookRecordedProfileKey(slot.preferred.profile) || slot.preferred.fingerprint || 'pref';
+      const existing = preferredMap.get(pKey) || {
+        profile: slot.preferred.profile,
+        count: 0,
+        readyCount: 0,
+        statuses: {}
+      };
+      existing.count += 1;
+      if (slot.preferred.status === 'ready') existing.readyCount += 1;
+      existing.statuses[slot.preferred.status] = (existing.statuses[slot.preferred.status] || 0) + 1;
+      preferredMap.set(pKey, existing);
+    } else {
+      preferredMissingCount += 1;
+    }
+
+    for (const alt of slot.permittedAlternates || []) {
+      if (!alt?.profile) continue;
+      const aKey = getBookRecordedProfileKey(alt.profile) || alt.fingerprint || 'alt';
+      const existing = alternateMap.get(aKey) || {
+        profile: alt.profile,
+        count: 0,
+        readyCount: 0,
+        statuses: {}
+      };
+      existing.count += 1;
+      if (alt.status === 'ready') existing.readyCount += 1;
+      existing.statuses[alt.status] = (existing.statuses[alt.status] || 0) + 1;
+      alternateMap.set(aKey, existing);
+    }
+  }
+
+  const preferredGroups = [...preferredMap.values()];
+  const alternateGroups = [...alternateMap.values()];
+  const generationGroups = [...generationMap.values()];
+  const effectivePinGroups = [...effectivePinMap.values()];
+
+  const preferredState = isTtsOnly
+    ? 'disabled-tts-only'
+    : targetSlots.length === 0
+      ? 'empty'
+      : preferredGroups.length === 0
+        ? 'none-active'
+        : (preferredGroups.length === 1 && preferredMissingCount === 0)
+          ? 'uniform'
+          : 'mixed';
+
+  const alternativesState = isTtsOnly
+    ? 'disabled-tts-only'
+    : isCustomLocal
+      ? 'disabled-custom-local'
+      : alternateGroups.length === 0
+        ? 'none'
+        : (alternateGroups.length === 1 && alternateGroups[0].count === targetSlots.length)
+          ? 'uniform'
+          : 'mixed';
+
+  return {
+    sourceMode: audioSourceMode,
+    slotCount: targetSlots.length,
+    splitTotal: splitSlots.length,
+    fullTotal: fullSlots.length,
+    generation: {
+      mixed: generationGroups.length > 1,
+      groups: generationGroups
+    },
+    effectivePins: {
+      mixed: effectivePinGroups.length > 1,
+      groups: effectivePinGroups
+    },
+    effectivePriorityOrigins: [...effectivePriorityOrigins],
+    preferred: {
+      state: preferredState,
+      missingCount: preferredMissingCount,
+      groups: preferredGroups
+    },
+    permittedAlternates: {
+      state: alternativesState,
+      groups: alternateGroups
+    }
+  };
+};
+
+/**
+ * Reads explicit vs inherited Card-level (or Conversation Card-Speaker) fields cleanly,
+ * preserving explicit-equal-to-parent overrides (S2) and using Core1 native precedence.
+ */
+export const readCardProfileState = (documentTree, block, { channel, speakerId = null, optionsFor = null }) => {
+  if (!documentTree || !block) return null;
+  const isSpeaker = block.blockType === 'conversation' && Boolean(speakerId);
+  const scoped = getBookCardScopeProfile(block, channel, isSpeaker ? speakerId : null);
+
+  const voiceProfile = getTextStructuredVoiceOverrideProfile(block);
+  const downloadProfile = getTextStructuredAudioDownloadProfile(block);
+  const rateProfile = getTextStructuredPlaybackRateProfile(block);
+  const localProfile = getTextStructuredLocalAudioProfile(block);
+  const orderProfile = getTextStructuredAudioPlaybackOrder(block);
+
+  const nativeBrowser = isSpeaker
+    ? voiceProfile.speakerIds?.[channel]?.[speakerId] ?? null
+    : voiceProfile.channels?.[channel] ?? null;
+  const nativeEdge = isSpeaker
+    ? downloadProfile.speakerIds?.[channel]?.[speakerId] ?? null
+    : downloadProfile.channels?.[channel] ?? null;
+  const nativeRate = isSpeaker
+    ? rateProfile.speakerIds?.[channel]?.[speakerId] ?? null
+    : rateProfile.channels?.[channel] ?? null;
+  const nativeLocalVoice = isSpeaker
+    ? localProfile.speakerIds?.[channel]?.[speakerId] ?? null
+    : localProfile.channels?.[channel] ?? null;
+  const nativeOrder = !isSpeaker ? orderProfile.channels?.[channel] ?? null : null;
+
+  const explicitLocalProfile = own(scoped, 'localProfile') ? scoped.localProfile : null;
+  const scopedPriority = getBookScopedPriority(scoped);
+  const explicitPriority = scopedPriority !== undefined
+    ? (Array.isArray(scopedPriority) && scopedPriority.length ? scopedPriority : null)
+    : (!isSpeaker && Array.isArray(nativeOrder) && nativeOrder.length ? nativeOrder : null);
+
+  const speakerRecord = isSpeaker
+    ? getTextStructuredSpeakerRegistry(documentTree).find(item => item.id === speakerId)
+    : null;
+  const syntheticSegment = isSpeaker
+    ? {
+      id: '__card_preview_seg__',
+      speaker: speakerRecord?.label || '',
+      metadata: buildTextStructuredSegmentSpeakerIdentityMetadata({}, speakerId)
+    }
+    : { id: '__card_preview_seg__', metadata: {} };
+  const options = typeof optionsFor === 'function' ? optionsFor(channel) : {};
+  const effective = resolveBookBodyEffectiveAudio(documentTree, block, syntheticSegment, channel, options, 'split');
+
+  return {
+    dirty: isBookCardOwnAudioDirty(block, { channel, document: documentTree, ...(isSpeaker ? { speakerId } : {}) }),
+    explicit: {
+      browserVoice: nativeBrowser ?? null,
+      edgeVoice: nativeEdge ?? null,
+      playbackRate: nativeRate != null ? Number(nativeRate) : null,
+      localProfile: explicitLocalProfile ?? null,
+      localVoice: nativeLocalVoice ?? null,
+      playbackPriority: explicitPriority ?? null
+    },
+    effective
+  };
+};
+
+/**
+ * Reads explicit vs inherited Sentence-level fields (strictly Browser TTS voice + Edge voice).
+ */
+export const readSentenceProfileState = (documentTree, block, segment, { channel, optionsFor = null }) => {
+  if (!documentTree || !block || !segment) return null;
+  const voiceProfile = getTextStructuredVoiceOverrideProfile(segment);
+  const downloadProfile = getTextStructuredAudioDownloadProfile(segment);
+  const explicitBrowserVoice = voiceProfile.channels?.[channel] ?? null;
+  const explicitEdgeVoice = downloadProfile.channels?.[channel] ?? null;
+  const options = typeof optionsFor === 'function' ? optionsFor(channel) : {};
+  const effective = resolveBookBodyEffectiveAudio(documentTree, block, segment, channel, options, 'split');
+  return {
+    dirty: isBookSegmentAudioDirty(segment, { channel }),
+    explicit: {
+      browserVoice: explicitBrowserVoice ?? null,
+      edgeVoice: explicitEdgeVoice ?? null
+    },
+    effective
+  };
 };
 

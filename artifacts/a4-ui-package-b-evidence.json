@@ -1,0 +1,108 @@
+{
+  "suite": "A4-UI Package B (PA-RF01/RF02/RF03 + UI3 + UI4)",
+  "database": "prolingo_text_library_d3b_qa_a4_ui_pkg_b",
+  "checks": [
+    {
+      "id": "B-01",
+      "detail": "Opening and browsing all 4 Audio Control Center tabs triggered 0 unintended /api/tts requests"
+    },
+    {
+      "id": "PA-RF01/RF02",
+      "detail": "Live Exact Profile Picker verified truthful preferred playback & permitted alternatives across Local First, Custom Local, and TTS Only with automatic key invalidation"
+    },
+    {
+      "id": "UI3-01",
+      "detail": "Paragraph Card smooth slider, atomic single-revision block.update Apply, Discard, and dirty-draft guards (Card switch, tab switch, Close) verified"
+    },
+    {
+      "id": "UI3-02",
+      "detail": "Explicit-equal-to-parent preservation across Refresh + real STALE_RESULT draft preservation and Rebase verified"
+    },
+    {
+      "id": "UI3-03",
+      "detail": "Conversation Card-Speaker atomic Apply, independent Sentence commit/Reset (survives Card Reset), and live Reader playback (1 utterance(s)) verified"
+    },
+    {
+      "id": "UI4-01",
+      "detail": "Audio Library verified consistent Split summary, stored profile catalog, and Runtime \"Eligible for composition\" at 0.8x vs Listening ZIP 1x contract"
+    },
+    {
+      "id": "UI4-02",
+      "detail": "Conversation Full-only bilingual Generate Missing disclosed 24 Split prerequisites, composed 2 Full recording(s), with 0 RF hash leaks"
+    },
+    {
+      "id": "UI4-03",
+      "detail": "Blocked unavailable off-target pin disclosure + stale preview rejection (AUDIO_PLAN_STALE) and handle discard verified"
+    },
+    {
+      "id": "UI4-04",
+      "detail": "Mid-flight Cancel during Generate Missing aborted safely without corrupting session or losing prior verified audio"
+    },
+    {
+      "id": "UI4-05",
+      "detail": "Contextual Exact-Byte Repair appeared strictly on damaged row, restored SHA-256 verified bytes, and cleared damage on re-verification"
+    },
+    {
+      "id": "UI4-06",
+      "detail": "Transfer verified Portable ZIP export + additive idempotent re-import (Committed: 0 · Already available: 44 · Repaired: 0Assets discovered: 44 · Validated: 44 · Stored: 0 · Reused: 44 · Other profiles: 2) and Listening ZIP 1x export (Persisted occurrences: 42 · Export-only 1× Unit WAVs: 10Listening omissions: missing: 50, unsupported unit rate: 2, missing unit input: 10)"
+    },
+    {
+      "id": "UI3/UI4-Mobile",
+      "detail": "390px UI3 Cards (Light) and 360px UI4 Audio Library (Dark) verified with zero horizontal overflow"
+    }
+  ],
+  "screenshots": {
+    "01_cards_overview": "artifacts/a4-ui-package-b-screenshots/01-cards-overview.png",
+    "02_paragraph_card_editor": "artifacts/a4-ui-package-b-screenshots/02-paragraph-card-editor.png",
+    "03_conversation_card_editor": "artifacts/a4-ui-package-b-screenshots/03-conversation-card-editor.png",
+    "04_sentence_override_editor": "artifacts/a4-ui-package-b-screenshots/04-sentence-override-editor.png",
+    "05_audio_library_coverage": "artifacts/a4-ui-package-b-screenshots/05-audio-library-coverage.png",
+    "06_generate_missing_confirmation": "artifacts/a4-ui-package-b-screenshots/06-generate-missing-confirmation.png",
+    "07_generate_missing_progress": "artifacts/a4-ui-package-b-screenshots/07-generate-missing-progress.png",
+    "08_transfer_two_cards": "artifacts/a4-ui-package-b-screenshots/08-transfer-two-cards.png",
+    "09_mobile_390_ui3_cards": "artifacts/a4-ui-package-b-screenshots/09-mobile-390-ui3-cards.png",
+    "10_mobile_360_ui4_dark": "artifacts/a4-ui-package-b-screenshots/10-mobile-360-ui4-dark.png"
+  },
+  "fixtureProviderRequests": 39,
+  "policyProofs": {
+    "localFirstPolicy": {
+      "savedPrefs": "Saved Exact Pin (This Scope)Sonia (en-GB) · Default renderSaved Ordered Priority (This Scope)1. Ana (en-US) · Default render → 2. Sonia (en-GB) · +20% / +10 Hz",
+      "preferred": "Preferred Actual PlaybackAna (en-US) · Default render1/37 ready",
+      "alternatives": "Permitted Local AlternativesSonia (en-GB) · +20% / +10 Hz (1/37 ready)"
+    },
+    "customLocalPolicy": {
+      "preferred": "Preferred Actual PlaybackSonia (en-GB) · Default render1/37 ready",
+      "alternatives": "Permitted Local AlternativesNone — Custom Local uses only the applicable pin (saved priority is not used as fallback)"
+    },
+    "ttsOnlyPolicy": {
+      "preferred": "Preferred Actual PlaybackDisabled (Browser TTS Only — saved pin & priority preserved)",
+      "savedPrefs": "Saved Exact Pin (This Scope)Sonia (en-GB) · Default renderSaved Ordered Priority (This Scope)1. Ana (en-US) · Default render → 2. Sonia (en-GB) · +20% / +10 Hz"
+    }
+  },
+  "eligibilityProof": {
+    "runtimeStatus": "eligible",
+    "runtimeText": "Runtime Full Unit Playback:Eligible for compositionRuntime playback can compose 4 verified Split recordings on demand at uniform 0.8× speed without modifying saved audio.",
+    "zipStatus": "unsupported-unit-rate"
+  },
+  "conversationPreviewProof": {
+    "hasPrereqBanner": true,
+    "prerequisites": 24,
+    "compositions": 2,
+    "rfLeakInOrdinaryView": false
+  },
+  "transferProofs": {
+    "portableExportText": "Assets: 44 · References: 44 · Alternates: 2 · Omitted: 50Omission reasons: missing: 48, missing composition input: 2Split Sentences (EN): 20/37 ready · 20 exported · 2 alternateMain Title (EN): 0/1 ready · 0 exportedMain Title (ID): 0/1 ready · 0 exportedParagraph Heading (EN): 0/2 ready · 0 exportedParagraph Heading (ID): 0/2 ready · 0 exportedFull Paragraph Cards (EN): 0/2 ready · 0 exportedFull Paragraph Cards (ID): 0/2 ready · 0 exportedSplit Sentences (ID): 20/37 ready · 20 exportedConversation Heading (EN): 0/2 ready · 0 exportedConversation Heading (ID): 0/2 ready · 0 exportedFull Conversation Cards (EN): 1/2 ready · 1 exportedFull Conversation Cards (ID): 1/2 ready · 1 exported",
+    "importReportText": "Committed: 0 · Already available: 44 · Repaired: 0Assets discovered: 44 · Validated: 44 · Stored: 0 · Reused: 44 · Other profiles: 2",
+    "listeningReportText": "Persisted occurrences: 42 · Export-only 1× Unit WAVs: 10Listening omissions: missing: 50, unsupported unit rate: 2, missing unit input: 10"
+  },
+  "mobileOverflowProofs": {
+    "mobile390Overflow": {
+      "doc": false,
+      "dlg": false
+    },
+    "mobile360Overflow": {
+      "doc": false,
+      "dlg": false
+    }
+  }
+}

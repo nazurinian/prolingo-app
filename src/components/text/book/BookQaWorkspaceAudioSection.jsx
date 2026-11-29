@@ -12,7 +12,7 @@ import {
   isBookSpeakerSyncDirty,
   isBookWorkspaceAudioDirty
 } from '../../../domain/text/bookQaAudioOverrideDomain.js';
-import { getBookRecordedProfileKey } from '../../../domain/text/bookQaRecordedProfileDomain.js';
+import { getBookRecordedProfileKey, readBookExactRecordedProfile } from '../../../domain/text/bookQaRecordedProfileDomain.js';
 import { getTextStructuredSpeakerRegistry } from '../../../domain/text/textStructuredSpeakerIdentityDomain.js';
 import { getTextStructuredAudioSyncProfile } from '../../../domain/text/textStructuredAudioSyncProfileDomain.js';
 import { getTextStructuredGlobalAudioPlaybackOrder } from '../../../domain/text/textStructuredAudioPlaybackOrderDomain.js';
@@ -417,10 +417,16 @@ export default function BookQaWorkspaceAudioSection({
   const syncProfile = useMemo(() => (workspace ? getTextStructuredAudioSyncProfile(workspace) : { voice: { text: false, meaning: false }, rate: { text: false, meaning: false } }), [workspace]);
   const syncDirty = useMemo(() => (workspace ? isBookSpeakerSyncDirty(workspace) : false), [workspace]);
 
-  const globalPlaybackOrder = useMemo(
-    () => getTextStructuredGlobalAudioPlaybackOrder(playbackPreferences),
-    [playbackPreferences]
-  );
+  const globalPlaybackOrder = useMemo(() => {
+    const raw = getTextStructuredGlobalAudioPlaybackOrder(playbackPreferences);
+    return {
+      ...raw,
+      channels: {
+        text: (raw.channels?.text || []).map(p => readBookExactRecordedProfile(p)).filter(Boolean),
+        meaning: (raw.channels?.meaning || []).map(p => readBookExactRecordedProfile(p)).filter(Boolean)
+      }
+    };
+  }, [playbackPreferences]);
 
   const globalDirty = useMemo(() => {
     const pair = { playback: playbackPreferences, generation: generationPreferences };
