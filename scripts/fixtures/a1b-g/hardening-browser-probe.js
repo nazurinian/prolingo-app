@@ -1,6 +1,9 @@
 import { createJourneyToLondonFixture } from '../uat4/journey-to-london.js';
-import { getBookBodyGenerationRequests, updateBookBodyProfileMetadata } from '../../../src/domain/text/bookQaBodyAudioDomain.js';
-import { BOOK_AUDIO_MAX_BYTES, BOOK_AUDIO_MAX_ITEMS } from '../../../src/domain/text/bookQaAudioDomain.js';
+import {
+  getBookBodyGenerationRequests, getBookFullPlaybackRequests, getBookSplitPlaybackRequests, resolveBookBodyEffectiveAudio,
+  updateBookBodyProfileMetadata
+} from '../../../src/domain/text/bookQaBodyAudioDomain.js';
+import { BOOK_AUDIO_MAX_BYTES, BOOK_AUDIO_MAX_ITEMS, readBookAudioBinding } from '../../../src/domain/text/bookQaAudioDomain.js';
 import { applyTextLibraryCommand } from '../../../src/domain/text/textLibraryCommandDomain.js';
 import { resolveTextLibraryDocumentTree } from '../../../src/domain/text/textLibraryDomain.js';
 import { withAddFault, openAudioPeer } from '../a1b-1a/audio-browser-probe.js';
@@ -15,6 +18,57 @@ const get = request => new Promise((resolve, reject) => {
 const failed = promise => promise.then(() => null, ({ code, status, operationId }) => ({ code, status, operationId }));
 const marker = value => value.key?.startsWith('bookQaAudioCommitV1:');
 const tone = frequency => fetch('/__book_audio_' + frequency + '.mp3').then(response => response.blob());
+
+export const inspectHardeningParagraph = async (connection, workspaceId, options) => {
+  const snapshot = connection.session.getSnapshot();
+  const document = resolveTextLibraryDocumentTree(snapshot, workspaceId);
+  const [card] = document.blocks;
+  const [segment] = card.segments;
+  const inspect = async request => ({
+    request, binding: readBookAudioBinding(snapshot, request),
+    verified: await connection.audio.readRuntime(request, { withUrl: false })
+  });
+  return {
+    cardId: card.id, segmentId: segment.id, sourceMode: options.audioSourceMode,
+    profiles: resolveBookBodyEffectiveAudio(document, card, segment, 'text', options),
+    generated: await inspect(getBookBodyGenerationRequests(document, card, 'text', { segment, options })[0]),
+    split: await Promise.all(getBookSplitPlaybackRequests(document, card, segment, 'text', options).map(inspect)),
+    full: await Promise.all(getBookFullPlaybackRequests(document, card, 'text', options).map(inspect))
+  };
+};
+
+export const observeHardeningMedia = async (play, readPlayer, segmentId) => {
+  const original = HTMLMediaElement.prototype.play;
+  const started = performance.now();
+  const attempts = [];
+  const userActivation = { active: navigator.userActivation.isActive, ever: navigator.userActivation.hasBeenActive };
+  HTMLMediaElement.prototype.play = function (...args) {
+    const pending = original.apply(this, args);
+    if (!this.src.startsWith('blob:')) return pending;
+    const attempt = { calledMs: performance.now() - started };
+    attempts.push(attempt);
+    return pending.then(result => {
+      Object.assign(attempt, { status: 'started', elapsedMs: performance.now() - started, duration: this.duration });
+      return result;
+    }, error => {
+      Object.assign(attempt, { status: 'rejected', elapsedMs: performance.now() - started, name: error.name, message: error.message });
+      throw error;
+    });
+  };
+  try {
+    play();
+    for (;;) {
+      const { nowPlaying, media } = readPlayer();
+      if (nowPlaying.segment?.id === segmentId && nowPlaying.actualRepresentation === 'split'
+        && (nowPlaying.source === 'tts' || (media?.currentSrc?.startsWith('blob:') && media.duration > 0 && !media.paused))) {
+        return { nowPlaying, userActivation, attempts, elapsedMs: performance.now() - started,
+          media: media ? { source: media.currentSrc ? 'blob' : null, duration: media.duration, paused: media.paused, readyState: media.readyState } : null };
+      }
+      if (performance.now() - started > 15000) throw Error('Paragraph media did not start ' + JSON.stringify({ nowPlaying, attempts }));
+      await new Promise(requestAnimationFrame);
+    }
+  } finally { HTMLMediaElement.prototype.play = original; }
+};
 
 export const seedBookAudioHardening = async dbName => {
   let { snapshot } = createJourneyToLondonFixture();

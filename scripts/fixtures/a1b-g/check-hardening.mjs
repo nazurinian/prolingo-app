@@ -69,18 +69,30 @@ export async function checkBookAudioHardening({ navigate, evaluate, waitFor, pro
   if (!(await evaluate(`document.querySelector(${q(saved)}).textContent.includes('Saved Full')`))) await click(saved);
   await waitFor(`document.querySelector(${q(saved)}).textContent.includes('Saved Full')`);
   await transport('Collapse player details');
-  const paragraph = await evaluate(`(() => {
-    const snapshot = ${host}.session.getSnapshot();
-    const card = snapshot.blocks.find(row => row.documentId === ${q(workspaceId)});
-    return { cardId: card.id, first: snapshot.segments.find(row => row.blockId === card.id).id };
-  })()`);
-  await click(`[data-text-player-card="${paragraph.cardId}"] button[data-text-card-play-compact]`);
-  await waitFor(`${player}.nowPlaying.segment?.id === ${q(paragraph.first)} && ${player}.nowPlaying.actualRepresentation === 'split'`);
-  const paragraphPlayback = await evaluate(`${player}.nowPlaying`);
+  const paragraph = await probe(`module.inspectHardeningParagraph(${host}, ${q(workspaceId)},
+    window.__bookQaProps('[data-book-body-audio]', 'optionsFor', true).optionsFor('text'))`);
+  const paragraphButton = `[data-text-player-card="${paragraph.cardId}"] button[data-text-card-play-compact]`;
+  const observation = await probe(`module.observeHardeningMedia(() => document.querySelector(${q(paragraphButton)}).click(),
+    () => ${player}, ${q(paragraph.segmentId)})`);
+  const paragraphPlayback = observation.nowPlaying;
+  assert.equal(paragraph.sourceMode, 'local-first');
+  assert(paragraph.full.length > 0 && paragraph.full.every(item => item.binding.status === 'missing' && item.verified.status === 'missing'));
+  const [split] = paragraph.split;
+  assert.equal(split.request.fingerprint, paragraph.generated.request.fingerprint);
+  assert.equal(split.binding.status, 'bound');
+  assert.equal(split.verified.status, 'ready');
+  assert.deepEqual(split.verified.binary, split.binding.binary);
   assert.equal(paragraphPlayback.requestedRepresentation, 'full');
-  assert.equal(paragraphPlayback.source, 'generated');
+  assert.equal(paragraphPlayback.actualRepresentation, 'split');
+  assert.equal(paragraphPlayback.representationFallback, true);
+  assert.equal(paragraphPlayback.source, 'generated', q(observation));
+  assert.equal(paragraphPlayback.provider, split.request.descriptor.engine);
+  assert.equal(paragraphPlayback.voice, split.request.descriptor.voiceId);
   assert.equal(paragraphPlayback.scope, 'card');
+  assert(observation.attempts.some(item => item.status === 'started'));
+  assert.equal(await probe(`module.normalMediaDigest(${player}.media?.currentSrc, ${q(split.binding.binary.digest)})`), true);
   await transport('Stop playback');
+  pass('Saved Full Paragraph uses the verified exact Split RF and starts its native recorded bytes');
 
   const conversation = await probe(`module.populateStandaloneConversation(${host}, ${q(conversationId)})`);
   await selectWorkspace(conversationId);
@@ -112,5 +124,7 @@ export async function checkBookAudioHardening({ navigate, evaluate, waitFor, pro
   }
   await transport('Stop playback');
   pass('Pure Paragraph and Conversation report Split fallback, while consecutive same-Speaker Turns and independent channel readiness retain exact identities');
-  return { groups, batching, byteBoundary, recovery, ui: { card, workspace, repeat }, paragraphPlayback, conversation: { ...conversation, sceneHeading, observed } };
+  return { groups, batching, byteBoundary, recovery, ui: { card, workspace, repeat },
+    paragraphPlayback, paragraphEvidence: { ...paragraph, observation, playedDigest: split.binding.binary.digest },
+    conversation: { ...conversation, sceneHeading, observed } };
 }
