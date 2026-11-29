@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { BOOK_BODY_PROFILES, getBookBodyGenerationRequests } from '../../domain/text/bookQaBodyAudioDomain.js';
+import { getBookBodyGenerationRequests } from '../../domain/text/bookQaBodyAudioDomain.js';
+import { getBookWorkspaceScopeProfile, isBookWorkspaceAudioDirty } from '../../domain/text/bookQaAudioOverrideDomain.js';
 import { isBookBodyAudioCard } from '../../domain/text/bookQaAudioDomain.js';
 import { projectBookHeadings } from '../../domain/text/textBookHeadingDomain.js';
 import { getTextStructuredSpeakerRegistry } from '../../domain/text/textStructuredSpeakerIdentityDomain.js';
@@ -36,8 +37,8 @@ export function BookQaBodyAudioPanel({ connection, workspace, optionsFor, getBro
   const speakers = getTextStructuredSpeakerRegistry(workspace);
   const speaker = speakers.find(item => item.id === speakerId) || speakers[0];
   const kind = workspace.documentType === 'mixed' ? profileKind : workspace.documentType;
-  const saved = workspace.metadata?.[BOOK_BODY_PROFILES];
-  const selected = (kind === 'conversation' ? saved?.speakers?.[speaker?.id]?.[channel] : saved?.paragraph?.[channel]) || {};
+  const selected = getBookWorkspaceScopeProfile(workspace, kind, channel, speaker?.id) ?? {};
+  const profileDirty = isBookWorkspaceAudioDirty(workspace, { kind, channel, speakerId: speaker?.id });
   const options = optionsFor(channel);
   const { browserVoices, edgeVoices } = options;
   const { edgeRate, edgePitch, edgeTextVoiceId, edgeMeaningVoiceId, playbackTextVoiceName, playbackMeaningVoiceName } = options.preferences;
@@ -90,10 +91,11 @@ export function BookQaBodyAudioPanel({ connection, workspace, optionsFor, getBro
     const summary = Object.entries(counts).map(([status, count]) => count + ' ' + status.replaceAll('-', ' ')).join(', ') || 'No audible Body content';
     return `${channel === 'text' ? 'EN' : 'ID'} Split and Full Card · ${summary}.`;
   });
-  const saveProfile = values => execute(async () => {
+  const saveProfile = change => execute(async () => {
+    const expectedRevision = connection.session.getState().revision;
     const result = await connection.session.dispatch({ type: 'document.update', payload: { id: workspace.id, bodyAudioProfile: {
-      workspaceUid: workspace.uid, kind, channel, ...(kind === 'conversation' ? { speakerId: speaker?.id } : {}), values
-    } } });
+      workspaceUid: workspace.uid, kind, channel, ...(kind === 'conversation' ? { speakerId: speaker?.id } : {}), ...change
+    } } }, { expectedRevision });
     if (!result.ok) throw Object.assign(new Error(result.error.message), result.error);
     return 'Workspace audio profile saved.';
   });
@@ -134,10 +136,11 @@ export function BookQaBodyAudioPanel({ connection, workspace, optionsFor, getBro
         <form key={JSON.stringify([workspace.uid, kind, speaker?.id, channel, selected])} className="grid gap-2 sm:grid-cols-2" onSubmit={event => {
           event.preventDefault();
           const data = new FormData(event.currentTarget);
-          void saveProfile(Object.fromEntries(fields.map(field => {
+          const values = Object.fromEntries(fields.map(field => {
             const value = String(data.get(field) || '').trim();
             return [field, value ? (field === 'playbackRate' ? Number(value) : value) : null];
-          })));
+          }).filter(([field, value]) => (selected[field] ?? null) !== value));
+          if (Object.keys(values).length) void saveProfile({ values });
         }}>
           <BookQaVoiceSelect name="browserVoice" label="Browser playback voice" saved={selected.browserVoice} catalog={browserVoices} className={fieldClass} />
           <BookQaVoiceSelect name="edgeVoice" label="Edge recording voice" saved={selected.edgeVoice} catalog={edgeVoices} className={fieldClass} edge />
@@ -146,8 +149,8 @@ export function BookQaBodyAudioPanel({ connection, workspace, optionsFor, getBro
           <label>Playback speed<input className={fieldClass} name="playbackRate" type="number" min="0.5" max="2" step="0.1"
             defaultValue={selected.playbackRate ?? ''} placeholder="Inherit" /></label>
           <button className={buttonClass} type="submit" disabled={busy || (kind === 'conversation' && !speaker)}>Save Workspace profile</button>
-          <button className={buttonClass} type="button" disabled={busy || (kind === 'conversation' && !speaker)}
-            onClick={() => saveProfile(Object.fromEntries(fields.map(field => [field, null])))}>Reset this profile</button>
+          <button className={buttonClass} type="button" disabled={busy || !profileDirty}
+            onClick={() => saveProfile({ reset: true })}>Reset this profile</button>
         </form>
         {(profileCard || speakerCard) && <p data-book-body-voice-resolution>Browser profile: {browser.effectiveVoiceName || 'Browser system default'}. {browser.fallbackReason}</p>}
         <fieldset className="space-y-2">

@@ -8,7 +8,7 @@ import { applyTextLibraryCommand } from './textLibraryCommandDomain.js';
 import { canonicalJsonStringify } from './textCanonicalFingerprintDomain.js';
 import { buildTextStructuredAudioCoverageMap } from './textStructuredAudioCoverageDomain.js';
 import { getBookAuthoringField, prepareBookAuthoringCommand } from './textBookHeadingDomain.js';
-import { updateBookBodyProfileMetadata } from './bookQaBodyAudioDomain.js';
+import { updateBookBodyProfileMetadata, updateBookCardAudioMetadata, updateBookSegmentAudioMetadata, updateBookSpeakerSyncMetadata } from './bookQaAudioOverrideDomain.js';
 import { applyBookJsonImport, validateBookJsonImport } from './bookQaTransferDomain.js';
 
 export class TextDataManagementError extends Error {
@@ -33,6 +33,13 @@ export const TEXT_DATA_MANAGEMENT_COMMAND_FIELDS = freezeTextManagementView({
 });
 const plain = value => value && typeof value === 'object' && !Array.isArray(value)
   && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+const bookSettings = {
+  'document.update': ['bodyAudioProfile', 'headingRead', 'speakerSync'],
+  'block.update': ['cardAudioProfile'],
+  'segment.update': ['segmentAudioProfile']
+};
+export const getTextManagementBookSetting = command => plain(command?.payload) && Object.hasOwn(bookSettings, command.type)
+  ? bookSettings[command.type].find(key => Object.hasOwn(command.payload, key)) : null;
 const supported = (snapshot, doc) => doc?.editorModel === 'structured-v1'
   && ['paragraph', 'conversation', 'mixed'].includes(doc.documentType)
   && (snapshot.schemaVersion === 2 || doc.documentType === 'paragraph');
@@ -154,8 +161,7 @@ export const validateAndScopeTextDataManagementCommand = (candidate, command, { 
   }
   const fields = Object.hasOwn(TEXT_DATA_MANAGEMENT_COMMAND_FIELDS, type) && TEXT_DATA_MANAGEMENT_COMMAND_FIELDS[type];
   const bookField = bookAuthoring === true ? getBookAuthoringField(type) : null;
-  const bookSetting = bookAuthoring === true && type === 'document.update' && plain(input)
-    ? ['bodyAudioProfile', 'headingRead'].find(key => Object.hasOwn(input, key)) : null;
+  const bookSetting = bookAuthoring === true ? getTextManagementBookSetting(command) : null;
   if (!fields || !plain(input) || Object.keys(input).some(k => bookSetting ? k !== 'id' && k !== bookSetting : k !== bookField && !fields.includes(k))) fail('INVALID_COMMAND', 'Unsupported command or fields');
   const payload = { ...input };
   const bookFields = {};
@@ -203,6 +209,23 @@ export const validateAndScopeTextDataManagementCommand = (candidate, command, { 
   if (bookSetting === 'bodyAudioProfile') {
     const workspace = snapshot.documents.find(record => record.id === selected.workspaceId);
     return { snapshot, selected, scoped: { type, payload: { ...scoped.payload, metadata: updateBookBodyProfileMetadata(workspace, bookFields.bodyAudioProfile) } } };
+  }
+  if (bookSetting === 'speakerSync' || bookSetting === 'cardAudioProfile' || bookSetting === 'segmentAudioProfile') {
+    const workspace = snapshot.documents.find(record => record.id === selected.workspaceId);
+    let metadata;
+    if (bookSetting === 'speakerSync') metadata = updateBookSpeakerSyncMetadata(workspace, bookFields.speakerSync);
+    else {
+      const tree = resolveTextLibraryDocumentTree(snapshot, workspace.id);
+      const segment = bookSetting === 'segmentAudioProfile' ? snapshot.segments.find(record => record.id === payload.id) : null;
+      const block = tree.blocks.find(record => record.id === (segment?.blockId ?? payload.id));
+      if ((selected.cardId && selected.cardId !== block?.id)
+        || (segment && ((selected.segmentId && selected.segmentId !== segment.id) || (selected.unitId && selected.unitId !== segment.unitId)))) {
+        fail('OUT_OF_SCOPE', 'Audio target must match the selected scope');
+      }
+      metadata = segment ? updateBookSegmentAudioMetadata(workspace, block, segment, bookFields.segmentAudioProfile)
+        : updateBookCardAudioMetadata(workspace, block, bookFields.cardAudioProfile);
+    }
+    return { snapshot, selected, scoped: { type, payload: { ...scoped.payload, metadata } } };
   }
   return { snapshot, selected, scoped: bookAuthoring === true
     ? prepareBookAuthoringCommand(snapshot, scoped, selected.workspaceId, bookFields)

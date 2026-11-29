@@ -1,5 +1,10 @@
 import { bookAudioError, readBookAudioBinding } from '../../domain/text/bookQaAudioDomain.js';
-import { BOOK_BODY_CHANNELS } from '../../domain/text/bookQaBodyAudioDomain.js';
+import {
+  BOOK_BODY_CHANNELS, getBookBodyGenerationRequests, getBookFullPlaybackRequests, getBookSplitPlaybackRequests,
+  resolveBookBodyEffectiveAudio
+} from '../../domain/text/bookQaBodyAudioDomain.js';
+import { getBookRecordedProfileFromDescriptor, getBookRecordedProfileKey } from '../../domain/text/bookQaRecordedProfileDomain.js';
+import { getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry } from '../../domain/text/textStructuredSpeakerIdentityDomain.js';
 import { collectBookPortableReferences, listBookPortableRequirements, listBookPortableTargets } from '../../domain/text/bookPortableAudioDomain.js';
 import { canonicalJsonStringify } from '../../domain/text/textCanonicalFingerprintDomain.js';
 import { readBoundBookAudioBytes } from './bookQaBodyAudioService.js';
@@ -11,17 +16,7 @@ const checkCancelled = signal => {
   if (signal?.aborted) throw bookAudioError('AUDIO_CANCELLED', 'Audio verification cancelled');
 };
 
-export const verifyBookAudioCoverage = async ({ snapshot, workspaceId = null, cardId = null, preferences, read, signal }) => {
-  const targets = listBookPortableTargets(snapshot, workspaceId).filter(target => cardId === null || target.block?.id === cardId);
-  if (cardId !== null && (!workspaceId || !targets.length)) throw bookAudioError('INVALID_PORTABLE_SCOPE', 'Choose a Book Card in the selected Workspace');
-  const requirements = listBookPortableRequirements(targets, preferences);
-  const rowsBySlot = new Map();
-  for (const row of collectBookPortableReferences(snapshot, targets, preferences)) {
-    const key = slotKey(row.ref);
-    const rows = rowsBySlot.get(key) ?? [];
-    rows.push(row);
-    rowsBySlot.set(key, rows);
-  }
+const createCoverageVerifier = (snapshot, read, signal) => {
   const reads = new Map();
   const verifyBytes = async (fingerprint, binary) => {
     checkCancelled(signal);
@@ -39,6 +34,26 @@ export const verifyBookAudioCoverage = async ({ snapshot, workspaceId = null, ca
     if (entry.descriptor.engine === 'derived' && !binding.trustedComposition) return 'unverified-composition';
     return (await readBoundBookAudioBytes(snapshot, entry, binding, verifyBytes)).status;
   };
+  return { verify, verifyBytes };
+};
+
+const groupCoverageReferences = (snapshot, targets, preferences) => {
+  const rowsBySlot = new Map();
+  for (const row of collectBookPortableReferences(snapshot, targets, preferences)) {
+    const key = slotKey(row.ref);
+    const rows = rowsBySlot.get(key) ?? [];
+    rows.push(row);
+    rowsBySlot.set(key, rows);
+  }
+  return rowsBySlot;
+};
+
+export const verifyBookAudioCoverage = async ({ snapshot, workspaceId = null, cardId = null, preferences, read, signal }) => {
+  const targets = listBookPortableTargets(snapshot, workspaceId).filter(target => cardId === null || target.block?.id === cardId);
+  if (cardId !== null && (!workspaceId || !targets.length)) throw bookAudioError('INVALID_PORTABLE_SCOPE', 'Choose a Book Card in the selected Workspace');
+  const requirements = listBookPortableRequirements(targets, preferences);
+  const rowsBySlot = groupCoverageReferences(snapshot, targets, preferences);
+  const { verify, verifyBytes } = createCoverageVerifier(snapshot, read, signal);
 
   const groups = new Map(), profiles = new Map();
   const addStatus = (representation, channel, status, otherReady = 0, otherDiagnostics = {}) => {
@@ -101,4 +116,87 @@ export const verifyBookAudioCoverage = async ({ snapshot, workspaceId = null, ca
   }
   checkCancelled(signal);
   return { groups: [...groups.values()], profiles: [...profiles.values()].sort((left, right) => left.key.localeCompare(right.key)) };
+};
+
+const outOfScope = () => { throw bookAudioError('OUT_OF_SCOPE', 'Choose a matching Book Workspace, Body Card, Speaker or Sentence'); };
+export const verifyBookRecordedProfileCatalog = async ({ snapshot, scope, optionsByChannel, read, signal }) => {
+  const { workspaceId, workspaceUid, cardId, cardUid, segmentId, segmentUid, kind, speakerId, channels = BOOK_BODY_CHANNELS } = scope ?? {};
+  if (snapshot?.schemaVersion !== 2 || !snapshot.documents.some(item => item.id === workspaceId && item.uid === workspaceUid
+    && item.editorModel === 'structured-v1' && ['mixed', 'paragraph', 'conversation'].includes(item.documentType))
+    || Boolean(cardId) !== Boolean(cardUid) || Boolean(segmentId) !== Boolean(segmentUid)
+    || (segmentId && !cardId) || (kind !== undefined && !['paragraph', 'conversation'].includes(kind))
+    || (kind === 'paragraph' && speakerId) || !Array.isArray(channels) || !channels.length
+    || new Set(channels).size !== channels.length || channels.some(channel => !BOOK_BODY_CHANNELS.includes(channel))) outOfScope();
+  const all = listBookPortableTargets(snapshot, workspaceId);
+  const doc = all[0]?.doc;
+  if (doc?.uid !== workspaceUid) outOfScope();
+  const card = cardId ? doc.blocks.find(block => block.id === cardId && block.uid === cardUid) : null;
+  if (cardId && (!card || !all.some(target => target.block?.id === cardId)
+    || (kind && card.blockType !== kind) || (speakerId && card.blockType !== 'conversation'))) outOfScope();
+  const sentence = segmentId ? card.segments.find(segment => segment.id === segmentId && segment.uid === segmentUid) : null;
+  if (segmentId && (!sentence || (speakerId && getTextStructuredSegmentSpeakerId(sentence) !== speakerId))) outOfScope();
+  if (speakerId && !getTextStructuredSpeakerRegistry(doc).some(speaker => speaker.id === speakerId)) outOfScope();
+  const targets = all.filter(target => target.block && (target.representation === 'split' || target.representation.startsWith('full-'))
+    && (!card || target.block.id === card.id) && (!sentence || target.segment?.id === sentence.id)
+    && (!kind || target.block.blockType === kind) && (!speakerId || getTextStructuredSegmentSpeakerId(target.segment) === speakerId));
+  const { verify } = createCoverageVerifier(snapshot, read, signal);
+  const slots = [], inventory = new Map();
+  for (const channel of channels) {
+    const options = optionsByChannel?.[channel] ?? {};
+    const rowsBySlot = groupCoverageReferences(snapshot, targets, options.preferences);
+    for (const { block, segment, owner, representation } of targets) {
+      checkCancelled(signal);
+      const full = representation.startsWith('full-');
+      const generation = getBookBodyGenerationRequests(doc, block, channel, { segment, full, options: { ...options, preferences: options.preferences ?? {} } })[0];
+      if (!generation && !(representation === 'full-conversation' && block.segments.some(item => item[channel]?.trim()))) continue;
+      const requests = full ? getBookFullPlaybackRequests(doc, block, channel, options) : getBookSplitPlaybackRequests(doc, block, segment, channel, options);
+      const effective = representation === 'full-conversation' ? null : resolveBookBodyEffectiveAudio(doc, block, segment, channel, options, full ? 'full' : 'split');
+      const observed = new Map();
+      const describe = async entry => {
+        if (observed.has(entry.fingerprint)) return observed.get(entry.fingerprint);
+        let status;
+        try { status = await verify(entry, readBookAudioBinding(snapshot, entry)); }
+        catch (error) {
+          checkCancelled(signal);
+          if (error.code !== 'INVALID_AUDIO_REFERENCES') throw error;
+          status = 'corrupt';
+        }
+        const result = { fingerprint: entry.fingerprint, profile: getBookRecordedProfileFromDescriptor(entry.descriptor), status };
+        observed.set(entry.fingerprint, result);
+        return result;
+      };
+      const allowed = [];
+      for (const request of requests) allowed.push(await describe(request));
+      const current = generation ? await describe(generation) : null;
+      const stored = [];
+      const rows = rowsBySlot.get(slotKey({ representation, ownerUid: owner.uid, channel })) ?? [];
+      for (const row of rows) {
+        if (!['current', 'other-profile'].includes(row.state)) {
+          stored.push({ fingerprint: row.ref.fingerprint, profile: getBookRecordedProfileFromDescriptor(row.entry.descriptor), status: row.state });
+          continue;
+        }
+        const recording = await describe(row.entry);
+        stored.push(recording);
+        const key = getBookRecordedProfileKey(recording.profile);
+        if (recording.status !== 'ready' || !key) continue;
+        const profile = inventory.get(key) ?? { key, profile: recording.profile, readySlots: [] };
+        profile.readySlots.push({ ownerUid: owner.uid, channel, representation });
+        inventory.set(key, profile);
+      }
+      // An incompatible first entry retains its place in the learner's preference.
+      // A lower-ranked verified recording is an alternate, even if it is played first.
+      const first = effective?.recorded.selected[0];
+      const preferred = first && first.status !== 'compatible' ? { profile: first.profile, status: first.status } : allowed[0] ?? null;
+      const permittedAlternates = allowed.slice(first && first.status !== 'compatible' ? 0 : 1);
+      slots.push({
+        cardId: block.id, cardUid: block.uid, segmentId: segment?.id ?? null, ownerUid: owner.uid,
+        speakerId: getTextStructuredSegmentSpeakerId(segment), channel, representation, effective, generation: current,
+        preferred, permittedAlternates, stored,
+        representationStatus: allowed.some(recording => recording.status === 'ready') ? 'ready'
+          : (options.audioSourceMode === 'tts-only' ? 'tts-only' : full ? 'fallback' : 'unavailable')
+      });
+    }
+  }
+  checkCancelled(signal);
+  return { workspaceId, workspaceUid, slots, profiles: [...inventory.values()].sort((left, right) => left.key.localeCompare(right.key)) };
 };

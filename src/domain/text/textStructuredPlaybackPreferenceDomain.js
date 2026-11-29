@@ -140,6 +140,9 @@ export const normalizeTextStructuredPreferences = candidate => {
         ? TEXT_STRUCTURED_AUDIO_SOURCE_MODES.CUSTOM_LOCAL
         : TEXT_STRUCTURED_AUDIO_SOURCE_MODES.LOCAL_FIRST,
     globalAudioPlaybackOrderV1: getTextStructuredGlobalAudioPlaybackOrder(candidate || {}),
+    // Book QA supplies these from the existing in-memory preferences. Canonical
+    // preference reads/writes strip the Book-only field at the persistence boundary.
+    ...(candidate?.bookRecordedPins ? { bookRecordedPins: { ...candidate.bookRecordedPins } } : {}),
     playbackRepresentationMode: representationModes.has(candidate?.playbackRepresentationMode)
       ? candidate.playbackRepresentationMode
       : DEFAULT_TEXT_STRUCTURED_PREFERENCES.playbackRepresentationMode,

@@ -7,9 +7,9 @@
 | Repository | `nazurinian/prolingo-app` |
 | Branch | `test/text-v2-uat` |
 | Worktree | `prolingo-p12-integration-qa` |
-| Baseline saat ini | `2c695bd0f91c20573fd08004a000c40d46e21050` — A2-HF1 |
-| Status | Owner accepted A2-HF2 4/4. A3 engineering received conditional independent GO. A3-G awaits independent review and the combined A3 + A3-G owner UAT. |
-| Next | A3-G independent review and combined A3 + A3-G owner UAT → A4 → A5 → A6/4H2 → R0–R3 |
+| Baseline saat ini | `4fa64ea64539cc19c1c05f3d7321691b658b8940` — accepted A3, A3-G and A3G-HF1 Book QA checkpoint |
+| Status | A4 design **ACCEPTED**. Owner Visual Acceptance **PASS** for A4 Design Prototype Round 2 and Refined Alternative 1. Core1 engineering **PASS** in isolated Book QA. |
+| Next | Independent Core1 review. Core2 requires separate authorization. |
 | Production activation | **NO-GO** |
 
 > Dokumen ini mencatat pembahasan sejak A2-HF1 dan manual UAT kedua, termasuk koreksi dari diskusi lanjutan. Bukan perintah langsung untuk mengerjakan semua patch sekaligus. Tidak ada code, DB, konfigurasi, branch, commit, deployment atau release yang diubah oleh pembuatan catatan ini.
@@ -416,6 +416,8 @@ Use one applicable delay between adjacent playable steps. The A3-G planning rule
 
 ### 11.4 A4 — Sidebar, Workspace Control Center & audio profiles (Neon; Sol review for logic)
 
+The owner accepted A4 Final Architecture and UX Contract v1.0, decisions D01–D10, resolutions C1–C6, safeguards S1–S8 and guardrails P1–P7. Owner Visual Acceptance for Round 2 is **PASS**. The owner authorized Core1 source work only. Core1 adds exact recorded profile selection, typed scoped overrides, inheritance and Reset, Speaker Sync, and a verified profile catalog. Independent Core1 review is **NOT CONFIRMED**. Core2 remains pending separate authorization and A4-UI remains unstarted. [Core1 implementation report](A4_Core1_Exact_Profile_and_Scoped_Override_Report.md) · [Core API handoff](A4_Core1_Core_API_Handoff.md)
+
 **Goal:** Organize actual functionality cleanly, preserve all effective profiles and ownership. No final Reader redesign here.
 
 - A4-A navigation/control center: Table/Legacy/Book layout, Library Root and Collections, Workspace selection, Data/Audio/Audio Library/System controls with minimal duplication; responsive desktop/mobile, theme/density; clear isolated badge in UAT. Existing accepted Table/Legacy functionality stays intact.
@@ -484,7 +486,7 @@ Post-Stable: Legacy modernisation v6.1, Table v6.2, content authoring v6.3 as ex
 - Keep prompts short and refer to this addendum, original architecture contract, current capability ledger and exact checkpoint. Sol only for core and acceptance, Neon for UI/prototype. Do not reread entire repo or rerun every historical audit for cosmetic changes; focused scope and escalation for shared persistence/runtime boundaries. Full regression at meaningful gates. Avoid repeated retries for unrelated baseline failures; compare and record evidence.
 - Each patch report: issue IDs and classification; actual starting HEAD; scope and non-goals; reproduction/source anchors; changed-file list; commands/counts/exit codes; evidence of unchanged invariants; manual checklist only affected items; outstanding debt and next phase; GO/CONDITIONAL GO/NO-GO for isolated scope. Explicitly distinguish executor reported vs independent source review vs human verification. Normal/UAT builds sequential after final changes where applicable; preserve final-byte evidence. Do not mark deferred/untested as PASS.
 - Pending UAT evidence: EN local listening confirmed; verify ID local and like-for-like latency; actual cancel/retry, portable reimport and browser restart with recordings only when tested; stress multi-batch manual status not implied by basic Workspace Split; exact Heading audio coverage/controls, manual repeat/resume/From Here settings after A3-G; full physical A6. Existing 12/22 first UAT tally remains historical; second retest records six responses and qualifications, not an automatic 22/22 replacement.
-- Next gate is A3G-HF1 independent review and the owner's targeted retest. A4 needs separate approval after that gate. Physical devices, native TTS/background, silence reduction, preference persistence, live Legacy, migration and release retain their existing gates.
+- The owner subsequently accepted A3, A3-G and A3G-HF1 within the verified Book QA scope at `4fa64ea` and authorized A4-Core1 after visual acceptance. Physical devices, native TTS/background, silence reduction, preference persistence, live Legacy, migration and release retain their existing gates.
 - Cross-phase Reset contract: enable Reset only when normalized effective values differ from the group's defaults, and disable immediately when values manually return to defaults. Commit slider persistence on release. Reset only its settings group. Override Reset restores parent inheritance. Preserve data, recordings, unrelated preferences, existing explicit overrides, and accepted reset-dirty behavior. Avoid unnecessary confirmation, remount, reload, flicker, and repeated writes.
 
 ## 13. Source anchors and verification boundaries

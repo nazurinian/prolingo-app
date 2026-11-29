@@ -2,6 +2,8 @@ import { resolveBookCardHeading, resolveBookHeadingRead, resolveBookMainTitle } 
 import { resolveTextParagraphCardRole } from './textParagraphRoleDomain.js';
 import { resolveTextStructuredEffectiveDownloadVoice } from './textStructuredAudioDownloadProfileDomain.js';
 import { buildTextStructuredAudioRenderFingerprint } from './textStructuredAudioRenderFingerprintDomain.js';
+import { bookAudioLanguage } from './bookQaAudioOverrideDomain.js';
+import { resolveBookRecordedProfile } from './bookQaRecordedProfileDomain.js';
 
 export const BOOK_HEADING_LABELS = Object.freeze({
   mainTitle: 'Main Title', paragraph: 'Paragraph Heading', scene: 'Conversation Scene Heading'
@@ -29,7 +31,8 @@ export const buildBookAtomicAudioRequest = (document, block, slot, channel, prof
   if (!atomic || !profile?.voiceId || (profile.engine && profile.engine !== 'edge')) return null;
   const render = buildTextStructuredAudioRenderFingerprint({
     content: atomic.content, language: atomic.language, channel,
-    engine: 'edge', voiceId: profile.voiceId, rate: profile.rate, pitch: profile.pitch
+    engine: 'edge', voiceId: profile.voiceId, rate: profile.rate, pitch: profile.pitch,
+    rendererVersion: profile.rendererVersion, codecProfile: profile.codecProfile
   });
   return { kind: 'heading', target: { documentId: document.id, documentUid: document.uid, slot,
     ...(slot === 'heading' ? { cardId: block.id, cardUid: block.uid } : {}) },
@@ -46,13 +49,15 @@ export const planBookAtomicGeneration = (document, block, slot, channel, prefere
 
 export const planBookAtomicPlayback = (document, block, slot, channel, options) => {
   if (options.audioSourceMode === 'tts-only') return [];
-  const fallback = globalRender(options.preferences, channel);
+  const preferences = options.preferences ?? {};
+  const fallback = globalRender(preferences, channel);
+  const globalPin = options.audioSourceMode === 'custom-local' ? options.globalRecordedPins?.[channel] : null;
   const order = options.globalPlaybackOrder?.channels?.[channel] ?? [];
-  const profiles = order.length ? order : options.audioSourceMode === 'custom-local' ? [] : [fallback];
-  return profiles.filter(profile => !profile.source || profile.source === 'generated').map(profile =>
-    buildBookAtomicAudioRequest(document, block, slot, channel, {
-      ...profile, rate: profile.rate ?? fallback.rate, pitch: profile.pitch ?? fallback.pitch
-    })).filter(Boolean);
+  const hasPin = globalPin != null;
+  const profiles = hasPin ? [globalPin] : order.length ? order : options.audioSourceMode === 'custom-local' ? [] : [fallback];
+  return profiles.map(candidate => resolveBookRecordedProfile(candidate, bookAudioLanguage(document, channel), 'split', preferences, { exact: hasPin }))
+    .filter(entry => entry.status === 'compatible')
+    .map(entry => buildBookAtomicAudioRequest(document, block, slot, channel, entry.profile)).filter(Boolean);
 };
 
 export const bookHeadingBoundarySteps = (document, block, channels, { explicit = false } = {}) => {

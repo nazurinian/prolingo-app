@@ -9,19 +9,23 @@ import {
 } from '../../domain/text/textStructuredResetDomain.js';
 
 export const TEXT_STRUCTURED_PREFERENCE_STORAGE_KEY = 'prolingo_text_structured_preferences_v1';
+const canonicalPreferences = preferences => {
+  const { bookRecordedPins: _bookRecordedPins, ...canonical } = normalizeTextStructuredPreferences(preferences);
+  return canonical;
+};
 
 export const loadTextStructuredPreferences = () => {
   try {
     if (typeof window === 'undefined') return { ...DEFAULT_TEXT_STRUCTURED_PREFERENCES };
     const raw = window.localStorage.getItem(TEXT_STRUCTURED_PREFERENCE_STORAGE_KEY);
-    return normalizeTextStructuredPreferences(raw ? JSON.parse(raw) : null);
+    return canonicalPreferences(raw ? JSON.parse(raw) : null);
   } catch {
     return { ...DEFAULT_TEXT_STRUCTURED_PREFERENCES };
   }
 };
 
 export const executeTextStructuredPreferencePersistenceEffect = preferences => {
-  const normalized = normalizeTextStructuredPreferences(preferences);
+  const normalized = canonicalPreferences(preferences);
   try {
     window.localStorage.setItem(TEXT_STRUCTURED_PREFERENCE_STORAGE_KEY, JSON.stringify(normalized));
   } catch (error) {

@@ -122,7 +122,11 @@ export async function checkBookHeadingAudio({ evaluate, navigate, waitFor, probe
   await click('button[title="Play Workspace from start"]');
   await now('generated', 'text');
   await transport('Next sentence');
-  await waitFor(`${player}.nowPlaying.precision === 'segment' && ${player}.nowPlaying.segment.id === ${q(fixture.segment)}`);
+  await now('tts', 'text');
+  assert.equal(await evaluate(`${player}.nowPlaying.heading.key`), 'paragraph');
+  await transport('Next sentence');
+  await waitFor(`${player}.nowPlaying.precision === 'segment' && ${player}.nowPlaying.segment.id === ${q(fixture.segment)}
+    && ${player}.nowPlaying.source === 'generated'`);
   await transport('Stop playback');
   pass('Heading and Body use one durable RF asset and one connection URL without provider synthesis');
 

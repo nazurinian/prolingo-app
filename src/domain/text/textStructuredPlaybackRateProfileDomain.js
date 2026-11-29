@@ -61,7 +61,7 @@ export const buildTextStructuredPlaybackRateProfileMetadata = ({ metadata, chann
   return result;
 };
 
-export const resolveTextStructuredEffectivePlaybackRate = ({
+export const resolveTextStructuredEffectivePlaybackRateProfile = ({
   documentTree,
   block = null,
   segment = null,
@@ -81,13 +81,15 @@ export const resolveTextStructuredEffectivePlaybackRate = ({
   const blockProfile = getTextStructuredPlaybackRateProfile(block);
   const documentProfile = getTextStructuredPlaybackRateProfile(documentTree);
   const candidates = [
-    speakerId ? blockProfile.speakerIds[normalizedChannel]?.[speakerId] : null,
-    speakerKey ? blockProfile.speakers[normalizedChannel]?.[speakerKey] : null,
-    blockProfile.channels[normalizedChannel],
-    speakerId ? documentProfile.speakerIds[normalizedChannel]?.[speakerId] : null,
-    speakerKey ? documentProfile.speakers[normalizedChannel]?.[speakerKey] : null,
-    documentProfile.channels[normalizedChannel],
-    normalizeRate(globalRate) || 1
+    ['card-speaker', speakerId ? blockProfile.speakerIds[normalizedChannel]?.[speakerId] : null],
+    ['card-speaker-legacy', speakerKey ? blockProfile.speakers[normalizedChannel]?.[speakerKey] : null],
+    ['card', blockProfile.channels[normalizedChannel]],
+    ['document-speaker', speakerId ? documentProfile.speakerIds[normalizedChannel]?.[speakerId] : null],
+    ['document-speaker-legacy', speakerKey ? documentProfile.speakers[normalizedChannel]?.[speakerKey] : null],
+    ['document', documentProfile.channels[normalizedChannel]],
+    ['global', normalizeRate(globalRate) || 1]
   ];
-  return candidates.find(value => Number.isFinite(value)) || 1;
+  const [source, rate] = candidates.find(([, value]) => Number.isFinite(value));
+  return syncMaster ? { rate, source: 'sync-speaker-1', underlyingSource: source, masterSpeaker: syncMaster.speaker } : { rate, source };
 };
+export const resolveTextStructuredEffectivePlaybackRate = options => resolveTextStructuredEffectivePlaybackRateProfile(options).rate;

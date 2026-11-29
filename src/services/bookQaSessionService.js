@@ -1,5 +1,5 @@
 import {
-  resolveTextManagementSelection, selectTextDataManagementState,
+  getTextManagementBookSetting, resolveTextManagementSelection, selectTextDataManagementState,
   TextDataManagementError, validateTextManagementSnapshot
 } from '../domain/text/textDataManagementDomain.js';
 import { createTextDataManagementSession } from './textDataManagementSession.js';
@@ -93,7 +93,8 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
     dbName: adapter.dbName,
     ...(audio ? { audio: { name: audio.name, submit: audio.submit, readRuntime: audio.readRuntime, getPlaybackReadStamp: audio.getPlaybackReadStamp, generate: audio.generate, generateSequence: audio.generateSequence, repair: audio.repair,
       exportNormal: audio.exportNormal, exportPortable: audio.exportPortable, importPortable: audio.importPortable, verifyCoverage: audio.verifyCoverage,
-      readCoverage: audio.readCoverage, getCoverageRevision: audio.getCoverageRevision, subscribeCoverage: audio.subscribeCoverage } } : {}),
+      verifyProfileCatalog: audio.verifyProfileCatalog, readCoverage: audio.readCoverage,
+      getCoverageRevision: audio.getCoverageRevision, subscribeCoverage: audio.subscribeCoverage } } : {}),
     session: {
       getState: session.getState,
       getSnapshot: session.getSnapshot,
@@ -118,6 +119,14 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
         if (audio?.pending) return { ok: false, error: { code: 'AUDIO_BUSY', message: 'Wait for the active audio operation.' } };
         if (isBookQaDestructiveCommand(command) && !confirmed) {
           return { ok: false, error: { code: 'CONFIRMATION_REQUIRED', message: 'Confirm the destructive action in Book Data.' } };
+        }
+        const setting = getTextManagementBookSetting(command);
+        const body = setting === 'bodyAudioProfile' ? command.payload.bodyAudioProfile : null;
+        const revisedBody = body?.reset === true || Object.hasOwn(body?.values ?? {}, 'localProfile') || Object.hasOwn(body?.values ?? {}, 'playbackPriority');
+        if ((revisedBody || ['cardAudioProfile', 'segmentAudioProfile', 'speakerSync'].includes(setting))
+          && (!authorized || !Number.isSafeInteger(expectedRevision))) {
+          return { ok: false, error: { code: authorized ? 'INVALID_COMMAND' : 'PERMISSION_DENIED',
+            message: 'An authorized connection and captured revision are required for this audio setting.' } };
         }
         if (expectedRevision !== undefined && expectedRevision !== session.getState().revision) {
           return { ok: false, error: { code: 'STALE_RESULT', message: 'The library or selection changed. Review the action again.' } };

@@ -105,7 +105,13 @@ export async function checkBookBodyAudio({ evaluate, navigate, waitFor, probe, c
   await change('[data-app-header] select', workspaces[1]);
   await waitFor(`${host}.session.getState().view.selection.workspaceId === ${JSON.stringify(workspaces[1])}`);
   assert.equal(await evaluate(`${player}.nowPlaying.workspace.id`), workspaces[0]);
+  const resetDisabled = () => evaluate(`[...document.querySelectorAll('${body} button')].find(button => button.textContent.trim() === 'Reset this profile').disabled`);
+  assert.equal(await resetDisabled(), true);
+  await change(field('playbackRate'), '1.2');
+  await run('Save Workspace profile', 'saved');
+  assert.equal(await resetDisabled(), false);
   await run('Reset this profile', 'saved');
+  assert.equal(await resetDisabled(), true);
   assert.equal(await evaluate(`${player}.nowPlaying.sessionId`), playing.sessionId);
   await transport('Resume playback');
   await transport('Stop playback');

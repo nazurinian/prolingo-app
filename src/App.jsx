@@ -1130,6 +1130,7 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
       playbackMeaningVoiceName: defaultStructuredMeaningVoiceId, edgeVoices
     },
     globalPlaybackOrder: structuredTextGlobalAudioPlaybackOrder,
+    globalRecordedPins: bookQaMode ? textStructuredPreferences.bookRecordedPins : undefined,
     audioSourceMode: textStructuredPreferences.audioSourceMode,
     browserVoices: (channel === 'meaning' ? indonesianVoices : voices) || [],
     edgeVoices,
@@ -4088,7 +4089,7 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
     const bookReadStamp = getBookPlaybackReadStamp();
     if (!bookReadStamp) return plan;
     return prepareBookFullPlayback({
-      audio: bookQaConnection.audio, snapshot: bookReadStamp, document: owner, block: targetBlock, channel: normalizedChannel,
+      audio: bookQaConnection.audio, snapshot: bookReadStamp, document: activeTextDocumentTree, block: targetBlock, channel: normalizedChannel,
       options: bookBodyOptionsForChannel(normalizedChannel), fallback: plan,
       stillCurrent: () => !stopSignalRef.current && playbackSessionRef.current === token
     });
@@ -4107,9 +4108,8 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
       documentTree: activeTextDocumentTree, block,
       globalTtsOnly: textStructuredPreferences.audioSourceMode === TEXT_STRUCTURED_AUDIO_SOURCE_MODES.TTS_ONLY
     }).enabled) return null;
-    const owner = projectBookBodyAudioDocument(activeTextDocumentTree, block.blockType);
     return findBookBodyRuntime(bookQaConnection.audio, snapshot,
-      getBookSplitPlaybackRequests(owner, block, segment, channel, bookBodyOptionsForChannel(channel)));
+      getBookSplitPlaybackRequests(activeTextDocumentTree, block, segment, channel, bookBodyOptionsForChannel(channel)));
   };
 
   const bindStructuredRuntime = (target, token, prepareFollowing, fallbackReason) => {

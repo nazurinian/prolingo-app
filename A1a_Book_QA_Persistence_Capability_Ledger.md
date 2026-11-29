@@ -239,8 +239,20 @@ See the [A3-G report](A3G_Book_QA_Implementation_Report.md) and [combined Indone
 | Notebook interaction | Both bilingual orders and measured Notebook fragments use the same Book sentence activation as other inline styles. |
 | From Here | One From Here profile across the exact authored suffix and all repeats. Whole eligible Cards can use Full. Partial starting Cards and Unit scopes use Split. |
 | Card Split coverage | The connected Reader checks scoped exact committed references and readable bytes on the active Workspace, including after reconnect, content/profile changes, import, refresh and exact-byte repair. Verifying, Missing and other diagnostics have separate labels. |
-| A4 audio | DEFERRED. Exact voice/rate/pitch profile management, Browser/Edge/local pin, Full Unit and scoped Local First priority, central Card Audio Settings Manager. |
+| A4 audio | Core1 extends Book playback and P15 authoring with exact profiles, scoped preferences and Reset, Speaker Sync, and verified catalog queries. Full Unit and the Central Card Audio Settings Manager remain deferred. |
 | A5-A/B/C | DEFERRED. Profile/Scope/Boundary/Sequence/Repeat in player, stable waiting and scoped Reset. Per-Card Sentence List Follow suspension with separate ownership and explicit Return, nested carousel, Full Structured/Clear, Segment Study Box, truthful highlights and clearer Notes/Text Separator labels. The floating Return button was cancelled. |
 | A6/release | DEFERRED. Physical devices, native TTS/background, silence reduction, preference persistence, live Legacy safety, migration and release gates. Production and canonical v2 activation remain **NO-GO**. |
 
-Independent HF1 review and targeted owner retest are **NOT CONFIRMED**. [HF1 report](A3G_HF1_Book_QA_Integrated_UAT_Correction_Report.md) · [Indonesian checklist](A3G_HF1_Book_QA_Manual_Retest_ID.md)
+The owner subsequently accepted HF1 within the verified Book QA scope at `4fa64ea`. [HF1 report](A3G_HF1_Book_QA_Integrated_UAT_Correction_Report.md) · [Indonesian checklist](A3G_HF1_Book_QA_Manual_Retest_ID.md)
+
+## A4-Core1 capability update
+
+| Capability | Core1 implementation |
+| --- | --- |
+| Exact recorded profile | Complete compatibility tuple with Split/Full distinction, explicit pin and ordered Local First candidates. Exact recording selection requires committed readable bytes. Browser fallback reports the actual Browser voice. |
+| Profile authoring | Isolated P15 typed writes for Workspace Narrator and Speakers, atomic Card and Card-Speaker overrides, independently saved Split Sentence voice overrides, and the four Speaker Sync flags. |
+| Inheritance and Reset | Scope-specific dirty selectors and inheritance restoration, including explicit values equal to their parent. Existing Workspace profile controls use the scoped Reset. Global settings remain session-only. |
+| Scope catalog and coverage | Readable committed profiles, their exact availability by owner and channel, generation targets, and allowed fallback candidates. HF1 automatic active-Workspace generation-target Split coverage remains on its existing lifecycle. |
+| Transfer and protected storage | Optional profile metadata rides Workspace JSON and reconnect. Audio bytes use Portable Manifest v3 and the existing committed proofs, locks and recovery authority. Canonical v1 and Book QA v2 retain their existing boundaries. |
+
+A4 design is **ACCEPTED** and Owner Visual Acceptance is **PASS**. Core1 engineering is **PASS** in isolated Book QA. Independent Core1 review is **NOT CONFIRMED**. Core2 requires separate authorization. A4-UI is unstarted. Canonical v2 and production activation remain **NO-GO**. [Core1 implementation report](A4_Core1_Exact_Profile_and_Scoped_Override_Report.md) · [Core API handoff](A4_Core1_Core_API_Handoff.md)

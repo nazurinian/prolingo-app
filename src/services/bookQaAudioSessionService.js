@@ -9,7 +9,7 @@ import { buildDerivedTextConversationFullAudioWav } from './audio/textStructured
 import { exportBookPortableAudio, importBookPortableAudio } from './audio/bookPortableAudioService.js';
 import { exportBookNormalAudio } from './audio/bookNormalAudioService.js';
 import { readBoundBookAudioBytes } from './audio/bookQaBodyAudioService.js';
-import { verifyBookAudioCoverage } from './audio/bookQaAudioCoverageService.js';
+import { verifyBookAudioCoverage, verifyBookRecordedProfileCatalog } from './audio/bookQaAudioCoverageService.js';
 
 const fail = (code, message) => { throw bookAudioError(code, message); };
 const same = (left, right) => canonicalJsonStringify(left) === canonicalJsonStringify(right);
@@ -388,6 +388,34 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
     generateSequence,
     exportNormal: options => exportAudio(options, exportBookNormalAudio),
     verifyCoverage: options => exportAudio(options, verifyBookAudioCoverage),
+    async verifyProfileCatalog({ scope, optionsByChannel, expectedRevision, signal, isCurrent } = {}) {
+      assertCurrent();
+      assertReadable();
+      if (!Number.isSafeInteger(expectedRevision) || typeof isCurrent !== 'function') {
+        fail('INVALID_AUDIO_SCOPE', 'Capture the connected Text revision and current profile scope before verifying profiles.');
+      }
+      const capturedCoverageRevision = coverageRevision;
+      const assertScope = () => {
+        assertCurrent();
+        assertReadable();
+        if (expectedRevision !== getRevision() || capturedCoverageRevision !== coverageRevision || !isCurrent()) {
+          fail('STALE_RESULT', 'The profile catalog scope or options changed during verification.');
+        }
+      };
+      assertScope();
+      const captured = structuredClone({ scope, optionsByChannel });
+      const result = await exportAudio({ ...captured, signal }, async input => {
+        assertScope();
+        return verifyBookRecordedProfileCatalog({ ...input, read: async (...args) => {
+          assertScope();
+          const verified = await input.read(...args);
+          assertScope();
+          return verified;
+        } });
+      });
+      assertScope();
+      return { ...result, revision: expectedRevision, coverageRevision: capturedCoverageRevision };
+    },
     getCoverageRevision: () => coverageRevision,
     subscribeCoverage(listener) {
       coverageListeners.add(listener);

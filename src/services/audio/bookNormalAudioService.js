@@ -4,6 +4,7 @@ import { collectBookPortableReferences, listBookPortableRequirements, listBookPo
 import { portableReferenceKey } from '../../domain/text/bookPortableAudioManifestDomain.js';
 import { compactTextVoiceFilenameLabel, portableZipPathKey, sanitizeTextFilenameToken } from '../../domain/text/textFilenameDomain.js';
 import { projectBookBodyAudioDocument } from '../../domain/text/bookQaBodyAudioDomain.js';
+import { getBookRecordedProfileFromDescriptor, getBookRecordedProfileKey } from '../../domain/text/bookQaRecordedProfileDomain.js';
 import { resolveTextStructuredEffectivePlaybackRate } from '../../domain/text/textStructuredPlaybackRateProfileDomain.js';
 import { getTextStructuredSpeakerRegistry } from '../../domain/text/textStructuredSpeakerIdentityDomain.js';
 import { buildStoredZipBlob, STORED_ZIP_END_BYTES, storedZipEntryBytes } from './browserZipService.js';
@@ -20,8 +21,7 @@ const derivedRenderSuffix = descriptors => {
   const settings = new Set(descriptors.map(renderSuffix));
   return settings.size > 1 ? '_MIXED-RENDERS' : [...settings][0] || '';
 };
-export const bookListeningProfileKey = ({ engine, voiceId, language, rate, pitch, rendererVersion, codecProfile, schemaVersion, derivationVersion }) =>
-  engine === 'edge' ? canonicalJsonStringify([engine, voiceId, language, rate, pitch, rendererVersion, codecProfile, schemaVersion, derivationVersion]) : null;
+export const bookListeningProfileKey = descriptor => getBookRecordedProfileKey(getBookRecordedProfileFromDescriptor(descriptor));
 
 const recordingName = (descriptor, inputDescriptors) => {
   const channel = channelLabel(descriptor.channel);

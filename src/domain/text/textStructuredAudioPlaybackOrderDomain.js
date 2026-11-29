@@ -11,43 +11,48 @@ const normalizeOptionalNumber = value => {
   return Number.isFinite(numeric) ? numeric : null;
 };
 
+export const TEXT_STRUCTURED_RECORDED_COMPATIBILITY_FIELDS = Object.freeze([
+  'language', 'rendererVersion', 'codecProfile', 'schemaVersion', 'derivationVersion'
+]);
+
 export const buildTextStructuredPlaybackProfileId = profile => {
   const normalized = normalizeTextStructuredPlaybackProfile(profile);
-  if (!normalized) return null;
-  return [
-    normalized.engine || '*',
-    normalized.voiceId.toLowerCase(),
-    normalized.rate === null ? '*' : normalized.rate,
-    normalized.pitch === null ? '*' : normalized.pitch,
-    normalized.source || '*'
-  ].join('::');
+  return normalized ? buildProfileSignature(normalized) : null;
 };
 
 export const normalizeTextStructuredPlaybackProfile = candidate => {
   const source = typeof candidate === 'string' ? { voiceId: candidate } : candidate;
   if (!source || typeof source !== 'object') return null;
-  const voiceId = clean(source.voiceId || source.voice || source.id);
-  if (!voiceId) return null;
+  const exact = TEXT_STRUCTURED_RECORDED_COMPATIBILITY_FIELDS.every(field => Object.hasOwn(source, field));
+  const voiceId = exact ? (typeof source.voiceId === 'string' ? source.voiceId.trim() : '') : clean(source.voiceId || source.voice || source.id);
+  if (!voiceId && !exact) return null;
   const profile = {
     voiceId,
-    engine: lower(source.engine) || 'edge',
-    rate: normalizeOptionalNumber(source.rate),
-    pitch: normalizeOptionalNumber(source.pitch),
+    engine: exact ? (typeof source.engine === 'string' ? lower(source.engine) : null) : lower(source.engine) || 'edge',
+    rate: exact ? source.rate : normalizeOptionalNumber(source.rate),
+    pitch: exact ? source.pitch : normalizeOptionalNumber(source.pitch),
     source: lower(source.source) || null
   };
+  for (const field of TEXT_STRUCTURED_RECORDED_COMPATIBILITY_FIELDS) {
+    if (Object.hasOwn(source, field)) profile[field] = source[field];
+  }
   return {
     ...profile,
     id: clean(source.profileId) || buildProfileSignature(profile)
   };
 };
 
-const buildProfileSignature = profile => [
+const buildProfileSignature = profile => {
+  const legacy = [
   lower(profile?.engine) || 'edge',
   lower(profile?.voiceId),
   profile?.rate === null || profile?.rate === undefined ? '*' : Number(profile.rate),
   profile?.pitch === null || profile?.pitch === undefined ? '*' : Number(profile.pitch),
   lower(profile?.source) || '*'
-].join('::');
+  ].join('::');
+  const compatibility = TEXT_STRUCTURED_RECORDED_COMPATIBILITY_FIELDS.filter(field => Object.hasOwn(profile, field));
+  return compatibility.length ? JSON.stringify([legacy, profile.voiceId, compatibility.map(field => [field, profile[field]])]) : legacy;
+};
 
 export const normalizeTextStructuredPlaybackProfiles = candidates => {
   const result = [];
@@ -193,6 +198,10 @@ export const doesTextStructuredVariantMatchPlaybackProfile = ({ variant, profile
   if (normalized.source && lower(variant.source) !== normalized.source) return false;
 
   const descriptor = variant?.metadata?.audioRenderDescriptorV1 || null;
+  for (const field of TEXT_STRUCTURED_RECORDED_COMPATIBILITY_FIELDS) {
+    if (!Object.hasOwn(normalized, field)) continue;
+    if (!descriptor || (field === 'derivationVersion' ? descriptor[field] ?? null : descriptor[field]) !== normalized[field]) return false;
+  }
   if (normalized.rate !== null) {
     if (!descriptor || Number(descriptor.rate) !== normalized.rate) return false;
   }
