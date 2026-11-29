@@ -55,7 +55,9 @@ const buildScopeValues = (workspace, block, channel, speakerId, optionsFor) => {
     edgeVoice: exp.edgeVoice ?? null,
     playbackRate: exp.playbackRate ?? null,
     localProfile: cleanPin,
-    playbackPriority: cleanPriority.length ? cleanPriority : null
+    playbackPriority: cleanPriority.length ? cleanPriority : null,
+    legacyLocalVoice: exp.localVoice ?? null,
+    savedPriority: exp.playbackPriority ?? null
   };
 };
 
@@ -77,11 +79,21 @@ const buildCardDraftSnapshot = (workspace, block, speakers, revision, optionsFor
     workspaceUid: workspace.uid,
     cardId: block.id,
     cardUid: block.uid,
+    cardType: block.blockType,
     capturedRevision: revision,
     card,
-    speakers: speakerDrafts
+    speakers: speakerDrafts,
+    speakerUids: Object.fromEntries(speakers.map(speaker => [speaker.id, speaker.uid ?? null]))
   };
 };
+
+const sameCardOwner = (a, b) => Boolean(a && b
+  && a.workspaceId === b.workspaceId && a.workspaceUid === b.workspaceUid
+  && a.cardId === b.cardId && a.cardUid === b.cardUid && a.cardType === b.cardType);
+
+const matchesCardTarget = (workspace, block, target) => Boolean(workspace && block && target
+  && workspace.id === target.workspaceId && workspace.uid === target.workspaceUid
+  && block.id === target.cardId && block.uid === target.cardUid);
 
 const diffChannelValues = (baseChannel, draftChannel) => {
   const changes = {};
@@ -414,11 +426,12 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
   edgeVoices = [],
   onBookQaRefresh,
   bookQaRefreshing = false,
-  onDirtyStateChange = null
+  onDirtyStateChange = null,
+  initialCardTarget = null
 }, ref) {
   const [searchQuery, setSearchQuery] = useState('');
   const [kindFilter, setKindFilter] = useState('all'); // all | paragraph | conversation | overridden
-  const [selectedCardId, setSelectedCardId] = useState(null);
+  const [selectedCardTarget, setSelectedCardTarget] = useState(initialCardTarget);
   const [activeCardScope, setActiveCardScope] = useState('card'); // 'card' | speakerId
   const [draftState, setDraftState] = useState(null); // { baseline, draft }
   const [pendingNavAction, setPendingNavAction] = useState(null); // { label, proceed: () => void }
@@ -478,16 +491,19 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
     });
   }, [authoredCards, searchQuery, kindFilter]);
 
-  const effectiveSelectedCardId = useMemo(() => {
-    if (selectedCardId && authoredCards.some(item => item.block.id === selectedCardId)) return selectedCardId;
-    return authoredCards[0]?.block.id || null;
-  }, [selectedCardId, authoredCards]);
+  const pendingChanges = useMemo(
+    () => collectCardDraftChanges(draftState?.baseline, draftState?.draft),
+    [draftState]
+  );
+  const isDirty = pendingChanges.length > 0;
 
   const selectedEntry = useMemo(
-    () => authoredCards.find(item => item.block.id === effectiveSelectedCardId) || null,
-    [authoredCards, effectiveSelectedCardId]
+    () => authoredCards.find(item => matchesCardTarget(workspace, item.block, isDirty ? draftState.draft : selectedCardTarget))
+      || (isDirty ? null : authoredCards[0]) || null,
+    [authoredCards, workspace, isDirty, draftState, selectedCardTarget]
   );
   const selectedBlock = selectedEntry?.block || null;
+  const effectiveSelectedCardId = selectedBlock?.id ?? null;
 
   // Compute live authoritative baseline for the selected Card
   const liveBaseline = useMemo(
@@ -495,32 +511,13 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
     [workspace, selectedBlock, speakers, sessionRevision, optionsFor]
   );
 
-  // Use explicit draftState if bound to the same cardUid; otherwise mirror liveBaseline cleanly
-  const activeDraftMatchesCard = Boolean(
-    draftState
-    && selectedBlock
-    && workspace
-    && draftState.draft.workspaceUid === workspace.uid
-    && draftState.draft.cardUid === selectedBlock.uid
-  );
-
-  const currentBaseline = activeDraftMatchesCard ? draftState.baseline : liveBaseline;
-  const currentDraft = activeDraftMatchesCard ? draftState.draft : liveBaseline;
-
-  const pendingChanges = useMemo(
-    () => collectCardDraftChanges(currentBaseline, currentDraft),
-    [currentBaseline, currentDraft]
-  );
-  const isDirty = pendingChanges.length > 0;
-  const draftIsStale = Boolean(
-    isDirty && (
-      !workspace
-      || !selectedBlock
-      || currentDraft.workspaceUid !== workspace.uid
-      || currentDraft.cardUid !== selectedBlock.uid
-      || currentDraft.capturedRevision !== sessionRevision
-    )
-  );
+  const currentBaseline = isDirty ? draftState.baseline : liveBaseline;
+  const currentDraft = isDirty ? draftState.draft : liveBaseline;
+  const hasValidDraftOwners = sameCardOwner(currentBaseline, liveBaseline) && pendingChanges.every(({ speakerId }) => (
+    !speakerId || (Object.hasOwn(liveBaseline.speakers, speakerId)
+      && currentBaseline.speakerUids[speakerId] === liveBaseline.speakerUids[speakerId])
+  ));
+  const draftIsStale = isDirty && (!hasValidDraftOwners || currentDraft.capturedRevision !== sessionRevision);
 
   useEffect(() => {
     onDirtyStateChange?.(isDirty);
@@ -535,7 +532,8 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
   const activeSpeaker = effectiveCardScope === 'card' ? null : (speakerById.get(effectiveCardScope) || null);
 
   const patchCardDraft = (channel, patch) => {
-    if (!currentBaseline || !currentDraft) return;
+    if (!currentBaseline || !currentDraft || !hasValidDraftOwners) return;
+    setSelectedCardTarget(currentBaseline);
     setMutationError(null);
     setMutationNotice('');
     setDraftState(() => {
@@ -559,7 +557,7 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
   }, []);
 
   const handleApplyDraft = useCallback(async () => {
-    if (!connection?.session || !currentDraft || !pendingChanges.length || controlsDisabled) return false;
+    if (!connection?.session || !currentDraft || !pendingChanges.length || controlsDisabled || !hasValidDraftOwners) return false;
     setMutationPending(true);
     setMutationError(null);
     setMutationNotice('');
@@ -589,19 +587,45 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
     } finally {
       setMutationPending(false);
     }
-  }, [connection, currentDraft, pendingChanges, controlsDisabled]);
+  }, [connection, currentDraft, pendingChanges, controlsDisabled, hasValidDraftOwners]);
 
   const handleRebaseDraftAfterRefresh = () => {
-    if (!liveBaseline || !currentDraft) return;
-    setDraftState({
-      baseline: liveBaseline,
-      draft: {
-        ...currentDraft,
-        capturedRevision: liveBaseline.capturedRevision
+    setMutationNotice('');
+    if (!hasValidDraftOwners) {
+      setMutationError({ code: 'INVALID_AUDIO_TARGET', message: 'The original Workspace, Card, or Card-Speaker is unavailable. Your draft is still preserved.' });
+      return;
+    }
+    const nextDraft = structuredClone(liveBaseline);
+    const conflicts = [];
+    for (const { channel, speakerId, values } of pendingChanges) {
+      const original = speakerId ? currentBaseline.speakers[speakerId][channel] : currentBaseline.card[channel];
+      const latest = speakerId ? nextDraft.speakers[speakerId][channel] : nextDraft.card[channel];
+      const externalChanges = diffChannelValues(original, latest);
+      for (const [field, value] of Object.entries(values)) {
+        // Clearing these fields also clears their native legacy counterparts.
+        const clearsChangedPin = field === 'localProfile' && value === null && latest.legacyLocalVoice !== null
+          && latest.legacyLocalVoice !== original.legacyLocalVoice;
+        const clearsChangedPriority = field === 'playbackPriority' && value === null && latest.savedPriority !== null
+          && canonicalJsonStringify(latest.savedPriority) !== canonicalJsonStringify(original.savedPriority);
+        const changedDifferently = externalChanges && Object.hasOwn(externalChanges, field)
+          && canonicalJsonStringify(latest[field]) !== canonicalJsonStringify(value);
+        if (changedDifferently || clearsChangedPin || clearsChangedPriority) {
+          conflicts.push(`${speakerById.get(speakerId)?.label || 'Card'} ${formatBookChannelLabel(channel)} ${field}`);
+        } else {
+          latest[field] = value;
+        }
       }
-    });
+    }
+    if (conflicts.length) {
+      setMutationError({ code: 'CARD_DRAFT_CONFLICT', message: `Changes overlap on ${conflicts.join(', ')}. Review or discard your draft before applying.` });
+      return;
+    }
+    const hasChanges = collectCardDraftChanges(liveBaseline, nextDraft).length > 0;
+    setDraftState(hasChanges ? { baseline: liveBaseline, draft: nextDraft } : null);
     setMutationError(null);
-    setMutationNotice('Rebased your unsaved Card draft onto the refreshed revision. Review and click Apply to save.');
+    setMutationNotice(hasChanges
+      ? 'Rebased your unsaved Card draft onto the refreshed revision. Review and click Apply to save.'
+      : 'The refreshed Card already contains your changes.');
   };
 
   const requestGuardedTransition = useCallback((label, proceed) => {
@@ -609,17 +633,13 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
       proceed();
       return true;
     }
-    setPendingNavAction({ label, proceed });
+    if (!mutationPending) setPendingNavAction({ label, proceed });
     return false;
-  }, [isDirty]);
+  }, [isDirty, mutationPending]);
 
-  useImperativeHandle(ref, () => ({
-    isDirty: () => isDirty,
-    requestTransition: (label, proceed) => requestGuardedTransition(label, proceed)
-  }), [isDirty, requestGuardedTransition]);
-
-  const handleSelectCard = nextCardId => {
-    if (nextCardId === effectiveSelectedCardId) return;
+  const selectCard = useCallback(target => {
+    if (!authoredCards.some(({ block }) => matchesCardTarget(workspace, block, target))
+      || target.cardId === effectiveSelectedCardId) return;
     requestGuardedTransition('switching to another Card', () => {
       setDraftState(null);
       setPickerRequest(null);
@@ -627,9 +647,15 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
       setExpandedSentenceId(null);
       setMutationError(null);
       setMutationNotice('');
-      setSelectedCardId(nextCardId);
+      setSelectedCardTarget(target);
     });
-  };
+  }, [authoredCards, workspace, effectiveSelectedCardId, requestGuardedTransition]);
+
+  useImperativeHandle(ref, () => ({
+    isDirty: () => isDirty,
+    requestTransition: requestGuardedTransition,
+    selectCard
+  }), [isDirty, requestGuardedTransition, selectCard]);
 
   const handleCardScopeReset = async (speakerId = null, channel = null) => {
     if (!connection?.session || !workspace || !selectedBlock || controlsDisabled) return;
@@ -661,7 +687,6 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
         setMutationError(formatBookQaError(response?.error || { message: 'Card Reset was rejected.' }));
         return;
       }
-      setDraftState(null);
       setPickerRequest(null);
       setMutationNotice(speakerId
         ? `Reset ${speakerById.get(speakerId)?.label || 'Speaker'} Card override (child Sentences untouched).`
@@ -805,7 +830,7 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
     meaning: playbackPreferences?.browserMeaningRate ?? 1
   };
 
-  if (!workspace) {
+  if (!workspace && !isDirty) {
     return (
       <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
         Select or create a Workspace to manage Card and Sentence audio overrides.
@@ -829,7 +854,7 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
               <p className="font-black">Unsaved Card Audio Changes</p>
               <p className="mt-0.5">
                 You have {pendingChanges.length} unapplied change{pendingChanges.length === 1 ? '' : 's'} on{' '}
-                <strong>{selectedEntry?.displayTitle}</strong>. Choose how to proceed before {pendingNavAction.label}.
+                <strong>{selectedEntry?.displayTitle || 'the original Card'}</strong>. Choose how to proceed before {pendingNavAction.label}.
               </p>
             </div>
           </div>
@@ -840,7 +865,7 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
               data-book-qa-guard-apply="true"
               onClick={async () => {
                 const action = pendingNavAction;
-                const ok = await handleApplyDraft();
+                const ok = !isDirty || await handleApplyDraft();
                 if (ok) {
                   setPendingNavAction(null);
                   action.proceed();
@@ -852,6 +877,7 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
             </button>
             <button
               type="button"
+              disabled={mutationPending}
               data-book-qa-guard-discard="true"
               onClick={() => {
                 const action = pendingNavAction;
@@ -865,6 +891,7 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
             </button>
             <button
               type="button"
+              disabled={mutationPending}
               data-book-qa-guard-stay="true"
               onClick={() => setPendingNavAction(null)}
               className={`min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 ${SHARED_CONTROL_TOKENS.focusRing}`}
@@ -1033,7 +1060,9 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
                     type="button"
                     aria-current={selected ? 'true' : undefined}
                     data-book-qa-card-row={item.block.id}
-                    onClick={() => handleSelectCard(item.block.id)}
+                    onClick={() => selectCard({
+                      workspaceId: workspace.id, workspaceUid: workspace.uid, cardId: item.block.id, cardUid: item.block.uid
+                    })}
                     className={`w-full rounded-xl border p-2.5 text-left transition-colors space-y-1 ${SHARED_CONTROL_TOKENS.focusRing} ${
                       selected
                         ? 'border-indigo-500 bg-indigo-50/90 dark:bg-indigo-950/50 text-indigo-950 dark:text-indigo-100 shadow-xs'

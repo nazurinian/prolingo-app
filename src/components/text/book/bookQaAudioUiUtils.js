@@ -443,6 +443,10 @@ export const extractSerializableAudioChannelOptions = options => {
       edgeMeaningVoiceId: prefs.edgeMeaningVoiceId ?? null,
       edgeRate: prefs.edgeRate ?? 0,
       edgePitch: prefs.edgePitch ?? 0,
+      edgeVoices: Array.isArray(prefs.edgeVoices) ? prefs.edgeVoices.map(({ id, label, available, unavailable }) => ({
+        id, label, ...(available !== undefined ? { available } : {}),
+        ...(unavailable !== undefined ? { unavailable } : {})
+      })) : null,
       playbackTextVoiceName: prefs.playbackTextVoiceName ?? null,
       playbackMeaningVoiceName: prefs.playbackMeaningVoiceName ?? null
     }
@@ -451,7 +455,7 @@ export const extractSerializableAudioChannelOptions = options => {
 
 /**
  * PA-RF02: Complete, stable semantic request key for verifyProfileCatalog.
- * Captures connection identity, full owner scope (Workspace/Card/Sentence/Speaker/kind/channels),
+ * Captures connection identity, full owner scope (Workspace/Card/Unit/Sentence/Speaker/kind/channels),
  * serializable channel options, authoritative Text revision, coverage revision, and reload nonce.
  */
 export const buildBookCatalogRequestKey = ({
@@ -477,6 +481,8 @@ export const buildBookCatalogRequestKey = ({
       workspaceUid: scope.workspaceUid,
       cardId: scope.cardId ?? null,
       cardUid: scope.cardUid ?? null,
+      unitId: scope.unitId ?? null,
+      unitUid: scope.unitUid ?? null,
       segmentId: scope.segmentId ?? null,
       segmentUid: scope.segmentUid ?? null,
       kind: scope.kind ?? null,

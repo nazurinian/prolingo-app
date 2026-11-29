@@ -30,8 +30,7 @@ const isPointerOutsideRect = (event, rect) => (
 
 export default function BookQaAudioStudio({
   open,
-  section = 'workspace',
-  onSectionChange,
+  request,
   onClose,
   connection,
   workspace,
@@ -54,8 +53,10 @@ export default function BookQaAudioStudio({
   const pointerDownBackdropRef = useRef(false);
   const cardsSectionRef = useRef(null);
   const [cardsDirty, setCardsDirty] = useState(false);
+  const [selection, setSelection] = useState(request);
+  const handledRequestRef = useRef(request);
 
-  const activeTab = STUDIO_TABS.some(tab => tab.id === section) ? section : 'workspace';
+  const activeTab = STUDIO_TABS.some(tab => tab.id === selection.section) ? selection.section : 'workspace';
   const effectiveCardsDirty = activeTab === 'cards' && cardsDirty;
 
   const requestGuardedClose = useCallback(() => {
@@ -69,18 +70,28 @@ export default function BookQaAudioStudio({
     onClose?.();
   }, [activeTab, onClose]);
 
-  const requestGuardedSectionChange = useCallback(nextTab => {
-    if (nextTab === activeTab) return;
-    if (activeTab === 'cards' && cardsSectionRef.current?.isDirty?.()) {
-      const targetLabel = STUDIO_TABS.find(t => t.id === nextTab)?.label || nextTab;
-      cardsSectionRef.current.requestTransition(`switching to ${targetLabel}`, () => {
-        setCardsDirty(false);
-        onSectionChange?.(nextTab);
-      });
+  const requestGuardedSectionChange = useCallback((nextTab, cardTarget = null) => {
+    if (nextTab === activeTab) {
+      if (activeTab === 'cards' && cardTarget) cardsSectionRef.current?.selectCard(cardTarget);
       return;
     }
-    onSectionChange?.(nextTab);
-  }, [activeTab, onSectionChange]);
+    const select = () => {
+      setCardsDirty(false);
+      setSelection({ section: nextTab, cardTarget });
+    };
+    if (activeTab === 'cards' && cardsSectionRef.current?.isDirty?.()) {
+      const targetLabel = STUDIO_TABS.find(t => t.id === nextTab)?.label || nextTab;
+      cardsSectionRef.current.requestTransition(`switching to ${targetLabel}`, select);
+      return;
+    }
+    select();
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (handledRequestRef.current === request) return;
+    handledRequestRef.current = request;
+    requestGuardedSectionChange(request.section, request.cardTarget);
+  }, [request, requestGuardedSectionChange]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -280,6 +291,7 @@ export default function BookQaAudioStudio({
             onBookQaRefresh={onBookQaRefresh}
             bookQaRefreshing={bookQaRefreshing}
             onDirtyStateChange={setCardsDirty}
+            initialCardTarget={selection.cardTarget}
           />
         )}
 

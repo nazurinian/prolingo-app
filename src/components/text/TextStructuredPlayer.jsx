@@ -29,6 +29,8 @@ import { getTextParagraphCardRoleLabel, resolveTextParagraphCardRole, TEXT_PARAG
 import TextParagraphUnifiedReading from './TextParagraphUnifiedReading.jsx';
 import { SharedBookPageView, SharedCardReadingSurface } from './presentation/SharedParagraphCardReader.jsx';
 import { projectBookHeadings } from '../../domain/text/textBookHeadingDomain.js';
+import { BOOK_HEADING_LABELS } from '../../domain/text/bookQaHeadingAudioDomain.js';
+import { isBookBodyAudioCard } from '../../domain/text/bookQaAudioDomain.js';
 import { SharedUnitPlaybackContext } from './presentation/SharedUnitPlaybackContext.js';
 import { BookReaderInteractionContext } from './presentation/BookReaderInteractionContext.js';
 import BookPlaybackSettings from './BookPlaybackSettings.jsx';
@@ -174,6 +176,7 @@ const StructuredPlayerCard = ({
   onResetCardAudioPreferences = null,
   onResetSegmentAudioPreferences = null,
   bookQaAudioDisabled = false,
+  onOpenBookQaCardAudio = null,
   focusTarget = null,
   onFocusConsumed,
   userNavigationRef = null,
@@ -432,13 +435,17 @@ const StructuredPlayerCard = ({
           )}
           <button
             type="button"
-            disabled={playbackBusy || bookQaAudioDisabled}
+            disabled={playbackBusy || (bookQaAudioDisabled && !onOpenBookQaCardAudio)}
             onClick={() => {
+              if (onOpenBookQaCardAudio) {
+                onOpenBookQaCardAudio(block.id);
+                return;
+              }
               announcePresentationOverlayOpen(OVERLAY_SOURCES.CARD_AUDIO);
               setAudioPanelOpen(true);
             }}
             className={`min-h-8 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-200 hover:border-violet-300 dark:hover:border-violet-700 hover:text-violet-700 dark:hover:text-violet-300 text-[11px] font-semibold disabled:opacity-35 transition-colors inline-flex items-center justify-center gap-1 ${SHARED_CONTROL_TOKENS.focusRing}`}
-            title={bookQaAudioDisabled ? 'Audio authoring is unavailable in A1a' : 'Card audio & voice overrides'}
+            title={bookQaAudioDisabled && !onOpenBookQaCardAudio ? 'Audio authoring is unavailable' : 'Card audio & voice overrides'}
             aria-label="Open card audio controls"
           >
             <SlidersHorizontal className="w-3.5 h-3.5"/>
@@ -765,9 +772,10 @@ export const TextStructuredPlayer = ({
   onBookInteractionChange = null,
   onBookTimingChange = null,
   bookResumeRevision = 0,
-  bookBodyAudioSlot = null,
-  bookHeadingAudioSlot = null,
-  bookPortableAudioSlot = null,
+  bookHeadingSession = null,
+  onBookHeadingVisibilityChange,
+  onPlayBookHeading = null,
+  onOpenBookQaCardAudio = null,
   bookCanPlayHeadings = false,
   bookHeadingVisibility,
   useSharedCardReader = false,
@@ -1129,6 +1137,22 @@ export const TextStructuredPlayer = ({
   }, [useSharedCardReader, focusTarget?.documentId, focusTarget?.blockId, focusTarget?.nonce, documentTree?.id, onFocusConsumed]);
 
   const isSharedShellActive = Boolean(useSharedCardReader && sharedPresentation);
+  const headingLabels = bookHeadingsEnabled && documentTree ? Object.entries(BOOK_HEADING_LABELS).filter(([key]) => (
+    key === 'mainTitle' || documentTree.documentType === 'mixed'
+    || documentTree.documentType === (key === 'paragraph' ? 'paragraph' : 'conversation')
+  )) : [];
+  const headingVisibilityControls = bookHeadingVisibility && onBookHeadingVisibilityChange && (
+    <fieldset className="flex flex-wrap gap-x-4 rounded border border-slate-300 px-2 dark:border-slate-700" data-book-heading-visibility>
+      <legend>Title and Heading visibility</legend>
+      {headingLabels.map(([key, label]) => (
+        <label key={key} className="inline-flex min-h-9 items-center gap-1">
+          <input type="checkbox" checked={bookHeadingVisibility[key]}
+            onChange={event => onBookHeadingVisibilityChange(documentTree.uid, key, event.target.checked)} />
+          Show {label}
+        </label>
+      ))}
+    </fieldset>
+  );
   const workspaceTypeTone = documentTree?.documentType === 'paragraph'
     ? SHARED_SEMANTIC_COLORS.paragraph.badge
     : SHARED_SEMANTIC_COLORS.conversation.badge;
@@ -1148,9 +1172,6 @@ export const TextStructuredPlayer = ({
       data-text-segment-auto-follow="true"
       data-text-auto-follow-user-grace-ms="1800"
     >
-      {bookBodyAudioSlot}
-      {bookHeadingAudioSlot}
-      {bookPortableAudioSlot}
       {bookInteraction && <>
         <div className="mx-2 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" data-book-interaction>
           {[[ 'tap', 'Tap to Play'], ['continueFromHere', 'Continue From Here'], ['follow', 'Follow Playback']].map(([key, label]) =>
@@ -1162,7 +1183,8 @@ export const TextStructuredPlayer = ({
             onClick={returnToBookPlayback}>Return to Playing</button>
         </div>
         <BookPlaybackSettings settings={bookInteraction} preferences={playbackPreferences} timing={bookTiming}
-          onSettings={onBookInteractionChange} onPreferences={onPlaybackFeelChange} onTiming={onBookTimingChange} />
+          onSettings={onBookInteractionChange} onPreferences={onPlaybackFeelChange} onTiming={onBookTimingChange}
+          workspace={documentTree} headingLabels={headingLabels} headingSession={bookHeadingSession} onPlayHeading={onPlayBookHeading} />
       </>}
       {/* Classic/Legacy Reader Toolbar (preserved intact when Classic UI is active) */}
       {!isSharedShellActive && (
@@ -1228,6 +1250,10 @@ export const TextStructuredPlayer = ({
               <span>{getStructuredTextOrderModeLabel(playbackPreferences?.playbackOrderMode)} • {getStructuredTextRepeatModeLabel(playbackPreferences?.repeatMode)} • View: {getStructuredTextDisplayModeLabel(displayMode)}</span>
             </div>
           </div>
+          {headingVisibilityControls && <details className="px-2.5 py-2 text-sm">
+            <summary className="cursor-pointer font-semibold">{SHARED_UI_TERMINOLOGY.readingSettings}</summary>
+            <div className="pt-2">{headingVisibilityControls}</div>
+          </details>}
         </div>
       )}
 
@@ -1346,6 +1372,7 @@ export const TextStructuredPlayer = ({
                 </div>
               </div>
             )}
+            headingVisibilitySlot={headingVisibilityControls}
             cardVisibilitySlot={!showSharedBookPage ? (
               <div
                 className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 text-left"
@@ -1423,11 +1450,17 @@ export const TextStructuredPlayer = ({
             onSelectContextualSegment={handleSelectSharedContextualSegment}
             onFollowContextualAudible={bookInteraction ? returnToBookPlayback : handleFollowSharedContextualAudible}
             onDismissContextualTarget={handleDismissSharedContextualTarget}
-            renderCardActions={!bookQaAudioDisabled ? card => (
+            renderCardActions={card => (!bookQaAudioDisabled || (
+              onOpenBookQaCardAudio && bookHeadings?.cards[card.id]
+            )) && (
               <button
                 type="button"
                 disabled={structuredSessionActive}
                 onClick={() => {
+                  if (onOpenBookQaCardAudio) {
+                    onOpenBookQaCardAudio(card.id);
+                    return;
+                  }
                   announcePresentationOverlayOpen(OVERLAY_SOURCES.CARD_AUDIO);
                   setBookAudioPanelBlockId(card.id);
                 }}
@@ -1438,7 +1471,7 @@ export const TextStructuredPlayer = ({
                 <SlidersHorizontal className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Audio</span>
               </button>
-            ) : undefined}
+            )}
           />
         )}
         {blocks.length > 0 && !showSharedBookPage && blocks.map((block, index) => <StructuredPlayerCard
@@ -1502,6 +1535,7 @@ export const TextStructuredPlayer = ({
           onExportFullCardAudio={onExportFullCardAudio}
           resetDisabled={resetDisabled}
           bookQaAudioDisabled={bookQaAudioDisabled}
+          onOpenBookQaCardAudio={isBookBodyAudioCard(block) ? onOpenBookQaCardAudio : null}
           onResetCardAudioPreferences={onResetCardAudioPreferences}
           onResetSegmentAudioPreferences={onResetSegmentAudioPreferences}
           focusTarget={focusTarget}

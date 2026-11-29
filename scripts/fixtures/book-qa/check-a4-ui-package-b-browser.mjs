@@ -543,7 +543,7 @@ export async function checkBookQaA4UiPackageB({
     return true;
   })()`);
 
-  // Stale preview rejection (AUDIO_PLAN_STALE): preview Main Title, mutate session revision, click Confirm & Generate
+  // A revision change invalidates confirmation as soon as the old preview is obsolete.
   await setSelectValue('[data-book-qa-gen-scope]', 'main-title');
   await setSelectValue('[data-book-qa-gen-channels]', 'both');
   await click('[data-book-qa-preview-generate]');
@@ -560,7 +560,6 @@ export async function checkBookQaA4UiPackageB({
     return true;
   })()`);
   await waitFor(`Boolean(document.querySelector('[data-book-qa-preview-stale-warning]'))`);
-  await click('[data-book-qa-confirm-generate]');
   await waitFor(`document.querySelector('[data-book-qa-gen-error]')?.dataset.bookQaGenError === 'AUDIO_PLAN_STALE'`);
   assert.equal(await evaluate(`Boolean(document.querySelector('[data-book-qa-gen-preview]'))`), false, 'Stale preview handle must be discarded after AUDIO_PLAN_STALE');
   pass('UI4-03', 'Blocked unavailable off-target pin disclosure + stale preview rejection (AUDIO_PLAN_STALE) and handle discard verified');

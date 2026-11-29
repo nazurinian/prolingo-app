@@ -1,5 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { BOOK_TIMING_DEFAULTS } from '../../domain/text/bookPlaybackDomain.js';
+import { bookHeadingBoundarySteps } from '../../domain/text/bookQaHeadingAudioDomain.js';
+import { projectBookHeadings, resolveBookHeadingRead } from '../../domain/text/textBookHeadingDomain.js';
+import { resolveStructuredTextPlaybackChannelOrder } from '../../domain/text/textStructuredPlaybackPreferenceDomain.js';
 
 const delayLabels = {
   channelDelayMs: 'Channel Delay', segmentDelayMs: 'Sentence Delay', unitDelayMs: 'Section / Turn Delay',
@@ -29,7 +32,59 @@ function Profile({ label, sequence, repeat, count, onChange }) {
   </fieldset>;
 }
 
-export default function BookPlaybackSettings({ settings, preferences, timing, onSettings, onPreferences, onTiming }) {
+function HeadingPlaybackSettings({ workspace, labels, session, channelMode, onPlay }) {
+  const [targetId, setTargetId] = useState('');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const read = resolveBookHeadingRead(workspace);
+  const { cards } = projectBookHeadings(workspace);
+  const targets = Object.entries(cards).filter(([, heading]) => heading.en || heading.id);
+  const target = targets.some(([id]) => id === targetId) ? workspace.blocks.find(block => block.id === targetId) : null;
+  const playbackModes = [
+    ['text-only', 'Play EN'], ['meaning-only', 'Play ID'], [channelMode, 'Play saved language order']
+  ];
+
+  const changeRead = async (key, checked) => {
+    setPending(true);
+    setError('');
+    try {
+      const result = await session.dispatch({
+        type: 'document.update',
+        payload: { id: workspace.id, headingRead: { workspaceUid: workspace.uid, key, read: checked } }
+      });
+      if (!result.ok) setError(result.error.message);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return <fieldset className="mt-3 space-y-2 rounded border border-slate-300 p-2 dark:border-slate-700" data-book-heading-playback>
+    <legend>Title and Heading playback</legend>
+    <div className="flex flex-wrap gap-x-4">
+      {labels.map(([key, label]) => <label key={key} className="inline-flex min-h-9 items-center gap-1">
+        <input type="checkbox" checked={read[key]} disabled={pending}
+          onChange={event => { void changeRead(key, event.target.checked); }} />
+        Read {label}
+      </label>)}
+    </div>
+    {error && <p role="alert">{error}</p>}
+    <Choice label="Audio target" value={target?.id || ''} onChange={setTargetId}
+      items={ [['', 'Main Title'], ...targets.map(([id, heading]) => [id, heading.en || heading.fallback])] } />
+    <div className="flex flex-wrap gap-2">
+      {playbackModes.map(([mode, label]) => <button key={label} type="button"
+        disabled={!bookHeadingBoundarySteps(workspace, target, resolveStructuredTextPlaybackChannelOrder(mode), { explicit: true }).length}
+        className="min-h-9 rounded border border-slate-300 px-2 font-semibold disabled:opacity-45 dark:border-slate-700"
+        onClick={() => onPlay(target?.id, mode)}>{label}</button>)}
+    </div>
+  </fieldset>;
+}
+
+export default function BookPlaybackSettings({
+  settings, preferences, timing, onSettings, onPreferences, onTiming,
+  workspace, headingLabels, headingSession, onPlayHeading
+}) {
   const dirty = Object.keys(delayLabels).some(key => timing[key] !== BOOK_TIMING_DEFAULTS[key]);
   const updateProfile = (group, patch) => onSettings({ [group]: { ...settings[group], ...patch } });
   const updateManual = (kind, patch) => {
@@ -71,6 +126,8 @@ export default function BookPlaybackSettings({ settings, preferences, timing, on
           onChange={boundary => onSettings({ boundary })} />
       </fieldset>
     </div>
+    {workspace && headingSession && onPlayHeading && <HeadingPlaybackSettings key={workspace.uid} workspace={workspace}
+      labels={headingLabels} session={headingSession} channelMode={preferences.playbackChannelMode} onPlay={onPlayHeading} />}
     <fieldset data-book-timing className="mt-3 rounded border border-slate-300 p-2 dark:border-slate-700">
       <legend>Playback delays (ms)</legend>
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">

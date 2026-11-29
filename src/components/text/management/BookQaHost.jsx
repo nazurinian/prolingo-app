@@ -7,9 +7,6 @@ import { backfillTextContentUnits } from '../../../domain/text/textContentUnitDo
 import { createStructuredTestingFixture } from '../../../../scripts/fixtures/p15-integrated/structured-fixture.js';
 import { createPersistentBookQaDemo } from '../../../../scripts/fixtures/book-qa/persistent-demo.js';
 import App from '../../../App.jsx';
-import { BookQaBodyAudioPanel } from '../BookQaBodyAudioPanel.jsx';
-import { BookQaHeadingAudioPanel } from '../BookQaHeadingAudioPanel.jsx';
-import { BookQaPortableAudioPanel } from '../BookQaPortableAudioPanel.jsx';
 import BookQaSidebar from '../book/BookQaSidebar.jsx';
 import BookQaMobileDrawer from '../book/BookQaMobileDrawer.jsx';
 import BookQaQuickAudioPopover from '../book/BookQaQuickAudioPopover.jsx';
@@ -199,9 +196,6 @@ export default function BookQaHost({ uatTabSlot }) {
   if (connection) {
     return <><App
       bookQaConnection={connection}
-      BookQaBodyAudioControls={BookQaBodyAudioPanel}
-      BookQaHeadingAudioControls={BookQaHeadingAudioPanel}
-      BookQaPortableAudioControls={BookQaPortableAudioPanel}
       BookQaSidebarComponent={BookQaSidebar}
       BookQaMobileDrawerComponent={BookQaMobileDrawer}
       BookQaQuickAudioPopoverComponent={BookQaQuickAudioPopover}

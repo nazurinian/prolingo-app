@@ -281,9 +281,6 @@ const rejectBookQaLocalSnapshotWrite = () => {
 const MainApp = ({
   goHome, theme, setTheme,
   bookQaConnection = null,
-  BookQaBodyAudioControls = null,
-  BookQaHeadingAudioControls = null,
-  BookQaPortableAudioControls = null,
   BookQaSidebarComponent = null,
   BookQaMobileDrawerComponent = null,
   BookQaQuickAudioPopoverComponent = null,
@@ -8137,7 +8134,7 @@ const MainApp = ({
   // A4-UI Package A (Book QA only): session-only Global Audio mutations, Quick Audio popover,
   // single Audio Control Center overlay section, and explicit on-demand Edge Health check.
   const [bookQaQuickAudioOpen, setBookQaQuickAudioOpen] = useState(false);
-  const [bookQaAudioStudioSection, setBookQaAudioStudioSection] = useState(null);
+  const [bookQaAudioStudioRequest, setBookQaAudioStudioRequest] = useState(null);
   const [bookQaEdgeHealth, setBookQaEdgeHealth] = useState({ status: 'idle', message: 'Not checked' });
   const bookGlobalPrefsRef = useRef({
     playback: textStructuredPreferences,
@@ -8165,14 +8162,14 @@ const MainApp = ({
     });
   }, []);
 
-  const handleOpenBookQaAudioStudio = useCallback((section = 'workspace') => {
+  const handleOpenBookQaAudioStudio = useCallback((section = 'workspace', cardTarget = null) => {
     setBookQaQuickAudioOpen(false);
     announcePresentationOverlayOpen(OVERLAY_SOURCES.AUDIO_STUDIO);
-    setBookQaAudioStudioSection(section || 'workspace');
+    setBookQaAudioStudioRequest({ section, cardTarget });
   }, []);
 
   const handleCloseBookQaAudioStudio = useCallback(() => {
-    setBookQaAudioStudioSection(null);
+    setBookQaAudioStudioRequest(null);
   }, []);
 
   const handleBookQaEdgeHealthCheck = useCallback(async () => {
@@ -8358,32 +8355,17 @@ const MainApp = ({
       return <TextStructuredPlayer
         documentTree={activeTextDocumentTree}
         bookQaAudioDisabled={bookQaMode}
-        bookPortableAudioSlot={BookQaPortableAudioControls && bookQaConnection?.audio ? <BookQaPortableAudioControls
-          connection={bookQaConnection} workspace={activeTextDocumentTree} preferences={structuredTextDownloadResolutionPreferences}
-        /> : null}
-        bookBodyAudioSlot={BookQaBodyAudioControls && bookQaConnection?.audio && activeTextDocumentTree ? <BookQaBodyAudioControls
-          connection={bookQaConnection}
-          workspace={activeTextDocumentTree}
-          optionsFor={bookBodyOptionsForChannel}
-          getBrowserVoice={resolveStructuredTextChannelVoiceState}
-          setGlobal={({ rate, pitch, source }) => {
-            setStructuredTextAudioGenerationPreferences(before => normalizeTextStructuredAudioGenerationPreferences({
-              ...before, edgeRate: rate, edgePitch: pitch
-            }));
-            setTextStructuredPreferences(before => normalizeTextStructuredPreferences({ ...before, audioSourceMode: source }));
-          }}
-        /> : null}
-        bookHeadingAudioSlot={BookQaHeadingAudioControls && bookQaConnection?.audio && activeTextDocumentTree ? <BookQaHeadingAudioControls
-          key={activeTextDocumentTree.uid} connection={bookQaConnection} workspace={activeTextDocumentTree}
-          visibility={bookHeadingVisibility} setVisibility={setBookHeadingVisibility} optionsFor={bookBodyOptionsForChannel}
-          play={playBookHeading} channelMode={textStructuredPreferences.playbackChannelMode}
-          setVoices={({ browserTextVoiceName, browserMeaningVoiceName, edgeTextVoiceId, edgeMeaningVoiceId }) => {
-            setTextStructuredPreferences(before => normalizeTextStructuredPreferences({ ...before, browserTextVoiceName, browserMeaningVoiceName }));
-            setStructuredTextAudioGenerationPreferences(before => normalizeTextStructuredAudioGenerationPreferences({
-              ...before, edgeTextVoiceId, edgeMeaningVoiceId
-            }));
-          }}
-        /> : null}
+        bookHeadingSession={bookQaMode ? bookQaConnection?.session : null}
+        onBookHeadingVisibilityChange={setBookHeadingVisibility}
+        onPlayBookHeading={bookQaMode && bookQaConnection?.audio ? playBookHeading : null}
+        onOpenBookQaCardAudio={bookQaMode && BookQaAudioStudioComponent && bookQaConnection?.audio && activeTextDocumentTree ? cardId => {
+          const block = activeTextDocumentTree.blocks.find(item => item.id === cardId);
+          if (!block) return;
+          handleOpenBookQaAudioStudio('cards', {
+            workspaceId: activeTextDocumentTree.id, workspaceUid: activeTextDocumentTree.uid,
+            cardId: block.id, cardUid: block.uid
+          });
+        } : null}
         bookHeadingsEnabled={bookQaMode}
         bookInteraction={bookQaMode ? { ...bookInteraction, activate: activateBookText,
           unitFrom: playBookUnitFrom, pending: getExplicitBookTarget(),
@@ -8588,11 +8570,7 @@ const MainApp = ({
   };
 
   const renderPlaylist = () => {
-    if (bookQaMode && !activeTextDocumentId) return <>
-      <p className="p-4 text-sm">Select or create a Workspace in Data.</p>
-      {BookQaPortableAudioControls && bookQaConnection?.audio && <BookQaPortableAudioControls
-        connection={bookQaConnection} workspace={null} preferences={structuredTextDownloadResolutionPreferences} />}
-    </>;
+    if (bookQaMode && !activeTextDocumentId) return <p className="p-4 text-sm">Select or create a Workspace in Data.</p>;
     if (mode !== 'text') return renderPlaylistContent();
     const inlineSharedSwitch = activeTextEditorModel === 'structured-v1' && sharedTextReaderActive && textDatabaseStatus === 'ready';
     return (
@@ -8685,15 +8663,13 @@ const MainApp = ({
         onOpenAudioStudio={handleOpenBookQaAudioStudio}
       />
     ) : null,
-    bookQaAudioStudioSlot: bookQaMode && BookQaAudioStudioComponent && bookQaAudioStudioSection ? (
+    bookQaAudioStudioSlot: bookQaMode && BookQaAudioStudioComponent && bookQaAudioStudioRequest ? (
       <BookQaAudioStudioComponent
-        open={Boolean(bookQaAudioStudioSection)}
-        section={bookQaAudioStudioSection}
-        onSectionChange={setBookQaAudioStudioSection}
+        open
+        request={bookQaAudioStudioRequest}
         onClose={handleCloseBookQaAudioStudio}
         connection={bookQaConnection}
         workspace={activeTextDocumentTree}
-        snapshot={textLibrarySnapshot}
         sessionState={bookQaSessionState}
         playbackPreferences={textStructuredPreferences}
         generationPreferences={structuredTextAudioGenerationPreferences}
@@ -8706,25 +8682,7 @@ const MainApp = ({
         bookBodyCoverage={structuredTextAudioCoverageMap}
         onBookQaRefresh={onBookQaRefresh}
         bookQaRefreshing={bookQaRefreshing}
-        BookQaBodyAudioControls={BookQaBodyAudioControls}
-        BookQaHeadingAudioControls={BookQaHeadingAudioControls}
-        BookQaPortableAudioControls={BookQaPortableAudioControls}
         structuredTextDownloadResolutionPreferences={structuredTextDownloadResolutionPreferences}
-        bookHeadingVisibility={bookHeadingVisibility}
-        setBookHeadingVisibility={setBookHeadingVisibility}
-        playBookHeading={playBookHeading}
-        setGlobalLegacy={({ rate: nextRate, pitch: nextPitch, source }) => {
-          setStructuredTextAudioGenerationPreferences(before => normalizeTextStructuredAudioGenerationPreferences({
-            ...before, edgeRate: nextRate, edgePitch: nextPitch
-          }));
-          setTextStructuredPreferences(before => normalizeTextStructuredPreferences({ ...before, audioSourceMode: source }));
-        }}
-        setHeadingVoices={({ browserTextVoiceName, browserMeaningVoiceName, edgeTextVoiceId, edgeMeaningVoiceId }) => {
-          setTextStructuredPreferences(before => normalizeTextStructuredPreferences({ ...before, browserTextVoiceName, browserMeaningVoiceName }));
-          setStructuredTextAudioGenerationPreferences(before => normalizeTextStructuredAudioGenerationPreferences({
-            ...before, edgeTextVoiceId, edgeMeaningVoiceId
-          }));
-        }}
       />
     ) : null,
     bookQaQuickAudioOpen,
@@ -8739,9 +8697,6 @@ const APP_VIEW_SESSION_KEY = 'prolingo:view:v1';
 
 const App = ({
   bookQaConnection = null,
-  BookQaBodyAudioControls = null,
-  BookQaHeadingAudioControls = null,
-  BookQaPortableAudioControls = null,
   BookQaSidebarComponent = null,
   BookQaMobileDrawerComponent = null,
   BookQaQuickAudioPopoverComponent = null,
@@ -8843,9 +8798,6 @@ const App = ({
                     theme={theme}
                     setTheme={setTheme}
                     bookQaConnection={bookQaConnection}
-                    BookQaBodyAudioControls={BookQaBodyAudioControls}
-                    BookQaHeadingAudioControls={BookQaHeadingAudioControls}
-                    BookQaPortableAudioControls={BookQaPortableAudioControls}
                     BookQaSidebarComponent={BookQaSidebarComponent}
                     BookQaMobileDrawerComponent={BookQaMobileDrawerComponent}
                     BookQaQuickAudioPopoverComponent={BookQaQuickAudioPopoverComponent}

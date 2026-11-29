@@ -255,7 +255,9 @@ export default function BookQaAudioLibrarySection({
   }, [catalogCardId, cardById, authoredCards]);
 
   const serializableOptionsByChannel = useMemo(
-    () => extractSerializableAudioChannelOptions(optionsFor, BOOK_BODY_CHANNELS),
+    () => Object.fromEntries(BOOK_BODY_CHANNELS.map(channel => [
+      channel, extractSerializableAudioChannelOptions(optionsFor?.(channel))
+    ])),
     [optionsFor]
   );
 
@@ -282,7 +284,8 @@ export default function BookQaAudioLibrarySection({
     return buildBookCatalogRequestKey({
       connection,
       scope: catalogScope,
-      serializableOptionsByChannel,
+      channels: BOOK_BODY_CHANNELS,
+      optionsByChannel: serializableOptionsByChannel,
       revision: sessionRevision,
       coverageRevision,
       reloadNonce: catalogReloadNonce
@@ -389,44 +392,60 @@ export default function BookQaAudioLibrarySection({
     return effectiveEligCard.units[0] || null;
   }, [effectiveEligCard, eligUnitId]);
 
-  const eligKey = useMemo(() => {
+  const eligTarget = useMemo(() => {
     if (!workspace || !effectiveEligCard || !effectiveEligUnit) return null;
-    return `${workspace.uid}|${effectiveEligCard.block.uid}|${effectiveEligUnit.uid}|${sessionRevision}|${coverageRevision}|${audioSourceMode}`;
-  }, [workspace, effectiveEligCard, effectiveEligUnit, sessionRevision, coverageRevision, audioSourceMode]);
+    return {
+      workspaceId: workspace.id,
+      workspaceUid: workspace.uid,
+      cardId: effectiveEligCard.block.id,
+      cardUid: effectiveEligCard.block.uid,
+      unitId: effectiveEligUnit.id,
+      unitUid: effectiveEligUnit.uid
+    };
+  }, [workspace, effectiveEligCard, effectiveEligUnit]);
+
+  const eligKey = useMemo(() => buildBookCatalogRequestKey({
+    connection,
+    scope: eligTarget,
+    channels: BOOK_BODY_CHANNELS,
+    optionsByChannel: serializableOptionsByChannel,
+    revision: sessionRevision,
+    coverageRevision
+  }), [connection, eligTarget, serializableOptionsByChannel, sessionRevision, coverageRevision]);
+
+  const eligSelection = useMemo(() => ({ key: eligKey }), [eligKey]);
+  useLayoutEffect(() => () => { eligAbortRef.current?.abort(); }, [eligSelection]);
 
   const handleCheckUnitEligibility = async () => {
-    if (!connection?.audio?.verifyFullUnitEligibility || !workspace || !effectiveEligCard || !effectiveEligUnit) return;
+    if (!connection?.audio?.verifyFullUnitEligibility || !eligTarget || !eligKey) return;
     eligAbortRef.current?.abort();
     const controller = new AbortController();
     eligAbortRef.current = controller;
-    const expectedRevision = connection.session.getState().revision;
-    const capturedKey = eligKey;
-    setEligState({ key: capturedKey, loading: true, error: null, result: null });
+    const isCurrent = () => !controller.signal.aborted
+      && getSessionRevision() === sessionRevision && getCoverageRevision() === coverageRevision;
+    setEligState({ key: eligSelection, loading: true, error: null, result: null });
     try {
       const result = await connection.audio.verifyFullUnitEligibility({
-        target: {
-          workspaceId: workspace.id,
-          workspaceUid: workspace.uid,
-          cardId: effectiveEligCard.block.id,
-          cardUid: effectiveEligCard.block.uid,
-          unitId: effectiveEligUnit.id,
-          unitUid: effectiveEligUnit.uid
-        },
+        target: eligTarget,
         channels: BOOK_BODY_CHANNELS,
         optionsByChannel: serializableOptionsByChannel,
-        expectedRevision,
+        expectedRevision: sessionRevision,
         signal: controller.signal,
-        isCurrent: () => !controller.signal.aborted && connection.session.getState().revision === expectedRevision
+        isCurrent
       });
-      if (controller.signal.aborted) return;
-      setEligState({ key: capturedKey, loading: false, error: null, result });
+      if (!isCurrent()) return;
+      const stampedResult = result.revision === sessionRevision && result.coverageRevision === coverageRevision ? result : null;
+      setEligState({ key: eligSelection, loading: false, error: null, result: stampedResult });
     } catch (error) {
-      if (controller.signal.aborted || error?.code === 'AUDIO_CANCELLED') return;
-      setEligState({ key: capturedKey, loading: false, error: formatBookQaError(error), result: null });
+      if (!isCurrent()) return;
+      setEligState({
+        key: eligSelection, loading: false,
+        error: error?.code === 'AUDIO_CANCELLED' ? null : formatBookQaError(error), result: null
+      });
+    } finally {
+      if (eligAbortRef.current === controller) eligAbortRef.current = null;
     }
   };
-
-  useEffect(() => () => { eligAbortRef.current?.abort(); }, [connection]);
 
   // 4. Scoped Generate Missing Workflow (Core3 previewGenerateMissing + executeGenerateMissing)
   const [genScopeMode, setGenScopeMode] = useState('workspace'); // 'workspace' | 'card' | 'sentence' | 'main-title' | 'card-heading'
@@ -490,7 +509,7 @@ export default function BookQaAudioLibrarySection({
 
   // Exact immutable preview handle — NEVER cloned or serialized!
   const previewHandleRef = useRef(null);
-  const [previewMeta, setPreviewMeta] = useState(null); // { summary, rows, revision, coverageRevision, scopeLabel, workspaceUid }
+  const [previewMeta, setPreviewMeta] = useState(null);
   const [genError, setGenError] = useState(null);
   const [genNotice, setGenNotice] = useState('');
   const [genProgress, setGenProgress] = useState(null);
@@ -498,14 +517,14 @@ export default function BookQaAudioLibrarySection({
   const [repairFeedback, setRepairFeedback] = useState(null);
   const [showAdvancedProofs, setShowAdvancedProofs] = useState(false);
   const genAbortRef = useRef(null);
+  const previewAbortRef = useRef(null);
   const mountedRef = useRef(true);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       genAbortRef.current?.abort();
-      previewHandleRef.current = null;
     };
   }, [connection]);
 
@@ -553,13 +572,14 @@ export default function BookQaAudioLibrarySection({
     if (!connection || !currentGenerateScopePayload) return null;
     return `${buildBookCatalogRequestKey({
       connection,
-      scope: { ...currentGenerateScopePayload.scope, channels: effectiveChannels },
-      serializableOptionsByChannel,
+      scope: { ...currentGenerateScopePayload.scope, kind: genScopeMode },
+      channels: effectiveChannels,
+      optionsByChannel: serializableOptionsByChannel,
       revision: 0,
       coverageRevision: 0,
       reloadNonce: 0
     })}|reps:${effectiveReps.join(',')}`;
-  }, [connection, currentGenerateScopePayload, effectiveChannels, effectiveReps, serializableOptionsByChannel]);
+  }, [connection, currentGenerateScopePayload, genScopeMode, effectiveChannels, effectiveReps, serializableOptionsByChannel]);
 
   const generationPaneKeyRef = useRef(generationPaneKey);
   useLayoutEffect(() => {
@@ -571,21 +591,21 @@ export default function BookQaAudioLibrarySection({
     setPreviewMeta(null);
   }, []);
 
-  // Discard preview when switching Workspace
-  const activeWorkspaceUid = workspace?.uid || null;
+  const previewMatchesPane = Boolean(previewMeta && previewMeta.paneKey === generationPaneKey
+    && previewMeta.revision === sessionRevision && previewMeta.coverageRevision === coverageRevision);
+  const visiblePreview = previewMatchesPane ? previewMeta : null;
+  const discardObsoletePreview = useCallback(() => {
+    clearPreviewHandle();
+    setGenError({ code: 'AUDIO_PLAN_STALE', message: 'The library, scope, or audio settings changed. Preview Generate Missing again.' });
+  }, [clearPreviewHandle]);
+
+  useLayoutEffect(() => () => { previewAbortRef.current?.abort(); }, [generationPaneKey, sessionRevision, coverageRevision]);
   useEffect(() => {
-    if (previewMeta && previewMeta.workspaceUid !== activeWorkspaceUid) {
-      previewHandleRef.current = null;
-      setPreviewMeta(null);
-      setGenResult(null);
-      setGenProgress(null);
-      setGenError(null);
-      setGenNotice('');
-    }
-  }, [activeWorkspaceUid, previewMeta]);
+    if (previewMeta && !previewMatchesPane && !repairBusyRowId) discardObsoletePreview();
+  }, [previewMeta, previewMatchesPane, repairBusyRowId, discardObsoletePreview]);
 
   const handlePreviewGenerateMissing = async () => {
-    if (!connection?.audio?.previewGenerateMissing || !workspace || previewBusy || executeBusy) return;
+    if (!connection?.audio?.previewGenerateMissing || !workspace || audioOpActive || previewAbortRef.current) return;
     if (!effectiveReps.length) {
       setGenError({ code: 'INVALID_AUDIO_SCOPE', reloadRequired: false, message: 'Select at least one representation to preview.' });
       return;
@@ -593,11 +613,15 @@ export default function BookQaAudioLibrarySection({
     const built = currentGenerateScopePayload;
     const capturedPaneKey = generationPaneKey;
     if (!built || !capturedPaneKey) return;
-    genAbortRef.current?.abort();
     const controller = new AbortController();
-    genAbortRef.current = controller;
-    const expectedRevision = connection.session.getState().revision;
-    const expectedCoverageRevision = connection.audio.getCoverageRevision();
+    previewAbortRef.current = controller;
+    const expectedRevision = sessionRevision;
+    const expectedCoverageRevision = coverageRevision;
+    // Core3 advances its own stamps after accepted commits. Its retained
+    // predicate only checks pane authority, including during execution.
+    const isPaneCurrent = () => mountedRef.current && generationPaneKeyRef.current === capturedPaneKey;
+    const isPreviewCurrent = () => !controller.signal.aborted && isPaneCurrent()
+      && getSessionRevision() === expectedRevision && getCoverageRevision() === expectedCoverageRevision;
     setPreviewBusy(true);
     setGenError(null);
     setGenNotice('');
@@ -607,13 +631,9 @@ export default function BookQaAudioLibrarySection({
     previewHandleRef.current = null;
     setPreviewMeta(null);
 
-    await settleCatalogRead();
-    if (controller.signal.aborted) {
-      setPreviewBusy(false);
-      return;
-    }
-
     try {
+      await settleCatalogRead();
+      if (!isPreviewCurrent()) return;
       const preview = await connection.audio.previewGenerateMissing({
         scope: built.scope,
         channels: effectiveChannels,
@@ -622,9 +642,9 @@ export default function BookQaAudioLibrarySection({
         expectedRevision,
         expectedCoverageRevision,
         signal: controller.signal,
-        isCurrent: () => mountedRef.current && generationPaneKeyRef.current === capturedPaneKey
+        isCurrent: isPaneCurrent
       });
-      if (controller.signal.aborted) return;
+      if (!isPreviewCurrent()) return;
       // Preserve exact immutable handle reference verbatim!
       previewHandleRef.current = preview;
       setPreviewMeta({
@@ -632,22 +652,30 @@ export default function BookQaAudioLibrarySection({
         rows: preview.rows || [],
         revision: preview.revision ?? expectedRevision,
         coverageRevision: preview.coverageRevision ?? expectedCoverageRevision,
-        scopeLabel: built.label,
-        workspaceUid: workspace.uid
+        paneKey: capturedPaneKey,
+        scopeLabel: built.label
       });
     } catch (error) {
-      if (controller.signal.aborted || error?.code === 'AUDIO_CANCELLED') return;
+      if (!isPreviewCurrent() || error?.code === 'AUDIO_CANCELLED') return;
       setGenError(formatBookQaError(error));
     } finally {
-      if (genAbortRef.current === controller) genAbortRef.current = null;
-      setPreviewBusy(false);
+      if (previewAbortRef.current === controller) {
+        previewAbortRef.current = null;
+        setPreviewBusy(false);
+      }
     }
   };
 
   const handleExecuteGenerateMissing = async () => {
     const handle = previewHandleRef.current;
-    if (!connection?.audio?.executeGenerateMissing || !handle || previewBusy || executeBusy) return;
-    genAbortRef.current?.abort();
+    if (!connection?.audio?.executeGenerateMissing || !handle || !previewMeta || audioOpActive || genAbortRef.current) return;
+    const canConfirm = () => mountedRef.current && previewMeta.paneKey === generationPaneKeyRef.current
+      && previewMeta.revision === getSessionRevision() && previewMeta.coverageRevision === getCoverageRevision()
+      && previewHandleRef.current === handle;
+    if (!canConfirm()) {
+      discardObsoletePreview();
+      return;
+    }
     const controller = new AbortController();
     genAbortRef.current = controller;
     setExecuteBusy(true);
@@ -656,13 +684,18 @@ export default function BookQaAudioLibrarySection({
     setGenResult(null);
     setGenProgress({ phase: 'confirming', committed: 0, alreadyAvailable: 0, completedCompositions: 0, remainingPlanned: previewMeta?.summary?.missingExact ?? 0 });
 
-    await settleCatalogRead();
-    if (controller.signal.aborted) {
-      setExecuteBusy(false);
-      return;
-    }
-
     try {
+      await settleCatalogRead();
+      if (controller.signal.aborted) {
+        setGenProgress(null);
+        return;
+      }
+      if (!canConfirm()) {
+        discardObsoletePreview();
+        setGenProgress(null);
+        return;
+      }
+      clearPreviewHandle();
       const result = await connection.audio.executeGenerateMissing(handle, {
         signal: controller.signal,
         onProgress: progress => {
@@ -678,12 +711,7 @@ export default function BookQaAudioLibrarySection({
         completedCompositions: result.completedCompositions ?? prev?.completedCompositions ?? 0,
         remainingPlanned: result.remainingPlanned ?? 0
       }));
-      // Handle has now been consumed or stopped — clear reference
-      previewHandleRef.current = null;
       if (result.stopped) {
-        if (['AUDIO_PLAN_STALE', 'INVALID_AUDIO_PLAN'].includes(result.stopped.code)) {
-          setPreviewMeta(null);
-        }
         const formatted = formatBookQaError(result.stopped);
         setGenError({
           ...formatted,
@@ -691,7 +719,6 @@ export default function BookQaAudioLibrarySection({
           reloadRequired: Boolean(result.stopped.reloadRequired || formatted.reloadRequired)
         });
       } else {
-        setPreviewMeta(null);
         setGenNotice(
           `Generation complete: ${result.committed ?? 0} recording${result.committed === 1 ? '' : 's'} committed`
           + `${result.completedCompositions ? `, ${result.completedCompositions} Full composition${result.completedCompositions === 1 ? '' : 's'} created` : ''}`
@@ -701,10 +728,6 @@ export default function BookQaAudioLibrarySection({
       setCatalogReloadNonce(n => n + 1);
     } catch (error) {
       const formatted = formatBookQaError(error);
-      if (error?.code === 'AUDIO_PLAN_STALE' || error?.code === 'INVALID_AUDIO_PLAN') {
-        previewHandleRef.current = null;
-        setPreviewMeta(null);
-      }
       setGenError({
         ...formatted,
         operationId: error?.operationId || null,
@@ -736,9 +759,7 @@ export default function BookQaAudioLibrarySection({
           ? 'Exact audio bytes verified by SHA-256 and restored into isolated storage.'
           : 'Committed audio bytes are already verified and ready.'
       });
-      // Invalidate old preview handle because coverage changed
-      previewHandleRef.current = null;
-      setPreviewMeta(null);
+      clearPreviewHandle();
       setCatalogReloadNonce(n => n + 1);
     } catch (error) {
       setRepairFeedback({
@@ -765,13 +786,6 @@ export default function BookQaAudioLibrarySection({
     return REPRESENTATION_META[row.representation]?.short || row.representation;
   };
 
-  const previewIsStale = Boolean(
-    previewMeta && (
-      previewMeta.revision !== sessionRevision
-      || previewMeta.coverageRevision !== coverageRevision
-    )
-  );
-
   const controlsDisabled = Boolean(sessionState?.pending || sessionState?.readOnly || sessionState?.disposed);
 
   if (!workspace) {
@@ -782,7 +796,8 @@ export default function BookQaAudioLibrarySection({
     );
   }
 
-  const visibleEligResult = eligState.key === eligKey ? eligState.result : null;
+  const visibleEligibility = eligState.key === eligSelection ? eligState : null;
+  const visibleEligResult = visibleEligibility?.result;
 
   return (
     <div data-book-qa-audio-library="true" className="space-y-4">
@@ -1079,19 +1094,19 @@ export default function BookQaAudioLibrarySection({
 
               <button
                 type="button"
-                disabled={eligState.loading || !effectiveEligUnit}
+                disabled={visibleEligibility?.loading || !effectiveEligUnit}
                 data-book-qa-check-unit-eligibility="true"
                 onClick={handleCheckUnitEligibility}
                 className={`min-h-9 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
               >
-                {eligState.loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Eye className="w-3.5 h-3.5" aria-hidden="true" />}
+                {visibleEligibility?.loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Eye className="w-3.5 h-3.5" aria-hidden="true" />}
                 <span>Check Unit Eligibility</span>
               </button>
             </div>
 
-            {eligState.error && (
+            {visibleEligibility?.error && (
               <div role="alert" className="rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/35 p-2.5 text-xs text-red-700 dark:text-red-200">
-                {eligState.error.message}
+                {visibleEligibility?.error.message}
               </div>
             )}
 
@@ -1292,7 +1307,7 @@ export default function BookQaAudioLibrarySection({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled={controlsDisabled || previewBusy || executeBusy || !effectiveReps.length}
+            disabled={controlsDisabled || audioOpActive || !effectiveReps.length}
             data-book-qa-preview-generate="true"
             onClick={handlePreviewGenerateMissing}
             className={`min-h-9 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 px-3.5 text-xs font-bold text-indigo-800 dark:text-indigo-200 inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
@@ -1319,6 +1334,7 @@ export default function BookQaAudioLibrarySection({
           <div
             role="alert"
             data-book-qa-gen-error={genError.code || 'ERROR'}
+            data-book-qa-preview-stale-warning={genError.code === 'AUDIO_PLAN_STALE' ? 'true' : undefined}
             className="rounded-xl border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/35 p-3 text-xs text-red-800 dark:text-red-200 flex flex-wrap items-center justify-between gap-2"
           >
             <div className="flex items-start gap-2 min-w-0">
@@ -1402,7 +1418,7 @@ export default function BookQaAudioLibrarySection({
         )}
 
         {/* Preview Confirmation Panel */}
-        {previewMeta && (
+        {visiblePreview && (
           <div
             data-book-qa-gen-preview="true"
             className="rounded-xl border-2 border-indigo-200 dark:border-indigo-800 bg-slate-50/80 dark:bg-slate-900/60 p-3.5 space-y-3"
@@ -1410,7 +1426,7 @@ export default function BookQaAudioLibrarySection({
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h4 className="text-xs font-black text-slate-900 dark:text-white">
-                  Generation Preview · {previewMeta.scopeLabel}
+                  Generation Preview · {visiblePreview.scopeLabel}
                 </h4>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   Review all exact obligations, prerequisites, reuse, and blocked items before confirming.
@@ -1427,9 +1443,9 @@ export default function BookQaAudioLibrarySection({
                 </button>
                 <button
                   type="button"
-                  disabled={controlsDisabled || executeBusy || !previewHandleRef.current || (
-                    (previewMeta.summary.edgeBindings || 0) === 0
-                    && (previewMeta.summary.compositions || 0) === 0
+                  disabled={controlsDisabled || audioOpActive || (
+                    (visiblePreview.summary.edgeBindings || 0) === 0
+                    && (visiblePreview.summary.compositions || 0) === 0
                   )}
                   data-book-qa-confirm-generate="true"
                   onClick={handleExecuteGenerateMissing}
@@ -1441,31 +1457,14 @@ export default function BookQaAudioLibrarySection({
               </div>
             </div>
 
-            {previewIsStale && (
-              <div
-                role="alert"
-                data-book-qa-preview-stale-warning="true"
-                className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-2.5 py-2 text-[11px] text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2"
-              >
-                <span>Library state or audio coverage changed after this preview was captured. Click Preview Again for an up-to-date plan.</span>
-                <button
-                  type="button"
-                  onClick={handlePreviewGenerateMissing}
-                  className="rounded bg-amber-600 hover:bg-amber-700 text-white px-2 py-1 text-[11px] font-bold"
-                >
-                  Preview Again
-                </button>
-              </div>
-            )}
-
             {/* Required Split Prerequisite Disclosure */}
-            {(previewMeta.summary.prerequisites || 0) > 0 && (
+            {(visiblePreview.summary.prerequisites || 0) > 0 && (
               <div
                 data-book-qa-prereq-disclosure="true"
                 className="rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/35 px-3 py-2 text-[11px] text-indigo-900 dark:text-indigo-200"
               >
                 <strong>Split prerequisites included:</strong> Generating Full Conversation audio requires{' '}
-                <strong>{previewMeta.summary.prerequisites}</strong> missing Split sentence recording{previewMeta.summary.prerequisites === 1 ? '' : 's'} first, which will be generated and verified before local Full composition.
+                <strong>{visiblePreview.summary.prerequisites}</strong> missing Split sentence recording{visiblePreview.summary.prerequisites === 1 ? '' : 's'} first, which will be generated and verified before local Full composition.
               </div>
             )}
 
@@ -1474,56 +1473,56 @@ export default function BookQaAudioLibrarySection({
               <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5">
                 <span className="text-slate-500 dark:text-slate-400 block">Already Verified</span>
                 <strong className="text-sm text-emerald-700 dark:text-emerald-300" data-book-qa-preview-count="alreadyAvailable">
-                  {previewMeta.summary.alreadyAvailable ?? 0}
+                  {visiblePreview.summary.alreadyAvailable ?? 0}
                 </strong>
               </div>
               <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5">
                 <span className="text-slate-500 dark:text-slate-400 block">Missing Exact</span>
                 <strong className="text-sm text-slate-900 dark:text-white" data-book-qa-preview-count="missingExact">
-                  {previewMeta.summary.missingExact ?? 0}
+                  {visiblePreview.summary.missingExact ?? 0}
                 </strong>
               </div>
               <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5">
                 <span className="text-slate-500 dark:text-slate-400 block">Edge Synthesis</span>
                 <strong className="text-sm text-indigo-700 dark:text-indigo-300" data-book-qa-preview-count="estimatedUniqueEdgeSynthesis">
-                  {previewMeta.summary.estimatedUniqueEdgeSynthesis ?? 0}
+                  {visiblePreview.summary.estimatedUniqueEdgeSynthesis ?? 0}
                 </strong>
               </div>
               <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5">
                 <span className="text-slate-500 dark:text-slate-400 block">Full Compositions</span>
                 <strong className="text-sm text-indigo-700 dark:text-indigo-300" data-book-qa-preview-count="compositions">
-                  {previewMeta.summary.compositions ?? 0}
+                  {visiblePreview.summary.compositions ?? 0}
                 </strong>
               </div>
               <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5">
                 <span className="text-slate-500 dark:text-slate-400 block">Split Prerequisites</span>
                 <strong className="text-sm text-slate-800 dark:text-slate-100" data-book-qa-preview-count="prerequisites">
-                  {previewMeta.summary.prerequisites ?? 0}
+                  {visiblePreview.summary.prerequisites ?? 0}
                 </strong>
               </div>
               <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5">
                 <span className="text-slate-500 dark:text-slate-400 block">Physical Reuse</span>
                 <strong className="text-sm text-slate-800 dark:text-slate-100" data-book-qa-preview-count="verifiedPhysicalReuse">
-                  {previewMeta.summary.verifiedPhysicalReuse ?? 0}
+                  {visiblePreview.summary.verifiedPhysicalReuse ?? 0}
                 </strong>
               </div>
               <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5">
                 <span className="text-slate-500 dark:text-slate-400 block">Blocked</span>
-                <strong className={`text-sm ${(previewMeta.summary.blocked || 0) > 0 ? 'text-red-700 dark:text-red-300' : 'text-slate-800 dark:text-slate-100'}`} data-book-qa-preview-count="blocked">
-                  {previewMeta.summary.blocked ?? 0}
+                <strong className={`text-sm ${(visiblePreview.summary.blocked || 0) > 0 ? 'text-red-700 dark:text-red-300' : 'text-slate-800 dark:text-slate-100'}`} data-book-qa-preview-count="blocked">
+                  {visiblePreview.summary.blocked ?? 0}
                 </strong>
               </div>
               <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5">
                 <span className="text-slate-500 dark:text-slate-400 block">Blank / Other Profiles</span>
                 <strong className="text-sm text-slate-700 dark:text-slate-200" data-book-qa-preview-count="otherAndBlank">
-                  {previewMeta.summary.noContent ?? 0} blank · {previewMeta.summary.otherVerified ?? 0} other
+                  {visiblePreview.summary.noContent ?? 0} blank · {visiblePreview.summary.otherVerified ?? 0} other
                 </strong>
               </div>
             </div>
 
             {/* Per-Row Preview Breakdown & Contextual Exact-Byte Repair */}
             <div className="max-h-72 overflow-y-auto custom-scrollbar divide-y divide-slate-200/70 dark:divide-slate-700/80 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80">
-              {previewMeta.rows.map(row => {
+              {visiblePreview.rows.map(row => {
                 const repairable = Boolean(
                   row.request
                   && (row.status === 'metadata-only' || row.status === 'corrupt' || row.reason === 'exact-byte-repair')
@@ -1599,7 +1598,7 @@ export default function BookQaAudioLibrarySection({
         )}
 
         {/* Collapsed Advanced · Technical RF & Byte Proofs */}
-        {(previewMeta || genResult || genError?.operationId) && (
+        {(visiblePreview || genResult || genError?.operationId) && (
           <div className="border-t border-slate-200/80 dark:border-slate-700/80 pt-2">
             <button
               type="button"
@@ -1627,10 +1626,10 @@ export default function BookQaAudioLibrarySection({
                     Committed batch journal entries: {genResult.batches.map(b => b.operationId || b.id || 'batch').join(', ')}
                   </p>
                 )}
-                {previewMeta && (
+                {visiblePreview && (
                   <div className="space-y-1">
-                    <p>Preview revision: {previewMeta.revision} · Coverage revision: {previewMeta.coverageRevision}</p>
-                    {previewMeta.rows.slice(0, 20).map(row => (
+                    <p>Preview revision: {visiblePreview.revision} · Coverage revision: {visiblePreview.coverageRevision}</p>
+                    {visiblePreview.rows.slice(0, 20).map(row => (
                       <p key={row.id} className="break-all">
                         {row.representation}/{row.channel} · {row.fingerprint || 'no-fingerprint'} · {row.status}/{row.action}
                       </p>
