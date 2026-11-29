@@ -1,0 +1,755 @@
+{
+  "stage": "A4-Core3",
+  "date": "2026-11-29",
+  "worktree": "prolingo-p12-integration-qa",
+  "branch": "test/text-v2-uat",
+  "acceptedStartingHead": "0320155a50f3b192350e277148cc5e4e8e0fbdee",
+  "acceptedCore1Head": "76667dab0edf5748f0e1a4aff4cf932629e9e289",
+  "originalStartingStatus": "Clean",
+  "gate": {
+    "core1": "Accepted for reviewed isolated scope",
+    "core2": "Accepted for reviewed isolated scope",
+    "core3Engineering": "PASS",
+    "core3IndependentReview": "NOT CONFIRMED",
+    "a4Ui": "Pending separate authorization",
+    "physicalDeviceAndLiveEdgeAcceptance": "NOT CONFIRMED",
+    "canonicalV2": "NO-GO",
+    "production": "NO-GO"
+  },
+  "node": {
+    "command": "node --test scripts/audit-book-qa-a4-core3.mjs scripts/audit-book-qa-a4-core1.mjs scripts/audit-book-qa-a4-core2.mjs scripts/audit-book-qa-body-audio.mjs scripts/audit-book-qa-heading-audio.mjs scripts/audit-book-qa-portable-audio.mjs scripts/audit-book-qa-a3.mjs scripts/audit-book-qa-a3g.mjs scripts/audit-book-qa-hf1-session.mjs",
+    "fixtures": [
+      "Mixed London",
+      "Paragraph",
+      "Conversation",
+      "Stress"
+    ],
+    "focusedCore3Tests": 8,
+    "passed": 61,
+    "failed": 0,
+    "exitCode": 0
+  },
+  "browser": {
+    "command": "node scripts/audit-book-qa-a1a-browser.mjs",
+    "env": {
+      "BOOK_QA_AUDIT_PORT": "5173",
+      "BOOK_QA_BODY_AUDIO_AUDIT": "1",
+      "BOOK_QA_HEADING_AUDIO_AUDIT": "1",
+      "BOOK_QA_PORTABLE_AUDIO_AUDIT": "1",
+      "BOOK_QA_A3_AUDIT": "1",
+      "BOOK_QA_A3G_AUDIT": "1",
+      "BOOK_QA_A4_CORE1_AUDIT": "1",
+      "BOOK_QA_A4_CORE2_AUDIT": "1",
+      "BOOK_QA_A4_CORE3_AUDIT": "1"
+    },
+    "servedBuilds": [
+      "dist",
+      "dist-uat"
+    ],
+    "provider": "Deterministic loopback /api/tts fixture only",
+    "passedGroups": 76,
+    "focusedCore3Groups": 10,
+    "exitCode": 0,
+    "groups": [
+      "Empty second library, exact DB targets and unchanged first library",
+      "UI creates and renames Collection and Workspace, moves and selects stable identity",
+      "T1 Main Title input, repair-safe mode changes and reconnect in the real App",
+      "T1 disposable v2 Heading transaction, Refresh and Classic/Full Reader projection",
+      "T1 stale title writer and committed-but-unaccepted receipt never replay",
+      "Real Reader and Global Player transport retain audible ownership across navigation",
+      "External move, invalid Refresh, mutation lock and deleted selection recovery",
+      "Direct edit callback rejects and mobile exposes only Book QA capabilities",
+      "Mobile creates a native v2 sample through the same catalogue contract",
+      "Valid provisional reuse, exact-digest repair for corrupt and missing bytes, and failed cold recovery fence",
+      "Actual scoped Split playback, Media Session, pause/resume and ownership across navigation and reset",
+      "Actual untimed Full Paragraph playback and same-voice alternate RF retention",
+      "Recorded Single, Continue and Start From Here use the existing bounded transport",
+      "Incomplete Conversation falls back to TTS, then plays trusted composed 48 kHz Full",
+      "Controlled provider failure, cancellation and stale authoritative generation reject without replay",
+      "Reconnect and mobile profile reset preserve the stable variant and all rate/pitch references",
+      "Actual Indonesian recorded Main Title, Media Session and owned Pause/Resume across Workspace navigation",
+      "Heading and Body use one durable RF asset and one connection URL without provider synthesis",
+      "ID-EN recorded and EN-ID controlled Browser TTS retain exact text, voice and atomic owner",
+      "Two stable Speaker voices render in authored Split order and leave the Scene Heading profile unchanged",
+      "Cancelled and stale Heading generation uploads no binding and explicit Refresh projects the external edit",
+      "Title-only normal transport, uncertain Heading receipt recovery, retained alternate profiles and session disposal",
+      "Same RF in a second library remains scoped, with the same Heading controls on mobile",
+      "Scoped v3 export captures six representations, alternate profiles and three RF consumers on one asset",
+      "Normal listening archive retains authored mixed order, scoped bytes and verified Section/Turn WAV",
+      "Reorganized ZIP A and ZIP B merge, both grouped and reorganized reimports are no-ops, and UID remapping preserves unrelated audio",
+      "Legacy v1/v2 and loose RF/Full bytes validate, while digest, invalid codec, duplicate manifest and accepted-byte conflicts fail closed",
+      "New-copy transfer preserves London and stops at batch boundaries, reconciles stale writers and uncertain receipts without replay",
+      "After reconnect, Library and Workspace Normal trees differ by scope and untrusted imported Full stays out of the listening archive",
+      "Loose Title and both Heading representations bind uniquely, reject ambiguity and mismatches, and reimport after reconnect without writes",
+      "Imported recorded Main Title plays after reconnect, while imported Conversation Full uses truthful per-Sentence fallback",
+      "The real mobile panel imports selected ZIPs through the same bounded Workspace capability",
+      "Normal control cancels after native Unit decode, closes its AudioContext and lock, and retries without partial output or data changes",
+      "Normal browser download preserves exact EN and ID voices, Split hashes and complete ordered PCM for each Turn, Section and trusted Full Conversation",
+      "An external authoritative write during the real Normal control yields typed stale status and zero downloads, then Refresh enables retry",
+      "Disposal during the final durable read produces a typed failure and no download, with a successful new connection",
+      "A3-A actual Root/Collection create, rename, order, nonempty guard, confirmed deletion, Workspace creation/search/order/move and Refresh",
+      "HF1-RF01 actual Book create and edit offer only supported separators and persist all 3 values through a native Refresh",
+      "A3-B actual Mixed interleave, bilingual title and Heading, empty Card/Section/Turn, Scene threshold, Speaker rename/removal and independent Read",
+      "HF1-RF03 a direct ID tap at a complete Card start plays its verified recorded EN Full at Card precision",
+      "A3-B ID edit stales only its binding; restoring ID text recovers the original bytes and alternate EN profile",
+      "A3-C actual Workspace, Collection, Root and Library JSON downloads, and Portable v3 archive with matching asset bytes",
+      "G-P1 imported untrusted Full Conversation falls back to verified Split while its WAV digest remains exact",
+      "A3-C cancellation, malformed JSON, real stale transaction, atomic new destination, remapped UID lineage and idempotent Portable restore",
+      "HF1-RF04 verified Card coverage after actual JSON/Portable recovery and reconnect with Body closed, selective stale, alternate profile and switched-workspace read guard",
+      "HF1-RF04 Refresh sees missing durable bytes and Portable exact-byte repair restores Ready without opening Body audio",
+      "A3-C Root, Collection preservation/explicit destination and full Library recovery. A3-A confirmed Workspace delete, mobile and isolated reconnect",
+      "G-P2/G-P4 scoped From Here, exact ID Continue, bounded Restart, paused Next, timing defaults and scoped Reset",
+      "G-P3 all four text interaction cases, pending priority and one owner through Full/Card/Focus/Segment view switches",
+      "HF1-RF02/RF03 Notebook visual and accessible actions across 24 mode/order/intent cases and a complete reversed From Here 2-pass queue",
+      "G-P3 explicit Unit From Here, independent Focus, one-shot return and Follow restoration on the next actual sentence",
+      "G-N UAT routes retain separate authority and release playback across Book, gated Legacy and Table",
+      "Four exact independently playable Split RFs with measured committed fixture digests",
+      "Native multi-channel Apply, independent Sentence with Unit fence, stale revision and wrong owner rejection",
+      "Refresh, Conversation Card and Speaker ownership, Speaker Sync and scoped dirty/reset transitions",
+      "Catalog separates generation, preferred, permitted alternates, inventory and stale or mismatched ownership",
+      "Corrupt priority fallback, exact-byte repair, actual Ana playback at 1.2×, truthful missing-Ana Browser fallback and TTS Only",
+      "Persisted Full inventory eligibility, JSON profile transfer and UID remap, exact Portable v3 recovery and duplicate import",
+      "Reconnect preserves exact pin, alternates, native profiles and verified bytes",
+      "Native 48 kHz mono PCM16 Section at 0.9×, truthful composite profiles and acquired media timeline",
+      "Persisted speed-only edit reuses WAV, paused lease survives Refresh and Stop releases its URL",
+      "Conversation Turn owns its actual registered Speaker and uniform selected rate",
+      "EN→ID Continue, Restart to EN and bounded Next/Previous across a Split suffix and Full Section",
+      "Corrupt or missing pinned input uses verified Split then actual TTS, and TTS Only bypasses composition",
+      "Decode failure falls back only for the current owner. Stop, replacement, profile change, Workspace switch and Refresh discard late decode",
+      "Reconnect composes from the same verified RFs. Leaving paused Unit playback for gated Legacy clears ownership",
+      "Read-only bilingual scope and immutable connection-bound confirmation",
+      "Profile, Text navigation and coverage staleness fence synthesis",
+      "Bilingual Split and Heading commit before trusted Full composition, then repeat is a no-op",
+      "Off-target pin stays blocked with separately verified alternatives",
+      "In-flight Split cancellation and fixture provider rejection skip dependent composition",
+      "Cancellation before composition preserves the durable Split batch",
+      "Fresh prerequisite read blocks damaged committed bytes and retains native exact-byte repair",
+      "Actual 32+2 batching preserves accepted partial commits and remaining counts",
+      "Refresh reconciles the original uncertain Edge receipt without replay",
+      "ID Main Title and individual Sentence stay scoped, with prior exact proofs preserved"
+    ],
+    "core3": {
+      "browser": {
+        "protocolVersion": "1.3",
+        "product": "Edg/158.0.4370.45",
+        "revision": "@b68f961247905cbca598f78f879145c09aacc1cf",
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "jsVersion": "15.8.13.4"
+      },
+      "checks": [
+        "Read-only bilingual scope and immutable connection-bound confirmation",
+        "Profile, Text navigation and coverage staleness fence synthesis",
+        "Bilingual Split and Heading commit before trusted Full composition, then repeat is a no-op",
+        "Off-target pin stays blocked with separately verified alternatives",
+        "In-flight Split cancellation and fixture provider rejection skip dependent composition",
+        "Cancellation before composition preserves the durable Split batch",
+        "Fresh prerequisite read blocks damaged committed bytes and retains native exact-byte repair",
+        "Actual 32+2 batching preserves accepted partial commits and remaining counts",
+        "Refresh reconciles the original uncertain Edge receipt without replay",
+        "ID Main Title and individual Sentence stay scoped, with prior exact proofs preserved"
+      ],
+      "evidence": {
+        "Read-only bilingual scope and immutable connection-bound confirmation": {
+          "requested": 4,
+          "noContent": 0,
+          "logicalRequirements": 28,
+          "prerequisites": 24,
+          "alreadyAvailable": 0,
+          "missingExact": 28,
+          "otherVerified": 0,
+          "edgeBindings": 26,
+          "verifiedPhysicalReuse": 0,
+          "estimatedUniqueEdgeSynthesis": 26,
+          "compositions": 2,
+          "blocked": 0,
+          "skipped": 0
+        },
+        "Bilingual Split and Heading commit before trusted Full composition, then repeat is a no-op": {
+          "generated": {
+            "summary": {
+              "requested": 4,
+              "noContent": 0,
+              "logicalRequirements": 28,
+              "prerequisites": 24,
+              "alreadyAvailable": 0,
+              "missingExact": 28,
+              "otherVerified": 0,
+              "edgeBindings": 26,
+              "verifiedPhysicalReuse": 0,
+              "estimatedUniqueEdgeSynthesis": 26,
+              "compositions": 2,
+              "blocked": 0,
+              "skipped": 0
+            },
+            "phase": "complete",
+            "committed": 28,
+            "alreadyAvailable": 0,
+            "completedCompositions": 2,
+            "remainingPlanned": 0,
+            "batches": [
+              {
+                "operationId": "1b769af0-33be-4527-9c85-31c831fb8263",
+                "logical": 26,
+                "committed": 26,
+                "alreadyAvailable": 0,
+                "stored": 26,
+                "reused": 0,
+                "bytes": 269568,
+                "phase": "edge"
+              },
+              {
+                "operationId": "3f9717e9-ecb7-4a17-a8aa-2db037b3ee4c",
+                "logical": 2,
+                "committed": 2,
+                "alreadyAvailable": 0,
+                "stored": 2,
+                "reused": 0,
+                "bytes": 5972056,
+                "phase": "compose"
+              }
+            ],
+            "stopped": null
+          },
+          "phases": [
+            "confirming",
+            "edge",
+            "edge",
+            "verify-prerequisites",
+            "compose",
+            "compose",
+            "complete"
+          ],
+          "noOp": {
+            "summary": {
+              "requested": 4,
+              "noContent": 0,
+              "logicalRequirements": 28,
+              "prerequisites": 24,
+              "alreadyAvailable": 28,
+              "missingExact": 0,
+              "otherVerified": 0,
+              "edgeBindings": 0,
+              "verifiedPhysicalReuse": 0,
+              "estimatedUniqueEdgeSynthesis": 0,
+              "compositions": 0,
+              "blocked": 0,
+              "skipped": 0
+            },
+            "phase": "complete",
+            "committed": 0,
+            "alreadyAvailable": 28,
+            "completedCompositions": 0,
+            "remainingPlanned": 0,
+            "batches": [],
+            "stopped": null
+          },
+          "verifiedDigests": [
+            "acef3cdcfc22a232abb45ecbe06b7ed113f38bed4742f3df3880e5f4a86f44fe",
+            "acef3cdcfc22a232abb45ecbe06b7ed113f38bed4742f3df3880e5f4a86f44fe",
+            "2b4ca8b6ecd2622c1853439004d418e93bd4036810d1f90bd826581c007099fe",
+            "29bbef3fc0160a7cf2be9a4a76daa7fd7ea4b3e4f8ad8c1bd282769729431689",
+            "6c546f06708061541a0d399aa47bc16a68989497ebe126a028a6f9d57c27412c",
+            "acef3cdcfc22a232abb45ecbe06b7ed113f38bed4742f3df3880e5f4a86f44fe",
+            "6c546f06708061541a0d399aa47bc16a68989497ebe126a028a6f9d57c27412c",
+            "acef3cdcfc22a232abb45ecbe06b7ed113f38bed4742f3df3880e5f4a86f44fe",
+            "6c546f06708061541a0d399aa47bc16a68989497ebe126a028a6f9d57c27412c",
+            "acef3cdcfc22a232abb45ecbe06b7ed113f38bed4742f3df3880e5f4a86f44fe",
+            "6c546f06708061541a0d399aa47bc16a68989497ebe126a028a6f9d57c27412c",
+            "acef3cdcfc22a232abb45ecbe06b7ed113f38bed4742f3df3880e5f4a86f44fe",
+            "6c546f06708061541a0d399aa47bc16a68989497ebe126a028a6f9d57c27412c",
+            "acef3cdcfc22a232abb45ecbe06b7ed113f38bed4742f3df3880e5f4a86f44fe",
+            "6c546f06708061541a0d399aa47bc16a68989497ebe126a028a6f9d57c27412c",
+            "acef3cdcfc22a232abb45ecbe06b7ed113f38bed4742f3df3880e5f4a86f44fe",
+            "6c546f06708061541a0d399aa47bc16a68989497ebe126a028a6f9d57c27412c",
+            "acef3cdcfc22a232abb45ecbe06b7ed113f38bed4742f3df3880e5f4a86f44fe",
+            "6c546f06708061541a0d399aa47bc16a68989497ebe126a028a6f9d57c27412c",
+            "acef3cdcfc22a232abb45ecbe06b7ed113f38bed4742f3df3880e5f4a86f44fe",
+            "6c546f06708061541a0d399aa47bc16a68989497ebe126a028a6f9d57c27412c",
+            "acef3cdcfc22a232abb45ecbe06b7ed113f38bed4742f3df3880e5f4a86f44fe",
+            "6c546f06708061541a0d399aa47bc16a68989497ebe126a028a6f9d57c27412c",
+            "acef3cdcfc22a232abb45ecbe06b7ed113f38bed4742f3df3880e5f4a86f44fe",
+            "6c546f06708061541a0d399aa47bc16a68989497ebe126a028a6f9d57c27412c",
+            "acef3cdcfc22a232abb45ecbe06b7ed113f38bed4742f3df3880e5f4a86f44fe",
+            "6c546f06708061541a0d399aa47bc16a68989497ebe126a028a6f9d57c27412c",
+            "acef3cdcfc22a232abb45ecbe06b7ed113f38bed4742f3df3880e5f4a86f44fe"
+          ]
+        },
+        "Off-target pin stays blocked with separately verified alternatives": {
+          "requested": 1,
+          "noContent": 0,
+          "logicalRequirements": 13,
+          "prerequisites": 12,
+          "alreadyAvailable": 0,
+          "missingExact": 13,
+          "otherVerified": 13,
+          "edgeBindings": 0,
+          "verifiedPhysicalReuse": 0,
+          "estimatedUniqueEdgeSynthesis": 0,
+          "compositions": 0,
+          "blocked": 13,
+          "skipped": 0
+        },
+        "In-flight Split cancellation and fixture provider rejection skip dependent composition": {
+          "interrupted": {
+            "summary": {
+              "requested": 1,
+              "noContent": 0,
+              "logicalRequirements": 13,
+              "prerequisites": 12,
+              "alreadyAvailable": 0,
+              "missingExact": 13,
+              "otherVerified": 13,
+              "edgeBindings": 12,
+              "verifiedPhysicalReuse": 0,
+              "estimatedUniqueEdgeSynthesis": 12,
+              "compositions": 1,
+              "blocked": 0,
+              "skipped": 0
+            },
+            "phase": "edge",
+            "committed": 0,
+            "alreadyAvailable": 0,
+            "completedCompositions": 0,
+            "remainingPlanned": 13,
+            "batches": [],
+            "stopped": {
+              "code": "AUDIO_CANCELLED",
+              "message": "Audio operation was cancelled",
+              "reloadRequired": false
+            }
+          },
+          "failureAtProvider": {
+            "summary": {
+              "requested": 1,
+              "noContent": 0,
+              "logicalRequirements": 13,
+              "prerequisites": 12,
+              "alreadyAvailable": 0,
+              "missingExact": 13,
+              "otherVerified": 13,
+              "edgeBindings": 12,
+              "verifiedPhysicalReuse": 0,
+              "estimatedUniqueEdgeSynthesis": 12,
+              "compositions": 1,
+              "blocked": 0,
+              "skipped": 0
+            },
+            "phase": "edge",
+            "committed": 0,
+            "alreadyAvailable": 0,
+            "completedCompositions": 0,
+            "remainingPlanned": 13,
+            "batches": [],
+            "stopped": {
+              "code": "FIXTURE_RENDER_REJECTED",
+              "message": "Edge 400: Fixture provider rejected the render",
+              "status": 400,
+              "reloadRequired": false
+            }
+          }
+        },
+        "Cancellation before composition preserves the durable Split batch": {
+          "between": {
+            "summary": {
+              "requested": 1,
+              "noContent": 0,
+              "logicalRequirements": 13,
+              "prerequisites": 12,
+              "alreadyAvailable": 0,
+              "missingExact": 13,
+              "otherVerified": 13,
+              "edgeBindings": 12,
+              "verifiedPhysicalReuse": 0,
+              "estimatedUniqueEdgeSynthesis": 12,
+              "compositions": 1,
+              "blocked": 0,
+              "skipped": 0
+            },
+            "phase": "verify-prerequisites",
+            "committed": 12,
+            "alreadyAvailable": 0,
+            "completedCompositions": 0,
+            "remainingPlanned": 1,
+            "batches": [
+              {
+                "operationId": "56237dc4-bf1d-4e97-8778-433cd443c81f",
+                "logical": 12,
+                "committed": 12,
+                "alreadyAvailable": 0,
+                "stored": 12,
+                "reused": 0,
+                "bytes": 124416,
+                "phase": "edge"
+              }
+            ],
+            "stopped": {
+              "code": "AUDIO_CANCELLED",
+              "message": "Audio operation was cancelled",
+              "reloadRequired": false
+            }
+          },
+          "resumed": {
+            "summary": {
+              "requested": 1,
+              "noContent": 0,
+              "logicalRequirements": 13,
+              "prerequisites": 12,
+              "alreadyAvailable": 12,
+              "missingExact": 1,
+              "otherVerified": 13,
+              "edgeBindings": 0,
+              "verifiedPhysicalReuse": 0,
+              "estimatedUniqueEdgeSynthesis": 0,
+              "compositions": 1,
+              "blocked": 0,
+              "skipped": 0
+            },
+            "phase": "complete",
+            "committed": 1,
+            "alreadyAvailable": 12,
+            "completedCompositions": 1,
+            "remainingPlanned": 0,
+            "batches": [
+              {
+                "operationId": "2103b039-744b-417f-992e-c6eab2396f5e",
+                "logical": 1,
+                "committed": 1,
+                "alreadyAvailable": 0,
+                "stored": 1,
+                "reused": 0,
+                "bytes": 2986028,
+                "phase": "compose"
+              }
+            ],
+            "stopped": null
+          }
+        },
+        "Fresh prerequisite read blocks damaged committed bytes and retains native exact-byte repair": {
+          "unavailable": {
+            "summary": {
+              "requested": 1,
+              "noContent": 0,
+              "logicalRequirements": 13,
+              "prerequisites": 12,
+              "alreadyAvailable": 0,
+              "missingExact": 13,
+              "otherVerified": 13,
+              "edgeBindings": 12,
+              "verifiedPhysicalReuse": 0,
+              "estimatedUniqueEdgeSynthesis": 12,
+              "compositions": 1,
+              "blocked": 0,
+              "skipped": 0
+            },
+            "phase": "verify-prerequisites",
+            "committed": 12,
+            "alreadyAvailable": 0,
+            "completedCompositions": 0,
+            "remainingPlanned": 1,
+            "batches": [
+              {
+                "operationId": "847cb384-8832-46ee-9e58-87cc43d31b45",
+                "logical": 12,
+                "committed": 12,
+                "alreadyAvailable": 0,
+                "stored": 12,
+                "reused": 0,
+                "bytes": 124416,
+                "phase": "edge"
+              }
+            ],
+            "stopped": {
+              "code": "AUDIO_PREREQUISITE_UNAVAILABLE",
+              "message": "A confirmed Conversation Full Split input did not verify after the Edge phase",
+              "reloadRequired": false
+            }
+          }
+        },
+        "Actual 32+2 batching preserves accepted partial commits and remaining counts": {
+          "partial": {
+            "summary": {
+              "requested": 34,
+              "noContent": 0,
+              "logicalRequirements": 34,
+              "prerequisites": 0,
+              "alreadyAvailable": 0,
+              "missingExact": 34,
+              "otherVerified": 0,
+              "edgeBindings": 34,
+              "verifiedPhysicalReuse": 0,
+              "estimatedUniqueEdgeSynthesis": 34,
+              "compositions": 0,
+              "blocked": 0,
+              "skipped": 0
+            },
+            "phase": "edge",
+            "committed": 32,
+            "alreadyAvailable": 0,
+            "completedCompositions": 0,
+            "remainingPlanned": 2,
+            "batches": [
+              {
+                "operationId": "e1599340-0d2c-44f2-bd18-5b3ee96c21ba",
+                "logical": 32,
+                "committed": 32,
+                "alreadyAvailable": 0,
+                "stored": 32,
+                "reused": 0,
+                "bytes": 331776,
+                "phase": "edge"
+              }
+            ],
+            "stopped": {
+              "code": "AUDIO_CANCELLED",
+              "message": "Audio operation was cancelled",
+              "reloadRequired": false
+            }
+          },
+          "completed": {
+            "summary": {
+              "requested": 34,
+              "noContent": 0,
+              "logicalRequirements": 34,
+              "prerequisites": 0,
+              "alreadyAvailable": 32,
+              "missingExact": 2,
+              "otherVerified": 0,
+              "edgeBindings": 2,
+              "verifiedPhysicalReuse": 0,
+              "estimatedUniqueEdgeSynthesis": 2,
+              "compositions": 0,
+              "blocked": 0,
+              "skipped": 0
+            },
+            "phase": "complete",
+            "committed": 2,
+            "alreadyAvailable": 32,
+            "completedCompositions": 0,
+            "remainingPlanned": 0,
+            "batches": [
+              {
+                "operationId": "54f5eaa3-99b5-42c9-b464-9142f8e68bba",
+                "logical": 2,
+                "committed": 2,
+                "alreadyAvailable": 0,
+                "stored": 2,
+                "reused": 0,
+                "bytes": 20736,
+                "phase": "edge"
+              }
+            ],
+            "stopped": null
+          }
+        },
+        "Refresh reconciles the original uncertain Edge receipt without replay": {
+          "unknown": {
+            "summary": {
+              "requested": 1,
+              "noContent": 0,
+              "logicalRequirements": 13,
+              "prerequisites": 12,
+              "alreadyAvailable": 0,
+              "missingExact": 13,
+              "otherVerified": 13,
+              "edgeBindings": 12,
+              "verifiedPhysicalReuse": 0,
+              "estimatedUniqueEdgeSynthesis": 12,
+              "compositions": 1,
+              "blocked": 0,
+              "skipped": 0
+            },
+            "phase": "edge",
+            "committed": 0,
+            "alreadyAvailable": 0,
+            "completedCompositions": 0,
+            "remainingPlanned": 13,
+            "batches": [],
+            "stopped": {
+              "code": "AUDIO_COMMIT_UNCERTAIN",
+              "message": "IndexedDB transaction failed",
+              "status": "uncertain",
+              "operationId": "5877a4c9-2499-4dc6-a317-3c06f76803c9",
+              "reloadRequired": true
+            }
+          },
+          "afterUnknown": {
+            "summary": {
+              "requested": 1,
+              "noContent": 0,
+              "logicalRequirements": 13,
+              "prerequisites": 12,
+              "alreadyAvailable": 12,
+              "missingExact": 1,
+              "otherVerified": 13,
+              "edgeBindings": 0,
+              "verifiedPhysicalReuse": 0,
+              "estimatedUniqueEdgeSynthesis": 0,
+              "compositions": 1,
+              "blocked": 0,
+              "skipped": 0
+            },
+            "phase": "complete",
+            "committed": 1,
+            "alreadyAvailable": 12,
+            "completedCompositions": 1,
+            "remainingPlanned": 0,
+            "batches": [
+              {
+                "operationId": "2e678092-69d9-4c66-b0ba-2c381c724f85",
+                "logical": 1,
+                "committed": 1,
+                "alreadyAvailable": 0,
+                "stored": 1,
+                "reused": 0,
+                "bytes": 2986028,
+                "phase": "compose"
+              }
+            ],
+            "stopped": null
+          }
+        },
+        "ID Main Title and individual Sentence stay scoped, with prior exact proofs preserved": {
+          "nativeDigestsPreserved": 28
+        }
+      },
+      "fixtureProviderRequests": 99,
+      "isolation": {
+        "canonicalSentinelsUnchanged": true,
+        "storageWrites": 0,
+        "authorityViolations": 0,
+        "databaseDeletes": 0,
+        "providerRequests": 99,
+        "opens": 1727,
+        "writes": 44
+      },
+      "safety": {
+        "qaHostChunkAbsent": true,
+        "qaHostModuleAbsent": true,
+        "bookBodyAudioPanelAbsent": true,
+        "bookHeadingPanelAbsent": true,
+        "bookPortablePanelAbsent": true,
+        "qaRouteFallsBackToNormalApp": true,
+        "normalMainAppOpensCanonicalV1": true,
+        "normalMainAppMounted": true,
+        "tableAndLegacyPlayback": true,
+        "normalCredentialCleanup": true
+      },
+      "runtimeErrors": []
+    }
+  },
+  "historicalHardeningBaselineComparisons": [
+    {
+      "additionalFlags": [
+        "BOOK_QA_HARDENING_AUDIT=1",
+        "BOOK_QA_PORTABLE_AUDIO_AUDIT=1"
+      ],
+      "assertion": "scripts/fixtures/a1b-g/check-hardening-playback.mjs:62",
+      "behavior": "Offline restart resumed at Card scope",
+      "actual": "card",
+      "expected": "document",
+      "finalPatchExitCode": 1,
+      "acceptedCore2ArchiveExitCode": 1
+    },
+    {
+      "additionalFlags": [
+        "BOOK_QA_HARDENING_AUDIT=1"
+      ],
+      "assertion": "scripts/fixtures/a1b-g/check-hardening.mjs:81",
+      "behavior": "Saved Full paragraph fallback reported TTS",
+      "actual": "tts",
+      "expected": "generated",
+      "finalPatchExitCode": 1,
+      "acceptedCore2ArchiveExitCode": 1,
+      "passingGenerationHardeningGroups": [
+        "Generation at 32, 33 and 67 logical entries preserves order, reuses shared RFs and resumes after cancellation, quota, stale and uncertain results",
+        "Generation fills an exact 64 MiB batch and carries the next verified render into its own batch without re-rendering",
+        "Generation restores one proven damaged provisional asset and fences protected, conflicting and uncertain ownership",
+        "The actual QA panel supports 67- and 71-Sentence Card and Workspace operations and verifies repeat requests without rendering"
+      ]
+    }
+  ],
+  "buildsInOrder": [
+    {
+      "command": "npm.cmd run build",
+      "exitCode": 0
+    },
+    {
+      "command": "npm.cmd run build:uat",
+      "env": {
+        "VITE_ENABLE_TEXT_UAT": "true"
+      },
+      "exitCode": 0
+    }
+  ],
+  "releaseAudit": {
+    "command": "node scripts/audit-text-uat-release.mjs",
+    "exitCode": 0
+  },
+  "scopedLint": {
+    "files": [
+      {
+        "file": "scripts/audit-book-qa-a1a-browser.mjs",
+        "baseline": 0,
+        "current": 0
+      },
+      {
+        "file": "src/domain/text/bookQaBodyAudioDomain.js",
+        "baseline": 0,
+        "current": 0
+      },
+      {
+        "file": "src/services/audio/bookQaAudioCoverageService.js",
+        "baseline": 0,
+        "current": 0
+      },
+      {
+        "file": "src/services/bookQaAudioSessionService.js",
+        "baseline": 0,
+        "current": 0
+      },
+      {
+        "file": "src/services/bookQaSessionService.js",
+        "baseline": 0,
+        "current": 0
+      },
+      {
+        "file": "scripts/audit-book-qa-a4-core3.mjs",
+        "baseline": 0,
+        "current": 0
+      },
+      {
+        "file": "scripts/fixtures/book-qa/a4-core3-browser-probe.js",
+        "baseline": 0,
+        "current": 0
+      },
+      {
+        "file": "scripts/fixtures/book-qa/check-a4-core3-browser.mjs",
+        "baseline": 0,
+        "current": 0
+      },
+      {
+        "file": "src/services/audio/bookQaGenerateMissingService.js",
+        "baseline": 0,
+        "current": 0
+      }
+    ],
+    "baseline": 0,
+    "current": 0,
+    "added": []
+  },
+  "gitDiffCheck": {
+    "command": "git diff --check",
+    "exitCode": 0
+  },
+  "testedSourceSha256": {
+    "scripts/audit-book-qa-a1a-browser.mjs": "469f63a78a021314294486688e611993a9366c34d1fa945d73b457cc16341ca2",
+    "src/domain/text/bookQaBodyAudioDomain.js": "92976f06771667c0c774e6846a8d34d64ca7e44997df4a07301298a39836bd23",
+    "src/services/audio/bookQaAudioCoverageService.js": "f0375f5bbb70702ab1d0934f0088189d53c15a554751ce7ab41ae8987b7f615f",
+    "src/services/bookQaAudioSessionService.js": "e0d586e15df37680e18dfebe56367c55ffd0c0a2f6db5c6fd18d9552b100e91b",
+    "src/services/bookQaSessionService.js": "8c047875c140122e88dbf5295f4ad003a5a594c56e58a0876e35506f0db62667",
+    "scripts/audit-book-qa-a4-core3.mjs": "281c1624e1e742a05a6dced16e1d72b1a630d39440d0d0f1c9d8c0287bd39f91",
+    "scripts/fixtures/book-qa/a4-core3-browser-probe.js": "e6133dc3942ee9b18cb5f8ad6ac8ddee09eba803be47ba4cfc984b21e2b940cb",
+    "scripts/fixtures/book-qa/check-a4-core3-browser.mjs": "e47d9096049801ad38beed2bc8e803a8596539aa70c8c4c21849e49493a8c384",
+    "src/services/audio/bookQaGenerateMissingService.js": "b1616d5ee90584707ac420dede6085ae705cd5682a5353b0921ed3bf758b1135"
+  }
+}

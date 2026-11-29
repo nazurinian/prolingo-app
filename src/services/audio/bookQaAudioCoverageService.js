@@ -16,7 +16,7 @@ const checkCancelled = signal => {
   if (signal?.aborted) throw bookAudioError('AUDIO_CANCELLED', 'Audio verification cancelled');
 };
 
-const createCoverageVerifier = (snapshot, read, signal) => {
+export const createBookAudioCoverageVerifier = (snapshot, read, signal) => {
   const reads = new Map();
   const verifyBytes = async (fingerprint, binary) => {
     checkCancelled(signal);
@@ -53,7 +53,7 @@ export const verifyBookAudioCoverage = async ({ snapshot, workspaceId = null, ca
   if (cardId !== null && (!workspaceId || !targets.length)) throw bookAudioError('INVALID_PORTABLE_SCOPE', 'Choose a Book Card in the selected Workspace');
   const requirements = listBookPortableRequirements(targets, preferences);
   const rowsBySlot = groupCoverageReferences(snapshot, targets, preferences);
-  const { verify, verifyBytes } = createCoverageVerifier(snapshot, read, signal);
+  const { verify, verifyBytes } = createBookAudioCoverageVerifier(snapshot, read, signal);
 
   const groups = new Map(), profiles = new Map();
   const addStatus = (representation, channel, status, otherReady = 0, otherDiagnostics = {}) => {
@@ -139,7 +139,7 @@ export const verifyBookRecordedProfileCatalog = async ({ snapshot, scope, option
   const targets = all.filter(target => target.block && (target.representation === 'split' || target.representation.startsWith('full-'))
     && (!card || target.block.id === card.id) && (!sentence || target.segment?.id === sentence.id)
     && (!kind || target.block.blockType === kind) && (!speakerId || getTextStructuredSegmentSpeakerId(target.segment) === speakerId));
-  const { verify } = createCoverageVerifier(snapshot, read, signal);
+  const { verify } = createBookAudioCoverageVerifier(snapshot, read, signal);
   const slots = [], inventory = new Map();
   for (const channel of channels) {
     const options = optionsByChannel?.[channel] ?? {};

@@ -98,6 +98,7 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
   return {
     dbName: adapter.dbName,
     ...(audio ? { audio: { name: audio.name, submit: audio.submit, readRuntime: audio.readRuntime, getPlaybackReadStamp: audio.getPlaybackReadStamp, generate: audio.generate, generateSequence: audio.generateSequence, repair: audio.repair,
+      previewGenerateMissing: audio.previewGenerateMissing, executeGenerateMissing: audio.executeGenerateMissing,
       exportNormal: audio.exportNormal, exportPortable: audio.exportPortable, importPortable: audio.importPortable, verifyCoverage: audio.verifyCoverage,
       verifyProfileCatalog: audio.verifyProfileCatalog, readCoverage: audio.readCoverage,
       prepareFullUnit: audio.prepareFullUnit, verifyFullUnitEligibility: audio.verifyFullUnitEligibility,

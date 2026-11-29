@@ -174,22 +174,28 @@ const splitPlaybackRequests = (owner, block, segment, channel, options) =>
 
 const buildConversationFullRequest = (owner, block, channel, options) => {
   const audible = block.segments.filter(segment => segment[channel]?.trim());
-  if (!audible.length) return null;
-  const composition = [];
+  if (!audible.length) return { entry: null, inputs: [], reason: 'no-content' };
+  const inputs = [];
   for (const segment of audible) {
     const input = splitPlaybackRequests(owner, block, segment, channel, options)[0];
     const playbackRate = resolveTextStructuredEffectivePlaybackRate({
       documentTree: owner, block, segment, channel, globalRate: options.globalRate, respectConversationSync: true
     });
-    if (!input || playbackRate !== 1) return null;
-    composition.push({ renderFingerprint: input.fingerprint, playbackRate });
+    if (playbackRate !== 1 || !input) return { entry: null, inputs: [], reason: playbackRate !== 1 ? 'unsupported-composition-rate' : 'no-compatible-playback-profile' };
+    inputs.push(input);
   }
+  const composition = inputs.map(input => ({ renderFingerprint: input.fingerprint, playbackRate: 1 }));
   const render = buildTextStructuredFullArtifactIdentity({ block, channel, composition });
-  return { kind: 'full', target: targetFor(owner, block), fingerprint: render.fullArtifactFingerprint, descriptor: render.descriptor };
+  return { inputs, entry: { kind: 'full', target: targetFor(owner, block), fingerprint: render.fullArtifactFingerprint, descriptor: render.descriptor } };
 };
 
 export const getBookConversationFullRequest = (document, block, channel, options = {}) =>
-  buildConversationFullRequest(projectBookBodyAudioDocument(document, block.blockType), block, channel, options);
+  buildConversationFullRequest(projectBookBodyAudioDocument(document, block.blockType), block, channel, options).entry;
+
+export const planBookConversationFullGeneration = (document, block, channel, options) =>
+  buildConversationFullRequest(projectBookBodyAudioDocument(document, block.blockType), block, channel, {
+    ...options, audioSourceMode: options.audioSourceMode === 'tts-only' ? 'local-first' : options.audioSourceMode
+  });
 
 export const getBookFullPlaybackRequests = (document, block, channel, options = {}) => {
   if (!isBookBodyAudioCard(block)) return [];
@@ -200,12 +206,12 @@ export const getBookFullPlaybackRequests = (document, block, channel, options = 
 
 export const getBookBodyGenerationRequests = (document, block, channel, { segment = null, full = false, options }) => {
   if (!isBookBodyAudioCard(block)) return [];
+  if (full && block.blockType === 'conversation') {
+    return [planBookConversationFullGeneration(document, block, channel, options).entry].filter(Boolean);
+  }
   const owner = projectBookBodyAudioDocument(document, block.blockType);
   if (full) {
-    const request = block.blockType === 'conversation' ? buildConversationFullRequest(owner, block, channel, {
-      ...options, audioSourceMode: options.audioSourceMode === 'tts-only' ? 'local-first' : options.audioSourceMode
-    })
-      : fullRequest(owner, block, channel, edgeProfile(owner, block, null, channel, options.preferences), options.preferences);
+    const request = fullRequest(owner, block, channel, edgeProfile(owner, block, null, channel, options.preferences), options.preferences);
     return request ? [request] : [];
   }
   return (segment ? [segment] : block.segments).map(item =>

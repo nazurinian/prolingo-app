@@ -267,4 +267,15 @@ A4 design is **ACCEPTED** and Owner Visual Acceptance is **PASS**. Core1 is acce
 | Eligibility and transfer | Runtime eligibility and the accepted Listening ZIP 1× check are separate. Unit eligibility does not create a persisted Full record, Portable archive asset or new storage authority. |
 | Heading source policy | Global Local First uses applicable priority. Global Custom Local requires an exact pin. TTS Only bypasses local playback. |
 
-Core2 engineering is **PASS** in isolated Book QA. Independent Core2 review is **NOT CONFIRMED**. Core3 needs separate authorization. A4-UI is unstarted. Live Edge and physical-device acceptance remain open. Canonical v2 and production activation remain **NO-GO**. [Core2 report](A4_Core2_Full_Unit_Runtime_Playback_Report.md) · [Runtime API handoff](A4_Core2_Runtime_API_Handoff.md)
+Core2 was independently accepted for its reviewed isolated scope at `0320155`. [Core2 report](A4_Core2_Full_Unit_Runtime_Playback_Report.md) · [Runtime API handoff](A4_Core2_Runtime_API_Handoff.md)
+
+## A4-Core3 capability update
+
+| Capability | Core3 implementation |
+| --- | --- |
+| Scoped Generate Missing | One read-only, revision-fenced preview for selected Workspace, Card, Sentence and individual Heading. EN/ID rows cover all six persistent Book representations and expose exact status, verified stored alternates, and actionable counts. |
+| Conversation Full dependencies | Preview discloses exact authored Split requirements. Native sequence commits and fresh verification run before composition. Missing off-target pinned inputs remain blocked. |
+| Progress and recovery | The same native sequence records accepted partial commits. Cancellation or a failed verification stops dependent work. Uncertain receipts require the existing Refresh and original write reconciliation. |
+| Audio Library API | The handoff maps generation coverage, preferred and permitted local recordings, Full Card, runtime Unit and Listening ZIP eligibility. HF1 retains automatic Split coverage for the active Workspace. |
+
+Core3 engineering is **PASS** in isolated Book QA. Independent Core3 review is **NOT CONFIRMED**. A4-UI awaits separate authorization. Live Edge and physical-device acceptance are **NOT CONFIRMED**. Canonical v2 and production remain **NO-GO**. [Core3 report](A4_Core3_Unified_Generation_Planner_Report.md) · [Audio Library API handoff](A4_Core3_Audio_Library_API_Handoff.md)
