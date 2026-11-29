@@ -49,7 +49,7 @@ const completeFull = explicit({ scope: 'from-here', startSegmentId: p1.units[0].
 assert.equal(completeFull.entries[0].kind, 'full');
 assert.equal(completeFull.entries[0].cardId, p1.id);
 assert.equal(explicit({ scope: 'from-here', startSegmentId: p1.units[0].segments[0].id, boundary: 'unit' },
-  { playbackRepresentationMode: 'full' }).entries[0].kind, 'split');
+  { playbackRepresentationMode: 'full' }).entries[0].kind, 'full-unit');
 const shuffled = explicit({ scope: 'document' }, { playbackOrderMode: 'shuffle' });
 assert.deepEqual(shuffled.cardOrder, [c1.id, p2.id, c2.id, p1.id]);
 for (const block of tree.blocks) assert.deepEqual(shuffled.ordered.filter(item => item.blockId === block.id).map(item => item.id),

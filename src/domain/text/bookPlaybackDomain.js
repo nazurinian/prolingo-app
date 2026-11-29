@@ -1,4 +1,20 @@
 import { bookHeadingBoundarySteps } from './bookQaHeadingAudioDomain.js';
+import { isBookBodyAudioCard } from './bookQaAudioDomain.js';
+import { canonicalJsonStringify } from './textCanonicalFingerprintDomain.js';
+
+const unitAudioSettings = [
+  'bookBodyAudioProfilesV1', 'audioPlaybackSyncProfileV1', 'audioPlaybackOrderV1', 'localAudioPlaybackProfileV1',
+  'audioVoiceOverrideV1', 'speakerVoiceProfileV2', 'speakerVoiceMapV1', 'speakerRegistryV1',
+  'audioDownloadProfileV1', 'audioPlaybackRateProfileV1'
+];
+
+export const getBookUnitSettingsStamp = (snapshot, workspaceId) => {
+  const doc = snapshot?.documents.find(row => row.id === workspaceId);
+  if (!doc) return null;
+  const settings = row => unitAudioSettings.map(key => row.metadata?.[key]);
+  return canonicalJsonStringify([doc.uid, settings(doc), ...['blocks', 'segments'].map(store =>
+    snapshot[store].filter(row => row.documentId === workspaceId).map(row => [row.uid, settings(row)]))]);
+};
 import { resolveStructuredTextPlaybackOrder, resolveStructuredTextPlaybackScopeList } from './textStructuredPlaybackDomain.js';
 import {
   resolveStructuredTextPlaybackChannelOrder, resolveStructuredTextPlaybackChannelSteps,
@@ -94,6 +110,18 @@ export const resolveBookPlaybackIntent = ({ documentTree, preferences, interacti
     : scope === 'from-here' && target.boundary === 'document' ? authoredCards.slice(authoredCards.indexOf(skipStartCard))
       : scope === 'card' ? [target.blockId] : [...new Set(resolved.playbackList.map(item => item.blockId))];
   const ordered = cardOrder.flatMap(cardId => byCard.get(cardId) ?? []);
+  const fullCounts = new Map(), unitCounts = new Map();
+  for (const item of resolved.fullList) {
+    fullCounts.set(item.blockId, (fullCounts.get(item.blockId) ?? 0) + 1);
+    if (item.unitId) unitCounts.set(item.unitId, (unitCounts.get(item.unitId) ?? 0) + 1);
+  }
+  const split = (cardId, items) => {
+    for (const item of items) {
+      for (const { content, channel } of resolveStructuredTextPlaybackChannelSteps(item, policy.sequence)) {
+        entries.push({ kind: 'split', cardId, channel, item, content });
+      }
+    }
+  };
   if (scope === 'document') headings(null, atomicOnly);
   if (atomicOnly && scope === 'card') headings(documentTree.blocks.find(block => block.id === target.blockId), true);
   if (!atomicOnly) {
@@ -103,19 +131,32 @@ export const resolveBookPlaybackIntent = ({ documentTree, preferences, interacti
       if (scope === 'document' || scope === 'card' || (scope === 'from-here' && cardId !== skipStartCard)) headings(block);
       const full = requestedRepresentation === 'full' && items.length
         && ['document', 'card', 'from-here'].includes(scope)
-        && items.length === resolved.fullList.filter(item => item.blockId === cardId).length
+        && items.length === fullCounts.get(cardId)
         && !(scope === 'from-here' && target.boundary === 'unit');
       if (full) {
         for (const channel of channels) {
           if (items.some(item => String(item[channel] ?? '').trim())) entries.push({ kind: 'full', cardId, channel, items, block });
         }
-      } else {
+      } else if (requestedRepresentation === 'full' && ['unit', 'from-here'].includes(scope) && isBookBodyAudioCard(block)) {
+        const selectedUnits = new Map();
         for (const item of items) {
-          for (const { content, channel } of resolveStructuredTextPlaybackChannelSteps(item, policy.sequence)) {
-            entries.push({ kind: 'split', cardId, channel, item, content });
+          const group = selectedUnits.get(item.unitId) ?? [];
+          group.push(item);
+          selectedUnits.set(item.unitId, group);
+        }
+        for (const [unitId, selected] of selectedUnits) {
+          const unit = block.units?.find(candidate => candidate.id === unitId && candidate.uid);
+          if (!unit || selected.length !== unitCounts.get(unitId)) {
+            split(cardId, selected);
+            continue;
+          }
+          for (const channel of channels) {
+            if (selected.some(item => String(item[channel] ?? '').trim())) {
+              entries.push({ kind: 'full-unit', cardId, unitId, channel, items: selected, block, unit });
+            }
           }
         }
-      }
+      } else split(cardId, items);
     }
   }
   if (!entries.length) return null;
@@ -128,9 +169,12 @@ export const resolveBookPlaybackIntent = ({ documentTree, preferences, interacti
   });
 };
 
-export const bookStepIdentity = step => step.kind === 'heading'
-  ? `heading:${step.heading.slot}:${step.cardId ?? ''}`
-  : step.kind === 'full' ? `full:${step.cardId}` : `split:${step.item.id}`;
+export const bookStepIdentity = step => {
+  if (step.kind === 'heading') return `heading:${step.heading.slot}:${step.cardId ?? ''}`;
+  if (step.kind === 'full') return `full:${step.cardId}`;
+  if (step.kind === 'full-unit') return `full-unit:${step.cardId}:${step.unitId}`;
+  return `split:${step.item.id}`;
+};
 
 export const resolveBookStepDelay = (previous, next, timing, repeat = false) => {
   if (!previous || !next) return 0;
@@ -138,7 +182,9 @@ export const resolveBookStepDelay = (previous, next, timing, repeat = false) => 
   if (bookStepIdentity(previous) === bookStepIdentity(next)) return timing.channelDelayMs;
   if (previous.kind === 'heading') return previous.heading.slot === 'mainTitle' ? timing.mainTitleDelayMs : timing.headingDelayMs;
   if (previous.cardId !== next.cardId) return timing.cardDelayMs;
-  if (previous.item?.unitId !== next.item?.unitId) return timing.unitDelayMs;
+  if (previous.unitFallback && (next.kind === 'full-unit' || next.unitFallback)
+    && previous.unitId === next.unitId && previous.channel !== next.channel) return timing.channelDelayMs;
+  if ((previous.unitId ?? previous.item?.unitId) !== (next.unitId ?? next.item?.unitId)) return timing.unitDelayMs;
   return timing.segmentDelayMs;
 };
 

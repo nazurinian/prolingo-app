@@ -34,7 +34,9 @@ const bufferToPcm16 = (audioBuffer, channels) => {
   for (let frame = 0; frame < frames; frame += 1) {
     for (let channel = 0; channel < channels; channel += 1) {
       const sourceIndex = Math.min(channel, sourceChannels - 1);
-      const sample = Math.max(-1, Math.min(1, audioBuffer.getChannelData(sourceIndex)[frame] || 0));
+      const first = audioBuffer.getChannelData(sourceIndex)[frame] || 0;
+      const mixed = channels === 1 && sourceChannels === 2 ? (first + (audioBuffer.getChannelData(1)[frame] || 0)) / 2 : first;
+      const sample = Math.max(-1, Math.min(1, mixed));
       view.setInt16(offset, sample < 0 ? Math.round(sample * 0x8000) : Math.round(sample * 0x7fff), true);
       offset += 2;
     }
@@ -42,7 +44,7 @@ const bufferToPcm16 = (audioBuffer, channels) => {
   return bytes;
 };
 
-export const buildDerivedTextFullAudioWav = async ({ blobs = [], sampleRate = null, signal, maxDuration = Infinity, checkOutputSize } = {}) => {
+export const buildDerivedTextFullAudioWav = async ({ blobs = [], sampleRate = null, signal, maxDuration = Infinity, mono = false, checkOutputSize } = {}) => {
   signal?.throwIfAborted();
   const source = (Array.isArray(blobs) ? blobs : []).filter(blob => blob instanceof Blob && blob.size > 0);
   if (!source.length) throw new Error('Full derived audio requires at least one readable Segment binary.');
@@ -57,13 +59,14 @@ export const buildDerivedTextFullAudioWav = async ({ blobs = [], sampleRate = nu
       signal?.throwIfAborted();
       const audio = await context.decodeAudioData(arrayBuffer.slice(0));
       signal?.throwIfAborted();
+      if (mono && audio.numberOfChannels > 2) throw new Error('Runtime Full Unit decoding supports mono or stereo inputs');
       duration += Number(audio?.duration || 0);
       if (duration > maxDuration) throw new Error('Decoded Full audio exceeds the duration limit');
       decoded.push(audio);
     }
     const outputSampleRate = context.sampleRate || decoded[0]?.sampleRate;
     if (!outputSampleRate) throw new Error('Unable to resolve Full audio sample rate.');
-    const channels = Math.min(2, Math.max(1, ...decoded.map(buffer => Number(buffer?.numberOfChannels || 1))));
+    const channels = mono ? 1 : Math.min(2, Math.max(1, ...decoded.map(buffer => Number(buffer?.numberOfChannels || 1))));
     const frames = decoded.reduce((sum, buffer) => sum + Number(buffer?.length || 0), 0);
     if (!frames) throw new Error('Decoded Full audio is empty.');
     checkOutputSize?.(44 + frames * channels * 2);

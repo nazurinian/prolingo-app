@@ -31,6 +31,10 @@ export const resolveNowPlayingReaderCursor = ({ presentation, nowPlaying } = {})
   if (!presentation.cardById[cardId]) return active;
   const audibleChannel = channel(nowPlaying.channel);
   if (nowPlaying.precision === 'card') return Object.freeze({ ...active, cardId, channel: audibleChannel, precision: 'card' });
+  if (nowPlaying.precision === 'unit') {
+    const unit = presentation.cardById[cardId].units.find(candidate => candidate.id === nowPlaying.unit?.id && candidate.uid === nowPlaying.unit.uid);
+    return unit ? Object.freeze({ ...active, cardId, unitId: unit.id, channel: audibleChannel, precision: 'unit' }) : active;
+  }
   if (nowPlaying.precision !== 'segment') return active;
   const segmentId = nowPlaying.segment?.id;
   const location = presentation.locationBySegmentId[segmentId];

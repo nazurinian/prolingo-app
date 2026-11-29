@@ -271,6 +271,8 @@ const StructuredPlayerCard = ({
     && ['playing', 'paused'].includes(sharedPlaybackCursor.state)
     && sharedPlaybackCursor.cardId === block.id
     && (sharedPlaybackCursor.precision === 'card' && sharedPlaybackCursor.segmentId === null && sharedPlaybackCursor.unitId === null
+      || sharedPlaybackCursor.precision === 'unit' && sharedPlaybackCursor.segmentId === null
+        && sharedCard?.units?.some(unit => unit.id === sharedPlaybackCursor.unitId)
       || sharedCursorSegment && sharedPlaybackCursor.unitId === (sharedCursorSegment.unitId ?? null))
     ? sharedPlaybackCursor : null;
   const useEmbeddedSharedParagraph = Boolean(useSharedCardReader && sharedCard);

@@ -20,7 +20,8 @@ export const executeBrowserTtsPlaybackService = ({
   onError = null,
   onNowPlaying = null,
   continuous = false,
-  language = null
+  language = null,
+  canStart = null
 }) => {
     const session = playbackSessionRef?.current;
     const isCurrent = () => !stopSignalRef.current && playbackSessionRef?.current === session;
@@ -67,7 +68,7 @@ export const executeBrowserTtsPlaybackService = ({
       };
 
       const speakFreshUtterance = () => {
-          if (settled || !isCurrent()) {
+          if (settled || !isCurrent() || (canStart && !canStart())) {
               finish();
               return false;
           }

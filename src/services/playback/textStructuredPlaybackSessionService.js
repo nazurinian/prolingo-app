@@ -87,7 +87,8 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
     documentTree, safePlayTransition, continuePlayback, playbackContextRef, playbackSessionRef, stopSignalRef,
     pauseStateRef, waitWhilePaused, silentAudioRef, setIsPlaying, setIsPaused, setPlayingContext, setPlayingIndex,
     setCurrentIndex, setSpeakingPart, playStructuredChannel, playHeadingStep, playStructuredFullStep,
-    resolveBlockChannelPlaybackPlan, prepareSplitStep, getPreparationStamp, bookContentStamp, readBookContentStamp,
+    resolveBlockChannelPlaybackPlan, prepareSplitStep, getPreparationStamp, playFullUnit, readUnitView, unitLaunchView, readUnitSettingsStamp, unitLaunchSettings,
+    bookContentStamp, readBookContentStamp,
     onBookCompleted, onBookLaunch, addLog
   } = args;
   if (!plan.entries.length || !bookContentStamp || readBookContentStamp() !== bookContentStamp) return false;
@@ -105,6 +106,7 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
       const next = readBookTransportTarget(book, direction);
       const owner = playbackContextRef.current;
       if (!next || owner?.book !== book) return false;
+      book.unitWork?.controller.abort();
       return executeBookPlan(args, plan, next, owner, expanded);
     },
     acceptStarted() {
@@ -146,6 +148,20 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
       const item = entry.items.find(segment => segment.id === runtime.segmentId);
       return item ? [{ ...entry, kind: 'split', item, content: runtime.content, runtime }] : [];
     });
+    const unitFallback = entry => entry.items.filter(item => String(item[entry.channel] ?? '').trim())
+      .map(item => ({ ...entry, kind: 'split', item, content: item[entry.channel], unitFallback: true }));
+    const beginUnitWork = () => {
+      const view = readUnitView?.();
+      const controller = new AbortController();
+      const work = {
+        controller,
+        isCurrent: () => current() && !controller.signal.aborted && readUnitView?.() === view
+          && (!unitLaunchView || view?.policy === unitLaunchView.policy)
+          && (!readUnitSettingsStamp || readUnitSettingsStamp() === unitLaunchSettings)
+      };
+      book.unitWork = work;
+      return work;
+    };
     const resolve = async entry => entry.kind === 'full'
       ? expand(entry, (await resolveBlockChannelPlaybackPlan({
         block: entry.block, fullBlock: entry.block, channel: entry.channel, representationMode: 'full', items: entry.items
@@ -153,7 +169,7 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
       : [entry];
     let prepared = null;
     const prepare = (step, index) => {
-      if (!step || !current() || step.kind === 'heading') return;
+      if (!step || !current() || step.kind === 'heading' || step.kind === 'full-unit') return;
       const stamp = getPreparationStamp?.();
       if (!stamp) return;
       prepared = { step, index, stamp, value: Promise.resolve().then(() => step.kind === 'full'
@@ -179,15 +195,22 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
         if (start && pass === start.pass && index === start.index) {
           const offset = steps.findIndex(step => bookStepIdentity(step) === bookStepIdentity(start.step) && step.channel === start.step.channel);
           if (offset >= 0) steps = steps.slice(offset);
-          else if (entry.kind === 'full' && start.step.kind === 'split') {
+          else if ((entry.kind === 'full' || entry.kind === 'full-unit') && start.step.kind === 'split') {
             // A newly available Full recording cannot restore a Sentence cursor.
-            const first = entry.items.findIndex(item => item.id === start.step.item.id);
-            steps = entry.items.slice(Math.max(0, first)).filter(item => String(item[entry.channel] ?? '').trim())
-              .map(item => ({ ...entry, kind: 'split', item, content: item[entry.channel] }));
+            if (entry.kind === 'full-unit') {
+              const fallback = unitFallback(entry);
+              const first = fallback.findIndex(step => step.item.id === start.step.item.id);
+              steps = fallback.slice(Math.max(0, first));
+            } else {
+              const first = entry.items.findIndex(item => item.id === start.step.item.id);
+              steps = entry.items.slice(Math.max(0, first)).filter(item => String(item[entry.channel] ?? '').trim())
+                .map(item => ({ ...entry, kind: 'split', item, content: item[entry.channel] }));
+            }
             expanded.set(index, steps);
           }
         }
         let consumedEdge = false;
+        let unitWork = null;
         for (let offset = 0; offset < steps.length && current(); offset++) {
           const step = steps[offset];
           if (!consumedEdge && !await wait(resolveBookStepDelay(last?.step, step, plan.timing, last?.pass !== pass))) break;
@@ -198,6 +221,22 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
           const following = steps[offset + 1] ?? plan.entries[index + 1];
           const prepareFollowing = () => prepare(following, steps[offset + 1] ? index : index + 1);
           if (step.kind === 'heading') await playHeadingStep(step.heading, token, prepareFollowing);
+          else if (step.kind === 'full-unit') {
+            unitWork = beginUnitWork();
+            const result = unitWork.isCurrent() && playFullUnit
+              ? await playFullUnit(step, { signal: unitWork.controller.signal, isCurrent: unitWork.isCurrent, prepareFollowing })
+              : { status: 'discarded' };
+            if (result.status === 'discarded' || (result.status === 'fallback' && !unitWork.isCurrent())) {
+              if (current()) args.forceStopAll();
+              return;
+            }
+            if (result.status === 'fallback') {
+              steps = unitFallback(entry);
+              expanded.set(index, steps);
+              consumedEdge = true;
+              offset = -1;
+            }
+          }
           else if (step.kind === 'full') {
             const fallback = await playStructuredFullStep(step.runtime, step.block, step.items[0], { prepareFollowing, returnFallback: true });
             if (fallback?.length && current()) {
@@ -208,10 +247,22 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
               offset--;
             }
           } else {
+            if (step.unitFallback) {
+              unitWork ??= beginUnitWork();
+              if (!unitWork.isCurrent()) {
+                if (current()) args.forceStopAll();
+                return;
+              }
+            }
             const preparedRuntime = await take(step, index);
             if (!await pause()) break;
+            if (step.unitFallback && !unitWork.isCurrent()) {
+              if (current()) args.forceStopAll();
+              return;
+            }
             await playStructuredChannel(step.content, step.item, step.channel, {
               block: step.block, step: step.runtime, preparedRuntime, prepareFollowing,
+              ...(step.unitFallback ? { isPlaybackCurrent: unitWork.isCurrent } : {}),
               ...(step.runtime?.ignoreSegmentVoiceOverride ? { ignoreSegmentOverride: true, representationMode: 'full' } : {})
             });
           }

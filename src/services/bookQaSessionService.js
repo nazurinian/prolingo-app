@@ -89,11 +89,18 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
         if (session.getState().pending) throw failure('AUDIO_BUSY', 'Wait for the pending Text command.');
       }
     }) : null;
+  let unitSnapshot = session.getSnapshot();
+  if (audio) session.subscribe(() => {
+    const next = session.getSnapshot();
+    if (next !== unitSnapshot) audio.cancelPendingUnitComposition();
+    unitSnapshot = next;
+  });
   return {
     dbName: adapter.dbName,
     ...(audio ? { audio: { name: audio.name, submit: audio.submit, readRuntime: audio.readRuntime, getPlaybackReadStamp: audio.getPlaybackReadStamp, generate: audio.generate, generateSequence: audio.generateSequence, repair: audio.repair,
       exportNormal: audio.exportNormal, exportPortable: audio.exportPortable, importPortable: audio.importPortable, verifyCoverage: audio.verifyCoverage,
       verifyProfileCatalog: audio.verifyProfileCatalog, readCoverage: audio.readCoverage,
+      prepareFullUnit: audio.prepareFullUnit, verifyFullUnitEligibility: audio.verifyFullUnitEligibility,
       getCoverageRevision: audio.getCoverageRevision, subscribeCoverage: audio.subscribeCoverage } } : {}),
     session: {
       getState: session.getState,

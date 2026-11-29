@@ -211,7 +211,7 @@ export const SharedBookPageView = ({
                 data-shared-card-part-layout={viewState.partLayout}
                 data-shared-card-layout={viewState.bilingualLayout}
                 data-shared-card-precision={isSpeakingCard ? cursor.precision : 'none'}
-                data-shared-card-speaking={isSpeakingCard ? (cursor.precision === 'heading' ? 'heading' : cursor.precision === 'card' ? 'card' : 'segment') : undefined}
+                data-shared-card-speaking={isSpeakingCard ? cursor.precision : undefined}
                 data-text-search-focus-card={isFocusCard ? 'true' : undefined}
                 className={`${SHARED_SPACING_TOKENS.mobileScrollMargin} ${cardIndex > 0 ? 'pt-5 sm:pt-6 border-t border-slate-200/75 dark:border-slate-800/80' : ''} ${speakingAccent} space-y-2 sm:space-y-3.5 transition-colors motion-reduce:transition-none`}
               >
@@ -807,7 +807,7 @@ export const SharedCardReadingSurface = ({
       data-shared-card-layout={viewState.bilingualLayout}
       data-shared-card-expanded={expanded ? 'true' : 'false'}
       data-shared-card-precision={isSpeakingCard ? cursor.precision : 'none'}
-      data-shared-card-speaking={isSpeakingCard ? (cursor.precision === 'card' ? 'card' : 'segment') : undefined}
+      data-shared-card-speaking={isSpeakingCard ? cursor.precision : undefined}
       data-text-search-focus-card={isFocusCard ? 'true' : undefined}
       className={`${SHARED_SPACING_TOKENS.mobileScrollMargin} rounded-2xl border shadow-sm transition-colors duration-150 motion-reduce:transition-none overflow-hidden ${cardSurfaceTone} ${cardTopAccent} ${cardBackground}`}
     >

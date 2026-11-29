@@ -7,9 +7,9 @@
 | Repository | `nazurinian/prolingo-app` |
 | Branch | `test/text-v2-uat` |
 | Worktree | `prolingo-p12-integration-qa` |
-| Baseline saat ini | `4fa64ea64539cc19c1c05f3d7321691b658b8940` — accepted A3, A3-G and A3G-HF1 Book QA checkpoint |
-| Status | A4 design **ACCEPTED**. Owner Visual Acceptance **PASS** for A4 Design Prototype Round 2 and Refined Alternative 1. Core1 engineering **PASS** in isolated Book QA. |
-| Next | Independent Core1 review. Core2 requires separate authorization. |
+| Baseline saat ini | `76667dab0edf5748f0e1a4aff4cf932629e9e289` — accepted Core1 checkpoint in isolated Book QA |
+| Status | A4 design **ACCEPTED**. Owner Visual Acceptance **PASS** for Round 2 and Refined Alternative 1. Core1 accepted for its reviewed isolated scope. Core2 engineering **PASS** in isolated Book QA. |
+| Next | Independent Core2 review. Conditional Core3 requires separate authorization. |
 | Production activation | **NO-GO** |
 
 > Dokumen ini mencatat pembahasan sejak A2-HF1 dan manual UAT kedua, termasuk koreksi dari diskusi lanjutan. Bukan perintah langsung untuk mengerjakan semua patch sekaligus. Tidak ada code, DB, konfigurasi, branch, commit, deployment atau release yang diubah oleh pembuatan catatan ini.
@@ -416,7 +416,9 @@ Use one applicable delay between adjacent playable steps. The A3-G planning rule
 
 ### 11.4 A4 — Sidebar, Workspace Control Center & audio profiles (Neon; Sol review for logic)
 
-The owner accepted A4 Final Architecture and UX Contract v1.0, decisions D01–D10, resolutions C1–C6, safeguards S1–S8 and guardrails P1–P7. Owner Visual Acceptance for Round 2 is **PASS**. The owner authorized Core1 source work only. Core1 adds exact recorded profile selection, typed scoped overrides, inheritance and Reset, Speaker Sync, and a verified profile catalog. Independent Core1 review is **NOT CONFIRMED**. Core2 remains pending separate authorization and A4-UI remains unstarted. [Core1 implementation report](A4_Core1_Exact_Profile_and_Scoped_Override_Report.md) · [Core API handoff](A4_Core1_Core_API_Handoff.md)
+The owner accepted A4 Final Architecture and UX Contract v1.0, decisions D01–D10, resolutions C1–C6, safeguards S1–S8 and guardrails P1–P7. Owner Visual Acceptance for Round 2 is **PASS**. The owner independently accepted Core1 for the reviewed isolated scope and authorized Core2 at `76667da`. Core1 supplies exact recorded profiles, scoped authoring and Reset, Speaker Sync, and verified profile queries. [Core1 implementation report](A4_Core1_Exact_Profile_and_Scoped_Override_Report.md) · [Core1 API handoff](A4_Core1_Core_API_Handoff.md)
+
+Core2 adds ephemeral verified Full Section and Turn playback, uniform non-1× Listening Speed, Unit precision, and separate runtime and Listening ZIP eligibility. Core2 independent review is **NOT CONFIRMED**. Core3 authorization is pending for the broader EN/ID, Heading and Conversation Full generation plan. A4-UI remains unstarted. Live Edge and physical acceptance remain open, and canonical v2 and production remain **NO-GO**. [Core2 report](A4_Core2_Full_Unit_Runtime_Playback_Report.md) · [Runtime API handoff](A4_Core2_Runtime_API_Handoff.md)
 
 **Goal:** Organize actual functionality cleanly, preserve all effective profiles and ownership. No final Reader redesign here.
 

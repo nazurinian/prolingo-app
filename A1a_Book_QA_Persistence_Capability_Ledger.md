@@ -237,9 +237,9 @@ See the [A3-G report](A3G_Book_QA_Implementation_Report.md) and [combined Indone
 |---|---|
 | Book Sentence separators | `space`, `line`, `none` through native create/edit. Paragraph boundaries use persistent Sections. |
 | Notebook interaction | Both bilingual orders and measured Notebook fragments use the same Book sentence activation as other inline styles. |
-| From Here | One From Here profile across the exact authored suffix and all repeats. Whole eligible Cards can use Full. Partial starting Cards and Unit scopes use Split. |
+| From Here at HF1 | One From Here profile across the exact authored suffix and all repeats. Whole eligible Cards can use Full. Core2 below extends Full to complete Units within the selected scope. |
 | Card Split coverage | The connected Reader checks scoped exact committed references and readable bytes on the active Workspace, including after reconnect, content/profile changes, import, refresh and exact-byte repair. Verifying, Missing and other diagnostics have separate labels. |
-| A4 audio | Core1 extends Book playback and P15 authoring with exact profiles, scoped preferences and Reset, Speaker Sync, and verified catalog queries. Full Unit and the Central Card Audio Settings Manager remain deferred. |
+| A4 audio | Core1 adds exact profiles and scoped settings. Core2 adds runtime Full Unit playback. The Central Card Audio Settings Manager remains deferred. |
 | A5-A/B/C | DEFERRED. Profile/Scope/Boundary/Sequence/Repeat in player, stable waiting and scoped Reset. Per-Card Sentence List Follow suspension with separate ownership and explicit Return, nested carousel, Full Structured/Clear, Segment Study Box, truthful highlights and clearer Notes/Text Separator labels. The floating Return button was cancelled. |
 | A6/release | DEFERRED. Physical devices, native TTS/background, silence reduction, preference persistence, live Legacy safety, migration and release gates. Production and canonical v2 activation remain **NO-GO**. |
 
@@ -255,4 +255,16 @@ The owner subsequently accepted HF1 within the verified Book QA scope at `4fa64e
 | Scope catalog and coverage | Readable committed profiles, their exact availability by owner and channel, generation targets, and allowed fallback candidates. HF1 automatic active-Workspace generation-target Split coverage remains on its existing lifecycle. |
 | Transfer and protected storage | Optional profile metadata rides Workspace JSON and reconnect. Audio bytes use Portable Manifest v3 and the existing committed proofs, locks and recovery authority. Canonical v1 and Book QA v2 retain their existing boundaries. |
 
-A4 design is **ACCEPTED** and Owner Visual Acceptance is **PASS**. Core1 engineering is **PASS** in isolated Book QA. Independent Core1 review is **NOT CONFIRMED**. Core2 requires separate authorization. A4-UI is unstarted. Canonical v2 and production activation remain **NO-GO**. [Core1 implementation report](A4_Core1_Exact_Profile_and_Scoped_Override_Report.md) · [Core API handoff](A4_Core1_Core_API_Handoff.md)
+A4 design is **ACCEPTED** and Owner Visual Acceptance is **PASS**. Core1 is accepted for the independently reviewed isolated scope at `76667da`. [Core1 implementation report](A4_Core1_Exact_Profile_and_Scoped_Override_Report.md) · [Core1 API handoff](A4_Core1_Core_API_Handoff.md)
+
+## A4-Core2 capability update
+
+| Capability | Core2 implementation |
+| --- | --- |
+| Full Section and Turn | The existing Book plan uses complete Unit scope and verifies compatible committed Split inputs in authored order. A uniform rate controls playback of the original bytes as an ephemeral 48 kHz mono PCM16 WAV. |
+| Ownership and lifecycle | The connection cache is bounded by entries and bytes. Active and paused media hold leases. Stale or superseded attempts cannot start fallback. |
+| Unit precision | Now Playing exposes the actual Unit, Card, channel, rate and timeline, with registered Speaker on Turns and no Sentence cursor. A current-session Split fallback reports actual Sentence precision. |
+| Eligibility and transfer | Runtime eligibility and the accepted Listening ZIP 1× check are separate. Unit eligibility does not create a persisted Full record, Portable archive asset or new storage authority. |
+| Heading source policy | Global Local First uses applicable priority. Global Custom Local requires an exact pin. TTS Only bypasses local playback. |
+
+Core2 engineering is **PASS** in isolated Book QA. Independent Core2 review is **NOT CONFIRMED**. Core3 needs separate authorization. A4-UI is unstarted. Live Edge and physical-device acceptance remain open. Canonical v2 and production activation remain **NO-GO**. [Core2 report](A4_Core2_Full_Unit_Runtime_Playback_Report.md) · [Runtime API handoff](A4_Core2_Runtime_API_Handoff.md)

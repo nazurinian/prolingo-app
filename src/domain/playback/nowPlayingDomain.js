@@ -1,4 +1,4 @@
-import { getTextStructuredSegmentSpeakerId } from '../text/textStructuredSpeakerIdentityDomain.js';
+import { getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry } from '../text/textStructuredSpeakerIdentityDomain.js';
 
 const RUNTIME = Symbol('owned playback evidence');
 const STRUCTURED = 'text-structured';
@@ -61,6 +61,16 @@ const readStructuredIdentity = (tree, target) => {
   if (heading) return { workspace, card, heading, precision: 'heading' };
   // Full artifacts/utterances carry no sentence timing in the audited paths.
   if (target.representation === 'full') return { workspace, card, precision: 'card' };
+  if (target.representation === 'full-unit') {
+    const units = block.units || [];
+    const unitIndex = units.findIndex(unit => unit.id === target.unitId);
+    const unit = units[unitIndex];
+    if (!unit) return { workspace, card };
+    const speaker = unit.speakerId && getTextStructuredSpeakerRegistry(tree).find(item => item.id === unit.speakerId);
+    return { workspace, card, precision: 'unit',
+      unit: Object.freeze({ ...identity(unit), ...indexed(units, unitIndex), kind: unit.kind ?? null }),
+      speaker: speaker ? Object.freeze({ id: speaker.id, uid: speaker.uid ?? null, name: speaker.label }) : null };
+  }
   const segments = block.segments || [];
   const segment = segments.find(candidate => candidate.id === target.segmentId);
   if (!segment) return { workspace, card };
@@ -152,7 +162,7 @@ export const readOwnedNowPlaying = (refs, owner, { isPlaying = false, current = 
   const rate = runtime?.media?.playbackRate ?? source?.rate;
   const structured = domain === 'structured-text';
   const currentStep = context.book?.cursor?.step;
-  const temporarySplit = currentStep?.kind === 'split' && !currentStep.runtime;
+  const temporarySplit = currentStep?.kind === 'split' && !currentStep.runtime && !currentStep.unitFallback;
   const commandRepresentation = structured && !target?.heading
     ? (temporarySplit || target && context.temporarySplitCardIds?.includes(target.cardId) ? 'split' : context.playbackRepresentationMode ?? null)
     : null;
@@ -172,6 +182,7 @@ export const readOwnedNowPlaying = (refs, owner, { isPlaying = false, current = 
       ? commandRepresentation === 'full' && actualRepresentation === 'split' : null,
     boundary: context.boundary ?? null,
     source: source?.source ?? null, provider: source?.provider ?? null, voice: source?.voice ?? null,
+    ...(source?.profiles ? { recordingProfiles: Object.freeze(source.profiles.map(profile => Object.freeze({ ...profile }))) } : {}),
     fallbackReason: source?.fallbackReason ?? null,
     rate: Number.isFinite(rate) && rate > 0 ? rate : null,
     scope: context.scope ?? (context.kind === 'independent' ? 'item' : 'queue'),

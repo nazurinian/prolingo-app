@@ -1,0 +1,557 @@
+{
+  "stage": "A4-Core2",
+  "date": "2026-11-29",
+  "branch": "test/text-v2-uat",
+  "worktree": "prolingo-p12-integration-qa",
+  "acceptedStartingHead": "76667dab0edf5748f0e1a4aff4cf932629e9e289",
+  "originalStartingStatus": "Clean",
+  "recovery": {
+    "worktreeIntake": {
+      "modifiedTracked": 17,
+      "untracked": 7,
+      "staged": 0,
+      "survivingAuditOrBuildProcesses": 0
+    },
+    "checkpoint": "A4_Core2_Recovery_Checkpoint.md",
+    "interruptedPhase": "Verification and documentation",
+    "earlierFailedRuns": [
+      {
+        "suite": "Core2 browser",
+        "reason": "Earlier unmatched priority obscured the later corrupt bound candidate diagnostic"
+      },
+      {
+        "suite": "Combined browser regression",
+        "reason": "Book storage assertion counted earlier Table events"
+      }
+    ],
+    "releaseBuildsAndSuitesRerunOnRecoveredSource": true
+  },
+  "gate": {
+    "design": "ACCEPTED",
+    "ownerVisualAcceptance": "PASS",
+    "core1": "Accepted for reviewed isolated scope",
+    "engineering": "PASS",
+    "independentReview": "NOT CONFIRMED",
+    "recommendation": "GO for independent Core2 review",
+    "core3": "Pending separate authorization",
+    "ui": "Not started",
+    "physicalAndLiveEdge": "NOT CONFIRMED",
+    "canonicalV2": "NO-GO",
+    "production": "NO-GO"
+  },
+  "node": {
+    "command": "node --test scripts/audit-book-qa-a4-core2.mjs scripts/audit-book-qa-a4-core1.mjs scripts/audit-book-qa-body-audio.mjs scripts/audit-book-qa-heading-audio.mjs scripts/audit-book-qa-portable-audio.mjs scripts/audit-book-qa-hf1-session.mjs scripts/audit-book-qa-a3.mjs scripts/audit-book-qa-a3g.mjs scripts/audit-v603-p15-data-management.mjs scripts/audit-v603-round-d1-reset-preferences.mjs",
+    "total": 55,
+    "focusedCore2Tests": 10,
+    "passed": 55,
+    "failed": 0,
+    "exitCode": 0
+  },
+  "browserRuns": [
+    {
+      "command": "node scripts/audit-book-qa-a1a-browser.mjs",
+      "env": {
+        "BOOK_QA_A4_CORE2_AUDIT": "1"
+      },
+      "passedGroups": 16,
+      "groups": [
+        "Empty second library, exact DB targets and unchanged first library",
+        "UI creates and renames Collection and Workspace, moves and selects stable identity",
+        "T1 Main Title input, repair-safe mode changes and reconnect in the real App",
+        "T1 disposable v2 Heading transaction, Refresh and Classic/Full Reader projection",
+        "T1 stale title writer and committed-but-unaccepted receipt never replay",
+        "Real Reader and Global Player transport retain audible ownership across navigation",
+        "External move, invalid Refresh, mutation lock and deleted selection recovery",
+        "Direct edit callback rejects and mobile exposes only Book QA capabilities",
+        "Mobile creates a native v2 sample through the same catalogue contract",
+        "Native 48 kHz mono PCM16 Section at 0.9×, truthful composite profiles and acquired media timeline",
+        "Persisted speed-only edit reuses WAV, paused lease survives Refresh and Stop releases its URL",
+        "Conversation Turn owns its actual registered Speaker and uniform selected rate",
+        "EN→ID Continue, Restart to EN and bounded Next/Previous across a Split suffix and Full Section",
+        "Corrupt or missing pinned input uses verified Split then actual TTS, and TTS Only bypasses composition",
+        "Decode failure falls back only for the current owner. Stop, replacement, profile change, Workspace switch and Refresh discard late decode",
+        "Reconnect composes from the same verified RFs. Leaving paused Unit playback for gated Legacy clears ownership"
+      ],
+      "exitCode": 0
+    },
+    {
+      "command": "node scripts/audit-book-qa-a1a-browser.mjs",
+      "env": {
+        "BOOK_QA_AUDIT_PORT": "5173",
+        "BOOK_QA_BODY_AUDIO_AUDIT": "1",
+        "BOOK_QA_HEADING_AUDIO_AUDIT": "1",
+        "BOOK_QA_PORTABLE_AUDIO_AUDIT": "1",
+        "BOOK_QA_A3_AUDIT": "1",
+        "BOOK_QA_A3G_AUDIT": "1",
+        "BOOK_QA_A4_CORE1_AUDIT": "1"
+      },
+      "passedGroups": 59,
+      "groups": [
+        "Empty second library, exact DB targets and unchanged first library",
+        "UI creates and renames Collection and Workspace, moves and selects stable identity",
+        "T1 Main Title input, repair-safe mode changes and reconnect in the real App",
+        "T1 disposable v2 Heading transaction, Refresh and Classic/Full Reader projection",
+        "T1 stale title writer and committed-but-unaccepted receipt never replay",
+        "Real Reader and Global Player transport retain audible ownership across navigation",
+        "External move, invalid Refresh, mutation lock and deleted selection recovery",
+        "Direct edit callback rejects and mobile exposes only Book QA capabilities",
+        "Mobile creates a native v2 sample through the same catalogue contract",
+        "Valid provisional reuse, exact-digest repair for corrupt and missing bytes, and failed cold recovery fence",
+        "Actual scoped Split playback, Media Session, pause/resume and ownership across navigation and reset",
+        "Actual untimed Full Paragraph playback and same-voice alternate RF retention",
+        "Recorded Single, Continue and Start From Here use the existing bounded transport",
+        "Incomplete Conversation falls back to TTS, then plays trusted composed 48 kHz Full",
+        "Controlled provider failure, cancellation and stale authoritative generation reject without replay",
+        "Reconnect and mobile profile reset preserve the stable variant and all rate/pitch references",
+        "Actual Indonesian recorded Main Title, Media Session and owned Pause/Resume across Workspace navigation",
+        "Heading and Body use one durable RF asset and one connection URL without provider synthesis",
+        "ID-EN recorded and EN-ID controlled Browser TTS retain exact text, voice and atomic owner",
+        "Two stable Speaker voices render in authored Split order and leave the Scene Heading profile unchanged",
+        "Cancelled and stale Heading generation uploads no binding and explicit Refresh projects the external edit",
+        "Title-only normal transport, uncertain Heading receipt recovery, retained alternate profiles and session disposal",
+        "Same RF in a second library remains scoped, with the same Heading controls on mobile",
+        "Scoped v3 export captures six representations, alternate profiles and three RF consumers on one asset",
+        "Normal listening archive retains authored mixed order, scoped bytes and verified Section/Turn WAV",
+        "Reorganized ZIP A and ZIP B merge, both grouped and reorganized reimports are no-ops, and UID remapping preserves unrelated audio",
+        "Legacy v1/v2 and loose RF/Full bytes validate, while digest, invalid codec, duplicate manifest and accepted-byte conflicts fail closed",
+        "New-copy transfer preserves London and stops at batch boundaries, reconciles stale writers and uncertain receipts without replay",
+        "After reconnect, Library and Workspace Normal trees differ by scope and untrusted imported Full stays out of the listening archive",
+        "Loose Title and both Heading representations bind uniquely, reject ambiguity and mismatches, and reimport after reconnect without writes",
+        "Imported recorded Main Title plays after reconnect, while imported Conversation Full uses truthful per-Sentence fallback",
+        "The real mobile panel imports selected ZIPs through the same bounded Workspace capability",
+        "Normal control cancels after native Unit decode, closes its AudioContext and lock, and retries without partial output or data changes",
+        "Normal browser download preserves exact EN and ID voices, Split hashes and complete ordered PCM for each Turn, Section and trusted Full Conversation",
+        "An external authoritative write during the real Normal control yields typed stale status and zero downloads, then Refresh enables retry",
+        "Disposal during the final durable read produces a typed failure and no download, with a successful new connection",
+        "A3-A actual Root/Collection create, rename, order, nonempty guard, confirmed deletion, Workspace creation/search/order/move and Refresh",
+        "HF1-RF01 actual Book create and edit offer only supported separators and persist all 3 values through a native Refresh",
+        "A3-B actual Mixed interleave, bilingual title and Heading, empty Card/Section/Turn, Scene threshold, Speaker rename/removal and independent Read",
+        "HF1-RF03 a direct ID tap at a complete Card start plays its verified recorded EN Full at Card precision",
+        "A3-B ID edit stales only its binding; restoring ID text recovers the original bytes and alternate EN profile",
+        "A3-C actual Workspace, Collection, Root and Library JSON downloads, and Portable v3 archive with matching asset bytes",
+        "G-P1 imported untrusted Full Conversation falls back to verified Split while its WAV digest remains exact",
+        "A3-C cancellation, malformed JSON, real stale transaction, atomic new destination, remapped UID lineage and idempotent Portable restore",
+        "HF1-RF04 verified Card coverage after actual JSON/Portable recovery and reconnect with Body closed, selective stale, alternate profile and switched-workspace read guard",
+        "HF1-RF04 Refresh sees missing durable bytes and Portable exact-byte repair restores Ready without opening Body audio",
+        "A3-C Root, Collection preservation/explicit destination and full Library recovery. A3-A confirmed Workspace delete, mobile and isolated reconnect",
+        "G-P2/G-P4 scoped From Here, exact ID Continue, bounded Restart, paused Next, timing defaults and scoped Reset",
+        "G-P3 all four text interaction cases, pending priority and one owner through Full/Card/Focus/Segment view switches",
+        "HF1-RF02/RF03 Notebook visual and accessible actions across 24 mode/order/intent cases and a complete reversed From Here 2-pass queue",
+        "G-P3 explicit Unit From Here, independent Focus, one-shot return and Follow restoration on the next actual sentence",
+        "G-N UAT routes retain separate authority and release playback across Book, gated Legacy and Table",
+        "Four exact independently playable Split RFs with measured committed fixture digests",
+        "Native multi-channel Apply, independent Sentence with Unit fence, stale revision and wrong owner rejection",
+        "Refresh, Conversation Card and Speaker ownership, Speaker Sync and scoped dirty/reset transitions",
+        "Catalog separates generation, preferred, permitted alternates, inventory and stale or mismatched ownership",
+        "Corrupt priority fallback, exact-byte repair, actual Ana playback at 1.2×, truthful missing-Ana Browser fallback and TTS Only",
+        "Persisted Full inventory eligibility, JSON profile transfer and UID remap, exact Portable v3 recovery and duplicate import",
+        "Reconnect preserves exact pin, alternates, native profiles and verified bytes"
+      ],
+      "exitCode": 0
+    }
+  ],
+  "core2Browser": {
+    "browser": {
+      "protocolVersion": "1.3",
+      "product": "Edg/158.0.4370.45",
+      "revision": "@b68f961247905cbca598f78f879145c09aacc1cf",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+      "jsVersion": "15.8.13.4"
+    },
+    "checks": [
+      "Native 48 kHz mono PCM16 Section at 0.9×, truthful composite profiles and acquired media timeline",
+      "Persisted speed-only edit reuses WAV, paused lease survives Refresh and Stop releases its URL",
+      "Conversation Turn owns its actual registered Speaker and uniform selected rate",
+      "EN→ID Continue, Restart to EN and bounded Next/Previous across a Split suffix and Full Section",
+      "Corrupt or missing pinned input uses verified Split then actual TTS, and TTS Only bypasses composition",
+      "Decode failure falls back only for the current owner. Stop, replacement, profile change, Workspace switch and Refresh discard late decode",
+      "Reconnect composes from the same verified RFs. Leaving paused Unit playback for gated Legacy clears ownership"
+    ],
+    "inputDigestProofs": {
+      "rf-sha256-b80e8cd648a5d66fe51b3a11865bdfe61238035fbacfb0cea42e5751865d11a0": "0fd2486846541495155eba115bfd9c6cb8f574e54e7037ae9cdb9c7ef4348d23",
+      "rf-sha256-4afc5c1690c034dadac4f92af9fc3a86ab91bd4f45710aed0d923dbab9c57424": "0fd2486846541495155eba115bfd9c6cb8f574e54e7037ae9cdb9c7ef4348d23",
+      "rf-sha256-ef25919b8d91c5dcd965fb46975989bb38f48724ed22064b6783dd0a21bdc76f": "0fd2486846541495155eba115bfd9c6cb8f574e54e7037ae9cdb9c7ef4348d23",
+      "rf-sha256-b7d1ae4edcf5655ef2c46a73b1980ceecdb41ad0db1a95246fbfd2ae6500ced0": "0fd2486846541495155eba115bfd9c6cb8f574e54e7037ae9cdb9c7ef4348d23",
+      "rf-sha256-886483b8b3413c616a43e04fe65077f0bd33f9ec3b69c849f12516077095e2b4": "0fd2486846541495155eba115bfd9c6cb8f574e54e7037ae9cdb9c7ef4348d23",
+      "rf-sha256-28ddbef3b7c0d05e4501a03f6e2c277de92fc327c3dc464a5f4825ecf016fa88": "0fd2486846541495155eba115bfd9c6cb8f574e54e7037ae9cdb9c7ef4348d23",
+      "rf-sha256-40bb9bd9f36f9c853538668e4465ac7e69f174c3649a95f9dd3b338c734a0f5f": "0fd2486846541495155eba115bfd9c6cb8f574e54e7037ae9cdb9c7ef4348d23",
+      "rf-sha256-73c1c21e6f64c1aa25a4eade18fad95678a272d55ede50d449db62a5f93876d0": "0fd2486846541495155eba115bfd9c6cb8f574e54e7037ae9cdb9c7ef4348d23",
+      "rf-sha256-202529f6f2df55803853c0569c9202672dbbf7950d32c994919df1e4dc989416": "0fd2486846541495155eba115bfd9c6cb8f574e54e7037ae9cdb9c7ef4348d23",
+      "rf-sha256-cd6efec897ac245026cde815cc273ae510de2fcb37177acc4b1d24f35cd16e39": "0fd2486846541495155eba115bfd9c6cb8f574e54e7037ae9cdb9c7ef4348d23",
+      "rf-sha256-59f2c7c30e353e7b1b33ae8e83e4606b5275e85777228551d4b2cb022a62ea7b": "0fd2486846541495155eba115bfd9c6cb8f574e54e7037ae9cdb9c7ef4348d23",
+      "rf-sha256-e4f51e7713556cedcd63235949f1a433e520f46c585c2df5703fa0fe2330b6e1": "0fd2486846541495155eba115bfd9c6cb8f574e54e7037ae9cdb9c7ef4348d23",
+      "rf-sha256-d2d65dda508c0a834fd426b29a40392cbc1e5ba3ae3b2678da5d88ad879d8b03": "0fd2486846541495155eba115bfd9c6cb8f574e54e7037ae9cdb9c7ef4348d23",
+      "rf-sha256-7664fd08d203c5d76df68c520453cf252bfa7c8b38962d20ed9cbbdfdb4bd53a": "0fd2486846541495155eba115bfd9c6cb8f574e54e7037ae9cdb9c7ef4348d23",
+      "rf-sha256-c37a50e5b0eb227df44f23f11d77b463c06b430b6fab42d51b6417f085ed1f55": "0fd2486846541495155eba115bfd9c6cb8f574e54e7037ae9cdb9c7ef4348d23",
+      "rf-sha256-1af1947704dee4780e14f57ec1c96b0d54564101b1c2b8c3f2d498f9aa9c501a": "fb9e5cf81a1e90909cca6a149f4e0319f28d6accff02cdba23ca2b7b30582109",
+      "rf-sha256-c3c9d6da1eed606b59bb25b8308c34292a7652eb485665f5d8ae074112436148": "fb9e5cf81a1e90909cca6a149f4e0319f28d6accff02cdba23ca2b7b30582109",
+      "rf-sha256-cabe4af73e5c35b6ccdf74dab9885166b4205ed17b18a44ff4fe569603265b87": "fb9e5cf81a1e90909cca6a149f4e0319f28d6accff02cdba23ca2b7b30582109"
+    },
+    "firstPlayback": {
+      "owner": "main",
+      "domain": "structured-text",
+      "sessionId": 1,
+      "state": "playing",
+      "precision": "unit",
+      "workspace": {
+        "id": "DOC_000001",
+        "uid": "WSUID_b8a3e6bd-3e79-4657-8c07-a91c931e1dfb",
+        "title": "A Journey to London",
+        "collectionId": null
+      },
+      "card": {
+        "id": "TEXT_000001",
+        "uid": "CARDUID_f9a4027a-793b-4e4b-a6f5-d511775d3a6e",
+        "title": "Preparing for the Journey",
+        "ordinal": 1,
+        "total": 4,
+        "kind": "paragraph",
+        "kindOrdinal": 1
+      },
+      "unit": {
+        "id": "UNIT_000001",
+        "uid": "UNITUID_27b333ec-6016-4f87-8690-25bac6659698",
+        "title": null,
+        "ordinal": 1,
+        "total": 2,
+        "kind": "paragraph"
+      },
+      "segment": null,
+      "speaker": null,
+      "item": null,
+      "channel": "text",
+      "savedRepresentation": "full",
+      "requestedRepresentation": "full",
+      "commandRepresentation": "full",
+      "actualRepresentation": "full-unit",
+      "representationFallback": false,
+      "boundary": null,
+      "source": "unit-composition",
+      "provider": null,
+      "voice": null,
+      "rate": 0.9,
+      "scope": "unit",
+      "queue": null,
+      "timeline": {
+        "elapsedSeconds": 0,
+        "durationSeconds": 0.576,
+        "seekable": true
+      },
+      "commandTarget": {
+        "scope": "unit",
+        "boundary": null,
+        "blockId": "TEXT_000001",
+        "unitId": "UNIT_000001",
+        "virtualUnit": false,
+        "segmentId": null,
+        "channel": null,
+        "cardChannel": null
+      },
+      "continuousPresentation": true,
+      "recordingProfiles": [
+        {
+          "engine": "edge",
+          "voiceId": "en-GB-SoniaNeural",
+          "rate": 20,
+          "pitch": 0,
+          "language": "en",
+          "rendererVersion": "prolingo-edge-v1",
+          "codecProfile": "mp3-default-v1",
+          "schemaVersion": 1,
+          "derivationVersion": null
+        },
+        {
+          "engine": "edge",
+          "voiceId": "en-GB-SoniaNeural",
+          "rate": 0,
+          "pitch": 0,
+          "language": "en",
+          "rendererVersion": "prolingo-edge-v1",
+          "codecProfile": "mp3-default-v1",
+          "schemaVersion": 1,
+          "derivationVersion": null
+        }
+      ],
+      "fallbackReason": null,
+      "repeatPass": 1,
+      "repeatCount": 1
+    },
+    "turnPlayback": {
+      "owner": "main",
+      "domain": "structured-text",
+      "sessionId": 5,
+      "state": "playing",
+      "precision": "unit",
+      "workspace": {
+        "id": "DOC_000001",
+        "uid": "WSUID_b8a3e6bd-3e79-4657-8c07-a91c931e1dfb",
+        "title": "A Journey to London",
+        "collectionId": null
+      },
+      "card": {
+        "id": "TEXT_000002",
+        "uid": "CARDUID_02c3c0a7-fa55-408e-a501-8c20c6b633cb",
+        "title": "Buying a Train Ticket",
+        "ordinal": 2,
+        "total": 4,
+        "kind": "conversation",
+        "kindOrdinal": 1
+      },
+      "unit": {
+        "id": "UNIT_000003",
+        "uid": "UNITUID_f7eaaf79-ae07-45f9-946b-501952472d80",
+        "title": null,
+        "ordinal": 1,
+        "total": 4,
+        "kind": "turn"
+      },
+      "segment": null,
+      "speaker": {
+        "id": "SPK_06B2E4AF",
+        "uid": "SPKUID_3ea84c24-2d57-49e1-aa17-84738917c261",
+        "name": "James"
+      },
+      "item": null,
+      "channel": "text",
+      "savedRepresentation": "full",
+      "requestedRepresentation": "full",
+      "commandRepresentation": "full",
+      "actualRepresentation": "full-unit",
+      "representationFallback": false,
+      "boundary": null,
+      "source": "unit-composition",
+      "provider": null,
+      "voice": "en-GB-RyanNeural",
+      "rate": 0.9,
+      "scope": "unit",
+      "queue": null,
+      "timeline": {
+        "elapsedSeconds": 0,
+        "durationSeconds": 0.432,
+        "seekable": true
+      },
+      "commandTarget": {
+        "scope": "unit",
+        "boundary": null,
+        "blockId": "TEXT_000002",
+        "unitId": "UNIT_000003",
+        "virtualUnit": false,
+        "segmentId": null,
+        "channel": null,
+        "cardChannel": null
+      },
+      "continuousPresentation": true,
+      "recordingProfiles": [
+        {
+          "engine": "edge",
+          "voiceId": "en-GB-RyanNeural",
+          "rate": 0,
+          "pitch": 0,
+          "language": "en",
+          "rendererVersion": "prolingo-edge-v1",
+          "codecProfile": "mp3-default-v1",
+          "schemaVersion": 1,
+          "derivationVersion": null
+        }
+      ],
+      "fallbackReason": null,
+      "repeatPass": 1,
+      "repeatCount": 1
+    },
+    "wave": {
+      "mimeType": "audio/wav",
+      "format": 1,
+      "channels": 1,
+      "sampleRate": 48000,
+      "bits": 16,
+      "bytes": 55340,
+      "duration": 0.576,
+      "listeningSpeed": 0.9
+    },
+    "speedReuse": {
+      "decodeCalls": 4,
+      "newDecodesAfterRateChange": 0
+    },
+    "recordingSnapshotPreserved": true,
+    "isolation": {
+      "canonicalSentinelsUnchanged": true,
+      "storageWrites": 0,
+      "authorityViolations": 0,
+      "databaseDeletes": 0,
+      "providerRequests": 0,
+      "opens": 349,
+      "writes": 11
+    },
+    "safety": {
+      "qaHostChunkAbsent": true,
+      "qaHostModuleAbsent": true,
+      "qaRouteFallsBackToNormalApp": true,
+      "normalMainAppOpensCanonicalV1": true,
+      "normalMainAppMounted": true,
+      "tableAndLegacyPlayback": true,
+      "normalCredentialCleanup": true
+    },
+    "runtimeErrors": [],
+    "playbackRatesVerified": [
+      0.9,
+      1,
+      1.2
+    ]
+  },
+  "regressionEvidence": {
+    "activeWorkspaceCoverage": {
+      "jsonOnlyReadiness": "1 sentence\n·\nReady 0/2\nUnverified 2",
+      "importedReadiness": "1 sentence\n·\nReady 2/2\nComplete",
+      "reconnectReadiness": "1 sentence\n·\nReady 2/2\nComplete",
+      "staleReadiness": "1 sentence\n·\nReady 1/2\nStale 1",
+      "pendingReadiness": "1 sentence\n·\nReady 0/2\nVerifying 1 · Stale 1",
+      "otherReadiness": "1 sentence\n·\nReady 0/2\nStale 1 · Other profile 1",
+      "initialReads": [
+        {
+          "uid": "WSUID_46eee1bb-37ba-487f-9f1b-814d93acfed6",
+          "fingerprint": "rf-sha256-5e867104eb23e81880598dd1e77ad0a3674be9d795e8083525d61d6a26ef76a9",
+          "voice": "en-GB-SoniaNeural",
+          "status": "ready"
+        },
+        {
+          "uid": "WSUID_46eee1bb-37ba-487f-9f1b-814d93acfed6",
+          "fingerprint": "rf-sha256-958c6befe8795ee6199188a70e2fe7ec625c65541883bf30b628473518d0efa6",
+          "voice": "id-ID-GadisNeural",
+          "status": "ready"
+        },
+        {
+          "uid": "WSUID_46eee1bb-37ba-487f-9f1b-814d93acfed6",
+          "fingerprint": "rf-sha256-d79371a85f5fa408057db5fd07881a96902cb7b1fa446fe583b187ea464f8737",
+          "voice": "en-GB-SoniaNeural",
+          "status": "ready"
+        }
+      ],
+      "laterReads": [
+        {
+          "uid": "WSUID_46eee1bb-37ba-487f-9f1b-814d93acfed6",
+          "fingerprint": "rf-sha256-0666100158bcd165baba53a7e90c2b1328bc049657158a67e81fe567485ed830",
+          "voice": "en-US-AnaNeural",
+          "status": "ready"
+        },
+        {
+          "uid": "WSUID_46eee1bb-37ba-487f-9f1b-814d93acfed6",
+          "fingerprint": "rf-sha256-0666100158bcd165baba53a7e90c2b1328bc049657158a67e81fe567485ed830",
+          "voice": "en-US-AnaNeural",
+          "status": "ready"
+        },
+        {
+          "uid": "WSUID_46eee1bb-37ba-487f-9f1b-814d93acfed6",
+          "fingerprint": "rf-sha256-d79371a85f5fa408057db5fd07881a96902cb7b1fa446fe583b187ea464f8737",
+          "voice": "en-GB-SoniaNeural",
+          "status": "ready"
+        },
+        {
+          "uid": "WSUID_46eee1bb-37ba-487f-9f1b-814d93acfed6",
+          "fingerprint": "rf-sha256-5e867104eb23e81880598dd1e77ad0a3674be9d795e8083525d61d6a26ef76a9",
+          "voice": "en-GB-SoniaNeural",
+          "error": "STALE_RESULT"
+        },
+        {
+          "uid": "WSUID_46eee1bb-37ba-487f-9f1b-814d93acfed6",
+          "fingerprint": "rf-sha256-5e867104eb23e81880598dd1e77ad0a3674be9d795e8083525d61d6a26ef76a9",
+          "voice": "en-GB-SoniaNeural",
+          "status": "ready"
+        }
+      ],
+      "missingBytes": "1 sentence\n·\nReady 1/2\nMetadata only 1",
+      "repairReadiness": "1 sentence\n·\nReady 2/2\nComplete"
+    },
+    "tabBoundaries": {
+      "legacyGate": true,
+      "tablePlayback": true,
+      "nativeOpens": [
+        "prolingo_audio_staging_v1",
+        "prolingo_audio_folder_handles_v1"
+      ],
+      "nativeWrites": [],
+      "bookSnapshotUnchanged": true
+    },
+    "productionSafety": {
+      "qaHostChunkAbsent": true,
+      "qaHostModuleAbsent": true,
+      "bookBodyAudioPanelAbsent": true,
+      "bookHeadingPanelAbsent": true,
+      "bookPortablePanelAbsent": true,
+      "qaRouteFallsBackToNormalApp": true,
+      "normalMainAppOpensCanonicalV1": true,
+      "normalMainAppMounted": true,
+      "tableAndLegacyPlayback": true,
+      "normalCredentialCleanup": true
+    },
+    "core1VerifiedTransfer": {
+      "paths": [
+        "prolingo-text-audio-manifest.json",
+        "AUDIO_INDEX.csv",
+        "Audio/Full/EN/FULL_60714483D24F0C1B55D94DF6FD95EDDBEAB83DD55E518778E8F5B1E5F6669DBB__EDGE__SONIA.mp3",
+        "Audio/RF/EN/RF_B80E8CD648A5D66FE51B3A11865BDFE61238035FBACFB0CEA42E5751865D11A0__EDGE__SONIA.mp3",
+        "Audio/RF/EN/RF_1AF1947704DEE4780E14F57EC1C96B0D54564101B1C2B8C3F2D498F9AA9C501A__EDGE__SONIA.mp3",
+        "Audio/RF/EN/RF_C3C9D6DA1EED606B59BB25B8308C34292A7652EB485665F5D8AE074112436148__EDGE__SONIA.mp3",
+        "Audio/RF/EN/RF_CABE4AF73E5C35B6CCDF74DAB9885166B4205ED17B18A44FF4FE569603265B87__EDGE__ANA.mp3",
+        "Audio/RF/ID/RF_886483B8B3413C616A43E04FE65077F0BD33F9EC3B69C849F12516077095E2B4__EDGE__GADIS.mp3"
+      ],
+      "references": 6,
+      "committed": 6,
+      "duplicateCommitted": 0,
+      "duplicateAvailable": 6
+    },
+    "runtimeErrors": []
+  },
+  "builds": [
+    {
+      "command": "npm.cmd run build",
+      "exitCode": 0,
+      "entry": "dist/assets/index-B9FHrEWs.js",
+      "sha256": "2613cc901d311ed044a42246d55f7660fbd1964a8ed900c35234238f103504c0"
+    },
+    {
+      "command": "npm.cmd run build:uat",
+      "env": {
+        "VITE_ENABLE_TEXT_UAT": "true"
+      },
+      "exitCode": 0,
+      "entry": "dist-uat/assets/index-DrWwM4XU.js",
+      "sha256": "3f6d439a7409f5cce771b3a9e3fe3c202045cc82933e0ba49c702ad6c03e266d"
+    }
+  ],
+  "releaseAudit": {
+    "command": "node scripts/audit-text-uat-release.mjs",
+    "passedGroups": [
+      "UAT flags/branch/project guards, artifact isolation, public metadata, secret canary exclusion and PWA identity",
+      "existing Node API modules load; health and TTS method guard execute without upstream synthesis"
+    ],
+    "exitCode": 0
+  },
+  "scopedLint": {
+    "filesChecked": 17,
+    "baseline": {
+      "errors": 126,
+      "warnings": 64
+    },
+    "current": {
+      "errors": 126,
+      "warnings": 64
+    },
+    "newDiagnostics": [],
+    "comparisonMethod": "Changed application source compared with its HEAD version. Embedded code-frame line shifts normalized.",
+    "exitCode": 0
+  },
+  "diffCheck": {
+    "command": "git diff --check",
+    "exitCode": 0
+  },
+  "limits": {
+    "playbackInputs": 32,
+    "playbackEncodedBytes": 16777216,
+    "playbackSeconds": 120,
+    "cacheEntries": 8,
+    "cacheBytes": 33554432,
+    "runtimeOutputReservationBytes": 11520044,
+    "liveProviderOrPhysicalAcceptance": false,
+    "ownerDatabasesAccessed": false
+  }
+}

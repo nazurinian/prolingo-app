@@ -31,7 +31,7 @@ const MP3_RATES = [44100, 48000, 32000];
 const MP3_BITRATES_1 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
 const MP3_BITRATES_2 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
 const inspectMp3 = view => {
-  let end = view.byteLength, offset = 0, sampleRate, channels, frames = 0;
+  let end = view.byteLength, offset = 0, sampleRate, channels, frames = 0, samples = 0;
   if (end >= 10 && tag(view, 0) >>> 8 === 0x494433) {
     const version = view.getUint8(3), flags = view.getUint8(5);
     if (![2, 3, 4].includes(version)) invalid('Unsupported ID3 version');
@@ -55,11 +55,14 @@ const inspectMp3 = view => {
     channels = count;
     offset += Math.floor((version === 3 ? 144000 : 72000) * bitrate / rate) + ((header >>> 9) & 1);
     frames++;
-    if (frames * (version === 3 ? 1152 : 576) / sampleRate > 600) invalid('Audio exceeds the ten-minute decode limit');
+    samples += version === 3 ? 1152 : 576;
+    if (samples / sampleRate > 600) invalid('Audio exceeds the ten-minute decode limit');
   }
   if (!frames || offset !== end) invalid('MP3 is empty or truncated');
-  return { format: 'mp3', sampleRate, channels };
+  return { format: 'mp3', sampleRate, channels, duration: samples / sampleRate };
 };
+
+export const inspectBookSplitAudioDuration = async blob => inspectMp3(new DataView(await blob.arrayBuffer())).duration;
 
 export const digestBookAudioBytes = async buffer => new Uint8Array(await crypto.subtle.digest('SHA-256', buffer))
   .reduce((hex, byte) => hex + byte.toString(16).padStart(2, '0'), '');

@@ -21,11 +21,12 @@ export const formatMediaSessionMetadata = (nowPlaying, readCollectionTitle = () 
     artist: join(workspace?.title, card?.title, channel),
     album: (workspace?.collectionId && readCollectionTitle(workspace.collectionId)) || 'ProLingo'
   };
-  if (domain === 'structured-text' && card && ['segment', 'card'].includes(precision)) {
+  if (domain === 'structured-text' && card && ['segment', 'unit', 'card'].includes(precision)) {
     const { cardCode, cardPosition, shortUnitCode, speaker, segmentCode } = describeAuthoredPlayback(nowPlaying);
     const cardLabel = cardCode || cardPosition || card.title;
     return {
-      title: precision === 'card' ? join(cardLabel, 'Full') : join(cardLabel, speaker, shortUnitCode, segmentCode),
+      title: precision === 'card' ? join(cardLabel, 'Full')
+        : join(cardLabel, speaker, shortUnitCode, precision === 'unit' ? 'Full' : segmentCode),
       artist: join(workspace?.title, channel),
       album: (workspace?.collectionId && readCollectionTitle(workspace.collectionId)) || 'ProLingo'
     };

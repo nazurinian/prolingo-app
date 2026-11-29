@@ -54,7 +54,7 @@ export const planBookAtomicPlayback = (document, block, slot, channel, options) 
   const globalPin = options.audioSourceMode === 'custom-local' ? options.globalRecordedPins?.[channel] : null;
   const order = options.globalPlaybackOrder?.channels?.[channel] ?? [];
   const hasPin = globalPin != null;
-  const profiles = hasPin ? [globalPin] : order.length ? order : options.audioSourceMode === 'custom-local' ? [] : [fallback];
+  const profiles = options.audioSourceMode === 'custom-local' ? (hasPin ? [globalPin] : []) : order.length ? order : [fallback];
   return profiles.map(candidate => resolveBookRecordedProfile(candidate, bookAudioLanguage(document, channel), 'split', preferences, { exact: hasPin }))
     .filter(entry => entry.status === 'compatible')
     .map(entry => buildBookAtomicAudioRequest(document, block, slot, channel, entry.profile)).filter(Boolean);

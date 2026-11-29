@@ -10,6 +10,9 @@ import { exportBookPortableAudio, importBookPortableAudio } from './audio/bookPo
 import { exportBookNormalAudio } from './audio/bookNormalAudioService.js';
 import { readBoundBookAudioBytes } from './audio/bookQaBodyAudioService.js';
 import { verifyBookAudioCoverage, verifyBookRecordedProfileCatalog } from './audio/bookQaAudioCoverageService.js';
+import { resolveTextLibraryDocumentTree } from '../domain/text/textLibraryDomain.js';
+import { createBookUnitCompositionCache } from './audio/bookQaUnitCompositionCache.js';
+import { prepareBookFullUnitPlayback, selectBookUnitRuntimeInputs, verifyBookUnitListeningZipEligibility } from './audio/bookQaUnitPlaybackService.js';
 
 const fail = (code, message) => { throw bookAudioError(code, message); };
 const same = (left, right) => canonicalJsonStringify(left) === canonicalJsonStringify(right);
@@ -27,12 +30,15 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
   const connectionId = crypto.randomUUID();
   const urls = new Map();
   const lifetime = new AbortController();
+  const unitCache = createBookUnitCompositionCache();
+  let preparingUnit = false;
   let pending = false, generating = false, disposed = false, touched = false, recovered = false;
   let coldRead;
   let coverageRevision = 0;
   const coverageListeners = new Set();
   const invalidateCoverage = () => {
     coverageRevision++;
+    unitCache.invalidate();
     coverageListeners.forEach(listener => listener());
   };
   const assertCurrent = () => {
@@ -379,6 +385,40 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
     });
     return { binding, result };
   };
+  const unitScope = (snapshot, target) => {
+    if (!target || !['workspaceId', 'workspaceUid', 'cardId', 'cardUid', 'unitId', 'unitUid'].every(key =>
+      typeof target[key] === 'string' && target[key].length)) fail('INVALID_AUDIO_SCOPE', 'Capture the Workspace, Card and Unit identities');
+    const doc = resolveTextLibraryDocumentTree(snapshot, target.workspaceId);
+    const block = doc?.blocks.find(card => card.id === target.cardId && card.uid === target.cardUid);
+    const unit = block?.units?.find(item => item.id === target.unitId && item.uid === target.unitUid);
+    if (!doc || doc.uid !== target.workspaceUid || !unit) fail('OUT_OF_SCOPE', 'Full Unit requires the captured Workspace, Card and Unit');
+    return { doc, block, unit };
+  };
+  const unitReadContext = ({ target, signal, isCurrent, expectedRevision }) => {
+    if (typeof isCurrent !== 'function') fail('INVALID_AUDIO_SCOPE', 'Full Unit requires current ownership');
+    const snapshot = getSnapshot();
+    const revision = coverageRevision;
+    const combined = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
+    const assertScope = () => {
+      checkCancelled(combined);
+      assertCurrent();
+      assertReadable();
+      if (getSnapshot() !== snapshot || coverageRevision !== revision || !isCurrent()
+        || (expectedRevision !== undefined && expectedRevision !== getRevision())) {
+        fail('STALE_RESULT', 'Full Unit source or ownership changed');
+      }
+    };
+    assertScope();
+    return {
+      ...unitScope(snapshot, target), snapshot, signal: combined, assertCurrent: assertScope,
+      read: async entry => {
+        assertScope();
+        const { result } = await readVerifiedBinding(entry, snapshot);
+        assertScope();
+        return result;
+      }
+    };
+  };
   return {
     name: staging.name,
     get pending() { return pending || generating; },
@@ -388,6 +428,53 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
     generateSequence,
     exportNormal: options => exportAudio(options, exportBookNormalAudio),
     verifyCoverage: options => exportAudio(options, verifyBookAudioCoverage),
+    cancelPendingUnitComposition: unitCache.cancelPending,
+    async prepareFullUnit({ target, channel, options, signal, isCurrent } = {}) {
+      assertCurrent();
+      if (!['text', 'meaning'].includes(channel)) fail('INVALID_AUDIO_SCOPE', 'Choose a Unit audio channel');
+      if (preparingUnit) return { status: 'resource-limit' };
+      preparingUnit = true;
+      try {
+        const scope = unitReadContext({ target, signal, isCurrent });
+        const prepared = await prepareBookFullUnitPlayback({ ...scope, channel, options, cache: unitCache });
+        if (prepared.status !== 'ready') return prepared;
+        return { ...prepared, acquire() {
+          try { scope.assertCurrent(); } catch { return null; }
+          return prepared.acquire();
+        }, isCurrent() {
+          try { scope.assertCurrent(); return true; } catch { return false; }
+        } };
+      } catch (error) {
+        if (['AUDIO_CANCELLED', 'STALE_RESULT', 'REFRESH_REQUIRED', 'AUDIO_CONNECTION_CLOSED'].includes(error.code)) return { status: 'discarded' };
+        if (error.code === 'INVALID_AUDIO_REFERENCES') return { status: 'unverified' };
+        throw error;
+      } finally { preparingUnit = false; }
+    },
+    async verifyFullUnitEligibility({ target, channels = ['text', 'meaning'], optionsByChannel, expectedRevision, signal, isCurrent } = {}) {
+      if (!Number.isSafeInteger(expectedRevision) || !Array.isArray(channels) || !channels.length
+        || new Set(channels).size !== channels.length || channels.some(channel => !['text', 'meaning'].includes(channel))) {
+        fail('INVALID_AUDIO_SCOPE', 'Capture the current Text revision and Unit channels');
+      }
+      const scope = unitReadContext({ target, signal, isCurrent, expectedRevision });
+      const rows = [];
+      const verify = async (selector, input) => {
+        try { return await selector(input); }
+        catch (error) {
+          if (error.code !== 'INVALID_AUDIO_REFERENCES') throw error;
+          return { status: 'unverified' };
+        }
+      };
+      for (const channel of channels) {
+        const { preferences = {}, audioSourceMode, globalRate, globalPlaybackOrder, globalRecordedPins } = optionsByChannel?.[channel] ?? {};
+        const options = structuredClone({ preferences, audioSourceMode, globalRate, globalPlaybackOrder, globalRecordedPins });
+        const input = { ...scope, channel, options };
+        const runtime = await verify(selectBookUnitRuntimeInputs, input);
+        const listeningZip = await verify(verifyBookUnitListeningZipEligibility, input);
+        scope.assertCurrent();
+        rows.push({ channel, runtime, listeningZip });
+      }
+      return { target: { ...target }, revision: expectedRevision, coverageRevision, rows };
+    },
     async verifyProfileCatalog({ scope, optionsByChannel, expectedRevision, signal, isCurrent } = {}) {
       assertCurrent();
       assertReadable();
@@ -481,6 +568,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
     dispose() {
       disposed = true;
       lifetime.abort();
+      unitCache.dispose();
       coverageListeners.clear();
       for (const url of urls.values()) URL.revokeObjectURL(url);
       urls.clear();

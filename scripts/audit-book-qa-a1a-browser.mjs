@@ -12,6 +12,7 @@ import { checkBookQaReaderRefinement, readerRefinementLibraries } from './fixtur
 import { checkBookQaA3, a3Libraries } from './fixtures/book-qa/check-a3-browser.mjs';
 import { checkBookQaA3G, checkBookUatTabBoundaries, a3gLibraries } from './fixtures/book-qa/check-a3g-browser.mjs';
 import { checkBookQaCore1, core1Libraries } from './fixtures/book-qa/check-a4-core1-browser.mjs';
+import { checkBookQaCore2, core2Libraries } from './fixtures/book-qa/check-a4-core2-browser.mjs';
 import { build } from 'esbuild';
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -35,13 +36,14 @@ const demoAudit = process.env.BOOK_QA_A2_AUDIT === '1';
 const a3Audit = process.env.BOOK_QA_A3_AUDIT === '1';
 const a3gAudit = process.env.BOOK_QA_A3G_AUDIT === '1';
 const core1Audit = process.env.BOOK_QA_A4_CORE1_AUDIT === '1';
+const core2Audit = process.env.BOOK_QA_A4_CORE2_AUDIT === '1';
 const readerRefinement = process.env.BOOK_QA_HF1_READER_AUDIT;
 const nativeSpeech = ['native', 'hf2-native'].includes(readerRefinement);
 const companionByLibrary = { ...(audioAudit ? bookAudioAuditLibraries : {}), ...(bodyAudit ? bodyAuditLibraries : {}),
   ...(headingAudit ? headingAuditLibraries : {}), ...(portableAudit ? { ...portableAuditLibraries, ...normalAuditLibraries } : {}),
   ...(hardeningAudit ? hardeningAuditLibraries : {}), ...(demoAudit ? demoAuditLibraries : {}),
   ...(readerRefinement ? readerRefinementLibraries : {}), ...(a3Audit ? a3Libraries : {}), ...(a3gAudit ? a3gLibraries : {}),
-  ...(core1Audit ? core1Libraries : {}) };
+  ...(core1Audit ? core1Libraries : {}), ...(core2Audit ? core2Libraries : {}) };
 const bodyRequests = [];
 const evidenceDir = process.env.BOOK_QA_EVIDENCE_DIR || await fs.mkdtemp(path.join(os.tmpdir(), 'prolingo-book-qa-evidence-'));
 const evidenceFile = path.join(evidenceDir, 'a1a-bookqa-main-app.png');
@@ -60,6 +62,7 @@ export * from './scripts/fixtures/a1b-g/hardening-browser-probe.js';
 export * from './scripts/fixtures/book-qa/hf2-browser-probe.js';
 export * from './scripts/fixtures/book-qa/a3-browser-probe.js';
 export * from './scripts/fixtures/book-qa/a4-core1-browser-probe.js';
+export * from './scripts/fixtures/book-qa/a4-core2-browser-probe.js';
 import { createTextDataManagementPersistenceAdapter } from './src/services/persistence/textDataManagementPersistenceService.js';
 import { createTextDataManagementSession } from './src/services/textDataManagementSession.js';
 import { createBookQaConnection } from './src/services/bookQaSessionService.js';
@@ -213,7 +216,7 @@ const startServer = async (serveRoot, uatMode) => {
         response.end(probeBundle);
         return;
       }
-      if (uatMode && (audioAudit || bodyAudit || headingAudit || portableAudit || hardeningAudit || a3Audit || core1Audit) && ['/__book_audio_440.mp3', '/__book_audio_660.mp3'].includes(pathname)) {
+      if (uatMode && (audioAudit || bodyAudit || headingAudit || portableAudit || hardeningAudit || a3Audit || core1Audit || core2Audit) && ['/__book_audio_440.mp3', '/__book_audio_660.mp3'].includes(pathname)) {
         const frequency = pathname.includes('440') ? '440' : '660';
         response.setHeader('Content-Type', 'audio/mpeg');
         response.end(await fs.readFile(path.join(root, 'scripts/fixtures/a1b-1a', 'tone-' + frequency + '.mp3')));
@@ -267,7 +270,7 @@ const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'prolingo-a1a-bookqa-'))
 const browserPath = process.env.P15_BROWSER_PATH || process.env.A1_BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const launchBrowser = () => spawn(browserPath, [
   '--headless=new', '--disable-gpu', '--disable-extensions', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0',
-  ...(bodyAudit || headingAudit || portableAudit || demoAudit || readerRefinement || a3gAudit || core1Audit ? ['--autoplay-policy=no-user-gesture-required'] : []),
+  ...(bodyAudit || headingAudit || portableAudit || demoAudit || readerRefinement || a3gAudit || core1Audit || core2Audit ? ['--autoplay-policy=no-user-gesture-required'] : []),
   `--user-data-dir=${profile}`, 'about:blank'
 ], { windowsHide: true, stdio: 'ignore' });
 const waitForBrowserExit = browser => new Promise(resolve => {
@@ -801,20 +804,25 @@ try {
     report.a3g = { ...bookResult, tabs: { ...tabs, bookSnapshotUnchanged: true } };
     console.log('PASS G-N UAT routes retain separate authority and release playback across Book, gated Legacy and Table');
   }
-  if (core1Audit) {
+  const runCoreAudit = async check => {
     const before = await readAudit();
     const requests = qaApiRequests.length;
-    report.core1 = await checkBookQaCore1({ evaluate, waitFor, navigate, chooseOptIn, clickButton, probe, uatOrigin });
+    const result = await check({ evaluate, waitFor, navigate, chooseOptIn, clickButton, probe, uatOrigin });
     const after = await readAudit();
-    assert.deepEqual(after.storage, []);
+    // Table runs the normal storage paths during the A3-G tab check. Measure
+    // the scoped Book run after that check rather than counting earlier Table events.
+    assert.equal(after.storage.length, before.storage.length);
     assert.deepEqual(after.violations, []);
     assert.deepEqual(after.deletes, []);
     assert.deepEqual(await probe(`module.checkSentinels(${JSON.stringify(sentinelNames)}, false)`), sentinels);
     assert.equal(qaApiRequests.length, requests);
-    report.core1.isolation = { canonicalSentinelsUnchanged: true, storageWrites: after.storage.length,
+    result.isolation = { canonicalSentinelsUnchanged: true, storageWrites: after.storage.length - before.storage.length,
       authorityViolations: after.violations.length, databaseDeletes: after.deletes.length,
       providerRequests: qaApiRequests.length - requests, opens: after.opens.length - before.opens.length, writes: after.writes.length - before.writes.length };
-  }
+    return result;
+  };
+  if (core1Audit) report.core1 = await runCoreAudit(checkBookQaCore1);
+  if (core2Audit) report.core2 = await runCoreAudit(checkBookQaCore2);
   const productionScripts = (await fs.readdir(path.join(productionRoot, 'assets'))).filter(name => name.endsWith('.js'));
   const productionSources = await Promise.all(productionScripts.map(name => fs.readFile(path.join(productionRoot, 'assets', name), 'utf8')));
   report.production = {
@@ -886,6 +894,11 @@ try {
   if (core1Audit) {
     await fs.writeFile(path.join(evidenceDir, 'a4-core1-browser-result.json'), JSON.stringify({
       browser: await call('Browser.getVersion'), ...report.core1, safety: report.production, runtimeErrors
+    }, null, 2) + '\n');
+  }
+  if (core2Audit) {
+    await fs.writeFile(path.join(evidenceDir, 'a4-core2-browser-result.json'), JSON.stringify({
+      browser: await call('Browser.getVersion'), ...report.core2, safety: report.production, runtimeErrors
     }, null, 2) + '\n');
   }
   console.log(JSON.stringify(report, null, 2));

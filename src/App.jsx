@@ -117,7 +117,7 @@ import { executeApplyChangeRevert, executeBatchRangeBlur, executeConfirmDeleteSt
 import { executePlaylistContentSyncEffect, executeResetFullState, executeResetTextState, executeSystemLogAppend } from './services/app/mainAppStateLifecycleService';
 import { executeAddTextItem, executeClearStudyQueue, executeCloseManualEditor, executeDeleteStructuredItemPrompt, executeDeleteTextItem, executeInsertTab, executeMenuToggle, executeOpenManualAdd, executeOpenManualEdit, executeToggleStudyItem } from './services/dataset/manualTextStudyInteractionService';
 import { executePausePlayback, executeResumePlayback, executeSafePlayTransition, executeSettlePlaybackPromise, executeWaitPlaybackDelay, executeWaitWhilePaused, navigateOwnedPlayback, readOwnedPlaybackSession } from './services/playback/playbackRuntimeControlService';
-import { getBookContentStamp, normalizeBookInteraction, normalizeBookTiming, resolveBookPlaybackIntent, resolveBookTextClick } from './domain/text/bookPlaybackDomain.js';
+import { getBookContentStamp, getBookUnitSettingsStamp, normalizeBookInteraction, normalizeBookTiming, resolveBookPlaybackIntent, resolveBookTextClick } from './domain/text/bookPlaybackDomain.js';
 import { executeApplyPlaybackPreset, executeChangeVocabularyPlayOrder, executeMovePlaybackSequencePart, executeResetPlaybackDelays, executeResetPlaybackSequence, executeReshuffleVocabularyPlayback, executeSetPlaybackDelay, executeSetPlaybackSequencePartRepeat, executeShufflePlaybackSequence, executeTogglePlaybackSequencePart, resolvePlaybackSequencePartAvailable } from './services/playback/playbackConfigurationService';
 import { executeCsvImportFileService, executeFullPackImportService, executeSourceLayerImportService } from './services/persistence/datasetImportFileService';
 import { executeExportMergedDatasetService, executeExportTableCsvService, executeRemoveSourceLayerService, executeSaveUpdatedCsvService, executeSaveUpdatedSourceService } from './services/persistence/datasetPersistenceService';
@@ -396,6 +396,7 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
   const [bookInteraction, setBookInteraction] = useState(() => normalizeBookInteraction());
   const [bookTimingExtras, setBookTimingExtras] = useState({});
   const bookStampCache = useRef(new WeakMap());
+  const bookUnitSettingsCache = useRef(new WeakMap());
   const readBookContentStamp = useCallback(workspaceId => {
     const snapshot = bookQaSession?.getSnapshot();
     if (!snapshot || !workspaceId) return null;
@@ -404,6 +405,14 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
     if (!cache.has(workspaceId)) cache.set(workspaceId, getBookContentStamp(snapshot, workspaceId));
     return cache.get(workspaceId);
   }, [bookQaSession]);
+  const readBookUnitSettingsStamp = workspaceId => {
+    const snapshot = bookQaSession?.getSnapshot();
+    if (!snapshot) return null;
+    let cache = bookUnitSettingsCache.current.get(snapshot);
+    if (!cache) bookUnitSettingsCache.current.set(snapshot, cache = new Map());
+    if (!cache.has(workspaceId)) cache.set(workspaceId, getBookUnitSettingsStamp(snapshot, workspaceId));
+    return cache.get(workspaceId);
+  };
   // Final Text C6: Text binary staging is separate from core Text DB and keeps Blob data out of React state.
   const [structuredTextAudioStagingSummary, setStructuredTextAudioStagingSummary] = useState({ count: 0, bytes: 0, voices: {} });
   const structuredTextAudioStagingSummaryRef = useRef({ count: 0, bytes: 0, voices: {} });
@@ -1137,6 +1146,19 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
     browserVoiceName: channel === 'meaning' ? textStructuredPreferences.browserMeaningVoiceName : textStructuredPreferences.browserTextVoiceName,
     globalRate: resolveTextStructuredPlaybackRate(textStructuredPreferences, channel)
   });
+  const unitPolicy = bookQaMode ? JSON.stringify([
+    structuredTextSingleEdgePreferences, structuredTextGlobalAudioPlaybackOrder, textStructuredPreferences.bookRecordedPins,
+    textStructuredPreferences.audioSourceMode, textStructuredPreferences.browserTextRate, textStructuredPreferences.browserMeaningRate,
+    defaultStructuredTextVoiceId, defaultStructuredMeaningVoiceId, edgeVoices
+  ]) : null;
+  const unitView = useMemo(() => ({ workspaceId: activeTextDocumentId, snapshot: textLibrarySnapshot, policy: unitPolicy }),
+    [activeTextDocumentId, textLibrarySnapshot, unitPolicy]);
+  const unitViewRef = useRef(unitView);
+  useLayoutEffect(() => {
+    unitViewRef.current = unitView;
+    const work = playbackContextRef.current?.book?.unitWork;
+    if (work && !work.isCurrent()) work.controller.abort();
+  }, [unitView, playbackContextRef]);
   const resolveStructuredTextChannelVoiceState = useCallback((item, channel, options = {}) => {
     const normalizedChannel = channel === 'meaning' ? 'meaning' : 'text';
     const isMeaning = normalizedChannel === 'meaning';
@@ -2009,7 +2031,7 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
       const ready = getBookReady();
       const step = pending ? null : ready?.cursor?.step ?? ready?.plan.entries[0];
       transport.ready = pending ? { segmentId: pending.segmentId, channel: pending.channel, pending: true }
-        : step ? { segmentId: step.item?.id, cardId: step.cardId, channel: step.channel, heading: step.heading?.slot,
+        : step ? { segmentId: step.item?.id, cardId: step.cardId, unitId: step.unitId, unitKind: step.unit?.kind, channel: step.channel, heading: step.heading?.slot,
           representation: step.kind, completed: ready.completed } : null;
       transport.canNavigate = false;
       transport.canPrevious = false;
@@ -2279,6 +2301,7 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
   const forceStopAll = () => {
     const hadOwner = Boolean(playbackContextRef.current);
     const book = playbackContextRef.current?.book;
+    book?.unitWork?.controller.abort();
     if (book && book.stamp === readBookContentStamp(book.plan.workspaceId)) {
       bookReadyRef.current = {
         plan: book.plan, stamp: book.stamp, completed: book.completed === true,
@@ -4128,6 +4151,34 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
     };
   };
 
+  const playBookFullUnitStep = async (step, { signal, isCurrent, prepareFollowing }) => {
+    const playbackSessionId = playbackSessionRef.current;
+    const prepared = await bookQaConnection.audio.prepareFullUnit({
+      target: { workspaceId: activeTextDocumentTree.id, workspaceUid: activeTextDocumentTree.uid,
+        cardId: step.block.id, cardUid: step.block.uid, unitId: step.unit.id, unitUid: step.unit.uid },
+      channel: step.channel, options: bookBodyOptionsForChannel(step.channel), signal, isCurrent
+    });
+    if (!isCurrent() || prepared.status === 'discarded') return { status: 'discarded' };
+    if (prepared.status !== 'ready') return { status: 'fallback' };
+    await waitWhilePaused();
+    const canStart = () => isCurrent() && prepared.isCurrent();
+    const lease = canStart() && prepared.acquire();
+    if (!lease) return { status: 'discarded' };
+    try {
+      const result = await executeStructuredTextRuntimeAudioPlaybackService({
+        url: lease.url, currentAudioObjRef, playbackResolveRef, stopSignalRef, playbackSessionRef,
+        waitWhilePaused, playbackRate: prepared.rate, continuous: true, canStart,
+        onNowPlaying: bindStructuredRuntime({ cardId: step.cardId, unitId: step.unitId, channel: step.channel,
+          representation: 'full-unit' }, playbackSessionId, prepareFollowing),
+        sourceEvidence: { source: 'unit-composition', profiles: prepared.profiles,
+          provider: null, voice: prepared.profiles.length === 1 ? prepared.profiles[0].voiceId : null },
+        addLog, label: 'Verified Full Unit'
+      });
+      if (result.status === 'played') return result;
+      return { status: result.status === 'error' && canStart() ? 'fallback' : 'discarded' };
+    } finally { lease.release(); }
+  };
+
   const speakStructuredTextBrowserTts = ({
     textToRead,
     voiceState,
@@ -4141,7 +4192,8 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
     playbackSessionId = null,
     heading = null,
     rateOverride = null,
-    prepareFollowing = null
+    prepareFollowing = null,
+    canStart = null
   }) => {
     const resolvedDocumentId = documentId || activeTextDocumentTree?.id || item?.documentId || null;
     const resolvedSessionId = playbackSessionId ?? playbackSessionRef.current;
@@ -4216,6 +4268,7 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
       rate: rateOverride ?? resolveStructuredTextItemPlaybackRate(item, normalizedChannel),
       pitch: 1,
       continuous: bookQaMode,
+      canStart,
       language: bookQaMode ? (normalizedChannel === 'meaning' ? activeTextDocumentTree?.meaningLanguage : activeTextDocumentTree?.textLanguage) : null,
       onError: bookQaMode ? error => addLog('Warn', `Browser TTS could not play: ${error}. Check available system voices or use verified recordings.`) : null,
       onNowPlaying: bindStructuredRuntime({
@@ -4375,7 +4428,9 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
     const voiceState = resolveStructuredTextChannelVoiceState(item, channel, options);
     const targetVoiceId = voiceState.requestedVoiceId;
     const playbackSessionId = playbackSessionRef.current;
-    const playbackStillCurrent = () => !stopSignalRef.current && playbackSessionRef.current === playbackSessionId;
+    const playbackStillCurrent = () => !stopSignalRef.current && playbackSessionRef.current === playbackSessionId
+      && (!options.isPlaybackCurrent || options.isPlaybackCurrent());
+    if (!playbackStillCurrent()) return;
     const block = options?.block || (activeTextDocumentTree?.blocks || []).find(candidate => candidate.id === item?.blockId) || null;
     const resolvedDocumentId = activeTextDocumentTree?.id || block?.documentId || item?.documentId || null;
     const segment = (block?.segments || []).find(candidate => candidate.id === (item?.segmentId || item?.id)) || item;
@@ -4512,7 +4567,8 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
             waitWhilePaused,
             playbackRate: resolveStructuredTextItemPlaybackRate(item, channel),
             continuous: bookQaMode,
-            canStart: bookRuntime ? () => canStartVerifiedBookAudio(getBookPlaybackReadStamp(), bookRuntime.request, bookRuntime.runtime) : null,
+            canStart: bookRuntime ? () => playbackStillCurrent()
+              && canStartVerifiedBookAudio(getBookPlaybackReadStamp(), bookRuntime.request, bookRuntime.runtime) : null,
             onNowPlaying: bindStructuredRuntime({
               cardId: block?.id || item?.blockId,
               segmentId: item?.segmentId || item?.id,
@@ -4543,7 +4599,8 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
       speaker: item?.speaker || null,
       documentId: resolvedDocumentId,
       playbackSessionId,
-      prepareFollowing: options.prepareFollowing
+      prepareFollowing: options.prepareFollowing,
+      canStart: options.isPlaybackCurrent
     });
   };
 
@@ -4668,6 +4725,11 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
       trackFullFallback: Boolean(bookQaConnection?.audio),
       prepareSplitStep: bookQaConnection?.audio ? prepareBookSplitStep : null,
       getPreparationStamp: bookQaConnection?.audio ? getBookPlaybackReadStamp : null,
+      playFullUnit: bookQaConnection?.audio?.prepareFullUnit ? playBookFullUnitStep : null,
+      readUnitView: () => unitViewRef.current,
+      unitLaunchView: unitViewRef.current,
+      readUnitSettingsStamp: bookQaMode ? () => readBookUnitSettingsStamp(activeTextDocumentTree.id) : null,
+      unitLaunchSettings: bookQaMode ? readBookUnitSettingsStamp(activeTextDocumentTree.id) : null,
       continuePlayback: bookQaConnection?.audio ? continueBookPlayback : null,
       bookPlan,
       bookStart: retained?.cursor ?? null,
