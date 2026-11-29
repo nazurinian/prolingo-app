@@ -15,7 +15,9 @@ export const OVERLAY_SOURCES = Object.freeze({
   APPBAR_OVERFLOW: 'appbar-overflow',
   MOBILE_TOOLS: 'mobile-tools',
   PLAYBACK_SETTINGS: 'playback-settings',
-  CARD_AUDIO: 'card-audio'
+  CARD_AUDIO: 'card-audio',
+  QUICK_AUDIO: 'quick-audio',
+  AUDIO_STUDIO: 'audio-studio'
 });
 
 export const announcePresentationOverlayOpen = source => {

@@ -94,6 +94,17 @@
   display: none;
 }
 
+/* Native <dialog> modal scroll-chaining containment (modern-web-guidance: dialog). */
+dialog.prolingo-modal-dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog.prolingo-modal-dialog::backdrop {
+  overscroll-behavior: contain;
+  overflow: hidden;
+  background: rgb(15 23 42 / 0.58);
+  backdrop-filter: blur(2px);
+}
+
 
 /* C3: Structured Text mobile player and Audio sheet stay compact in short/landscape viewports. */
 @media (max-width: 767px) and (orientation: landscape) {

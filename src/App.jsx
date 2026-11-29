@@ -45,6 +45,7 @@ import { MemoizedTextRow } from './components/table/MemoizedTextRow';
 import { TextHydrationGate } from './components/text/TextHydrationGate.jsx';
 import { TextStructuredPlayer } from './components/text/TextStructuredPlayer.jsx';
 import { getBookSplitPlaybackRequests, projectBookBodyAudioDocument } from './domain/text/bookQaBodyAudioDomain.js';
+import { applyBookGlobalAudioChange } from './domain/text/bookQaGlobalAudioDomain.js';
 import { bookHeadingBoundarySteps, planBookAtomicPlayback } from './domain/text/bookQaHeadingAudioDomain.js';
 import { BOOK_HEADING_DEFAULTS } from './domain/text/textBookHeadingDomain.js';
 import { canStartVerifiedBookAudio, findBookBodyRuntime, prepareBookFullPlayback } from './services/audio/bookQaBodyAudioService.js';
@@ -277,7 +278,23 @@ const rejectBookQaLocalSnapshotWrite = () => {
   throw new Error('Book QA projections are session-owned; local Text snapshots cannot be written.');
 };
 // --- MAIN COMPONENT ---
-const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyAudioControls = null, BookQaHeadingAudioControls = null, BookQaPortableAudioControls = null, onBookQaRefresh = null, onOpenBookQaData = null, bookQaRefreshing = false, bookQaRefreshError = null, uatTabSlot = null, uatTable = false }) => {
+const MainApp = ({
+  goHome, theme, setTheme,
+  bookQaConnection = null,
+  BookQaBodyAudioControls = null,
+  BookQaHeadingAudioControls = null,
+  BookQaPortableAudioControls = null,
+  BookQaSidebarComponent = null,
+  BookQaMobileDrawerComponent = null,
+  BookQaQuickAudioPopoverComponent = null,
+  BookQaAudioStudioComponent = null,
+  onBookQaRefresh = null,
+  onOpenBookQaData = null,
+  bookQaRefreshing = false,
+  bookQaRefreshError = null,
+  uatTabSlot = null,
+  uatTable = false
+}) => {
   const bookQaMode = Boolean(bookQaConnection?.session);
   const bookQaSession = bookQaConnection?.session || null;
   const bookQaSnapshot = useSyncExternalStore(
@@ -8114,8 +8131,104 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
   useEffect(() => {
     if (!bookQaMode) return;
     setSidebarSection('data');
-    if (isMobile) setMobileTab('tools');
+    if (isMobile) setMobileTab('player');
   }, [bookQaMode, isMobile, setSidebarSection, setMobileTab]);
+
+  // A4-UI Package A (Book QA only): session-only Global Audio mutations, Quick Audio popover,
+  // single Audio Control Center overlay section, and explicit on-demand Edge Health check.
+  const [bookQaQuickAudioOpen, setBookQaQuickAudioOpen] = useState(false);
+  const [bookQaAudioStudioSection, setBookQaAudioStudioSection] = useState(null);
+  const [bookQaEdgeHealth, setBookQaEdgeHealth] = useState({ status: 'idle', message: 'Not checked' });
+  const bookGlobalPrefsRef = useRef({
+    playback: textStructuredPreferences,
+    generation: structuredTextAudioGenerationPreferences
+  });
+  bookGlobalPrefsRef.current = {
+    playback: textStructuredPreferences,
+    generation: structuredTextAudioGenerationPreferences
+  };
+
+  const handleApplyBookGlobalAudio = useCallback(change => {
+    if (!bookQaMode) return null;
+    const next = applyBookGlobalAudioChange(bookGlobalPrefsRef.current, change);
+    bookGlobalPrefsRef.current = next;
+    setTextStructuredPreferences(next.playback);
+    setStructuredTextAudioGenerationPreferences(next.generation);
+    return next;
+  }, [bookQaMode, setTextStructuredPreferences, setStructuredTextAudioGenerationPreferences]);
+
+  const handleToggleBookQaQuickAudio = useCallback(() => {
+    setBookQaQuickAudioOpen(prev => {
+      const next = !prev;
+      if (next) announcePresentationOverlayOpen(OVERLAY_SOURCES.QUICK_AUDIO);
+      return next;
+    });
+  }, []);
+
+  const handleOpenBookQaAudioStudio = useCallback((section = 'workspace') => {
+    setBookQaQuickAudioOpen(false);
+    announcePresentationOverlayOpen(OVERLAY_SOURCES.AUDIO_STUDIO);
+    setBookQaAudioStudioSection(section || 'workspace');
+  }, []);
+
+  const handleCloseBookQaAudioStudio = useCallback(() => {
+    setBookQaAudioStudioSection(null);
+  }, []);
+
+  const handleBookQaEdgeHealthCheck = useCallback(async () => {
+    if (!bookQaMode || bookQaEdgeHealth.status === 'testing') return null;
+    const generationVoiceState = resolveTextStructuredGenerationVoiceState({
+      channel: 'text',
+      requestedDownloadVoiceId: structuredTextAudioGenerationPreferences.edgeTextVoiceId,
+      fallbackVoiceId: defaultStructuredTextVoiceId,
+      edgeVoices
+    });
+    setBookQaEdgeHealth({ status: 'testing', message: `Checking ${generationVoiceState.engineVoiceId}…` });
+    try {
+      const result = await executeTextStructuredEdgeHealthCheck({ voiceId: generationVoiceState.engineVoiceId });
+      const testedVoiceId = result?.voiceId || generationVoiceState.engineVoiceId;
+      const message = `${testedVoiceId} · ${Math.max(1, Math.round((result?.size || 0) / 1024))} KB`;
+      setBookQaEdgeHealth({ status: 'online', message });
+      addLog('Book QA Edge', `Online · ${message}`);
+      return result;
+    } catch (error) {
+      const message = error?.message || 'Edge backend unreachable';
+      setBookQaEdgeHealth({ status: 'error', message });
+      addLog('Error', `Book QA Edge health: ${message}`);
+      return { status: 'error', error: message };
+    }
+  }, [bookQaMode, bookQaEdgeHealth.status, structuredTextAudioGenerationPreferences.edgeTextVoiceId, defaultStructuredTextVoiceId, edgeVoices, addLog]);
+
+  const bookQaQuickAudioSpeedLabel = useMemo(() => {
+    const en = Number(textStructuredPreferences?.browserTextRate ?? 1).toFixed(1);
+    const id = Number(textStructuredPreferences?.browserMeaningRate ?? 1).toFixed(1);
+    return en === id ? `${en}×` : `${en}/${id}×`;
+  }, [textStructuredPreferences?.browserTextRate, textStructuredPreferences?.browserMeaningRate]);
+
+  const bookQaNavProps = bookQaMode ? {
+    textLibraryCatalog,
+    textLibrarySnapshot,
+    activeTextDocumentId,
+    activeTextDocumentTree: textLibraryShellDocumentTree,
+    textLibraryCommandBusy: (textLibraryCommandBusy || structuredTextAudioGenerationState.running),
+    onSelectWorkspace: handleTextLibrarySelectDocument,
+    bookBodyCoverage: structuredTextAudioCoverageMap,
+    playbackPreferences: textStructuredPreferences,
+    generationPreferences: structuredTextAudioGenerationPreferences,
+    onApplyGlobalAudio: handleApplyBookGlobalAudio,
+    onOpenAudioStudio: handleOpenBookQaAudioStudio,
+    onOpenBookQaData,
+    theme,
+    setTheme,
+    bookQaDatabaseName: bookQaConnection?.dbName || '',
+    bookQaRefreshing,
+    bookQaPending: Boolean(bookQaSessionState?.pending),
+    onBookQaRefresh,
+    edgeHealth: bookQaEdgeHealth,
+    onCheckEdgeHealth: handleBookQaEdgeHealthCheck,
+    systemLogs,
+    onCreateBookQaSample: handleCreateBookQaSample
+  } : null;
 
   const renderControlSectionTabs = (compact = false) => renderControlSectionTabsView({
     compact, sidebarSection, setSidebarSection, mode
@@ -8174,6 +8287,12 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
 
   const renderMobileTools = () => renderMobileToolsView({
     bookQaMode, handleCreateBookQaSample,
+    bookQaMobileDrawerSlot: bookQaMode && BookQaMobileDrawerComponent ? (
+      <BookQaMobileDrawerComponent
+        {...bookQaNavProps}
+        onAfterNavigate={() => handleMobileTabSwitch?.('player')}
+      />
+    ) : null,
     sidebarSection, renderControlSectionTabs, currentMapCount, legacyTextAudioCount, mode, renderStatusBadge,
     tableAudioVoiceOptions, tableLocalAudioVoiceMode, setTableLocalAudioVoiceMode, tableAudioVoicePriority, moveTableLocalAudioVoicePriority,
     preferLocalAudio: activePreferLocalAudio, setPreferLocalAudio: handleActivePreferLocalAudioChange, isSystemBusy, voices, selectedVoice: activeBrowserTtsVoice,
@@ -8551,14 +8670,89 @@ const MainApp = ({ goHome, theme, setTheme, bookQaConnection = null, BookQaBodyA
     textLibraryCommandBusy: (textLibraryCommandBusy || structuredTextAudioGenerationState.running), textLibraryCommandError, handleTextLibrarySelectDocument, handleTextLibraryCreateDocument,
     handleTextLibraryCreateCollection, handleTextLibraryRenameDocument, handleTextLibraryMoveDocument, handleTextLibraryDeleteDocument, handleTextLibraryRenameCollection, handleTextLibraryDeleteCollection, handleTextLibraryStructuredCommand,
     structuredTextAudioSidebarControls, structuredTextAudioLibraryControls, structuredTextAudioCoverageMap,
-    hideMobileTextDocumentStrip: inlineSharedTextShell
+    hideMobileTextDocumentStrip: inlineSharedTextShell,
+    bookQaSidebarSlot: bookQaMode && BookQaSidebarComponent ? <BookQaSidebarComponent {...bookQaNavProps} /> : null,
+    bookQaQuickAudioSlot: bookQaMode && BookQaQuickAudioPopoverComponent ? (
+      <BookQaQuickAudioPopoverComponent
+        open={bookQaQuickAudioOpen}
+        isMobile={isMobile}
+        onClose={() => setBookQaQuickAudioOpen(false)}
+        returnFocus={() => document.querySelector(`[data-book-qa-quick-audio-trigger="${isMobile ? 'mobile' : 'desktop'}"]`)}
+        playbackPreferences={textStructuredPreferences}
+        generationPreferences={structuredTextAudioGenerationPreferences}
+        activeDocumentTree={textLibraryShellDocumentTree}
+        onApplyGlobalAudio={handleApplyBookGlobalAudio}
+        onOpenAudioStudio={handleOpenBookQaAudioStudio}
+      />
+    ) : null,
+    bookQaAudioStudioSlot: bookQaMode && BookQaAudioStudioComponent && bookQaAudioStudioSection ? (
+      <BookQaAudioStudioComponent
+        open={Boolean(bookQaAudioStudioSection)}
+        section={bookQaAudioStudioSection}
+        onSectionChange={setBookQaAudioStudioSection}
+        onClose={handleCloseBookQaAudioStudio}
+        connection={bookQaConnection}
+        workspace={activeTextDocumentTree}
+        snapshot={textLibrarySnapshot}
+        sessionState={bookQaSessionState}
+        playbackPreferences={textStructuredPreferences}
+        generationPreferences={structuredTextAudioGenerationPreferences}
+        onApplyGlobalAudio={handleApplyBookGlobalAudio}
+        optionsFor={bookBodyOptionsForChannel}
+        getBrowserVoice={resolveStructuredTextChannelVoiceState}
+        englishBrowserVoices={voices}
+        indonesianBrowserVoices={indonesianVoices}
+        edgeVoices={edgeVoices}
+        bookBodyCoverage={structuredTextAudioCoverageMap}
+        onBookQaRefresh={onBookQaRefresh}
+        bookQaRefreshing={bookQaRefreshing}
+        BookQaBodyAudioControls={BookQaBodyAudioControls}
+        BookQaHeadingAudioControls={BookQaHeadingAudioControls}
+        BookQaPortableAudioControls={BookQaPortableAudioControls}
+        structuredTextDownloadResolutionPreferences={structuredTextDownloadResolutionPreferences}
+        bookHeadingVisibility={bookHeadingVisibility}
+        setBookHeadingVisibility={setBookHeadingVisibility}
+        playBookHeading={playBookHeading}
+        setGlobalLegacy={({ rate: nextRate, pitch: nextPitch, source }) => {
+          setStructuredTextAudioGenerationPreferences(before => normalizeTextStructuredAudioGenerationPreferences({
+            ...before, edgeRate: nextRate, edgePitch: nextPitch
+          }));
+          setTextStructuredPreferences(before => normalizeTextStructuredPreferences({ ...before, audioSourceMode: source }));
+        }}
+        setHeadingVoices={({ browserTextVoiceName, browserMeaningVoiceName, edgeTextVoiceId, edgeMeaningVoiceId }) => {
+          setTextStructuredPreferences(before => normalizeTextStructuredPreferences({ ...before, browserTextVoiceName, browserMeaningVoiceName }));
+          setStructuredTextAudioGenerationPreferences(before => normalizeTextStructuredAudioGenerationPreferences({
+            ...before, edgeTextVoiceId, edgeMeaningVoiceId
+          }));
+        }}
+      />
+    ) : null,
+    bookQaQuickAudioOpen,
+    onToggleBookQaQuickAudio: handleToggleBookQaQuickAudio,
+    bookQaQuickAudioSpeedLabel,
+    onOpenBookQaAudioStudio: handleOpenBookQaAudioStudio
   })}</NowPlayingContext.Provider>;
 };
 
 // --- APP WRAPPER (Theme & View Logic) ---
 const APP_VIEW_SESSION_KEY = 'prolingo:view:v1';
 
-const App = ({ bookQaConnection = null, BookQaBodyAudioControls = null, BookQaHeadingAudioControls = null, BookQaPortableAudioControls = null, onBookQaRefresh = null, onOpenBookQaData = null, bookQaRefreshing = false, bookQaRefreshError = null, uatTabSlot = null, uatTable = false }) => {
+const App = ({
+  bookQaConnection = null,
+  BookQaBodyAudioControls = null,
+  BookQaHeadingAudioControls = null,
+  BookQaPortableAudioControls = null,
+  BookQaSidebarComponent = null,
+  BookQaMobileDrawerComponent = null,
+  BookQaQuickAudioPopoverComponent = null,
+  BookQaAudioStudioComponent = null,
+  onBookQaRefresh = null,
+  onOpenBookQaData = null,
+  bookQaRefreshing = false,
+  bookQaRefreshError = null,
+  uatTabSlot = null,
+  uatTable = false
+}) => {
     const bookQaMode = Boolean(bookQaConnection?.session);
     // Keep the current root view across same-tab reloads/HMR fallbacks.
     // A new browser session still starts on Landing by default.
@@ -8652,6 +8846,10 @@ const App = ({ bookQaConnection = null, BookQaBodyAudioControls = null, BookQaHe
                     BookQaBodyAudioControls={BookQaBodyAudioControls}
                     BookQaHeadingAudioControls={BookQaHeadingAudioControls}
                     BookQaPortableAudioControls={BookQaPortableAudioControls}
+                    BookQaSidebarComponent={BookQaSidebarComponent}
+                    BookQaMobileDrawerComponent={BookQaMobileDrawerComponent}
+                    BookQaQuickAudioPopoverComponent={BookQaQuickAudioPopoverComponent}
+                    BookQaAudioStudioComponent={BookQaAudioStudioComponent}
                     onBookQaRefresh={onBookQaRefresh}
                     onOpenBookQaData={onOpenBookQaData}
                     bookQaRefreshing={bookQaRefreshing}

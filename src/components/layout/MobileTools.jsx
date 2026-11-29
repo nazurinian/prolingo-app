@@ -9,6 +9,7 @@ import TableLocalAudioVoiceControls from '../controls/TableLocalAudioVoiceContro
 
 const MobileTools = ({
   sidebarSection, bookQaMode = false, handleCreateBookQaSample,
+  bookQaMobileDrawerSlot = null,
   renderControlSectionTabs,
   currentMapCount,
   mode,
@@ -206,6 +207,14 @@ const MobileTools = ({
     directionRef.current = 0;
     directionDistanceRef.current = 0;
   }, [sidebarSection]);
+
+  if (bookQaMode && bookQaMobileDrawerSlot) {
+    return (
+      <div ref={rootRef} className="min-h-full">
+        {bookQaMobileDrawerSlot}
+      </div>
+    );
+  }
 
   return (
       <div ref={rootRef} className="p-4 space-y-4">

@@ -215,8 +215,10 @@ export async function checkBookPortableAudio({ navigate, evaluate, waitFor, prob
   pass('Imported recorded Main Title plays after reconnect, while imported Conversation Full uses truthful per-Sentence fallback');
 
   await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-  await waitFor('window.innerWidth === 390 && document.querySelector(\'[data-mobile-controls-toggle][aria-label="Close Controls"]\')?.getClientRects().length');
-  await click('[data-mobile-controls-toggle][aria-label="Close Controls"]');
+  await waitFor('window.innerWidth === 390');
+  if (await evaluate('Boolean(document.querySelector(\'[data-mobile-controls-toggle][aria-label="Close Controls"]\')?.getClientRects().length)')) {
+    await click('[data-mobile-controls-toggle][aria-label="Close Controls"]');
+  }
   await waitFor(`document.querySelector('${portableRoot} summary')?.getClientRects().length`);
   await click(portableRoot + ' summary');
   const fileSelector = portableRoot + ' input[type="file"]';

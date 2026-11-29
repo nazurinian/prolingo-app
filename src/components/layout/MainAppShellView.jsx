@@ -82,7 +82,14 @@ export const renderMainAppShellView = (props) => {
     textLibraryCommandBusy, textLibraryCommandError, handleTextLibrarySelectDocument, handleTextLibraryCreateDocument,
     handleTextLibraryCreateCollection, handleTextLibraryRenameDocument, handleTextLibraryMoveDocument, handleTextLibraryDeleteDocument, handleTextLibraryRenameCollection, handleTextLibraryDeleteCollection, handleTextLibraryStructuredCommand,
     structuredTextAudioSidebarControls, structuredTextAudioLibraryControls, structuredTextAudioCoverageMap,
-    hideMobileTextDocumentStrip = false
+    hideMobileTextDocumentStrip = false,
+    bookQaSidebarSlot = null,
+    bookQaQuickAudioSlot = null,
+    bookQaAudioStudioSlot = null,
+    bookQaQuickAudioOpen = false,
+    onToggleBookQaQuickAudio = null,
+    bookQaQuickAudioSpeedLabel = '1.0×',
+    onOpenBookQaAudioStudio = null
   } = props;
   const uatTabHeight = uatTabSlot ? 36 : 0;
 
@@ -147,6 +154,10 @@ export const renderMainAppShellView = (props) => {
         theme={theme}
         setTheme={setTheme}
         setSidebarSection={setSidebarSection}
+        bookQaQuickAudioOpen={bookQaQuickAudioOpen}
+        onToggleBookQaQuickAudio={onToggleBookQaQuickAudio}
+        bookQaQuickAudioSpeedLabel={bookQaQuickAudioSpeedLabel}
+        onOpenBookQaAudioStudio={onOpenBookQaAudioStudio}
       />
 
       {bookQaRefreshError && <p role="alert" data-book-qa-refresh-error={bookQaRefreshError.code} className="fixed bottom-24 left-3 right-3 z-[60] rounded border border-amber-400 bg-amber-50 p-2 text-xs text-amber-900 md:absolute md:bottom-20">
@@ -161,7 +172,9 @@ export const renderMainAppShellView = (props) => {
           setIsSidebarOpen={setIsSidebarOpen}
           mode={mode}
           mobileTab={mobileTab}
+          bookQaMode={bookQaMode}
         >
+          {bookQaMode && bookQaSidebarSlot ? bookQaSidebarSlot : (
           <div className="flex flex-col h-full min-w-0 w-72 overflow-y-auto overscroll-contain custom-scrollbar" style={{ scrollbarGutter: 'stable' }}> 
              <div className="p-4 border-b border-slate-100 dark:border-slate-700 space-y-4 flex-shrink-0">
               
@@ -362,6 +375,7 @@ export const renderMainAppShellView = (props) => {
               structuredTextAudioCoverageMap={structuredTextAudioCoverageMap}
             />}
           </div>
+          )}
         </SidebarShell>
 
         {isBatchOpen && typeof document !== 'undefined' && (() => {
@@ -507,6 +521,9 @@ export const renderMainAppShellView = (props) => {
           onConfirm={confirmDeleteDeck}
         />
       )}
+
+      {bookQaMode && bookQaQuickAudioSlot}
+      {bookQaMode && bookQaAudioStudioSlot}
     </div>
   );
 };

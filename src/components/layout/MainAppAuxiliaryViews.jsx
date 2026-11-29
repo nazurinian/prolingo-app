@@ -106,7 +106,7 @@ export const renderControlSectionTabsView = ({ compact = false, sidebarSection, 
 };
 
 export const renderMobileToolsView = ({
-  bookQaMode, handleCreateBookQaSample,
+  bookQaMode, handleCreateBookQaSample, bookQaMobileDrawerSlot = null,
   sidebarSection, renderControlSectionTabs, currentMapCount, legacyTextAudioCount = null, mode, renderStatusBadge,
   tableAudioVoiceOptions, tableLocalAudioVoiceMode, setTableLocalAudioVoiceMode, tableAudioVoicePriority, moveTableLocalAudioVoicePriority,
   preferLocalAudio, setPreferLocalAudio, isSystemBusy, voices, selectedVoice,
@@ -137,6 +137,7 @@ export const renderMobileToolsView = ({
       <MobileTools
           bookQaMode={bookQaMode}
           handleCreateBookQaSample={handleCreateBookQaSample}
+          bookQaMobileDrawerSlot={bookQaMobileDrawerSlot}
           sidebarSection={sidebarSection}
           renderControlSectionTabs={renderControlSectionTabs}
           currentMapCount={currentMapCount}

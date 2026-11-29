@@ -5,7 +5,8 @@ import { getTextWorkspaceBadge } from '../../domain/text/textWorkspaceTaxonomyDo
 import {
   PanelLeftClose, PanelLeftOpen, Mic, Database, Trash2, Save, FileDown,
   Settings, FileText, Table2, ChevronDown, ChevronUp, ListPlus,
-  MoreVertical, Sun, Moon, Monitor, Home, SlidersHorizontal, X, RefreshCcw
+  MoreVertical, Sun, Moon, Monitor, Home, SlidersHorizontal, X, RefreshCcw,
+  Volume2, Library
 } from 'lucide-react';
 import {
   OVERLAY_SOURCES,
@@ -70,7 +71,11 @@ const Header = ({
   handleRangeAdd,
   theme,
   setTheme,
-  setSidebarSection
+  setSidebarSection,
+  bookQaQuickAudioOpen = false,
+  onToggleBookQaQuickAudio = null,
+  bookQaQuickAudioSpeedLabel = '1.0×',
+  onOpenBookQaAudioStudio = null
 }) => {
   const [mobileStudyQueueExpanded, setMobileStudyQueueExpanded] = useState(false);
   const [mobileOverflowOpen, setMobileOverflowOpen] = useState(false);
@@ -129,11 +134,47 @@ const Header = ({
               {isSidebarOpen ? <PanelLeftClose className="w-5 h-5" /> : <PanelLeftOpen className="w-5 h-5" />}
             </button>
           )}
+          {!isMobile && bookQaMode && !isSidebarOpen && (
+            <div className="flex items-center gap-1.5 shrink-0" data-book-qa-collapsed-bar="true">
+              {typeof onToggleBookQaQuickAudio === 'function' && (
+                <button
+                  type="button"
+                  onClick={onToggleBookQaQuickAudio}
+                  aria-expanded={bookQaQuickAudioOpen}
+                  aria-label="Quick Audio"
+                  data-book-qa-quick-audio-trigger="desktop"
+                  className={`h-9 px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-xs font-semibold transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
+                    bookQaQuickAudioOpen
+                      ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-500 dark:bg-indigo-950/60 dark:text-indigo-200'
+                      : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-indigo-300 dark:hover:border-indigo-700'
+                  }`}
+                >
+                  <Volume2 aria-hidden="true" className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300 shrink-0" />
+                  <span>Quick Audio</span>
+                  <span className="rounded bg-indigo-100 dark:bg-indigo-900/60 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-700 dark:text-indigo-200">
+                    {bookQaQuickAudioSpeedLabel}
+                  </span>
+                </button>
+              )}
+              {typeof onOpenBookQaAudioStudio === 'function' && (
+                <button
+                  type="button"
+                  onClick={() => onOpenBookQaAudioStudio('workspace')}
+                  aria-label="Open Audio Control Center"
+                  data-book-qa-collapsed-studio-trigger="desktop"
+                  className={`h-9 px-2.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/30 text-indigo-700 dark:text-indigo-200 hover:bg-indigo-100/80 dark:hover:bg-indigo-950/60 inline-flex items-center gap-1.5 text-xs font-semibold transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
+                >
+                  <SlidersHorizontal aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden xl:inline">Audio Studio</span>
+                </button>
+              )}
+            </div>
+          )}
           <div className="flex items-center gap-2 min-w-0" title="ProLingo">
             <div className={`bg-indigo-600 text-white flex-shrink-0 inline-flex items-center justify-center ${isMobile ? 'h-7 w-7 rounded-lg shadow-xs' : 'p-2 rounded-lg'}`}>
               <Mic aria-hidden="true" className={isMobile ? 'w-4 h-4' : 'w-5 h-5'} />
             </div>
-            <div className="min-w-0">
+            <div className={`min-w-0 ${isMobile && bookQaMode ? 'hidden sm:block' : ''}`}>
               <h1 className={`font-bold text-slate-900 dark:text-white leading-tight truncate ${isMobile ? 'text-sm tracking-tight' : ''}`}>
                 ProLingo <span className="hidden md:inline text-indigo-500">{APP_VERSION_LABEL}</span>
               </h1>
@@ -145,11 +186,11 @@ const Header = ({
         </div>
 
         {bookQaMode && <div data-book-qa-indicator="true" className="flex min-w-0 items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-1.5 py-1 text-[8px] font-black uppercase text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-          <span className="shrink-0">BOOK QA · ISOLATED v2</span>
+          <span className="shrink-0">BOOK QA<span className="hidden sm:inline"> · ISOLATED v2</span></span>
           <span className="hidden lg:inline max-w-36 truncate font-mono font-normal normal-case" title={bookQaDatabaseName}>{bookQaDatabaseName}</span>
           <button type="button" aria-label="Refresh isolated Book QA library" title="Reload persisted Book QA snapshot" disabled={bookQaRefreshing || bookQaPending} onClick={() => { void onBookQaRefresh?.().catch(() => {}); }} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-amber-300 bg-white text-amber-800 disabled:opacity-40 dark:border-amber-800 dark:bg-slate-900 dark:text-amber-200"><RefreshCcw className={`h-3 w-3 ${bookQaRefreshing ? 'animate-spin' : ''}`}/></button>
           {onOpenBookQaData && <button type="button" onClick={onOpenBookQaData}
-            className="min-h-9 shrink-0 rounded border border-amber-300 bg-white px-2 text-[11px] font-semibold normal-case dark:border-amber-800 dark:bg-slate-900">Book Data</button>}
+            className="min-h-8 md:min-h-9 shrink-0 rounded border border-amber-300 bg-white px-1.5 md:px-2 text-[10px] md:text-[11px] font-semibold normal-case dark:border-amber-800 dark:bg-slate-900">Book Data</button>}
         </div>}
 
         {/* Desktop Header Tools (preserved intact) */}
@@ -196,25 +237,48 @@ const Header = ({
         {/* Keep this single CSV picker mounted, including on mobile where SidebarShell returns null. */}
         {!bookQaMode && <input type="file" data-csv-import-input="true" className="sr-only" tabIndex={-1} ref={csvInputRef} accept=".csv,.tsv,.txt" onChange={handleCSVUpload} />}
 
-        {/* Mobile Compact Application Navigation (E1) */}
+        {/* Mobile Compact Application Navigation (E1 / A4-UI1) */}
         <div className="md:hidden ml-auto flex items-center gap-1 flex-shrink-0" data-mobile-appbar-actions="true">
-          <button
-            type="button"
-            disabled={isSystemBusy || bookQaMode || uatTable}
-            onClick={() => {
-              setMobileOverflowOpen(false);
-              const targetMode = mode === 'table' ? 'text' : 'table';
-              handleModeSwitch?.(targetMode);
-              if (mobileTab !== 'player') handleMobileTabSwitch?.('player');
-            }}
-            className={`h-9 px-2.5 rounded-lg border border-slate-200/90 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 hover:border-indigo-300 dark:hover:border-indigo-700 hover:text-indigo-700 dark:hover:text-indigo-200 inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed ${SHARED_CONTROL_TOKENS.focusRing}`}
-            title={bookQaMode ? 'Table mode is unavailable in isolated Book QA. Use UAT tabs.' : uatTable ? 'Use UAT tabs to leave Table' : `Switch to ${mode === 'table' ? 'Text' : 'Table'}`}
-            aria-label={`Switch to ${mode === 'table' ? 'Text' : 'Table'} mode`}
-            data-mobile-mode-switch="true"
-          >
-            {mode === 'table' ? <FileText aria-hidden="true" className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300" /> : <Table2 aria-hidden="true" className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300" />}
-            <span>{mode === 'table' ? 'Text' : 'Table'}</span>
-          </button>
+          {bookQaMode ? (
+            typeof onToggleBookQaQuickAudio === 'function' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOverflowOpen(false);
+                  onToggleBookQaQuickAudio();
+                }}
+                aria-label="Quick Audio"
+                aria-expanded={bookQaQuickAudioOpen}
+                data-book-qa-quick-audio-trigger="mobile"
+                className={`h-9 px-2 rounded-lg border inline-flex items-center justify-center gap-1 text-[11px] font-bold transition-colors motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
+                  bookQaQuickAudioOpen
+                    ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
+                    : 'border-indigo-200 dark:border-indigo-800 bg-indigo-50/90 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-200'
+                }`}
+              >
+                <Volume2 aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
+                <span className="font-mono">{bookQaQuickAudioSpeedLabel}</span>
+              </button>
+            )
+          ) : (
+            <button
+              type="button"
+              disabled={isSystemBusy || uatTable}
+              onClick={() => {
+                setMobileOverflowOpen(false);
+                const targetMode = mode === 'table' ? 'text' : 'table';
+                handleModeSwitch?.(targetMode);
+                if (mobileTab !== 'player') handleMobileTabSwitch?.('player');
+              }}
+              className={`h-9 px-2.5 rounded-lg border border-slate-200/90 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 hover:border-indigo-300 dark:hover:border-indigo-700 hover:text-indigo-700 dark:hover:text-indigo-200 inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed ${SHARED_CONTROL_TOKENS.focusRing}`}
+              title={uatTable ? 'Use UAT tabs to leave Table' : `Switch to ${mode === 'table' ? 'Text' : 'Table'}`}
+              aria-label={`Switch to ${mode === 'table' ? 'Text' : 'Table'} mode`}
+              data-mobile-mode-switch="true"
+            >
+              {mode === 'table' ? <FileText aria-hidden="true" className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300" /> : <Table2 aria-hidden="true" className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300" />}
+              <span>{mode === 'table' ? 'Text' : 'Table'}</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -306,7 +370,52 @@ const Header = ({
                     </div>
                   )}
 
-                  {typeof setSidebarSection === 'function' && (
+                  {bookQaMode ? (
+                    <div className="border-t border-slate-100 dark:border-slate-800 pt-1.5 space-y-0.5">
+                      {typeof onOpenBookQaAudioStudio === 'function' && (
+                        <>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMobileOverflowOpen(false);
+                              onOpenBookQaAudioStudio('workspace');
+                            }}
+                            className={`w-full min-h-9 rounded-lg px-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                          >
+                            <SlidersHorizontal aria-hidden="true" className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300 shrink-0" />
+                            <span>Audio Control Center</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMobileOverflowOpen(false);
+                              onOpenBookQaAudioStudio('library');
+                            }}
+                            className={`w-full min-h-9 rounded-lg px-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                          >
+                            <Library aria-hidden="true" className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300 shrink-0" />
+                            <span>Audio Library</span>
+                          </button>
+                        </>
+                      )}
+                      {typeof onOpenBookQaData === 'function' && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMobileOverflowOpen(false);
+                            onOpenBookQaData();
+                          }}
+                          className={`w-full min-h-9 rounded-lg px-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                        >
+                          <Database aria-hidden="true" className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+                          <span>Book Data</span>
+                        </button>
+                      )}
+                    </div>
+                  ) : typeof setSidebarSection === 'function' && (
                     <div className="border-t border-slate-100 dark:border-slate-800 pt-1.5 space-y-0.5">
                       <button
                         type="button"

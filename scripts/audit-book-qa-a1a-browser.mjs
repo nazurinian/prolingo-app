@@ -14,6 +14,7 @@ import { checkBookQaA3G, checkBookUatTabBoundaries, a3gLibraries } from './fixtu
 import { checkBookQaCore1, core1Libraries } from './fixtures/book-qa/check-a4-core1-browser.mjs';
 import { checkBookQaCore2, core2Libraries } from './fixtures/book-qa/check-a4-core2-browser.mjs';
 import { checkBookQaCore3, core3Libraries } from './fixtures/book-qa/check-a4-core3-browser.mjs';
+import { checkBookQaA4UiPackageA, packageALibraries } from './fixtures/book-qa/check-a4-ui-package-a-browser.mjs';
 import { build } from 'esbuild';
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -39,13 +40,15 @@ const a3gAudit = process.env.BOOK_QA_A3G_AUDIT === '1';
 const core1Audit = process.env.BOOK_QA_A4_CORE1_AUDIT === '1';
 const core2Audit = process.env.BOOK_QA_A4_CORE2_AUDIT === '1';
 const core3Audit = process.env.BOOK_QA_A4_CORE3_AUDIT === '1';
+const packageAAudit = process.env.BOOK_QA_A4_UI_PACKAGE_A_AUDIT === '1';
 const readerRefinement = process.env.BOOK_QA_HF1_READER_AUDIT;
 const nativeSpeech = ['native', 'hf2-native'].includes(readerRefinement);
 const companionByLibrary = { ...(audioAudit ? bookAudioAuditLibraries : {}), ...(bodyAudit ? bodyAuditLibraries : {}),
   ...(headingAudit ? headingAuditLibraries : {}), ...(portableAudit ? { ...portableAuditLibraries, ...normalAuditLibraries } : {}),
   ...(hardeningAudit ? hardeningAuditLibraries : {}), ...(demoAudit ? demoAuditLibraries : {}),
   ...(readerRefinement ? readerRefinementLibraries : {}), ...(a3Audit ? a3Libraries : {}), ...(a3gAudit ? a3gLibraries : {}),
-  ...(core1Audit ? core1Libraries : {}), ...(core2Audit ? core2Libraries : {}), ...(core3Audit ? core3Libraries : {}) };
+  ...(core1Audit ? core1Libraries : {}), ...(core2Audit ? core2Libraries : {}), ...(core3Audit ? core3Libraries : {}),
+  ...(packageAAudit ? packageALibraries : {}) };
 const bodyRequests = [];
 const evidenceDir = process.env.BOOK_QA_EVIDENCE_DIR || await fs.mkdtemp(path.join(os.tmpdir(), 'prolingo-book-qa-evidence-'));
 const evidenceFile = path.join(evidenceDir, 'a1a-bookqa-main-app.png');
@@ -66,9 +69,14 @@ export * from './scripts/fixtures/book-qa/a3-browser-probe.js';
 export * from './scripts/fixtures/book-qa/a4-core1-browser-probe.js';
 export * from './scripts/fixtures/book-qa/a4-core2-browser-probe.js';
 export * from './scripts/fixtures/book-qa/a4-core3-browser-probe.js';
+import { buildTextStructuredAudioRenderFingerprint } from './src/domain/text/textStructuredAudioRenderFingerprintDomain.js';
 import { createTextDataManagementPersistenceAdapter } from './src/services/persistence/textDataManagementPersistenceService.js';
 import { createTextDataManagementSession } from './src/services/textDataManagementSession.js';
 import { createBookQaConnection } from './src/services/bookQaSessionService.js';
+
+export const buildPackageAEntry = (content, voiceId, rate, pitch) => buildTextStructuredAudioRenderFingerprint({
+  engine: 'edge', voiceId, language: 'en', channel: 'text', content, rate, pitch
+});
 
 const bookAdapter = dbName => createTextDataManagementPersistenceAdapter({ dbName, boundary: 'disposable', permissions: ['catalog', 'content'], bookAuthoring: true });
 
@@ -219,7 +227,7 @@ const startServer = async (serveRoot, uatMode) => {
         response.end(probeBundle);
         return;
       }
-      if (uatMode && (audioAudit || bodyAudit || headingAudit || portableAudit || hardeningAudit || a3Audit || core1Audit || core2Audit) && ['/__book_audio_440.mp3', '/__book_audio_660.mp3'].includes(pathname)) {
+      if (uatMode && (audioAudit || bodyAudit || headingAudit || portableAudit || hardeningAudit || a3Audit || core1Audit || core2Audit || packageAAudit) && ['/__book_audio_440.mp3', '/__book_audio_660.mp3'].includes(pathname)) {
         const frequency = pathname.includes('440') ? '440' : '660';
         response.setHeader('Content-Type', 'audio/mpeg');
         response.end(await fs.readFile(path.join(root, 'scripts/fixtures/a1b-1a', 'tone-' + frequency + '.mp3')));
@@ -506,7 +514,7 @@ try {
   })()`);
   const clickDemoButton = async textValue => evaluate(`(() => {
     const wanted = ${JSON.stringify(textValue.toLowerCase())};
-    const button = [...document.querySelectorAll('[data-text-library-demos] button')].find(item => (item.innerText || '').trim().toLowerCase() === wanted);
+    const button = [...document.querySelectorAll('[data-book-qa-sample-actions] button, [data-text-library-demos] button')].find(item => (item.innerText || '').trim().toLowerCase() === wanted);
     if (!button || button.disabled) throw Error('Sample button unavailable: ' + wanted);
     button.click(); return true;
   })()`);
@@ -604,7 +612,7 @@ try {
   await waitFor(`Boolean(document.querySelector('[data-text-structured-player]'))`);
   report.shell = await evaluate(`({
     header: Boolean(document.querySelector('[data-app-header]')),
-    sidebar: Boolean(document.querySelector('.w-72')),
+    sidebar: Boolean(document.querySelector('[data-book-qa-sidebar], .w-72')),
     reader: Boolean(document.querySelector('[data-text-structured-player]')),
     globalPlayer: Boolean(document.querySelector('[data-global-player]')),
     qaIndicator: Boolean(document.querySelector('[data-book-qa-indicator]')),
@@ -622,24 +630,24 @@ try {
   await fs.writeFile(evidenceFile, Buffer.from(screenshot.data, 'base64'));
   report.shell.screenshot = path.relative(root, evidenceFile);
 
-  await clickButton('OPEN DATA WORKSPACE');
-  await waitFor(`Boolean(document.querySelector('[data-text-data-workspace]'))`);
-  await clickButton('CREATE');
-  await waitFor(`Boolean(document.querySelector('[data-text-library-demos]'))`);
+  await evaluate(`document.querySelector('[data-book-qa-system-toggle]')?.click(); true`);
+  await waitFor(`Boolean(document.querySelector('[data-book-qa-samples-toggle]'))`);
+  await evaluate(`document.querySelector('[data-book-qa-samples-toggle]')?.click(); true`);
+  await waitFor(`Boolean(document.querySelector('[data-book-qa-sample-actions]'))`);
   await clickDemoButton('Mixed');
   await waitFor(`document.body.innerText.includes('I practise English every day.')`, 30000);
-  await waitFor(`[...document.querySelectorAll('[data-text-library-demos] button')].some(button => (button.innerText || '').trim() === 'Mixed' && !button.disabled)`, 30000);
+  await waitFor(`[...document.querySelectorAll('[data-book-qa-sample-actions] button')].some(button => (button.innerText || '').trim() === 'Mixed' && !button.disabled)`, 30000);
   report.library.mixedWorkspaceProjected = await evaluate(`document.querySelector('[data-app-header] select')?.selectedOptions[0]?.textContent.trim() === 'Book QA · Mixed sample' && document.querySelector('[data-text-structured-player]')?.innerText.includes('I practise English every day.')`);
   assert(report.library.mixedWorkspaceProjected, 'Mixed sample must project through the Reader from the connected session');
 
   await clickDemoButton('Paragraph');
-  await waitFor(`[...document.querySelectorAll('[data-text-library-demos] button')].some(button => (button.innerText || '').trim() === 'Paragraph' && !button.disabled)`, 30000);
+  await waitFor(`[...document.querySelectorAll('[data-book-qa-sample-actions] button')].some(button => (button.innerText || '').trim() === 'Paragraph' && !button.disabled)`, 30000);
   await waitFor(`document.querySelector('[data-app-header] select')?.selectedOptions[0]?.textContent.trim() === 'Book QA · Paragraph sample'`);
   report.library.paragraphWorkspaceProjected = await evaluate(`document.querySelector('[data-text-structured-player]')?.innerText.includes('I practise English every day.')`);
   assert(report.library.paragraphWorkspaceProjected, 'Paragraph sample must project through the Reader from the connected session');
 
   await clickDemoButton('Conversation • 3');
-  await waitFor(`[...document.querySelectorAll('[data-text-library-demos] button')].some(button => (button.innerText || '').trim() === 'Conversation • 3' && !button.disabled)`, 30000);
+  await waitFor(`[...document.querySelectorAll('[data-book-qa-sample-actions] button')].some(button => (button.innerText || '').trim() === 'Conversation • 3' && !button.disabled)`, 30000);
   await waitFor(`document.querySelector('[data-app-header] select')?.selectedOptions[0]?.textContent.trim() === 'Book QA · Conversation sample'`);
   report.library.conversationWorkspaceProjected = await evaluate(`document.querySelector('[data-text-structured-player]')?.innerText.includes('Hi, shall we start our practice?')`);
   assert(report.library.conversationWorkspaceProjected, 'Conversation sample must project through the Reader from the connected session');
@@ -680,10 +688,7 @@ try {
 
   await evaluate(`document.querySelector('[aria-label="Refresh isolated Book QA library"]')?.click()`);
   await waitFor(`document.querySelector('[aria-label="Refresh isolated Book QA library"]')?.disabled === false`);
-  await clickButton('OPEN DATA WORKSPACE');
-  await waitFor(`Boolean(document.querySelector('[data-text-data-workspace]'))`);
-  await clickButton('MANAGE');
-  await waitFor(`document.body.innerText.includes('A1a Stale Receipt Commit')`);
+  await waitFor(`document.querySelector('[data-book-qa-library-tree]')?.innerText.includes('A1a Stale Receipt Commit')`);
   report.transactions.explicitRefreshReconciles = true;
   report.transactions.unsupportedAudioCommand = await probe(`module.runUnsupportedAudioCommand(${JSON.stringify(qaDbName)})`);
   assert(!report.transactions.unsupportedAudioCommand.ok && report.transactions.unsupportedAudioCommand.before === report.transactions.unsupportedAudioCommand.after, 'Unsupported audio metadata command must reject at the session permission boundary');
@@ -832,6 +837,9 @@ try {
   if (core1Audit) report.core1 = await runCoreAudit(checkBookQaCore1);
   if (core2Audit) report.core2 = await runCoreAudit(checkBookQaCore2);
   if (core3Audit) report.core3 = await runCoreAudit(checkBookQaCore3, true);
+  if (packageAAudit) {
+    report.packageA = await runCoreAudit(args => checkBookQaA4UiPackageA({ ...args, call, root }));
+  }
   const productionScripts = (await fs.readdir(path.join(productionRoot, 'assets'))).filter(name => name.endsWith('.js'));
   const productionSources = await Promise.all(productionScripts.map(name => fs.readFile(path.join(productionRoot, 'assets', name), 'utf8')));
   report.production = {
@@ -841,6 +849,7 @@ try {
   assert(report.production.qaHostChunkAbsent && report.production.qaHostModuleAbsent, 'Production output must exclude the Book QA host module');
   if (a3Audit) assert(productionSources.every(source => !source.includes('data-book-data-manager')), 'Production must exclude the Book Data manager');
   if (a3gAudit) assert(productionSources.every(source => !source.includes('data-uat-tabs') && !source.includes('data-uat-legacy-gate')), 'Production must exclude the three-tab UAT shell');
+  if (packageAAudit) assert(productionSources.every(source => !source.includes('data-book-qa-audio-studio') && !source.includes('data-book-qa-sidebar')), 'Production must exclude Package A Book QA UI');
   if (demoAudit) assert(productionSources.every(source => !source.includes('Initialize A2 demo library')), 'Production must exclude the A2 initializer');
   if (bodyAudit) {
     report.production.bookBodyAudioPanelAbsent = productionSources.every(source => !source.includes('data-book-body-audio-status'));

@@ -10,6 +10,10 @@ import App from '../../../App.jsx';
 import { BookQaBodyAudioPanel } from '../BookQaBodyAudioPanel.jsx';
 import { BookQaHeadingAudioPanel } from '../BookQaHeadingAudioPanel.jsx';
 import { BookQaPortableAudioPanel } from '../BookQaPortableAudioPanel.jsx';
+import BookQaSidebar from '../book/BookQaSidebar.jsx';
+import BookQaMobileDrawer from '../book/BookQaMobileDrawer.jsx';
+import BookQaQuickAudioPopover from '../book/BookQaQuickAudioPopover.jsx';
+import BookQaAudioStudio from '../book/BookQaAudioStudio.jsx';
 import BookQaDataManager from './BookQaDataManager.jsx';
 
 const DEFAULT_BOOK_QA_DATABASE = 'prolingo_text_library_d3b_qa_book_main';
@@ -198,6 +202,10 @@ export default function BookQaHost({ uatTabSlot }) {
       BookQaBodyAudioControls={BookQaBodyAudioPanel}
       BookQaHeadingAudioControls={BookQaHeadingAudioPanel}
       BookQaPortableAudioControls={BookQaPortableAudioPanel}
+      BookQaSidebarComponent={BookQaSidebar}
+      BookQaMobileDrawerComponent={BookQaMobileDrawer}
+      BookQaQuickAudioPopoverComponent={BookQaQuickAudioPopover}
+      BookQaAudioStudioComponent={BookQaAudioStudio}
       onBookQaRefresh={refresh}
       onOpenBookQaData={() => setDataOpen(true)}
       bookQaRefreshing={refreshing}
