@@ -24,9 +24,11 @@ import { describeBookSplitCoverage, summarizeTextStructuredAudioCoverage, TEXT_A
 import { resolveTextStructuredConversationSyncedVoiceProfile } from '../../domain/text/textStructuredVoiceAssignmentDomain.js';
 import { TextStructuredCardAudioPanel } from './TextStructuredCardAudioPanel.jsx';
 import { collectTextStructuredConversationSpeakers } from '../../domain/text/textStructuredSpeakerVoiceProfileDomain.js';
-import TextStructuredPlaybackControls from './TextStructuredPlaybackControls.jsx';
+import TextStructuredPlaybackControls, { PlaybackProfileOrderEditor } from './TextStructuredPlaybackControls.jsx';
 import { getTextParagraphCardRoleLabel, resolveTextParagraphCardRole, TEXT_PARAGRAPH_CARD_ROLES } from '../../domain/text/textParagraphRoleDomain.js';
 import TextParagraphUnifiedReading from './TextParagraphUnifiedReading.jsx';
+import BookMediaStatus from './presentation/BookMediaStatus.jsx';
+import TextSegmentInteraction from './presentation/TextSegmentInteraction.jsx';
 import { SharedBookPageView, SharedCardReadingSurface } from './presentation/SharedParagraphCardReader.jsx';
 import { projectBookHeadings } from '../../domain/text/textBookHeadingDomain.js';
 import { BOOK_HEADING_LABELS } from '../../domain/text/bookQaHeadingAudioDomain.js';
@@ -176,6 +178,7 @@ const StructuredPlayerCard = ({
   onResetCardAudioPreferences = null,
   onResetSegmentAudioPreferences = null,
   bookQaAudioDisabled = false,
+  bookInteraction = null,
   onOpenBookQaCardAudio = null,
   focusTarget = null,
   onFocusConsumed,
@@ -230,21 +233,21 @@ const StructuredPlayerCard = ({
         window.clearTimeout(timer);
       };
     }
-    if (!isActiveCard) return undefined;
+    if (!isActiveCard || bookInteraction?.follow === false || sharedPlaybackCursor?.waitingForAudio) return undefined;
     if (userNavigationRef?.current && Date.now() - userNavigationRef.current < 1800) return undefined;
     const frame = window.requestAnimationFrame(() => {
       const target = cardRef.current?.querySelector('[data-text-player-segment-active="true"]') || cardRef.current;
       ensureTextTargetVisible(target, cardRef.current?.closest('[data-text-structured-player]'));
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [useSharedCardReader, isActiveCard, playingIndex, isFocusCard, isParagraphCard, focusTarget?.segmentId, focusTarget?.nonce, onFocusConsumed, onEnsureCardExpanded, block.id, userNavigationRef]);
+  }, [useSharedCardReader, isActiveCard, playingIndex, isFocusCard, isParagraphCard, focusTarget?.segmentId, focusTarget?.nonce, onFocusConsumed, onEnsureCardExpanded, block.id, userNavigationRef, bookInteraction?.follow, sharedPlaybackCursor?.waitingForAudio]);
 
   const manualSegmentChannelMode = resolveTextStructuredManualPlaybackProfile(playbackPreferences, 'segment').playbackChannelMode;
   const manualCardChannelMode = resolveTextStructuredManualPlaybackProfile(playbackPreferences, 'card').playbackChannelMode;
   const firstSegment = segments[0] || null;
   const collapsedDisplay = resolveStructuredTextDisplayState({ displayMode, isActive: false });
   const cardHasPlayableSegment = segments.some(segment => hasStructuredTextPlayableChannel(segment, manualCardChannelMode));
-  const paragraphPlayableSegmentIds = new Set(segments.filter(segment => hasStructuredTextPlayableChannel(segment, manualSegmentChannelMode)).map(segment => segment.id));
+  const paragraphPlayableSegmentIds = new Set(segments.filter(segment => hasStructuredTextPlayableChannel(segment, bookInteraction ? 'text-meaning' : manualSegmentChannelMode)).map(segment => segment.id));
   const paragraphPreview = segments.map(segment => collapsedDisplay.showText ? segment.text : segment.meaning).map(value => String(value || '').trim()).filter(Boolean).join(' ');
   const preview = isParagraphCard
     ? (paragraphPreview || (collapsedDisplay.showText ? 'No Text yet.' : 'No Meaning yet.'))
@@ -298,6 +301,7 @@ const StructuredPlayerCard = ({
     () => (useEmbeddedSharedParagraph ? resolveCursorAuthoredPosition({ card: sharedCard, cursor: effectiveSharedCursor }) : null),
     [useEmbeddedSharedParagraph, sharedCard, effectiveSharedCursor]
   );
+  const bookCardCursor = bookInteraction && sharedPlaybackCursor?.cardId === block.id ? sharedPlaybackCursor : null;
   const cardPlaybackState = effectiveSharedCursor?.state || (isPaused ? 'paused' : 'playing');
   const cardPlaybackChannel = effectiveSharedCursor?.channel || speakingPart;
   const cardPlaybackTone = resolvePlaybackSemanticTone({ state: cardPlaybackState, channel: cardPlaybackChannel });
@@ -352,8 +356,9 @@ const StructuredPlayerCard = ({
                     }`}
                   >
                     <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${cardPlaybackState === 'paused' ? cardPlaybackTone.dot : 'bg-white'}`} />
-                    {cardPlaybackState === 'paused' ? 'Paused' : 'Playing'} {cardPlaybackChannel === 'meaning' ? 'ID' : cardPlaybackChannel === 'text' ? 'EN' : 'Audio'}
+                    {!bookCardCursor?.bookMedia && (cardPlaybackState === 'paused' ? 'Paused ' : 'Playing ')}{cardPlaybackChannel === 'meaning' ? 'ID' : cardPlaybackChannel === 'text' ? 'EN' : 'Audio'}
                     {sharedCursorAuthored.authoredLabel ? ` · ${sharedCursorAuthored.authoredLabel}` : ''}
+                    {bookCardCursor && <BookMediaStatus cursor={bookCardCursor} />}
                   </span>
                   {sharedCursorAuthored.variationLabel && (
                     <span
@@ -369,7 +374,9 @@ const StructuredPlayerCard = ({
                   isPaused ? cardPlaybackTone.badge : cardPlaybackTone.solid
                 }`}>
                   <span className={`h-1.5 w-1.5 rounded-full ${isPaused ? cardPlaybackTone.dot : 'bg-white'}`} />
-                  {isPaused
+                  {bookCardCursor?.bookMedia ? <>
+                    {activeChannelBadgeLabel || 'Audio'}<BookMediaStatus cursor={bookCardCursor} />
+                  </> : isPaused
                     ? `PAUSED${activeChannelBadgeLabel ? ` • ${activeChannelBadgeLabel}` : ''}`
                     : `PLAYING ${activeChannelBadgeLabel || 'AUDIO'} • ${isFullRepresentation ? 'FULL' : activeSegmentIndex >= 0 ? `S${activeSegmentIndex + 1}` : 'SPLIT'}`}
                 </span>
@@ -395,6 +402,12 @@ const StructuredPlayerCard = ({
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0 pl-10 sm:pl-0" data-text-card-quick-actions="true">
+          {bookInteraction && !useEmbeddedSharedParagraph && (cardHasText || cardHasMeaning) && (
+            <button type="button" disabled={generationBusy} className="min-h-8 rounded-full border px-2.5 text-[11px] font-semibold"
+              aria-label="From Here, this Card" onClick={() => bookInteraction.unitFrom({
+                blockId: block.id, workspaceId: documentTree.id, workspaceUid: documentTree.uid
+              })}>From Here</button>
+          )}
           {useEmbeddedSharedParagraph && (
             <>
               <button
@@ -531,7 +544,8 @@ const StructuredPlayerCard = ({
           />
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800/80">
             <p className="text-[10px] text-slate-500 dark:text-slate-400">
-              {!isFullRepresentation ? 'Split mode: tap any sentence above to play it, or use TEXT / MEANING buttons for full-card channel playback.' : 'Full mode: plays uninterrupted card audio. Switch to Split in bottom bar to tap individual sentences.'}
+              {bookInteraction ? 'Use Reader interaction settings to choose how text activates. EN and ID buttons play the Card channel.'
+                : !isFullRepresentation ? 'Split mode: tap any sentence above to play it, or use TEXT / MEANING buttons for full-card channel playback.' : 'Full mode: plays uninterrupted card audio. Switch to Split in bottom bar to tap individual sentences.'}
             </p>
             <button type="button" onClick={() => setParagraphSentenceDetailsOpen(value => !value)} className={`shrink-0 min-h-8 px-2.5 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 transition-colors ${paragraphSentenceDetailsOpen ? 'border-violet-400 bg-violet-50 dark:border-violet-700 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300' : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/50 text-slate-600 dark:text-slate-300 hover:border-slate-300'}`} aria-expanded={paragraphSentenceDetailsOpen}>
               <ChevronDown className={`w-3.5 h-3.5 transition-transform ${paragraphSentenceDetailsOpen ? 'rotate-180' : ''}`} />
@@ -604,12 +618,14 @@ const StructuredPlayerCard = ({
 
                 {display.showText && <div className={`rounded-lg transition ${textSpeaking ? 'bg-indigo-100/80 dark:bg-indigo-900/35 px-3 py-2 ring-1 ring-indigo-300 dark:ring-indigo-700' : 'px-1 py-0.5'}`} data-text-channel="text">
                   {textSpeaking && <p className="text-[9px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-0.5">Playing EN (Text)</p>}
-                  <p className="text-sm sm:text-[15px] leading-relaxed font-semibold text-slate-800 dark:text-slate-100">{segment.text || <span className="italic text-slate-400">No Text</span>}</p>
+                  <p className="text-sm sm:text-[15px] leading-relaxed font-semibold text-slate-800 dark:text-slate-100">{bookInteraction && segment.text ? <TextSegmentInteraction segmentId={segment.id} channel="text" interactive disabled={generationBusy}
+                    accessibleLabel="Activate EN sentence">{segment.text}</TextSegmentInteraction> : segment.text || <span className="italic text-slate-400">No Text</span>}</p>
                 </div>}
 
                 {display.showMeaning && <div className={`rounded-lg px-3 py-2 transition ${meaningSpeaking ? 'bg-emerald-100/80 dark:bg-emerald-900/35 ring-1 ring-emerald-300 dark:ring-emerald-700' : 'bg-slate-50 dark:bg-slate-800/70'}`} data-text-channel="meaning">
                   <p className={`text-[9px] font-black uppercase tracking-wider mb-0.5 ${meaningSpeaking ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-400'}`}>{meaningSpeaking ? 'Playing ID (Meaning)' : 'Meaning (ID)'}</p>
-                  <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-slate-300">{segment.meaning || <span className="italic text-slate-400">No Meaning</span>}</p>
+                  <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-slate-300">{bookInteraction && segment.meaning ? <TextSegmentInteraction segmentId={segment.id} channel="meaning" interactive disabled={generationBusy}
+                    accessibleLabel="Activate ID sentence">{segment.meaning}</TextSegmentInteraction> : segment.meaning || <span className="italic text-slate-400">No Meaning</span>}</p>
                 </div>}
 
                 {segmentToolsId === segment.id && <div className="mt-2 grid gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-900/70 p-2.5 animate-in fade-in duration-150 md:grid-cols-2" data-text-audio-runtime-controls={segment.id}>
@@ -759,6 +775,7 @@ export const TextStructuredPlayer = ({
   focusTarget = null,
   onFocusConsumed,
   controlsWorkspaceOpen = false,
+  onOpenControlsWorkspace,
   onCloseControlsWorkspace,
   onStopPlayback,
   resetDisabled = false,
@@ -768,6 +785,7 @@ export const TextStructuredPlayer = ({
   bookQaAudioDisabled = false,
   bookHeadingsEnabled = false,
   bookInteraction = null,
+  bookHasActivePackage = false,
   bookTiming = null,
   onBookInteractionChange = null,
   onBookTimingChange = null,
@@ -870,9 +888,9 @@ export const TextStructuredPlayer = ({
     && (ownedWorkspace.uid ?? null) === (documentTree?.uid ?? null)
     ? presentGlobalPlayer(playerSnapshot) : null;
   const workspaceStatusLabel = workspacePlayer && [
-    workspacePlayer.cardCode,
-    workspacePlayer.phase !== 'playing' && workspacePlayer.stateLabel,
-    workspacePlayer.channelLabel
+    !workspacePlayer.mediaLabel && workspacePlayer.cardCode,
+    !workspacePlayer.mediaLabel && workspacePlayer.phase !== 'playing' && workspacePlayer.stateLabel,
+    workspacePlayer.mediaLabel || workspacePlayer.channelLabel
   ].filter(Boolean).join(' · ');
   const workspaceStatusTone = resolveGlobalPlayerSemanticTone(workspacePlayer || {}).solid;
   const revealedBookCard = bookReveal?.workspaceId === documentTree?.id ? bookReveal?.cardId : null;
@@ -894,9 +912,14 @@ export const TextStructuredPlayer = ({
   }, [documentTree?.id]);
 
   const playbackSettingsRef = useRef(null);
+  const bookSettingsOpenerRef = useRef(null);
   usePresentationOverlayFocus({
     open: controlsWorkspaceOpen, panelRef: playbackSettingsRef, onClose: onCloseControlsWorkspace,
-    returnFocus: () => document.querySelector('[data-global-player] [aria-controls][aria-expanded]')
+    returnFocus: () => {
+      const opener = bookSettingsOpenerRef.current;
+      bookSettingsOpenerRef.current = null;
+      return opener ?? document.querySelector('[data-global-player] [aria-controls][aria-expanded]');
+    }
   });
   useEffect(() => {
     if (controlsWorkspaceOpen) return subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.PLAYBACK_SETTINGS, () => onCloseControlsWorkspace?.());
@@ -911,7 +934,8 @@ export const TextStructuredPlayer = ({
       ? summarizeTextStructuredAudioCoverage({ documentTree, coverageMap: audioCoverageMap, blockId: bookAudioPanelBlock.id })
       : null
   ), [bookAudioPanelBlock, documentTree, audioCoverageMap]);
-  const bookManualSegmentChannelMode = resolveTextStructuredManualPlaybackProfile(playbackPreferences, 'segment').playbackChannelMode;
+  const bookManualSegmentChannelMode = bookInteraction ? 'text-meaning'
+    : resolveTextStructuredManualPlaybackProfile(playbackPreferences, 'segment').playbackChannelMode;
   const bookPlayableSegmentIds = useMemo(() => new Set(
     blocks.flatMap(b => (b.segments || []))
       .filter(segment => hasStructuredTextPlayableChannel(segment, bookManualSegmentChannelMode))
@@ -1050,17 +1074,18 @@ export const TextStructuredPlayer = ({
   const bookSegment = effectiveBookPlaybackCursor?.segmentId;
   const bookMainTitlePlaying = effectiveBookPlaybackCursor?.heading?.slot === 'mainTitle';
   const bookFollowStamp = bookInteraction && bookTarget
-    ? [effectiveBookPlaybackCursor.sessionId, bookTarget, bookSegment, effectiveBookPlaybackCursor.channel,
+    ? [effectiveBookPlaybackCursor.sessionId, bookTarget, effectiveBookPlaybackCursor.unitId, bookSegment, effectiveBookPlaybackCursor.precision,
       effectiveBookPlaybackCursor.repeatPass, bookResumeRevision].join(':')
     : null;
   const lastBookFollowStamp = useRef(null);
   useEffect(() => {
     const moved = lastBookFollowStamp.current !== bookFollowStamp;
+    if (effectiveBookPlaybackCursor?.waitingForAudio) return;
     lastBookFollowStamp.current = bookFollowStamp;
     if (moved && bookFollowStamp && bookInteraction?.follow && effectiveBookPlaybackCursor?.state === 'playing') {
       handleFollowSharedContextualAudible();
     }
-  }, [bookFollowStamp, bookInteraction?.follow, effectiveBookPlaybackCursor?.state, handleFollowSharedContextualAudible]);
+  }, [bookFollowStamp, bookInteraction?.follow, effectiveBookPlaybackCursor?.state, effectiveBookPlaybackCursor?.waitingForAudio, handleFollowSharedContextualAudible]);
 
   const returnToBookPlayback = () => {
     if (!bookTarget) {
@@ -1076,7 +1101,8 @@ export const TextStructuredPlayer = ({
   };
   useEffect(() => {
     if (!bookReveal || bookReveal.workspaceId !== documentTree?.id) return undefined;
-    const selector = '[data-shared-card-id="' + CSS.escape(bookReveal.cardId) + '"]';
+    const id = CSS.escape(bookReveal.cardId);
+    const selector = `[data-shared-card-id="${id}"], [data-text-player-card="${id}"]`;
     const target = playerRef.current?.querySelector(selector);
     if (target) return sharedReaderScroll.reveal({ target, origin: 'unit', block: 'start' });
     return undefined;
@@ -1157,6 +1183,26 @@ export const TextStructuredPlayer = ({
     ? SHARED_SEMANTIC_COLORS.paragraph.badge
     : SHARED_SEMANTIC_COLORS.conversation.badge;
 
+  const bookReaderControls = bookInteraction && (
+        <div className="flex flex-wrap px-2.5 py-1.5 items-center gap-x-3 gap-y-1 text-sm" role="group" aria-label="Reader interaction" data-book-interaction>
+          {[[ 'tap', 'Tap to Play'], ['continueFromHere', 'Continue From Here'], ['follow', 'Follow Playback']].map(([key, label]) =>
+            <label key={key} className="inline-flex min-h-9 items-center gap-1">
+              <input type="checkbox" checked={bookInteraction[key]} onChange={event => onBookInteractionChange({ [key]: event.target.checked })} />
+              {label}
+            </label>)}
+          <button type="button" disabled={!bookTarget && !bookMainTitlePlaying} data-book-return-to-playing className="min-h-9 rounded border px-2 disabled:opacity-45"
+            onClick={returnToBookPlayback}>Return to Playing</button>
+          <button type="button" disabled={!bookInteraction.selected} data-book-selection-from
+            className="min-h-9 rounded border px-2 disabled:opacity-45" onClick={bookInteraction.fromSelection}>From selected Sentence</button>
+          <button type="button" data-book-open-player-settings className="min-h-9 rounded border px-2"
+            onClick={event => {
+              bookSettingsOpenerRef.current = event.currentTarget;
+              announcePresentationOverlayOpen(OVERLAY_SOURCES.PLAYBACK_SETTINGS);
+              onOpenControlsWorkspace?.();
+            }}>Book Player Settings</button>
+        </div>
+  );
+
   return (
     <BookReaderInteractionContext.Provider value={readerBookInteraction}>
     <SharedUnitPlaybackContext.Provider value={useSharedCardReader ? onPlayUnit : null}>
@@ -1172,19 +1218,12 @@ export const TextStructuredPlayer = ({
       data-text-segment-auto-follow="true"
       data-text-auto-follow-user-grace-ms="1800"
     >
-      {bookInteraction && <>
-        <div className="mx-2 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" data-book-interaction>
-          {[[ 'tap', 'Tap to Play'], ['continueFromHere', 'Continue From Here'], ['follow', 'Follow Playback']].map(([key, label]) =>
-            <label key={key} className="inline-flex min-h-9 items-center gap-1">
-              <input type="checkbox" checked={bookInteraction[key]} onChange={event => onBookInteractionChange({ [key]: event.target.checked })} />
-              {label}
-            </label>)}
-          <button type="button" disabled={!bookTarget && !bookMainTitlePlaying} data-book-return-to-playing className="min-h-9 rounded border px-2 disabled:opacity-45"
-            onClick={returnToBookPlayback}>Return to Playing</button>
-        </div>
-        <BookPlaybackSettings settings={bookInteraction} preferences={playbackPreferences} timing={bookTiming}
-          onSettings={onBookInteractionChange} onPreferences={onPlaybackFeelChange} onTiming={onBookTimingChange}
-          workspace={documentTree} headingLabels={headingLabels} headingSession={bookHeadingSession} onPlayHeading={onPlayBookHeading} />
+      {!isSharedShellActive && bookReaderControls && <>
+        {bookReaderControls}
+        <details className="mx-2 mb-2 text-sm">
+          <summary className="cursor-pointer">Title and Heading visibility</summary>
+          {headingVisibilityControls}
+        </details>
       </>}
       {/* Classic/Legacy Reader Toolbar (preserved intact when Classic UI is active) */}
       {!isSharedShellActive && (
@@ -1259,19 +1298,34 @@ export const TextStructuredPlayer = ({
 
       {controlsWorkspaceOpen && typeof document !== 'undefined' && createPortal(
         <div className="fixed inset-0 z-[155] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-2 md:p-6" data-text-player-workspace="true" onMouseDown={event => { if (event.target === event.currentTarget) onCloseControlsWorkspace?.(); }}>
-          <div ref={playbackSettingsRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={SHARED_UI_TERMINOLOGY.playbackSettings} className="w-full max-w-2xl max-h-[92dvh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col" onMouseDown={event => event.stopPropagation()}>
+          <div ref={playbackSettingsRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={bookInteraction ? 'Book Player Settings' : SHARED_UI_TERMINOLOGY.playbackSettings} className="w-full max-w-2xl max-h-[92dvh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col" onMouseDown={event => event.stopPropagation()}>
             <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex-shrink-0">
               <div className="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-300 flex items-center justify-center"><PlayCircle className="w-4 h-4"/></div>
               <div className="min-w-0 flex-1">
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">{SHARED_UI_TERMINOLOGY.playbackSettings}</h2>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">{bookInteraction ? 'Book Player Settings' : SHARED_UI_TERMINOLOGY.playbackSettings}</h2>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{documentTree?.title || 'Text Workspace'} · {SHARED_UI_TERMINOLOGY.audioRepresentation} · Channel Sequence · Timing · Manual Play</p>
               </div>
-              {structuredSessionActive && <button type="button" onClick={() => onStopPlayback?.()} className="min-h-10 shrink-0 rounded-xl border border-amber-300 bg-amber-50 px-3 text-[11px] font-bold text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200" title="Stop playback so settings can be edited" data-text-settings-stop-playback="true"><Square className="inline h-3 w-3 mr-1 fill-current"/>Stop audio</button>}
+              {!bookInteraction && structuredSessionActive && <button type="button" onClick={() => onStopPlayback?.()} className="min-h-10 shrink-0 rounded-xl border border-amber-300 bg-amber-50 px-3 text-[11px] font-bold text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200" title="Stop playback so settings can be edited" data-text-settings-stop-playback="true"><Square className="inline h-3 w-3 mr-1 fill-current"/>Stop audio</button>}
               <button type="button" onClick={() => onCloseControlsWorkspace?.()} className="min-h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-red-500 transition-colors"><X className="w-4 h-4 inline mr-1"/>Close</button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain custom-scrollbar p-3.5 md:p-5">
-              {controlsBusy && <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200" role="status" data-text-settings-busy-reason="true">{generationBusy ? 'Audio generation is running; settings are temporarily locked until it finishes.' : 'Audio is playing. Tap Stop audio above to unlock the settings.'}</p>}
-              <TextStructuredPlaybackControls
+              {(bookInteraction ? generationBusy : controlsBusy) && <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200" role="status" data-text-settings-busy-reason="true">{generationBusy ? 'Audio generation is running; settings are temporarily locked until it finishes.' : 'Audio is playing. Tap Stop audio above to unlock the settings.'}</p>}
+              {bookInteraction ? <>
+                <BookPlaybackSettings settings={bookInteraction} preferences={playbackPreferences} timing={bookTiming}
+                  onSettings={onBookInteractionChange} onPreferences={onPlaybackFeelChange} onTiming={onBookTimingChange}
+                  workspace={documentTree} headingLabels={headingLabels} headingSession={bookHeadingSession} onPlayHeading={onPlayBookHeading}
+                  disabled={generationBusy} headingReadLocked={structuredSessionActive} />
+                {!bookHasActivePackage && (
+                  <details className="mt-3 rounded-lg border border-slate-300 p-2 dark:border-slate-700">
+                    <summary className="cursor-pointer text-sm font-semibold">Local recording priority</summary>
+                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                      {['text', 'meaning'].map(channel => <PlaybackProfileOrderEditor key={channel} channel={channel}
+                        playbackOrder={playbackOrder} availableLocalVoices={availableLocalVoices} disabled={controlsBusy}
+                        onChange={onGlobalPlaybackOrderChange} />)}
+                    </div>
+                  </details>
+                )}
+              </> : <TextStructuredPlaybackControls
                 documentTree={documentTree}
                 preferences={playbackPreferences}
                 playbackRepresentationMode={playbackRepresentationMode}
@@ -1286,7 +1340,7 @@ export const TextStructuredPlayer = ({
                 onGlobalTtsOnlyChange={onGlobalTtsOnlyChange}
                 onPlaybackFeelChange={onPlaybackFeelChange}
                 onResetPlaybackPreferences={onResetPlaybackPreferences}
-              />
+              />}
             </div>
           </div>
         </div>, document.body)}
@@ -1322,7 +1376,7 @@ export const TextStructuredPlayer = ({
               onPlay: onPlayDocument,
               disabled: !canPlayWorkspace || generationBusy,
               stopsWorkspace,
-              activeStatusLabel: workspaceStatusLabel,
+              activeStatusLabel: bookInteraction ? null : workspaceStatusLabel,
               activeToneClass: workspaceStatusTone
             }}
             workspaceHeaderSlot={(
@@ -1349,7 +1403,7 @@ export const TextStructuredPlayer = ({
                     </span>
                   </span>
 
-                  {workspaceStatusLabel && (
+                  {!bookInteraction && workspaceStatusLabel && (
                     <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold shrink-0 shadow-xs ${workspaceStatusTone}`}>
                       <span className="h-1.5 w-1.5 rounded-full bg-white" />
                       <span>{workspaceStatusLabel}</span>
@@ -1372,6 +1426,15 @@ export const TextStructuredPlayer = ({
                 </div>
               </div>
             )}
+            readerInteractionSlot={bookReaderControls && <>
+              {workspaceStatusLabel && (
+                <div className="flex flex-wrap items-center gap-x-2 px-2.5 pt-1.5 text-xs" data-book-workspace-playback>
+                  <span data-book-workspace-media>{workspacePlayer.context || workspacePlayer.title}{' · '}{workspaceStatusLabel}</span>
+                  {workspacePlayer.playbackStatus && <span data-book-workspace-status>{workspacePlayer.playbackStatus}</span>}
+                </div>
+              )}
+              {bookReaderControls}
+            </>}
             headingVisibilitySlot={headingVisibilityControls}
             cardVisibilitySlot={!showSharedBookPage ? (
               <div
@@ -1535,6 +1598,7 @@ export const TextStructuredPlayer = ({
           onExportFullCardAudio={onExportFullCardAudio}
           resetDisabled={resetDisabled}
           bookQaAudioDisabled={bookQaAudioDisabled}
+          bookInteraction={readerBookInteraction}
           onOpenBookQaCardAudio={isBookBodyAudioCard(block) ? onOpenBookQaCardAudio : null}
           onResetCardAudioPreferences={onResetCardAudioPreferences}
           onResetSegmentAudioPreferences={onResetSegmentAudioPreferences}

@@ -1,4 +1,5 @@
 import React, { useContext, useMemo } from 'react';
+import BookMediaStatus from './BookMediaStatus.jsx';
 import { BookReaderInteractionContext } from './BookReaderInteractionContext.js';
 import { Languages, Play, Radio, Square, X } from 'lucide-react';
 import './sharedReaderTypography.css';
@@ -44,7 +45,7 @@ const AudibleTurnBadge = ({ cursorState, cursorChannel }) => {
       className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold shrink-0 select-none ${tone.bgSoft} ${tone.border} ${tone.text}`}
     >
       <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
-      <span>{cursorState === 'paused' ? 'Paused' : 'Playing'}{channelCode ? ` ${channelCode}` : ''}</span>
+      <span>{cursorState === 'paused' ? 'Paused' : cursorState === 'waiting' ? 'Waiting for next audio' : 'Playing'}{channelCode ? ` ${channelCode}` : ''}</span>
     </span>
   );
 };
@@ -1034,9 +1035,14 @@ export const SharedBilingualUnitsBody = ({
         <span>{stop ? 'Stop' : 'Play'} {unitKindLabel}</span>
       </button>
     );
-    return book && unit.id ? <span className="inline-flex flex-wrap gap-1">{play}
+    return book && unit.id ? <span className="inline-flex flex-wrap items-center gap-1">{play}
+      {cursor.cardId === card.id && cursor.unitId === unit.id && (
+        <span className="text-[11px]" data-book-unit-playback={unit.id}>
+          {cursor.channel === 'meaning' ? 'ID' : 'EN'}<BookMediaStatus cursor={cursor} showStatus={unit.kind !== 'turn'} />
+        </span>
+      )}
       <button type="button" className="min-h-8 rounded-full border px-2 text-[11px]"
-        data-book-unit-from={unit.id} onClick={() => book.unitFrom(target)}>From this {unitKindLabel}</button>
+        data-book-unit-from={unit.id} aria-label={`From Here, this ${unitKindLabel.toLowerCase()}`} onClick={() => book.unitFrom(target)}>From Here</button>
     </span> : play;
   };
   const contextualDiverged = Boolean(renderMode === 'contextual' && contextualState?.divergedFromAudible);
@@ -1081,7 +1087,7 @@ export const SharedBilingualUnitsBody = ({
               speakerInfo={meta.speakerInfo}
               isRepeatedSpeaker={meta.isRepeatedSpeaker}
               isAudibleTurn={meta.isAudibleTurn}
-              cursorState={cursor.state}
+              cursorState={cursor.state === 'playing' && cursor.waitingForAudio ? 'waiting' : cursor.state}
               cursorChannel={cursor.channel}
               showSectionHeaders={showSectionHeaders}
               workspaceStylePresentation={workspaceStylePresentation}
@@ -1275,7 +1281,7 @@ export const SharedBilingualUnitsBody = ({
               speakerInfo={meta.speakerInfo}
               isRepeatedSpeaker={meta.isRepeatedSpeaker}
               isAudibleTurn={meta.isAudibleTurn}
-              cursorState={cursor.state}
+              cursorState={cursor.state === 'playing' && cursor.waitingForAudio ? 'waiting' : cursor.state}
               cursorChannel={cursor.channel}
               showSectionHeaders={showSectionHeaders}
               workspaceStylePresentation={workspaceStylePresentation}
@@ -1409,7 +1415,7 @@ export const SharedBilingualUnitsBody = ({
             speakerInfo={meta.speakerInfo}
             isRepeatedSpeaker={meta.isRepeatedSpeaker}
             isAudibleTurn={meta.isAudibleTurn}
-            cursorState={cursor.state}
+            cursorState={cursor.state === 'playing' && cursor.waitingForAudio ? 'waiting' : cursor.state}
             showSectionHeaders={showSectionHeaders}
             workspaceStylePresentation={workspaceStylePresentation}
             isTitleRole={isTitleRole}

@@ -1,3 +1,4 @@
+import { describeBookMedia } from '../playback/globalPlayerPresentationDomain.js';
 import { TEXT_STRUCTURED_PLAYBACK_CONTEXT } from './textStructuredPlaybackDomain.js';
 
 const channel = value => ['text', 'meaning'].includes(value) ? value : null;
@@ -11,6 +12,10 @@ export const resolveNowPlayingReaderCursor = ({ presentation, nowPlaying } = {})
     ...idle,
     sessionId: nowPlaying.sessionId,
     continuousPresentation: nowPlaying.continuousPresentation,
+    ...(nowPlaying.playbackPolicy ? {
+      bookMedia: describeBookMedia(nowPlaying), waitingForAudio: nowPlaying.waitingForAudio,
+      speakerName: nowPlaying.speaker?.name
+    } : {}),
     // The Reader retains its active channel during transition silence.
     state: nowPlaying.state === 'waiting' && nowPlaying.continuousPresentation ? 'playing' : nowPlaying.state,
     commandTarget: nowPlaying.commandTarget,

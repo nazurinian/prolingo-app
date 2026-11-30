@@ -22,7 +22,7 @@ const ownedContext = ({ playbackContextRef, playbackSessionRef, stopSignalRef },
  * Execution boundaries report actual starts and settlements. Book retains
  * the last started target between steps without carrying forward live media.
  */
-export const bindNowPlayingRuntime = (refs, target, sessionId = refs.playbackSessionRef.current) => {
+export const bindNowPlayingRuntime = (refs, target, sessionId = refs.playbackSessionRef.current, onStart) => {
   const context = ownedContext(refs, sessionId);
   if (!context) return undefined;
   const observation = { target, runtime: null };
@@ -39,6 +39,7 @@ export const bindNowPlayingRuntime = (refs, target, sessionId = refs.playbackSes
       const { media, ...source } = runtime;
       current.lastStarted = { target, source: { ...source, rate: media?.playbackRate ?? source.rate } };
     }
+    if (runtime && !previous) onStart?.(current);
     refs.onChange?.();
   };
 };
@@ -91,6 +92,10 @@ const readStructuredIdentity = (tree, target) => {
     speaker: speakerId || speakerName ? Object.freeze({ id: speakerId ?? null, name: speakerName }) : null
   };
 };
+
+export const readBookReadyIdentity = (tree, step) => readStructuredIdentity(tree, {
+  cardId: step.cardId, unitId: step.unitId, segmentId: step.item?.id, heading: step.heading, representation: step.kind
+});
 
 const readQueue = (context, target) => {
   const cardOrder = context.book && target.representation === 'full' ? context.book.plan.cardOrder : context.nowPlayingCardOrder;
@@ -171,6 +176,7 @@ export const readOwnedNowPlaying = (refs, owner, { isPlaying = false, current = 
     ...IDLE, owner, domain, sessionId: context.presentationSessionId ?? sessionId,
     state: refs.pauseStateRef?.current ? 'paused' : context.continuousPresentation && !runtime ? 'waiting' : 'playing',
     continuousPresentation: Boolean(context.continuousPresentation),
+    ...(context.book ? { waitingForAudio: !runtime && !context.pending, playbackPolicy: context.book.plan.policy } : {}),
     precision: item ? (domain === 'table' ? 'word' : 'item') : 'none',
     ...structure, item,
     channel: domain === 'structured-text' ? target?.channel ?? null : domain === 'table' ? tableChannel(target?.part) : null,

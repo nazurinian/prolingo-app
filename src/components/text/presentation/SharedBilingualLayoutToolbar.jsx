@@ -597,6 +597,7 @@ export const SharedBilingualLayoutToolbar = ({
   onOpenMobileData = null,
   mobilePlayAction = null,
   mobileReaderSwitchSlot = null,
+  readerInteractionSlot = null,
   subtitle = null,
   rightSlot = null,
   workspaceHeaderSlot = null,
@@ -756,6 +757,50 @@ export const SharedBilingualLayoutToolbar = ({
     ? activeReaderMode === 'focus'
     : activeState.level === 'part';
 
+  const focusOrientationControls = showContextualFocusBar && (
+    <div
+      className="flex flex-wrap items-center gap-2 text-left"
+      data-shared-part-layout-bar="true"
+      data-shared-focus-orientation-bar={supportsFourModes ? 'true' : undefined}
+    >
+      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0">
+        Focus Flow
+      </span>
+      <div
+        role="group"
+        aria-label={supportsFourModes ? `Focus ${terms.lower} orientation (display only)` : `Part ${terms.lower} layout (display only)`}
+        className={`inline-flex items-center gap-0.5 ${SHARED_SURFACE_TOKENS.segmentedTrackCompact}`}
+      >
+        {(supportsFourModes ? SHARED_FOCUS_ORIENTATION_OPTIONS : SHARED_PART_LAYOUT_OPTIONS).map(option => {
+          const active = supportsFourModes ? focusOrientation === option.id : activeState.partLayout === option.id;
+          const Icon = PART_LAYOUT_ICONS[option.id] || List;
+          return (
+            <button
+              key={option.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => {
+                if (supportsFourModes && readerMode !== 'focus') onChangeReaderMode?.('focus');
+                emitPatch(supportsFourModes ? { level: 'part', partLayout: option.id } : { partLayout: option.id });
+              }}
+              title={describe(option)}
+              data-shared-card-part-layout-option={option.id}
+              data-shared-focus-orientation-option={supportsFourModes ? option.id : undefined}
+              className={`min-h-8 px-2.5 py-0.5 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 transition-colors duration-150 motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
+                active
+                  ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-200 shadow-xs ring-1 ring-indigo-200/70 dark:ring-slate-600'
+                  : SHARED_CONTROL_TOKENS.segmentInactive
+              }`}
+            >
+              <Icon aria-hidden="true" className="w-3 h-3 shrink-0" />
+              <span>{option.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
   const activeStyleSummary = STYLE_BADGE_LABELS[bilingualResolution.effectiveBilingualStyle]
     || STYLE_BADGE_LABELS[activeState.bilingualStyle]
     || 'Interlinear';
@@ -836,50 +881,7 @@ export const SharedBilingualLayoutToolbar = ({
         )}
       </div>
 
-      {/* Focus Orientation (contextually shown only when Focus mode is active) */}
-      {showContextualFocusBar && (
-        <div
-          className="flex items-center justify-between gap-2 text-left"
-          data-shared-part-layout-bar="true"
-          data-shared-focus-orientation-bar={supportsFourModes ? 'true' : undefined}
-        >
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0">
-            Focus Flow
-          </span>
-          <div
-            role="group"
-            aria-label={supportsFourModes ? `Focus ${terms.lower} orientation (display only)` : `Part ${terms.lower} layout (display only)`}
-            className={`inline-flex items-center gap-0.5 ${SHARED_SURFACE_TOKENS.segmentedTrackCompact}`}
-          >
-            {(supportsFourModes ? SHARED_FOCUS_ORIENTATION_OPTIONS : SHARED_PART_LAYOUT_OPTIONS).map(option => {
-              const active = supportsFourModes ? focusOrientation === option.id : activeState.partLayout === option.id;
-              const Icon = PART_LAYOUT_ICONS[option.id] || List;
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => {
-                    if (supportsFourModes && readerMode !== 'focus') onChangeReaderMode?.('focus');
-                    emitPatch(supportsFourModes ? { level: 'part', partLayout: option.id } : { partLayout: option.id });
-                  }}
-                  title={describe(option)}
-                  data-shared-card-part-layout-option={option.id}
-                  data-shared-focus-orientation-option={supportsFourModes ? option.id : undefined}
-                  className={`min-h-8 px-2.5 py-0.5 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 transition-colors duration-150 motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
-                    active
-                      ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-200 shadow-xs ring-1 ring-indigo-200/70 dark:ring-slate-600'
-                      : SHARED_CONTROL_TOKENS.segmentInactive
-                  }`}
-                >
-                  <Icon aria-hidden="true" className="w-3 h-3 shrink-0" />
-                  <span>{option.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {!readerInteractionSlot && focusOrientationControls}
 
       {/* Reading Language */}
       <div className="space-y-1 text-left">
@@ -1242,7 +1244,7 @@ export const SharedBilingualLayoutToolbar = ({
       data-shared-reading-settings-open={settingsOpen ? 'true' : 'false'}
     >
       {/* MOBILE (E2): Single-Row Concise Workspace Toolbar when closed */}
-      {isCompactViewport ? (
+      {isCompactViewport && (
         <div
           className="flex items-center justify-between gap-2 px-2.5 py-1.5 min-h-[48px]"
           data-mobile-workspace-toolbar="true"
@@ -1315,7 +1317,7 @@ export const SharedBilingualLayoutToolbar = ({
               </button>
             )}
 
-            <button
+            {!readerInteractionSlot && <button
               ref={toggleBtnRef}
               type="button"
               aria-expanded={settingsOpen}
@@ -1344,20 +1346,21 @@ export const SharedBilingualLayoutToolbar = ({
                 aria-hidden="true"
                 className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${settingsOpen ? 'rotate-180' : ''}`}
               />
-            </button>
+            </button>}
           </div>
         </div>
-      ) : (
+      )}
+      {(!isCompactViewport || readerInteractionSlot) && (
         <>
           {/* DESKTOP: Accepted 4G-A compact Workspace header strip + Reading-First Bar */}
-          {workspaceHeaderSlot && (
+          {!isCompactViewport && workspaceHeaderSlot && (
             <div className={`border-b ${SHARED_SURFACE_TOKENS.dividerHairline}`}>
               {workspaceHeaderSlot}
             </div>
           )}
 
-          <div className="px-2 py-1.5 sm:px-3 sm:py-2 space-y-1.5 sm:space-y-0">
-            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1.5 sm:gap-2">
+          <div className="px-2 py-1.5 sm:px-3 sm:py-2">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1.5 sm:gap-2" data-book-reader-main-toolbar={readerInteractionSlot ? '' : undefined}>
               {/* Reader Mode (Full | Card | Focus | Segment) */}
               <div className="flex items-center gap-1.5 min-w-0 w-full sm:w-auto">
                 <span className="hidden xl:inline text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 shrink-0">
@@ -1457,7 +1460,7 @@ export const SharedBilingualLayoutToolbar = ({
                   })}
                 </div>
 
-                {showContextualFocusBar && (
+                {!readerInteractionSlot && showContextualFocusBar && (
                   <div
                     className="inline-flex items-center gap-1 shrink-0"
                     data-shared-part-layout-bar="true"
@@ -1545,11 +1548,22 @@ export const SharedBilingualLayoutToolbar = ({
               </div>
             </div>
 
+            {readerInteractionSlot && focusOrientationControls && (
+              <div className="mt-2 border-t border-slate-200 pt-1.5 dark:border-slate-700" data-book-focus-sub-toolbar>
+                {focusOrientationControls}
+              </div>
+            )}
             {subtitle && (
               <p className="text-[11px] text-slate-500 dark:text-slate-400 text-left">{subtitle}</p>
             )}
           </div>
         </>
+      )}
+
+      {readerInteractionSlot && (
+        <div className={`border-t ${SHARED_SURFACE_TOKENS.dividerHairline}`}>
+          {readerInteractionSlot}
+        </div>
       )}
 
       {/* Visible return-to-playing banner when user manually diverges from playing Card */}

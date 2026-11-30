@@ -106,7 +106,7 @@ import { clearTableAudioZipRuntimeCache, getTableAudioZipVariantObjectUrl, readT
 import { executeAudioSourcePlaybackService, executeBrowserTtsPlaybackService, isBrowserTtsSpeechSupported } from './services/audio/audioPlaybackSideEffectService';
 import { executeBrowserTtsVoiceLifecycleEffect, executeSilentAudioAnchorEffect } from './services/audio/audioRuntimeLifecycleService';
 import { executeGlobalPlaybackSessionService } from './services/playback/globalPlaybackSessionService';
-import { bindNowPlayingRuntime, matchesStructuredPlaybackControl, readOwnedNowPlaying, readOwnedNowPlayingMedia } from './domain/playback/nowPlayingDomain.js';
+import { bindNowPlayingRuntime, matchesStructuredPlaybackControl, readBookReadyIdentity, readOwnedNowPlaying, readOwnedNowPlayingMedia } from './domain/playback/nowPlayingDomain.js';
 import { resolveGlobalPlayerTransport } from './domain/playback/globalPlayerPresentationDomain.js';
 import { NowPlayingContext } from './components/playback/NowPlayingContext.js';
 import { OVERLAY_SOURCES, announcePresentationOverlayOpen } from './components/text/presentation/sharedOverlayCoordinator.js';
@@ -410,7 +410,7 @@ const MainApp = ({
   // Table and other documents keep their independent navigation state.
   const structuredTextResumeCursorRef = useRef({ documentId: null, workspaceUid: null, segmentId: null, orderedList: null });
   const bookReadyRef = useRef(null);
-  const [bookPending, setBookPending] = useState(null);
+  const [bookSelection, setBookSelection] = useState(null);
   const [bookInteraction, setBookInteraction] = useState(() => normalizeBookInteraction());
   const [bookTimingExtras, setBookTimingExtras] = useState({});
   const bookStampCache = useRef(new WeakMap());
@@ -2078,10 +2078,13 @@ const MainApp = ({
     if (bookQaMode && !owner) {
       const pending = getExplicitBookTarget();
       const ready = getBookReady();
-      const step = pending ? null : ready?.cursor?.step ?? ready?.plan.entries[0];
-      transport.ready = pending ? { segmentId: pending.segmentId, channel: pending.channel, pending: true }
-        : step ? { segmentId: step.item?.id, cardId: step.cardId, unitId: step.unitId, unitKind: step.unit?.kind, channel: step.channel, heading: step.heading?.slot,
-          representation: step.kind, completed: ready.completed } : null;
+      const item = pending && structuredTextActivePlaybackList.find(row => row.id === pending.segmentId);
+      const step = item ? { item, cardId: item.blockId, channel: pending.channel, kind: 'split' }
+        : ready?.cursor?.step ?? ready?.plan.entries[0];
+      transport.ready = step ? {
+        identity: readBookReadyIdentity(activeTextDocumentTree, step), channel: step.channel,
+        pending: Boolean(item), completed: !item && ready?.completed
+      } : null;
       transport.canNavigate = false;
       transport.canPrevious = false;
       transport.canNext = false;
@@ -4192,19 +4195,15 @@ const MainApp = ({
   };
 
   const bindStructuredRuntime = (target, token, prepareFollowing, fallbackReason) => {
-    const publish = bindNowPlayingRuntime(nowPlayingRefs, target, token);
-    if (!publish || !bookQaMode) return publish;
-    let prepared = false;
-    return runtime => {
-      const owner = playbackContextRef.current;
-      if (runtime && owner?.sessionId === token && playbackSessionRef.current === token
-        && !stopSignalRef.current && !prepared) owner.acceptStarted?.();
-      publish(runtime && fallbackReason ? { ...runtime, fallbackReason } : runtime);
-      if (runtime && !prepared) {
-        prepared = true;
-        prepareFollowing?.();
-      }
-    };
+    if (!bookQaMode) return bindNowPlayingRuntime(nowPlayingRefs, target, token);
+    let started = false;
+    const publish = bindNowPlayingRuntime(nowPlayingRefs, target, token, owner => {
+      if (started) return;
+      started = true;
+      owner.acceptStarted?.();
+      prepareFollowing?.();
+    });
+    return publish && (runtime => publish(runtime && fallbackReason ? { ...runtime, fallbackReason } : runtime));
   };
 
   const playBookFullUnitStep = async (step, { signal, isCurrent, prepareFollowing }) => {
@@ -4789,6 +4788,7 @@ const MainApp = ({
       forceStopAll();
       return true;
     }
+    const selectionAtLaunch = bookSelection;
     const bookPreferences = { ...textStructuredPreferences, ...bookTimingExtras };
     const bookPlan = bookQaMode ? retained?.plan ?? resolveBookPlaybackIntent({
       documentTree: activeTextDocumentTree, preferences: bookPreferences, interaction: bookInteraction,
@@ -4892,7 +4892,7 @@ const MainApp = ({
       onBookLaunch: continuing => {
         if (!continuing) {
           bookReadyRef.current = null;
-          setBookPending(null);
+          setBookSelection(previous => previous === selectionAtLaunch && previous?.pending ? { ...previous, pending: false } : previous);
           setStructuredTextPlaybackSourceStatus(null);
         }
       },
@@ -4967,8 +4967,12 @@ const MainApp = ({
     scope: blockId ? TEXT_STRUCTURED_PLAYBACK_SCOPES.CARD : TEXT_STRUCTURED_PLAYBACK_SCOPES.DOCUMENT
   });
 
-  const getExplicitBookTarget = () => bookPending?.workspaceUid === activeTextDocumentTree?.uid
-    && bookPending?.stamp === readBookContentStamp(activeTextDocumentId) ? bookPending : null;
+  const getSelectedBookTarget = () => bookSelection?.workspaceUid === activeTextDocumentTree?.uid
+    && bookSelection?.stamp === readBookContentStamp(activeTextDocumentId) ? bookSelection : null;
+  const getExplicitBookTarget = () => {
+    const selection = getSelectedBookTarget();
+    return selection?.pending ? selection : null;
+  };
   const getBookReady = () => {
     const ready = bookReadyRef.current;
     if (ready?.plan.workspaceUid !== activeTextDocumentTree?.uid || ready?.stamp !== readBookContentStamp(activeTextDocumentId)) return null;
@@ -4980,18 +4984,16 @@ const MainApp = ({
     if (!item || !stamp || !['text', 'meaning'].includes(channel)) return;
     const selection = { workspaceUid: activeTextDocumentTree.uid, stamp, segmentId, channel };
     const action = resolveBookTextClick(bookInteraction);
-    if (action === 'select') {
-      setBookPending(selection);
-      return;
-    }
-    setBookPending(null);
+    setBookSelection({ ...selection, pending: action === 'select' });
+    if (action === 'select') return;
     if (action === 'channel') handleStructuredTextPlaySegment(segmentId, channel);
     else playStructuredFromHere(segmentId);
   };
-  const playBookUnitFrom = ({ blockId, unitId }) => {
+  const playBookFromHeader = ({ blockId, unitId, virtualUnit, workspaceId, workspaceUid }) => {
+    if (workspaceId !== activeTextDocumentTree?.id || workspaceUid !== activeTextDocumentTree?.uid) return false;
     const sequence = bookInteraction.from.sequence === 'inherit-global' ? textStructuredPreferences.playbackChannelMode : bookInteraction.from.sequence;
     const channels = resolveStructuredTextPlaybackChannelOrder(sequence);
-    const first = structuredTextActivePlaybackList.find(item => item.blockId === blockId && item.unitId === unitId
+    const first = structuredTextActivePlaybackList.find(item => item.blockId === blockId && (!unitId || item.unitId === unitId || virtualUnit && !item.unitId)
       && channels.some(channel => String(item[channel] ?? '').trim()));
     if (first) return playStructuredFromHere(first.id);
     return false;
@@ -5018,10 +5020,8 @@ const MainApp = ({
     if (bookQaMode) {
       const explicit = getExplicitBookTarget();
       if (explicit) {
-        const started = bookInteraction.continueFromHere
-          ? playStructuredFromHere(explicit.segmentId)
-          : handleStructuredTextPlaySegment(explicit.segmentId);
-        if (started) setBookPending(null);
+        if (bookInteraction.continueFromHere) playStructuredFromHere(explicit.segmentId);
+        else handleStructuredTextPlaySegment(explicit.segmentId);
         return;
       }
       const retained = getBookReady();
@@ -8511,8 +8511,15 @@ const MainApp = ({
         } : null}
         bookHeadingsEnabled={bookQaMode}
         bookInteraction={bookQaMode ? { ...bookInteraction, activate: activateBookText,
-          unitFrom: playBookUnitFrom, pending: getExplicitBookTarget(),
-          setBoundary: boundary => setBookInteraction(previous => normalizeBookInteraction({ ...previous, boundary })) } : null}
+          unitFrom: playBookFromHeader,
+          setBoundary: boundary => setBookInteraction(previous => normalizeBookInteraction({ ...previous, boundary })),
+          pending: getExplicitBookTarget(), selected: getSelectedBookTarget(),
+          fromSelection: () => {
+            const selection = getSelectedBookTarget();
+            if (selection) playStructuredFromHere(selection.segmentId);
+          } } : null}
+        bookHasActivePackage={Boolean(activeAudioPackage)}
+        onOpenControlsWorkspace={() => setTextPlayerWorkspaceOpen(true)}
         bookTiming={bookTiming}
         bookResumeRevision={bookResumeRevision}
         onBookInteractionChange={patch => setBookInteraction(previous => normalizeBookInteraction({ ...previous, ...patch }))}

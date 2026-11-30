@@ -165,7 +165,7 @@ const PlayerTimeline = ({ timeline, progressFill, reserveSlot, phase, source }) 
         </span>
         {timeline ? <span>
           {hasElapsed ? `${formatTime(elapsedSeconds)} / ${formatTime(durationSeconds)}` : `Duration ${formatTime(durationSeconds)}`}
-        </span> : <span>{phase === 'waiting' ? 'Waiting for audio' : source === 'TTS' ? 'Timing unavailable for Browser TTS' : 'No active media timing'}</span>}
+        </span> : <span>{phase === 'waiting' ? 'Waiting for audio' : (source === 'TTS' || source === 'Browser TTS') ? 'Timing unavailable for Browser TTS' : 'No active media timing'}</span>}
       </div>
       {hasElapsed && (
         <div className="relative h-2 w-full overflow-hidden rounded-full bg-slate-200/90 dark:bg-slate-700/85">
@@ -200,7 +200,7 @@ const StatusGlyph = ({ phase, betweenSteps, dotClass }) => {
 export default function BottomPlayerBar({
   isMobile, readPlayer, handleSmartNav, handleGlobalPlay, forceStopAll, playbackMode, cyclePlaybackMode, setPlaybackMode,
   structuredTextModeActive, textPlaybackRepresentationMode, textPlaybackOrder, textPlaybackChannelMode,
-  onTextPlaybackRepresentationModeChange, onOpenTextPlayer
+  onTextPlaybackRepresentationModeChange, onOpenTextPlayer, bookQaMode = false
 }) {
   const [expanded, setExpanded] = useState(false);
   const [, refresh] = useReducer(revision => revision + 1, 0);
@@ -319,7 +319,7 @@ export default function BottomPlayerBar({
                     title={player.status}
                   >
                     <StatusGlyph phase={player.phase} betweenSteps={player.betweenSteps} dotClass={accent.dot} />
-                    <span className="truncate">{player.compactStatus}</span>
+                    <span className="truncate" data-player-media-label={player.mediaLabel || undefined}>{player.compactStatus}</span>
                   </p>
                 </div>
                 {(player.context || variationPill) && (
@@ -417,7 +417,7 @@ export default function BottomPlayerBar({
                     title={player.status}
                   >
                     <StatusGlyph phase={player.phase} betweenSteps={player.betweenSteps} dotClass={accent.dot} />
-                    <span>{player.compactStatus}</span>
+                    <span data-player-media-label={player.mediaLabel || undefined}>{player.compactStatus}</span>
                   </p>
                   {variationPill}
                 </div>
@@ -485,6 +485,12 @@ export default function BottomPlayerBar({
               </button>
             </div>
           </div>
+        )}
+
+        {player.playbackStatus && player.mediaLabel && (
+          <p role="status" data-player-book-status className="mt-0.5 text-right text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+            {player.playbackStatus}
+          </p>
         )}
 
         {/* Expanded Player Drawer (D3 & D4): Now Playing -> Media Timeline -> Playback Info -> Settings -> Secondary Technical Details */}
@@ -676,12 +682,12 @@ export default function BottomPlayerBar({
                         }}
                       >
                         <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-                        <span>Open Text Player settings</span>
+                        <span>{bookQaMode ? 'Book Player Settings' : 'Open Text Player settings'}</span>
                       </button>
                     </div>
-                    <p className="min-w-0 break-words text-[11px] text-slate-500 dark:text-slate-400">
+                    {!bookQaMode && <p className="min-w-0 break-words text-[11px] text-slate-500 dark:text-slate-400">
                       Saved language {languages[textPlaybackChannelMode]} · Local voice EN {localOrder('text')} · ID {localOrder('meaning')}
-                    </p>
+                    </p>}
                   </div>
                 ) : isMobile ? (
                   <div className="flex flex-wrap items-center justify-between gap-2">

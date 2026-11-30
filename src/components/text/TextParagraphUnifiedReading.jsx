@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useContext, useMemo } from 'react';
 import { Play } from 'lucide-react';
 import {
   TEXT_STRUCTURED_DISPLAY_MODES,
@@ -6,6 +6,7 @@ import {
 } from '../../domain/text/textStructuredPlaybackPreferenceDomain.js';
 import { buildTextStructuredRuntimeAudioKey } from '../../domain/text/textStructuredAudioRuntimeDomain.js';
 import { TEXT_AUDIO_COVERAGE_STATUS } from '../../domain/text/textStructuredAudioCoverageDomain.js';
+import { BookReaderInteractionContext } from './presentation/BookReaderInteractionContext.js';
 import TextSegmentInteraction from './presentation/TextSegmentInteraction.jsx';
 
 const coverageLabel = status => ({
@@ -44,8 +45,9 @@ const SentenceFlow = ({
   indexById,
   disabled = false,
   onPlaySegment
-}) => (
-  <div
+}) => {
+  const book = useContext(BookReaderInteractionContext);
+  return <div
     className="text-sm leading-8 text-slate-800 dark:text-slate-100"
     style={{ textAlign: 'justify', textAlignLast: 'left', textJustify: 'inter-word' }}
     data-text-paragraph-flow={channel}
@@ -69,7 +71,7 @@ const SentenceFlow = ({
         <TextSegmentInteraction
           segmentId={segment.id}
           channel={channel}
-          interactive={splitMode}
+          interactive={splitMode || Boolean(book)}
           disabled={sentenceDisabled}
           active={active}
           speaking={speaking}
@@ -82,8 +84,8 @@ const SentenceFlow = ({
         >{content}</TextSegmentInteraction>{' '}
       </React.Fragment>;
     })}
-  </div>
-);
+  </div>;
+};
 
 export const TextParagraphUnifiedReading = ({
   segments = [],

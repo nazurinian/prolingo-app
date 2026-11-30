@@ -1,4 +1,5 @@
 import React, { useCallback, useContext, useMemo, useRef, useState } from 'react';
+import BookMediaStatus from './BookMediaStatus.jsx';
 import { BookReaderInteractionContext } from './BookReaderInteractionContext.js';
 import { ChevronRight, Play, Radio, Square } from 'lucide-react';
 import { matchesStructuredPlaybackControl } from '../../../domain/playback/nowPlayingDomain.js';
@@ -243,8 +244,9 @@ export const SharedBookPageView = ({
                             }`}
                           >
                             <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${cursor.state === 'paused' ? playbackTone.dot : 'bg-white'}`} />
-                            {cursor.state === 'paused' ? 'Paused' : 'Playing'} {channelBadge}
+                            {!cursor.bookMedia && (cursor.state === 'paused' ? 'Paused ' : 'Playing ')}{channelBadge}
                             {cursorAuthored.authoredLabel ? ` · ${cursorAuthored.authoredLabel}` : ''}
+                <BookMediaStatus cursor={cursor} />
                           </span>
                           {cursorAuthored.variationLabel && (
                             <span
@@ -757,8 +759,9 @@ export const SharedCardReadingSurface = ({
                 }`}
               >
                 <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${cursor.state === 'paused' ? playbackTone.dot : 'bg-white'}`} />
-                {cursor.state === 'paused' ? 'Paused' : 'Playing'} {channelBadge}
+                {!cursor.bookMedia && (cursor.state === 'paused' ? 'Paused ' : 'Playing ')}{channelBadge}
                 {cursorAuthored.authoredLabel ? ` · ${cursorAuthored.authoredLabel}` : ''}
+                            <BookMediaStatus cursor={cursor} />
               </span>
               {cursorAuthored.variationLabel && (
                 <span
@@ -878,8 +881,9 @@ export const SharedCardReadingSurface = ({
                       aria-hidden="true"
                       className={`h-1.5 w-1.5 rounded-full ${cursor.state === 'paused' ? playbackTone.dot : 'bg-white'}`}
                     />
-                    {cursor.state === 'paused' ? 'Paused' : 'Playing'} {channelBadge}
+                    {!cursor.bookMedia && (cursor.state === 'paused' ? 'Paused ' : 'Playing ')}{channelBadge}
                     {cursorAuthored.authoredLabel ? ` · ${cursorAuthored.authoredLabel}` : ''}
+                    <BookMediaStatus cursor={cursor} />
                   </span>
                   {cursorAuthored.variationLabel && (
                     <span

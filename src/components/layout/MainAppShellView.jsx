@@ -454,6 +454,7 @@ export const renderMainAppShellView = (props) => {
         textPlaybackChannelMode={textPlaybackChannelMode}
         onTextPlaybackRepresentationModeChange={onTextPlaybackRepresentationModeChange}
         onOpenTextPlayer={onOpenTextPlayer}
+        bookQaMode={bookQaMode}
       />
       {isChangeReviewOpen && (
         <ChangeReviewModal

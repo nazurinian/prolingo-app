@@ -7,10 +7,14 @@ const numbers = item => Number.isInteger(item?.ordinal) && item.ordinal > 0
 const numbered = (label, item) => numbers(item) ? `${label}${numbers(item)}` : null;
 const representation = { split: 'Split', full: 'Full' };
 const sources = { local: 'Local', 'local-rf': 'Local', 'full-artifact': 'Local', 'unit-composition': 'Local composition', generated: 'Generated', tts: 'TTS' };
+const bookProfiles = { document: 'Global Play All', card: 'Manual Card', unit: 'Manual Section / Turn', segment: 'Manual Sentence', 'from-here': 'From Here', heading: 'Explicit Title / Heading' };
+const sequences = { 'text-only': 'EN only', 'meaning-only': 'ID only', 'text-meaning': 'EN → ID', 'meaning-text': 'ID → EN' };
 const scopes = { segment: 'Segment', unit: 'Section / Turn', card: 'Card', document: 'Workspace', item: 'Item', queue: 'Queue', heading: 'Heading' };
 const queueLabels = { card: 'card', unit: 'audio step', segment: 'sentence', item: 'item' };
 const unitLabel = kind => kind === 'turn' ? 'Full Turn' : 'Full Section';
 const stateLabels = { idle: 'Ready', pending: 'Starting playback…', waiting: 'Waiting for audio…', paused: 'Paused', playing: 'Playing' };
+
+const channelLabel = channel => ({ text: 'EN', meaning: 'ID' })[channel];
 
 const learningPart = part => {
   const expression = /^exp([1-5])_(en|idn)$/.exec(part ?? '');
@@ -46,6 +50,11 @@ export const describeAuthoredPlayback = ({ card, precision, unit: activeUnit, se
   };
 };
 
+export const describeBookMedia = ({ source, voice, recordingProfiles } = {}) => ({
+  source: source === 'tts' ? 'Browser TTS' : sources[source] ?? source,
+  voice: recordingProfiles?.length > 1 ? 'Multiple recording profiles' : voice
+});
+
 export const presentGlobalPlayer = ({ nowPlaying = {}, transport }) => {
   const { workspace, card, precision, item, queue, heading, unit } = nowPlaying;
   const { cardCode, cardPosition, unitCode, segmentCode, speaker, segment } = describeAuthoredPlayback(nowPlaying);
@@ -55,12 +64,14 @@ export const presentGlobalPlayer = ({ nowPlaying = {}, transport }) => {
   const table = nowPlaying.domain === 'table';
   const itemContext = item?.displayNumber != null ? `${table ? 'Word' : 'Item'} ${item.displayNumber}` : null;
   const partLabel = table ? learningPart(item?.part) : null;
-  const channel = { text: 'EN', meaning: 'ID' }[nowPlaying.channel];
+  const channel = channelLabel(nowPlaying.channel);
   const actual = headingLabel || (precision === 'unit' ? unitLabel(unit?.kind) : representation[nowPlaying.actualRepresentation]);
-  const source = sources[nowPlaying.source] ?? nowPlaying.source;
-  const betweenSteps = Boolean(nowPlaying.continuousPresentation && nowPlaying.state === 'waiting' && source);
-  const labeledSource = betweenSteps ? `Last source: ${source}` : source;
-  const scope = nowPlaying.scope === 'from-here' ? `From here · Through ${scopes[nowPlaying.boundary] ?? 'unknown boundary'}` : scopes[nowPlaying.scope];
+  const book = Boolean(nowPlaying.playbackPolicy);
+  const bookMedia = describeBookMedia(nowPlaying);
+  const source = book ? bookMedia.source : sources[nowPlaying.source] ?? nowPlaying.source;
+  const betweenSteps = Boolean(nowPlaying.waitingForAudio && nowPlaying.state === 'waiting' && source);
+  const labeledSource = nowPlaying.waitingForAudio && source ? `Last source: ${source}` : source;
+  const scope = book && nowPlaying.scope === 'segment' ? 'Sentence' : nowPlaying.scope === 'from-here' ? `From here · Through ${scopes[nowPlaying.boundary] ?? 'unknown boundary'}` : scopes[nowPlaying.scope];
   const saved = representation[nowPlaying.savedRepresentation];
   const requested = representation[nowPlaying.requestedRepresentation];
   const command = representation[nowPlaying.commandRepresentation];
@@ -92,7 +103,11 @@ export const presentGlobalPlayer = ({ nowPlaying = {}, transport }) => {
     actual && `Actual ${actual}`,
     variation
   );
-  const voice = nowPlaying.recordingProfiles?.length > 1 ? 'Multiple recording profiles' : nowPlaying.voice;
+  const voice = bookMedia.voice;
+  const profile = book && (nowPlaying.commandTarget?.channel ? 'Direct Sentence channel' : bookProfiles[nowPlaying.scope]);
+  const policy = nowPlaying.playbackPolicy;
+  const repeat = policy && (policy.repeat === 'loop' ? `Pass ${nowPlaying.repeatPass} · Loop`
+    : `Pass ${nowPlaying.repeatPass} of ${nowPlaying.repeatCount}`);
   const details = [
     ['Workspace', workspace?.title], ['Card', card?.title], ['Authored position', authored], ['Speaker', speaker],
     ['Segment', segmentText], ['Heading', heading?.content],
@@ -101,6 +116,8 @@ export const presentGlobalPlayer = ({ nowPlaying = {}, transport }) => {
     ['Representation', representationSummary]
   ].filter(([, value]) => value);
   const playbackInfo = [
+    ['Profile', profile], ['Boundary', book && scopes[nowPlaying.boundary]],
+    ['Sequence', policy && sequences[policy.sequence]], ['Repeat', repeat],
     ['Source', labeledSource],
     ['Rate', nowPlaying.rate > 0 && `${nowPlaying.rate}×`],
     ['Scope', scope],
@@ -114,17 +131,21 @@ export const presentGlobalPlayer = ({ nowPlaying = {}, transport }) => {
   ].filter(([, value]) => value);
   const state = betweenSteps ? 'Between audio steps' : stateLabels[transport.phase];
   const ready = transport.ready;
+  const readyPosition = ready && describeAuthoredPlayback(ready.identity);
   const readyContext = ready ? join(ready.completed ? 'Completed · Ready at session start' : ready.pending ? 'Selected target' : 'Ready',
-    ready.heading === 'mainTitle' ? 'Main Title' : ready.heading ? 'Card Heading'
-      : ready.representation === 'full-unit' ? unitLabel(ready.unitKind) : ready.segmentId ?? ready.cardId,
-    ready.channel === 'meaning' ? 'ID' : 'EN') : null;
-  const title = workspace?.title ?? (item?.title ? (table ? capitalizeDisplayText(item.title) : item.title) : null);
+    ready.identity.heading && BOOK_HEADING_LABELS[ready.identity.heading.key],
+    readyPosition.cardCode, readyPosition.unitCode, readyPosition.segmentCode,
+    ready.identity.precision === 'card' && 'Full Card',
+    ready.identity.precision === 'unit' && unitLabel(ready.identity.unit?.kind), channelLabel(ready.channel)) : null;
+  const title = workspace?.title ?? ready?.identity.workspace?.title ?? (item?.title ? (table ? capitalizeDisplayText(item.title) : item.title) : null);
   const context = authored || readyContext || join(itemContext, partLabel);
   return {
     title,
     context,
     status: join(state, channel, actual, labeledSource, variation),
-    compactStatus: join(state, channel, actual, labeledSource),
+    compactStatus: book && source ? join(channel, actual, source) : join(state, channel, actual, labeledSource),
+    mediaLabel: book && source ? join(channel, actual, source, voice) : null,
+    playbackStatus: book ? (betweenSteps ? 'Waiting for next audio' : stateLabels[transport.phase]) : null,
     details,
     timeline: nowPlaying.timeline,
     timelineSlot: Boolean(nowPlaying.continuousPresentation),
