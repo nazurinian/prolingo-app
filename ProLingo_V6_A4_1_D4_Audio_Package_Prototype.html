@@ -1,0 +1,3377 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ProLingo V6 — A4.1 D4 Interactive Audio Package Prototype</title>
+<style>
+:root {
+  --bg: #f1f5f9;
+  --surface: #ffffff;
+  --surface-alt: #f8fafc;
+  --surface-subtle: #eef2ff;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --text: #0f172a;
+  --text-muted: #475569;
+  --text-soft: #64748b;
+
+  /* A4 Semantic Colors: Listening = Blue/Indigo, Recording = Green */
+  --listen: #2563eb;
+  --listen-strong: #1d4ed8;
+  --listen-indigo: #4f46e5;
+  --listen-bg: #eff6ff;
+  --listen-border: #bfdbfe;
+
+  --record: #059669;
+  --record-strong: #047857;
+  --record-bg: #ecfdf5;
+  --record-border: #a7f3d0;
+
+  --warn: #d97706;
+  --warn-bg: #fffbeb;
+  --warn-border: #fde68a;
+
+  --danger: #dc2626;
+  --danger-bg: #fef2f2;
+  --danger-border: #fecaca;
+
+  --alt: #0d9488;
+  --alt-bg: #f0fdfa;
+  --alt-border: #99f6e4;
+
+  --radius: 12px;
+  --radius-sm: 8px;
+  --shadow: 0 1px 3px rgba(15, 23, 42, .06), 0 4px 12px rgba(15, 23, 42, .04);
+  --shadow-lg: 0 16px 40px rgba(15, 23, 42, .16);
+}
+
+[data-theme="dark"] {
+  --bg: #0b1120;
+  --surface: #111827;
+  --surface-alt: #1e293b;
+  --surface-subtle: #1e1b4b;
+  --border: #334155;
+  --border-strong: #475569;
+  --text: #f1f5f9;
+  --text-muted: #cbd5e1;
+  --text-soft: #94a3b8;
+
+  --listen: #60a5fa;
+  --listen-strong: #3b82f6;
+  --listen-indigo: #818cf8;
+  --listen-bg: rgba(37, 99, 235, .14);
+  --listen-border: rgba(96, 165, 250, .35);
+
+  --record: #34d399;
+  --record-strong: #10b981;
+  --record-bg: rgba(5, 150, 105, .14);
+  --record-border: rgba(52, 211, 153, .35);
+
+  --warn: #fbbf24;
+  --warn-bg: rgba(217, 119, 6, .16);
+  --warn-border: rgba(251, 191, 36, .35);
+
+  --danger: #f87171;
+  --danger-bg: rgba(220, 38, 38, .15);
+  --danger-border: rgba(248, 113, 113, .35);
+
+  --alt: #2dd4bf;
+  --alt-bg: rgba(13, 148, 136, .15);
+  --alt-border: rgba(45, 212, 191, .35);
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled, select:disabled, input:disabled { cursor: not-allowed; opacity: .58; }
+
+/* D4 Prototype QA Simulator Strip */
+.proto-strip {
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 6px 14px;
+  font-size: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  border-bottom: 1px solid #1e293b;
+}
+.proto-strip .proto-tag {
+  background: #4f46e5;
+  color: #fff;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: .02em;
+}
+.proto-strip label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #cbd5e1;
+}
+.proto-strip select, .proto-strip button {
+  background: #1e293b;
+  color: #f8fafc;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11.5px;
+}
+.proto-strip button:hover { background: #334155; }
+.proto-strip .proto-spacer { flex: 1; }
+
+/* Shell Wrapper for Mobile Preview Mode */
+.viewport-frame {
+  min-height: calc(100vh - 38px);
+  display: flex;
+  flex-direction: column;
+}
+.viewport-frame.mobile-sim {
+  max-width: 410px;
+  margin: 14px auto;
+  border: 2px solid var(--border-strong);
+  border-radius: 24px;
+  overflow: hidden;
+  box-shadow: var(--shadow-lg);
+  min-height: 780px;
+  max-height: 860px;
+  position: relative;
+}
+
+/* App Top Bar */
+.app-topbar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 15px;
+}
+.brand-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #4f46e5, #2563eb);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+}
+.qa-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn);
+}
+.ws-pill {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 5px 10px;
+  font-weight: 600;
+}
+.mobile-menu-btn {
+  display: none;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-weight: 600;
+}
+
+/* Main Workspace Shell */
+.app-body {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+/* Left Sidebar + Quick Audio */
+.sidebar {
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+}
+.side-heading {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--text-soft);
+  margin: 0 0 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.ws-card {
+  background: var(--listen-bg);
+  border: 1px solid var(--listen-border);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+}
+.ws-card-title { font-weight: 700; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ws-card-meta { font-size: 11.5px; color: var(--text-muted); margin-top: 3px; }
+
+.quick-audio-box {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.quick-audio-box.is-listen { border-color: var(--listen-border); }
+
+/* Studio Main Area */
+.studio-wrap {
+  padding: 16px 20px 88px;
+  overflow-y: auto;
+  min-width: 0;
+}
+.studio-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  max-width: 1260px;
+  margin: 0 auto;
+}
+.studio-header {
+  padding: 16px 20px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.studio-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.studio-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.studio-sub {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+/* Header Quick Package Switcher */
+.pkg-switcher {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: var(--listen-bg);
+  border: 1px solid var(--listen-border);
+  border-radius: 10px;
+  padding: 6px 10px;
+}
+.pkg-switcher.locked {
+  background: var(--surface-alt);
+  border-color: var(--border-strong);
+  border-style: dashed;
+}
+.pkg-switcher label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--listen-strong);
+}
+.pkg-switcher.locked label { color: var(--text-soft); }
+
+/* 4 Studio Tabs */
+.tabs-nav {
+  display: flex;
+  gap: 4px;
+  margin-top: 14px;
+  overflow-x: auto;
+}
+.tab-btn {
+  background: transparent;
+  border: none;
+  border-bottom: 2.5px solid transparent;
+  padding: 9px 14px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tab-btn:hover { color: var(--text); }
+.tab-btn[aria-selected="true"] {
+  color: var(--listen-indigo);
+  border-bottom-color: var(--listen-indigo);
+}
+
+.studio-content {
+  padding: 18px 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Badges & Pills */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.badge-indigo { background: var(--surface-subtle); color: var(--listen-indigo); border-color: var(--listen-border); }
+.badge-listen { background: var(--listen-bg); color: var(--listen-strong); border-color: var(--listen-border); }
+.badge-record { background: var(--record-bg); color: var(--record-strong); border-color: var(--record-border); }
+.badge-alt { background: var(--alt-bg); color: var(--alt); border-color: var(--alt-border); }
+.badge-warn { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-border); }
+.badge-danger { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-border); }
+.badge-muted { background: var(--surface-alt); color: var(--text-muted); border-color: var(--border); }
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  font-weight: 600;
+  font-size: 12.5px;
+  transition: background .12s, border-color .12s;
+}
+.btn:hover:not(:disabled) { background: var(--surface-alt); }
+.btn-sm { padding: 4px 9px; font-size: 11.5px; border-radius: 7px; }
+.btn-xs { padding: 2px 7px; font-size: 11px; border-radius: 6px; }
+.btn-listen { background: var(--listen-indigo); border-color: var(--listen-indigo); color: #fff; }
+.btn-listen:hover:not(:disabled) { background: var(--listen-strong); }
+.btn-listen-soft { background: var(--listen-bg); border-color: var(--listen-border); color: var(--listen-strong); }
+.btn-record { background: var(--record); border-color: var(--record); color: #fff; }
+.btn-record:hover:not(:disabled) { background: var(--record-strong); }
+.btn-record-soft { background: var(--record-bg); border-color: var(--record-border); color: var(--record-strong); }
+.btn-warn-soft { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn); }
+.btn-danger-soft { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); }
+
+/* Segmented Controls */
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  background: var(--surface-alt);
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+.seg-btn {
+  border: none;
+  background: transparent;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.seg-btn.active {
+  background: var(--surface);
+  color: var(--listen-indigo);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .08);
+}
+.seg-btn.active-record {
+  background: var(--record);
+  color: #fff;
+}
+
+/* Cards & Semantic Panels */
+.panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+  background: var(--surface);
+}
+.panel-listen {
+  border-color: var(--listen-border);
+  background: linear-gradient(180deg, var(--listen-bg) 0%, var(--surface) 64px);
+}
+.panel-record {
+  border-color: var(--record-border);
+  background: linear-gradient(180deg, var(--record-bg) 0%, var(--surface) 64px);
+}
+.panel-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.panel-title.listen-title { color: var(--listen-strong); text-transform: uppercase; font-size: 12px; }
+.panel-title.record-title { color: var(--record-strong); text-transform: uppercase; font-size: 12px; }
+
+/* Banners */
+.banner {
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+.banner-warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--text); }
+.banner-listen { background: var(--listen-bg); border-color: var(--listen-border); }
+.banner-record { background: var(--record-bg); border-color: var(--record-border); }
+.banner-danger { background: var(--danger-bg); border-color: var(--danger-border); }
+
+/* Grids & Responsive EN / ID Columns */
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.en-id-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.mobile-lang-tabs {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 4px;
+}
+.mobile-lang-tabs button {
+  flex: 1;
+  border: none;
+  background: transparent;
+  padding: 6px 10px;
+  border-radius: 7px;
+  font-weight: 700;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.mobile-lang-tabs button.active {
+  background: var(--surface);
+  color: var(--listen-indigo);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .08);
+}
+.swipe-hint {
+  display: none;
+  font-size: 11px;
+  color: var(--text-soft);
+  text-align: center;
+}
+
+/* Form controls */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+.field:last-child { margin-bottom: 0; }
+.field-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.control-select, .control-input {
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  font-size: 12.5px;
+}
+.locked-box {
+  background: var(--surface-alt);
+  border: 1px dashed var(--border-strong);
+  border-radius: 9px;
+  padding: 9px 10px;
+}
+.locked-note {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.range-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.range-row input[type="range"] {
+  flex: 1;
+  accent-color: var(--listen-indigo);
+}
+.range-row.record-range input[type="range"] {
+  accent-color: var(--record);
+}
+.mono-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+/* Package Roster Cards */
+.pkg-roster {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+.pkg-card {
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  padding: 11px 12px;
+  background: var(--surface);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color .15s, box-shadow .15s;
+}
+.pkg-card:hover { border-color: var(--border-strong); }
+.pkg-card.managed {
+  border-color: var(--listen-indigo);
+  box-shadow: 0 0 0 2px rgba(79, 70, 229, .12);
+}
+.pkg-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+.pkg-card-name { font-weight: 700; font-size: 13.5px; }
+
+/* Progress Bar */
+.bar-track {
+  height: 7px;
+  background: var(--bg);
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.bar-fill {
+  height: 100%;
+  background: var(--record);
+  border-radius: 999px;
+  transition: width .2s;
+}
+.bar-fill.listen { background: var(--listen); }
+
+/* Native Accordion / Details (Modern Web Guidance compliant) */
+details.mwg-details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  overflow: hidden;
+}
+details.mwg-details > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  cursor: pointer;
+  font-weight: 600;
+  background: var(--surface-alt);
+  user-select: none;
+}
+details.mwg-details > summary::-webkit-details-marker { display: none; }
+details.mwg-details > summary::before {
+  content: "";
+  inline-size: 0.9em;
+  block-size: 0.9em;
+  flex-shrink: 0;
+  background-color: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='black' d='M5.5 7.5 10 12l4.5-4.5' stroke='black' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center / contain;
+  rotate: -90deg;
+}
+details.mwg-details[open] > summary::before { rotate: 0deg; }
+@media (prefers-reduced-motion: no-preference) {
+  details.mwg-details > summary::before { transition: rotate .18s ease; }
+  details.mwg-details::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    contain: layout;
+    transition: block-size .22s ease, content-visibility .22s ease allow-discrete;
+  }
+  details.mwg-details:not([open])::details-content { block-size: 0; }
+}
+.details-body {
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Cast Rows & Coverage Tree */
+.cast-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  flex-wrap: wrap;
+}
+.tree-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.tree-row.is-missing { border-left: 3px solid var(--warn); }
+.tree-row.is-exact { border-left: 3px solid var(--record); }
+.tree-row.is-repair { border-left: 3px solid var(--danger); }
+.tree-row.is-unassigned { border-left: 3px solid #9333ea; }
+
+.sent-text { flex: 1; min-width: 180px; }
+
+/* Metrics Strip */
+.metrics-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+.metric-box {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 11px;
+  background: var(--surface-alt);
+}
+.metric-k { font-size: 11px; color: var(--text-soft); font-weight: 600; }
+.metric-v { font-size: 16px; font-weight: 800; margin-top: 2px; }
+
+/* Bottom Simulated Global Player */
+.global-player {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--surface);
+  border-top: 1px solid var(--border-strong);
+  padding: 8px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  box-shadow: 0 -4px 16px rgba(15, 23, 42, .08);
+  z-index: 30;
+}
+.viewport-frame.mobile-sim .global-player { position: sticky; }
+
+/* Native Modal Dialogs (Modern Web Guidance compliant) */
+dialog.mwg-dialog {
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 0;
+  width: min(760px, calc(100vw - 24px));
+  max-height: min(88vh, 840px);
+  box-shadow: var(--shadow-lg);
+}
+dialog.mwg-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+dialog.mwg-dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog.mwg-dialog::backdrop {
+  background: rgba(15, 23, 42, .52);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.dialog-head {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.dialog-head h1 { margin: 0; font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.dialog-body {
+  padding: 16px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dialog-foot {
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: var(--surface-alt);
+}
+
+/* Toast */
+.toast {
+  position: fixed;
+  right: 16px;
+  bottom: 68px;
+  background: #0f172a;
+  color: #f8fafc;
+  padding: 9px 14px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: var(--shadow-lg);
+  z-index: 60;
+  opacity: 0;
+  transform: translateY(8px);
+  pointer-events: none;
+  transition: opacity .2s, transform .2s;
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+
+/* Mobile Layout (Real Narrow Viewport OR Mobile Preview Simulator) */
+@media (max-width: 900px) {
+  .mobile-menu-btn { display: inline-flex; }
+  .app-body { grid-template-columns: 1fr; }
+  .sidebar {
+    display: none;
+    position: fixed;
+    inset: 42px auto 56px 0;
+    width: min(310px, 88vw);
+    z-index: 40;
+    box-shadow: var(--shadow-lg);
+  }
+  .sidebar.mobile-open { display: flex; }
+  .studio-wrap { padding: 10px 10px 84px; }
+  .studio-header { padding: 12px 12px 0; }
+  .studio-content { padding: 12px; }
+  .grid-2 { grid-template-columns: 1fr; }
+  .en-id-grid { grid-template-columns: 1fr; }
+  .mobile-lang-tabs { display: flex; }
+  .swipe-hint { display: block; }
+  .en-id-grid[data-active-lang="en"] .lang-col[data-lang="id"],
+  .en-id-grid[data-active-lang="id"] .lang-col[data-lang="en"] { display: none; }
+}
+
+.viewport-frame.mobile-sim .mobile-menu-btn { display: inline-flex; }
+.viewport-frame.mobile-sim .app-body { grid-template-columns: 1fr; }
+.viewport-frame.mobile-sim .sidebar {
+  display: none;
+  position: absolute;
+  inset: 52px auto 58px 0;
+  width: 300px;
+  z-index: 40;
+  box-shadow: var(--shadow-lg);
+}
+.viewport-frame.mobile-sim .sidebar.mobile-open { display: flex; }
+.viewport-frame.mobile-sim .studio-wrap { padding: 10px 10px 76px; }
+.viewport-frame.mobile-sim .studio-header { padding: 12px 12px 0; }
+.viewport-frame.mobile-sim .studio-content { padding: 12px; }
+.viewport-frame.mobile-sim .grid-2 { grid-template-columns: 1fr; }
+.viewport-frame.mobile-sim .en-id-grid { grid-template-columns: 1fr; }
+.viewport-frame.mobile-sim .mobile-lang-tabs { display: flex; }
+.viewport-frame.mobile-sim .swipe-hint { display: block; }
+.viewport-frame.mobile-sim .en-id-grid[data-active-lang="en"] .lang-col[data-lang="id"],
+.viewport-frame.mobile-sim .en-id-grid[data-active-lang="id"] .lang-col[data-lang="en"] { display: none; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+
+<!-- D4 Prototype Environment Bar (for owner UAT/design walkthrough) -->
+<div class="proto-strip" aria-label="D4 Prototype Controls">
+  <span class="proto-tag">A4.1 D4 MOCK · v1.0-r1</span>
+  <label>Device Voices:
+    <select id="sim-device">
+      <option value="chrome">Desktop Chrome (All Mapped Voices Ready)</option>
+      <option value="safari">Secondary Browser (UK Ryan/Libby Unavailable)</option>
+      <option value="checking">Inventory Loading (Checking…)</option>
+    </select>
+  </label>
+  <label>Viewport:
+    <select id="sim-viewport">
+      <option value="auto">Responsive (Desktop / Auto)</option>
+      <option value="mobile">Mobile 390px Preview (EN/ID Swipe)</option>
+    </select>
+  </label>
+  <button type="button" id="sim-theme">Toggle Dark</button>
+  <button type="button" id="sim-edit-text">Simulate Text Edit (Stale P1·S2)</button>
+  <button type="button" id="sim-add-speaker">+ Unassigned Speaker</button>
+  <span class="proto-spacer"></span>
+  <button type="button" id="sim-reset">Reset Mock</button>
+</div>
+
+<div class="viewport-frame" id="viewport-frame">
+  <!-- App Top Bar -->
+  <header class="app-topbar">
+    <button type="button" class="mobile-menu-btn" id="btn-mobile-sidebar">☰ Quick Audio</button>
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">🎙</div>
+      <div>ProLingo <span style="font-size:11.5px;color:var(--listen-indigo);font-weight:700">V6 · A4.1</span></div>
+    </div>
+    <span class="qa-pill">BOOK QA · ISOLATED V2</span>
+    <div class="ws-pill">
+      <span>📖 A Journey to London</span>
+      <span class="badge badge-indigo">MIXED</span>
+    </div>
+  </header>
+
+  <div class="app-body">
+    <!-- Left Sidebar + Quick Audio -->
+    <aside class="sidebar" id="sidebar" aria-label="Workspace & Quick Audio"></aside>
+
+    <!-- Studio Main Surface -->
+    <main class="studio-wrap" id="studio-main">
+      <div class="studio-card">
+        <div class="studio-header" id="studio-header"></div>
+        <div class="studio-content" id="studio-content"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Bottom Simulated Global Player -->
+  <footer class="global-player" id="global-player" aria-label="Simulated Global Player"></footer>
+</div>
+
+<!-- Shared Green Generate Audio Modal Dialog -->
+<dialog class="mwg-dialog" id="gen-dialog" closedby="any" aria-labelledby="gen-dialog-title">
+  <div class="dialog-head" style="background:var(--record-bg)">
+    <h1 id="gen-dialog-title" style="color:var(--record-strong)">🎙 Generate Audio</h1>
+    <button type="button" class="btn btn-sm" id="gen-close-btn" aria-label="Close Generate Audio">✕ Close</button>
+  </div>
+  <div class="dialog-body" id="gen-dialog-body"></div>
+  <div class="dialog-foot" id="gen-dialog-foot"></div>
+</dialog>
+
+<!-- Create Package from Existing Recordings Modal Dialog -->
+<dialog class="mwg-dialog" id="adopt-dialog" closedby="any" aria-labelledby="adopt-dialog-title">
+  <div class="dialog-head" style="background:var(--listen-bg)">
+    <h1 id="adopt-dialog-title" style="color:var(--listen-strong)">📦 Create Package from Existing Recordings</h1>
+    <button type="button" class="btn btn-sm" id="adopt-close-btn" aria-label="Close">✕ Close</button>
+  </div>
+  <div class="dialog-body" id="adopt-dialog-body"></div>
+  <div class="dialog-foot" id="adopt-dialog-foot"></div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  /* =========================================================
+     1. AUTHORITATIVE FIXTURE DATA — A Journey to London
+     4 Cards · 11 Content Units · 37 Bilingual Segments (74 slots)
+     ========================================================= */
+  const FIXTURE_CARDS = [
+    {
+      id: 'card-p1', code: 'P1', type: 'paragraph', title: 'Preparing for the Journey', titleId: 'Mempersiapkan Perjalanan',
+      units: [
+        {
+          id: 'p1-s1', kind: 'section', label: 'Section 1', role: 'narrator',
+          sentences: [
+            { id: 'p1-s1-1', en: 'James woke up earlier than usual because he was travelling to London that morning.', idText: 'James bangun lebih awal dari biasanya karena pagi itu ia akan bepergian ke London.' },
+            { id: 'p1-s1-2', en: 'He had packed his suitcase the night before, but he still needed to check a few things.', idText: 'Ia telah mengemas kopernya malam sebelumnya, tetapi masih perlu memeriksa beberapa hal.' },
+            { id: 'p1-s1-3', en: 'After having breakfast, he checked his train schedule and made sure that his phone was fully charged.', idText: 'Setelah sarapan, ia memeriksa jadwal kereta dan memastikan ponselnya terisi penuh.' },
+            { id: 'p1-s1-4', en: 'He left the house at half past seven, feeling excited about the journey ahead.', idText: 'Ia meninggalkan rumah pukul setengah delapan, merasa bersemangat menghadapi perjalanan itu.' }
+          ]
+        },
+        {
+          id: 'p1-s2', kind: 'section', label: 'Section 2', role: 'narrator',
+          sentences: [
+            { id: 'p1-s2-1', en: 'When James arrived at the railway station, the main entrance was already crowded with passengers.', idText: 'Ketika James tiba di stasiun kereta, pintu masuk utama sudah dipenuhi penumpang.' },
+            { id: 'p1-s2-2', en: 'Some people were waiting for their trains, while others were buying tickets at the counter.', idText: 'Sebagian orang sedang menunggu kereta, sementara yang lain membeli tiket di loket.' },
+            { id: 'p1-s2-3', en: 'James looked at the departure board to find the next available train to London.', idText: 'James melihat papan keberangkatan untuk menemukan kereta berikutnya menuju London.' },
+            { id: 'p1-s2-4', en: 'He then walked towards the ticket office, hoping that there were still some seats available.', idText: 'Ia kemudian berjalan menuju loket tiket, berharap masih ada kursi yang tersedia.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'card-c1', code: 'C1', type: 'conversation', title: 'Buying a Train Ticket', titleId: 'Membeli Tiket Kereta',
+      units: [
+        {
+          id: 'c1-t1', kind: 'turn', label: 'Turn 1', role: 'james',
+          sentences: [
+            { id: 'c1-t1-1', en: "Good morning. I'd like to buy a ticket to London, please.", idText: 'Selamat pagi. Saya ingin membeli tiket ke London.' },
+            { id: 'c1-t1-2', en: 'Could you tell me when the next train leaves?', idText: 'Bisakah Anda memberi tahu saya kapan kereta berikutnya berangkat?' },
+            { id: 'c1-t1-3', en: 'I would prefer a direct train if there is one available.', idText: 'Saya lebih memilih kereta langsung jika tersedia.' }
+          ]
+        },
+        {
+          id: 'c1-t2', kind: 'turn', label: 'Turn 2', role: 'officer',
+          sentences: [
+            { id: 'c1-t2-1', en: 'Certainly. The next direct train leaves at nine fifteen from platform four.', idText: 'Tentu. Kereta langsung berikutnya berangkat pukul sembilan lewat lima belas dari peron empat.' },
+            { id: 'c1-t2-2', en: 'The journey usually takes about two hours, depending on the service.', idText: 'Perjalanan biasanya memakan waktu sekitar dua jam, tergantung layanannya.' },
+            { id: 'c1-t2-3', en: 'Would you like a single ticket or a return ticket?', idText: 'Apakah Anda ingin tiket sekali jalan atau pulang-pergi?' }
+          ]
+        },
+        {
+          id: 'c1-t3', kind: 'turn', label: 'Turn 3', role: 'james',
+          sentences: [
+            { id: 'c1-t3-1', en: "A return ticket would be better because I'm planning to come back on Sunday evening.", idText: 'Tiket pulang-pergi lebih baik karena saya berencana kembali pada Minggu malam.' },
+            { id: 'c1-t3-2', en: 'Could I also have a seat next to the window, if possible?', idText: 'Bisakah saya mendapatkan tempat duduk di dekat jendela, jika memungkinkan?' },
+            { id: 'c1-t3-3', en: "I'd like to enjoy the view during the journey.", idText: 'Saya ingin menikmati pemandangan selama perjalanan.' }
+          ]
+        },
+        {
+          id: 'c1-t4', kind: 'turn', label: 'Turn 4', role: 'officer',
+          sentences: [
+            { id: 'c1-t4-1', en: "Of course. I've reserved a window seat for you in carriage B.", idText: 'Tentu. Saya telah memesan kursi dekat jendela untuk Anda di gerbong B.' },
+            { id: 'c1-t4-2', en: 'Here is your ticket, and please keep it with you until you leave the station in London.', idText: 'Ini tiket Anda, dan mohon simpan sampai Anda meninggalkan stasiun di London.' },
+            { id: 'c1-t4-3', en: 'Have a pleasant journey, and thank you for travelling with us.', idText: 'Semoga perjalanan Anda menyenangkan, dan terima kasih telah bepergian bersama kami.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'card-p2', code: 'P2', type: 'paragraph', title: 'On the Train', titleId: 'Di Dalam Kereta',
+      units: [
+        {
+          id: 'p2-s1', kind: 'section', label: 'Section 1', role: 'narrator',
+          sentences: [
+            { id: 'p2-s1-1', en: 'The train departed on time, and James quickly settled into his comfortable window seat.', idText: 'Kereta berangkat tepat waktu, dan James segera duduk dengan nyaman di kursi dekat jendela.' },
+            { id: 'p2-s1-2', en: 'As the train moved through the countryside, he watched the green fields and small villages pass by.', idText: 'Saat kereta melintasi pedesaan, ia mengamati ladang hijau dan desa-desa kecil yang dilewatinya.' },
+            { id: 'p2-s1-3', en: 'He took out a book from his bag and began reading while enjoying a cup of coffee.', idText: 'Ia mengeluarkan buku dari tasnya dan mulai membaca sambil menikmati secangkir kopi.' },
+            { id: 'p2-s1-4', en: 'About half an hour later, a young woman entered the carriage and sat opposite him.', idText: 'Sekitar setengah jam kemudian, seorang perempuan muda memasuki gerbong dan duduk di hadapannya.' },
+            { id: 'p2-s1-5', en: 'She smiled politely before asking him a question about the journey.', idText: 'Ia tersenyum dengan sopan sebelum mengajukan pertanyaan tentang perjalanan.' }
+          ]
+        }
+      ]
+    },
+    {
+      id: 'card-c2', code: 'C2', type: 'conversation', title: 'Meeting Another Passenger', titleId: 'Bertemu Penumpang Lain',
+      units: [
+        {
+          id: 'c2-t1', kind: 'turn', label: 'Turn 1', role: 'emma',
+          sentences: [
+            { id: 'c2-t1-1', en: 'Excuse me, do you know whether this train stops at Reading?', idText: 'Permisi, apakah Anda tahu apakah kereta ini berhenti di Reading?' },
+            { id: 'c2-t1-2', en: "I don't travel by train very often, so I'm not familiar with this route.", idText: 'Saya tidak terlalu sering bepergian dengan kereta, jadi saya tidak begitu mengenal rute ini.' },
+            { id: 'c2-t1-3', en: "I just want to make sure that I've got on the right train.", idText: 'Saya hanya ingin memastikan bahwa saya naik kereta yang benar.' }
+          ]
+        },
+        {
+          id: 'c2-t2', kind: 'turn', label: 'Turn 2', role: 'james',
+          sentences: [
+            { id: 'c2-t2-1', en: 'Yes, I believe Reading is the next major stop.', idText: 'Ya, saya rasa Reading adalah pemberhentian besar berikutnya.' },
+            { id: 'c2-t2-2', en: 'According to the schedule, we should arrive there in about twenty minutes.', idText: 'Menurut jadwal, kita seharusnya tiba di sana sekitar dua puluh menit lagi.' },
+            { id: 'c2-t2-3', en: 'You can also check the information screen at the end of the carriage.', idText: 'Anda juga bisa memeriksa layar informasi di ujung gerbong.' }
+          ]
+        },
+        {
+          id: 'c2-t3', kind: 'turn', label: 'Turn 3', role: 'emma',
+          sentences: [
+            { id: 'c2-t3-1', en: "That's very helpful. Thank you for explaining it to me.", idText: 'Itu sangat membantu. Terima kasih telah menjelaskannya kepada saya.' },
+            { id: 'c2-t3-2', en: "I'm visiting an old friend who recently moved there for work.", idText: 'Saya akan mengunjungi seorang teman lama yang baru saja pindah ke sana untuk bekerja.' },
+            { id: 'c2-t3-3', en: 'Are you travelling to London for business or for a holiday?', idText: 'Apakah Anda bepergian ke London untuk urusan bisnis atau liburan?' }
+          ]
+        },
+        {
+          id: 'c2-t4', kind: 'turn', label: 'Turn 4', role: 'james',
+          sentences: [
+            { id: 'c2-t4-1', en: "I'm spending the weekend in London to visit a few museums and practise my English.", idText: 'Saya akan menghabiskan akhir pekan di London untuk mengunjungi beberapa museum dan berlatih bahasa Inggris.' },
+            { id: 'c2-t4-2', en: "I've been studying the language for several months, and I'd like to become more confident when speaking.", idText: 'Saya telah mempelajari bahasa ini selama beberapa bulan dan ingin menjadi lebih percaya diri ketika berbicara.' },
+            { id: 'c2-t4-3', en: "It's always nice to meet someone new during a journey like this.", idText: 'Selalu menyenangkan bertemu seseorang yang baru dalam perjalanan seperti ini.' }
+          ]
+        }
+      ]
+    }
+  ];
+
+  const EDGE_VOICES = {
+    en: [
+      { id: 'en-GB-SoniaNeural', label: 'Sonia (UK Female)', browserUri: 'Microsoft Sonia Online (en-GB)' },
+      { id: 'en-GB-RyanNeural', label: 'Ryan (UK Male)', browserUri: 'Microsoft Ryan Online (en-GB)' },
+      { id: 'en-GB-LibbyNeural', label: 'Libby (UK Female)', browserUri: 'Microsoft Libby Online (en-GB)' },
+      { id: 'en-GB-MaisieNeural', label: 'Maisie (UK Youth)', browserUri: 'Microsoft Maisie Online (en-GB)' },
+      { id: 'en-US-JennyNeural', label: 'Jenny (US Female)', browserUri: 'Microsoft Jenny Online (en-US)' },
+      { id: 'en-US-GuyNeural', label: 'Guy (US Male)', browserUri: 'Microsoft Guy Online (en-US)' }
+    ],
+    id: [
+      { id: 'id-ID-GadisNeural', label: 'Gadis (ID Female)', browserUri: 'Microsoft Gadis Online (id-ID)' },
+      { id: 'id-ID-ArdiNeural', label: 'Ardi (ID Male)', browserUri: 'Microsoft Ardi Online (id-ID)' }
+    ]
+  };
+
+  const BROWSER_VOICES = {
+    en: [
+      { uri: 'Microsoft Sonia Online (en-GB)', label: 'Microsoft Sonia (en-GB)', edgeMap: 'en-GB-SoniaNeural', availableIn: ['chrome', 'safari'] },
+      { uri: 'Microsoft Ryan Online (en-GB)', label: 'Microsoft Ryan (en-GB)', edgeMap: 'en-GB-RyanNeural', availableIn: ['chrome'] },
+      { uri: 'Microsoft Libby Online (en-GB)', label: 'Microsoft Libby (en-GB)', edgeMap: 'en-GB-LibbyNeural', availableIn: ['chrome'] },
+      { uri: 'Microsoft Maisie Online (en-GB)', label: 'Microsoft Maisie (en-GB)', edgeMap: 'en-GB-MaisieNeural', availableIn: ['chrome', 'safari'] },
+      { uri: 'Microsoft Jenny Online (en-US)', label: 'Microsoft Jenny (en-US)', edgeMap: 'en-US-JennyNeural', availableIn: ['chrome', 'safari'] },
+      { uri: 'Apple Samantha (en-US)', label: 'Apple Samantha (en-US · Unmapped)', edgeMap: null, availableIn: ['chrome', 'safari'] }
+    ],
+    id: [
+      { uri: 'Microsoft Gadis Online (id-ID)', label: 'Microsoft Gadis (id-ID)', edgeMap: 'id-ID-GadisNeural', availableIn: ['chrome', 'safari'] },
+      { uri: 'Microsoft Ardi Online (id-ID)', label: 'Microsoft Ardi (id-ID)', edgeMap: 'id-ID-ArdiNeural', availableIn: ['chrome', 'safari'] },
+      { uri: 'Damayanti (id-ID)', label: 'Damayanti (id-ID · Unmapped)', edgeMap: null, availableIn: ['chrome', 'safari'] }
+    ]
+  };
+
+  const PLAYBACK_MODES = [
+    { id: 'local_auto', label: 'Local + Auto', short: 'Local + Auto (default)', desc: 'Exact local recordings first; matched same-voice TTS with aligned rate, otherwise Skip.' },
+    { id: 'local_custom_tts', label: 'Local + Custom TTS', short: 'Local + Custom Browser TTS', desc: 'Exact local recordings first; missing uses your independent current Browser TTS voice & speed.' },
+    { id: 'local_alt', label: 'Local + Alt Local', short: 'Local + Alternative Local', desc: 'Exact local recordings first; ordered permitted verified local alternatives, otherwise Skip.' },
+    { id: 'local_skip', label: 'Local + Skip', short: 'Local + Skip', desc: 'Exact local recordings only; missing items are skipped cleanly.' },
+    { id: 'browser_tts_only', label: 'Browser TTS Only', short: 'Browser TTS Only', desc: 'Ignore package playback (locked & retained); speak all items with current Browser TTS.' }
+  ];
+
+  function profileKey(voiceId, rate, pitch) {
+    return `${voiceId}|${rate}|${pitch}`;
+  }
+  function voiceLabel(lang, voiceId) {
+    const v = EDGE_VOICES[lang].find(x => x.id === voiceId);
+    return v ? v.label : (voiceId || 'Unassigned');
+  }
+  function formatRate(rate) {
+    return rate > 0 ? `+${rate}%` : `${rate}%`;
+  }
+  function computeAlignedTtsRate(renderRatePct, liveMult) {
+    const baked = 1 + (renderRatePct / 100);
+    const raw = baked * liveMult;
+    const clamped = Math.max(0.5, Math.min(2.0, raw));
+    return { raw: +raw.toFixed(2), clamped: +clamped.toFixed(2), wasClamped: Math.abs(raw - clamped) > 0.005 };
+  }
+
+  function createInitialState() {
+    const cards = JSON.parse(JSON.stringify(FIXTURE_CARDS));
+    const roles = [
+      { id: 'global', name: 'Global (Titles & Headings)', kind: 'global' },
+      { id: 'narrator', name: 'Narrator (Paragraphs P1, P2)', kind: 'narrator' },
+      { id: 'james', name: 'James', kind: 'speaker' },
+      { id: 'officer', name: 'Ticket Officer', kind: 'speaker' },
+      { id: 'emma', name: 'Emma', kind: 'speaker' }
+    ];
+
+    const packages = [
+      {
+        id: 'pkg-uk-studio',
+        name: 'UK Story Studio',
+        rev: 3,
+        defaultMissingPolicy: 'local_auto',
+        profiles: {
+          global:   { en: { voice: 'en-GB-SoniaNeural', rate: 0, pitch: 0 },   id: { voice: 'id-ID-GadisNeural', rate: 0, pitch: 0 } },
+          narrator: { en: { voice: 'en-GB-SoniaNeural', rate: 0, pitch: 0 },   id: { voice: 'id-ID-GadisNeural', rate: 0, pitch: 0 } },
+          james:    { en: { voice: 'en-GB-RyanNeural', rate: 0, pitch: 0 },    id: { voice: 'id-ID-ArdiNeural', rate: 0, pitch: 0 } },
+          officer:  { en: { voice: 'en-GB-LibbyNeural', rate: 0, pitch: 0 },   id: { voice: 'id-ID-GadisNeural', rate: 0, pitch: 0 } },
+          emma:     { en: { voice: 'en-GB-MaisieNeural', rate: 0, pitch: 0 },  id: { voice: 'id-ID-GadisNeural', rate: 0, pitch: 0 } }
+        },
+        exceptions: {
+          // Sparse exception example: C2 Turn 4 Sentence 3 EN uses Jenny US
+          'c2-t4-3:en': { voice: 'en-US-JennyNeural', rate: 0, pitch: 0, label: 'Sparse Exception (Jenny US)' }
+        }
+      },
+      {
+        id: 'pkg-slow-study',
+        name: 'Calm Slow Study (-20%)',
+        rev: 1,
+        defaultMissingPolicy: 'local_auto',
+        profiles: {
+          global:   { en: { voice: 'en-GB-SoniaNeural', rate: -20, pitch: 0 }, id: { voice: 'id-ID-GadisNeural', rate: -20, pitch: 0 } },
+          narrator: { en: { voice: 'en-GB-SoniaNeural', rate: -20, pitch: 0 }, id: { voice: 'id-ID-GadisNeural', rate: -20, pitch: 0 } },
+          james:    { en: { voice: 'en-GB-RyanNeural', rate: -20, pitch: 0 },  id: { voice: 'id-ID-ArdiNeural', rate: -20, pitch: 0 } },
+          officer:  { en: { voice: 'en-GB-LibbyNeural', rate: -20, pitch: 0 }, id: { voice: 'id-ID-GadisNeural', rate: -20, pitch: 0 } },
+          emma:     { en: { voice: 'en-GB-MaisieNeural', rate: -20, pitch: 0 },id: { voice: 'id-ID-GadisNeural', rate: -20, pitch: 0 } }
+        },
+        exceptions: {}
+      }
+    ];
+
+    // Seed verified recordings inventory (key: `${sentId}:${lang}` -> array of clip records)
+    // Allows exact matches, alternate recordings, damaged protected binding, and Full Card artifacts
+    const recordings = {};
+    const addClip = (slotKey, voice, rate, pitch, status = 'verified') => {
+      if (!recordings[slotKey]) recordings[slotKey] = [];
+      const pKey = profileKey(voice, rate, pitch);
+      if (!recordings[slotKey].some(c => c.profileKey === pKey)) {
+        recordings[slotKey].push({
+          profileKey: pKey, voice, rate, pitch, status,
+          bytesKb: 28 + ((slotKey.length * 7) % 19),
+          rf: 'RF-' + Math.abs(slotKey.split('').reduce((a, b) => ((a << 5) - a) + b.charCodeAt(0), 0)).toString(16).slice(0, 6)
+        });
+      }
+    };
+
+    // P1: All 8 sentences EN + ID verified for UK Story Studio + Slow -20% on Sec 1 (so Calm Slow Study has coverage & Alt Local works!)
+    for (const u of cards[0].units) {
+      for (const s of u.sentences) {
+        addClip(`${s.id}:en`, 'en-GB-SoniaNeural', 0, 0);
+        addClip(`${s.id}:id`, 'id-ID-GadisNeural', 0, 0);
+        if (u.id === 'p1-s1') {
+          addClip(`${s.id}:en`, 'en-GB-SoniaNeural', -20, 0);
+          addClip(`${s.id}:id`, 'id-ID-GadisNeural', -20, 0);
+        }
+      }
+    }
+    // C1: Turn 1 (James) & Turn 2 (Officer) verified EN+ID; Turn 3 EN only (+ alt Jenny clip on Turn 3 S1); Turn 4 missing (to demonstrate Turn completion!)
+    for (const s of cards[1].units[0].sentences) {
+      addClip(`${s.id}:en`, 'en-GB-RyanNeural', 0, 0);
+      addClip(`${s.id}:id`, 'id-ID-ArdiNeural', 0, 0);
+      addClip(`${s.id}:en`, 'en-GB-RyanNeural', -20, 0);
+    }
+    for (const s of cards[1].units[1].sentences) {
+      addClip(`${s.id}:en`, 'en-GB-LibbyNeural', 0, 0);
+      addClip(`${s.id}:id`, 'id-ID-GadisNeural', 0, 0);
+    }
+    for (const s of cards[1].units[2].sentences) {
+      addClip(`${s.id}:en`, 'en-GB-RyanNeural', 0, 0);
+      // ID missing, but add an alternate voice on c1-t3-1:id
+      if (s.id === 'c1-t3-1') addClip(`${s.id}:id`, 'id-ID-GadisNeural', 0, 0);
+    }
+    // C1 Turn 4: add an alternative US voice on c1-t4-1:en so Alternative Local fallback can play it
+    addClip('c1-t4-1:en', 'en-US-JennyNeural', 0, 0);
+
+    // P2: Sentences 1-4 verified EN+ID; Sentence 5 EN verified, Sentence 5 ID has damaged protected binding (Blocked/Repair!)
+    for (let i = 0; i < 4; i++) {
+      const s = cards[2].units[0].sentences[i];
+      addClip(`${s.id}:en`, 'en-GB-SoniaNeural', 0, 0);
+      addClip(`${s.id}:id`, 'id-ID-GadisNeural', 0, 0);
+    }
+    addClip('p2-s1-5:en', 'en-GB-SoniaNeural', 0, 0);
+    addClip('p2-s1-5:id', 'id-ID-GadisNeural', 0, 0, 'damaged');
+
+    // C2: Turn 1 (Emma) verified EN+ID; Turn 2 (James) missing (showcases Safari unavailable Ryan voice!); Turn 3 & 4 partial
+    for (const s of cards[3].units[0].sentences) {
+      addClip(`${s.id}:en`, 'en-GB-MaisieNeural', 0, 0);
+      addClip(`${s.id}:id`, 'id-ID-GadisNeural', 0, 0);
+    }
+    addClip('c2-t4-3:en', 'en-US-JennyNeural', 0, 0); // matches sparse exception!
+
+    // Native Full Card artifacts (Card P1 EN+ID verified; Card C1 verified ONLY when all 1x Split prerequisites exist — initially P1 has Full Card)
+    const fullCards = {
+      'card-p1:en': { profileKey: profileKey('en-GB-SoniaNeural', 0, 0), verified: true, prereq1x: true },
+      'card-p1:id': { profileKey: profileKey('id-ID-GadisNeural', 0, 0), verified: true, prereq1x: true },
+      'card-c1:en': { profileKey: 'conv-full-c1-en', verified: false, prereq1x: false }
+    };
+
+    return {
+      textRev: 14,
+      coverageRev: 9,
+      deviceMode: 'chrome', // 'chrome' | 'safari' | 'checking'
+      mobileSim: false,
+      mobileSidebarOpen: false,
+      activeTab: 'packages', // 'workspace' | 'cards' | 'packages' | 'transfer'
+      librarySubview: 'packages', // 'packages' | 'recordings'
+      wsScope: 'narrator', // role id in Workspace Audio
+      mobileLang: 'en', // 'en' | 'id'
+      playbackMode: 'local_auto', // authoritative 5 modes
+      activePlaybackPkgId: 'pkg-uk-studio',
+      managedPkgId: 'pkg-uk-studio', // independent management selection!
+      editMode: false,
+      draftPkg: null, // populated ONLY when explicit Edit Package is active
+      // Preserved Listening & Browser TTS settings (never reset when locked!)
+      localSpeed: { en: 1.0, id: 1.0 },
+      customTts: {
+        en: { voiceUri: 'Microsoft Jenny Online (en-US)', speed: 1.05 },
+        id: { voiceUri: 'Microsoft Gadis Online (id-ID)', speed: 1.0 }
+      },
+      // Independent Current Recording / Edge settings (Workspace Audio Green)
+      recordingTargets: {
+        global:   { en: { voice: 'en-GB-SoniaNeural', rate: 0, pitch: 0 },   id: { voice: 'id-ID-GadisNeural', rate: 0, pitch: 0 } },
+        narrator: { en: { voice: 'en-GB-SoniaNeural', rate: 0, pitch: 0 },   id: { voice: 'id-ID-GadisNeural', rate: 0, pitch: 0 } },
+        james:    { en: { voice: 'en-GB-RyanNeural', rate: 0, pitch: 0 },    id: { voice: 'id-ID-ArdiNeural', rate: 0, pitch: 0 } },
+        officer:  { en: { voice: 'en-GB-LibbyNeural', rate: 0, pitch: 0 },   id: { voice: 'id-ID-GadisNeural', rate: 0, pitch: 0 } },
+        emma:     { en: { voice: 'en-GB-MaisieNeural', rate: 0, pitch: 0 },  id: { voice: 'id-ID-GadisNeural', rate: 0, pitch: 0 } }
+      },
+      followCapturePreview: null, // { lang, auditionUri, proposedEdge, needsManual }
+      advancedFallbackChain: { useAltLocal: true, useBrowserTts: false },
+      cards,
+      roles,
+      packages,
+      recordings,
+      fullCards,
+      staleSlots: new Set(),
+      selectedSlots: new Set(),
+      coverageFilter: 'all', // 'all' | 'missing' | 'missing_no_tts' | 'repair'
+      openDetails: new Set(['tree-card-c1']),
+      // Transfer simulator state
+      transferImportReport: null,
+      // Simulated Global Player state
+      player: {
+        playing: false,
+        itemLabel: 'Ready — Select any Card, Unit, or Sentence to simulate playback',
+        sourceBadge: 'Idle',
+        sourceTone: 'badge-muted',
+        detail: 'Session captures effective policy & recipe revision at start.'
+      },
+      // Shared Generate Modal state
+      genModal: null
+    };
+  }
+
+  let state = createInitialState();
+
+  /* =========================================================
+     2. COHERENT EFFECTIVE RESOLVER (§03, §04, §06)
+     ========================================================= */
+  function getPkg(id) {
+    return state.packages.find(p => p.id === id) || state.packages[0];
+  }
+  function getActivePlaybackPkg() {
+    return getPkg(state.activePlaybackPkgId);
+  }
+  function getManagedPkg() {
+    if (state.editMode && state.draftPkg) return state.draftPkg;
+    return getPkg(state.managedPkgId);
+  }
+  function isDraftDirty() {
+    if (!state.editMode || !state.draftPkg) return false;
+    const orig = getPkg(state.managedPkgId);
+    return JSON.stringify(orig) !== JSON.stringify(state.draftPkg);
+  }
+
+  function isBrowserVoiceAvailable(lang, browserUri) {
+    if (state.deviceMode === 'checking') return 'checking';
+    const found = BROWSER_VOICES[lang].find(v => v.uri === browserUri);
+    if (!found) return false;
+    return found.availableIn.includes(state.deviceMode);
+  }
+
+  function resolveMappedBrowserVoice(lang, edgeVoiceId) {
+    const edge = EDGE_VOICES[lang].find(v => v.id === edgeVoiceId);
+    if (!edge || !edge.browserUri) return { status: 'unavailable', uri: null, label: 'No approved mapping' };
+    const avail = isBrowserVoiceAvailable(lang, edge.browserUri);
+    if (avail === 'checking') return { status: 'checking', uri: edge.browserUri, label: 'Checking inventory…' };
+    if (avail) return { status: 'available', uri: edge.browserUri, label: edge.browserUri };
+    return { status: 'unavailable', uri: edge.browserUri, label: `${edge.browserUri} (Unavailable on this device)` };
+  }
+
+  function resolveTargetProfile(pkg, sentId, roleId, lang) {
+    const ex = pkg.exceptions[`${sentId}:${lang}`];
+    if (ex) return { ...ex, isException: true };
+    const rp = pkg.profiles[roleId]?.[lang];
+    if (!rp || !rp.voice) return { voice: null, rate: 0, pitch: 0, unassigned: true };
+    return { ...rp, isException: false };
+  }
+
+  function evaluateSlot(pkg, sentId, roleId, lang) {
+    const slotKey = `${sentId}:${lang}`;
+    const target = resolveTargetProfile(pkg, sentId, roleId, lang);
+    if (target.unassigned) {
+      return {
+        slotKey, target, exactStatus: 'unassigned',
+        playSource: state.playbackMode === 'local_custom_tts' || state.playbackMode === 'browser_tts_only' ? 'custom_tts' : 'skip',
+        usableTts: false
+      };
+    }
+
+    const pKey = profileKey(target.voice, target.rate, target.pitch);
+    const clips = state.recordings[slotKey] || [];
+    const exactClip = clips.find(c => c.profileKey === pKey);
+    const altClips = clips.filter(c => c.profileKey !== pKey && c.status === 'verified');
+    const isStale = state.staleSlots.has(slotKey);
+
+    let exactStatus = 'missing';
+    if (isStale) exactStatus = 'stale';
+    else if (exactClip && exactClip.status === 'damaged') exactStatus = 'repair';
+    else if (exactClip && exactClip.status === 'verified') exactStatus = 'exact';
+
+    const mapped = resolveMappedBrowserVoice(lang, target.voice);
+    const aligned = computeAlignedTtsRate(target.rate, state.localSpeed[lang]);
+    const usableAutoTts = mapped.status === 'available';
+
+    // Determine predicted playability under current playbackMode (NEVER inflates exact coverage!)
+    let playSource = 'skip';
+    let playDetail = '';
+    if (state.playbackMode === 'browser_tts_only') {
+      playSource = 'custom_tts';
+      playDetail = `Browser TTS Only · ${state.customTts[lang].voiceUri} @ ${state.customTts[lang].speed.toFixed(2)}×`;
+    } else if (exactStatus === 'exact') {
+      playSource = 'exact';
+      playDetail = `Exact Local (${voiceLabel(lang, target.voice)} ${formatRate(target.rate)}) · Media ${state.localSpeed[lang].toFixed(2)}×`;
+    } else if (state.playbackMode === 'local_auto') {
+      if (mapped.status === 'available') {
+        playSource = 'auto_tts';
+        playDetail = `Matched Auto TTS (${mapped.uri}) · Aligned ~${aligned.clamped}× (Render ${formatRate(target.rate)} × Live ${state.localSpeed[lang].toFixed(2)}×)`;
+      } else if (mapped.status === 'checking') {
+        playSource = 'checking';
+        playDetail = 'Checking device voice inventory…';
+      } else {
+        playSource = 'unavailable';
+        playDetail = `Auto fallback disabled: ${mapped.label}`;
+      }
+    } else if (state.playbackMode === 'local_custom_tts') {
+      playSource = 'custom_tts';
+      playDetail = `Custom Browser TTS (${state.customTts[lang].voiceUri} @ ${state.customTts[lang].speed.toFixed(2)}×)`;
+    } else if (state.playbackMode === 'local_alt') {
+      if (altClips.length > 0) {
+        playSource = 'alt_local';
+        playDetail = `Alternative Local (${voiceLabel(lang, altClips[0].voice)} ${formatRate(altClips[0].rate)}) · Media ${state.localSpeed[lang].toFixed(2)}×`;
+      } else if (state.advancedFallbackChain.useBrowserTts) {
+        playSource = 'custom_tts';
+        playDetail = `Advanced Chain → Custom Browser TTS (${state.customTts[lang].voiceUri})`;
+      } else {
+        playSource = 'skip';
+        playDetail = 'No permitted Alternative Local recording → Skip';
+      }
+    } else {
+      playSource = 'skip';
+      playDetail = 'Policy: Skip Missing';
+    }
+
+    return {
+      slotKey, target, exactStatus, exactClip, altClips, mapped, aligned,
+      usableAutoTts, playSource, playDetail
+    };
+  }
+
+  function computePackageStats(pkg) {
+    const stats = {
+      total: 0, exact: 0, missing: 0, stale: 0, repair: 0, unassigned: 0,
+      playExact: 0, playAlt: 0, playTts: 0, playSkip: 0, playUnavail: 0, playChecking: 0,
+      missingNoTts: 0,
+      byRole: {},
+      fullCardsReady: 0, fullCardsTotal: 0,
+      eligibleUnits: 0, totalUnits: 0
+    };
+    for (const r of state.roles) {
+      stats.byRole[r.id] = {
+        en: { total: 0, exact: 0, missing: 0, repair: 0, unassigned: 0, mappedStatus: null },
+        id: { total: 0, exact: 0, missing: 0, repair: 0, unassigned: 0, mappedStatus: null }
+      };
+      for (const lang of ['en', 'id']) {
+        const rp = pkg.profiles[r.id]?.[lang];
+        stats.byRole[r.id][lang].mappedStatus = rp?.voice
+          ? resolveMappedBrowserVoice(lang, rp.voice).status
+          : 'unassigned';
+      }
+    }
+
+    for (const card of state.cards) {
+      stats.fullCardsTotal += 2;
+      for (const lang of ['en', 'id']) {
+        const fc = state.fullCards[`${card.id}:${lang}`];
+        // §06: Conversation Full Card eligibility checks 1x prerequisite independently of live listening speed
+        if (fc && fc.verified && fc.prereq1x) stats.fullCardsReady++;
+      }
+      for (const unit of card.units) {
+        stats.totalUnits += 2;
+        for (const lang of ['en', 'id']) {
+          let allUnitExact = unit.sentences.length > 0;
+          for (const s of unit.sentences) {
+            const ev = evaluateSlot(pkg, s.id, unit.role, lang);
+            stats.total++;
+            const rb = stats.byRole[unit.role]?.[lang];
+            if (rb) rb.total++;
+            if (ev.exactStatus === 'exact') { stats.exact++; if (rb) rb.exact++; }
+            else {
+              allUnitExact = false;
+              if (ev.exactStatus === 'missing') { stats.missing++; if (rb) rb.missing++; }
+              if (ev.exactStatus === 'stale') { stats.stale++; if (rb) rb.missing++; }
+              if (ev.exactStatus === 'repair') { stats.repair++; if (rb) rb.repair++; }
+              if (ev.exactStatus === 'unassigned') { stats.unassigned++; if (rb) rb.unassigned++; }
+              if (!ev.usableAutoTts) stats.missingNoTts++;
+            }
+            if (ev.playSource === 'exact') stats.playExact++;
+            else if (ev.playSource === 'alt_local') stats.playAlt++;
+            else if (ev.playSource === 'auto_tts' || ev.playSource === 'custom_tts') stats.playTts++;
+            else if (ev.playSource === 'unavailable') stats.playUnavail++;
+            else if (ev.playSource === 'checking') stats.playChecking++;
+            else stats.playSkip++;
+          }
+          if (allUnitExact) stats.eligibleUnits++;
+        }
+      }
+    }
+    return stats;
+  }
+
+  function isBrowserTtsLocked() {
+    if (state.playbackMode === 'local_custom_tts' || state.playbackMode === 'browser_tts_only') return false;
+    if (state.playbackMode === 'local_alt' && state.advancedFallbackChain.useBrowserTts) return false;
+    return true;
+  }
+
+  function computeEffectiveCompatibility(pkg, roleId, lang) {
+    const target = pkg.profiles[roleId]?.[lang];
+    if (!target || !target.voice) return { status: 'unassigned', text: 'Role Unassigned', tone: 'badge-warn' };
+    if (state.deviceMode === 'checking') return { status: 'checking', text: 'Checking inventory…', tone: 'badge-muted' };
+
+    const mapped = resolveMappedBrowserVoice(lang, target.voice);
+    const aligned = computeAlignedTtsRate(target.rate, state.localSpeed[lang]);
+
+    if (state.playbackMode === 'local_auto') {
+      if (mapped.status === 'unavailable') {
+        return { status: 'unavailable', text: `Unavailable (${mapped.uri})`, tone: 'badge-warn' };
+      }
+      return {
+        status: 'matched',
+        text: `Matched · ${mapped.uri.replace('Microsoft ', '').replace(' Online', '')} ~${aligned.clamped}×`,
+        tone: 'badge-record'
+      };
+    }
+    if (state.playbackMode === 'local_custom_tts' || state.playbackMode === 'browser_tts_only') {
+      const cust = state.customTts[lang];
+      const sameVoice = mapped.uri && cust.voiceUri === mapped.uri;
+      const sameSpeed = Math.abs(cust.speed - aligned.clamped) <= 0.06;
+      if (sameVoice && sameSpeed) {
+        return { status: 'matched', text: 'Matched (Custom aligned · not Modified)', tone: 'badge-record' };
+      }
+      const diffs = [];
+      if (!sameVoice) diffs.push('Voice differs');
+      if (!sameSpeed) diffs.push(`Speed ${cust.speed.toFixed(2)}× vs ~${aligned.clamped}×`);
+      return { status: 'different', text: diffs.join(' · '), tone: 'badge-listen' };
+    }
+    if (state.playbackMode === 'local_alt') {
+      return { status: 'alt', text: 'Alternative Local Policy', tone: 'badge-alt' };
+    }
+    return { status: 'skip', text: 'Skip Missing Policy', tone: 'badge-muted' };
+  }
+
+  /* =========================================================
+     3. TOAST & PLAYBACK SIMULATOR
+     ========================================================= */
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+  }
+
+  function invalidatePlaybackSession(reason) {
+    if (state.player.playing) {
+      state.player.playing = false;
+      state.player.sourceBadge = 'Stopped';
+      state.player.sourceTone = 'badge-muted';
+      state.player.detail = `Pending playback invalidated (${reason}). New policy applies on next start.`;
+    }
+  }
+
+  function simulatePlaySentence(cardCode, unitLabel, sentId, roleId, lang) {
+    const pkg = getActivePlaybackPkg();
+    const ev = evaluateSlot(pkg, sentId, roleId, lang);
+    const label = `${cardCode} · ${unitLabel} · ${lang.toUpperCase()} (Recipe rev #${pkg.rev})`;
+    const badgeMap = {
+      exact: ['Exact Local', 'badge-record'],
+      alt_local: ['Alt Local', 'badge-alt'],
+      auto_tts: ['Matched Auto TTS', 'badge-listen'],
+      custom_tts: ['Custom Browser TTS', 'badge-listen'],
+      unavailable: ['Unavailable (Disabled)', 'badge-warn'],
+      checking: ['Checking…', 'badge-muted'],
+      skip: ['Skipped', 'badge-muted']
+    };
+    const [bText, bTone] = badgeMap[ev.playSource] || ['Idle', 'badge-muted'];
+    state.player = {
+      playing: ev.playSource !== 'skip' && ev.playSource !== 'unavailable',
+      itemLabel: label,
+      sourceBadge: bText,
+      sourceTone: bTone,
+      detail: ev.playDetail
+    };
+    renderGlobalPlayer();
+    showToast(`${bText}: ${ev.playDetail}`);
+  }
+
+  function simulatePlayFullCard(card, lang) {
+    const fc = state.fullCards[`${card.id}:${lang}`];
+    if (fc && fc.verified && fc.prereq1x && state.playbackMode !== 'browser_tts_only') {
+      state.player = {
+        playing: true,
+        itemLabel: `${card.code} Full Card · ${lang.toUpperCase()}`,
+        sourceBadge: 'Verified Full Card',
+        sourceTone: 'badge-record',
+        detail: `1× prerequisite verified independently of Live Speed (${state.localSpeed[lang].toFixed(2)}× applied once at playback).`
+      };
+      renderGlobalPlayer();
+      showToast(`Playing verified Full Card at ${state.localSpeed[lang].toFixed(2)}×`);
+    } else {
+      state.player = {
+        playing: false,
+        itemLabel: `${card.code} Full Card · ${lang.toUpperCase()}`,
+        sourceBadge: state.playbackMode === 'browser_tts_only' ? 'Browser TTS Only' : 'Full Unavailable → Split Fallback',
+        sourceTone: 'badge-listen',
+        detail: state.playbackMode === 'browser_tts_only'
+          ? 'Browser TTS Only ignores Full Card local artifacts.'
+          : 'Native Full Card requires verified 1× Split prerequisites; falls back cleanly to Split playback.'
+      };
+      renderGlobalPlayer();
+    }
+  }
+
+  /* =========================================================
+     4. RENDERING — SIDEBAR, HEADER, TABS, PLAYER
+     ========================================================= */
+  function renderAll() {
+    renderSidebar();
+    renderStudioHeader();
+    renderStudioContent();
+    renderGlobalPlayer();
+    bindSwipeGestures();
+  }
+
+  function renderSidebar() {
+    const sb = document.getElementById('sidebar');
+    sb.classList.toggle('mobile-open', state.mobileSidebarOpen);
+    const activePkg = getActivePlaybackPkg();
+    const stats = computePackageStats(activePkg);
+    const isTtsOnly = state.playbackMode === 'browser_tts_only';
+
+    sb.innerHTML = `
+      <div>
+        <div class="side-heading">
+          <span>Book Library</span>
+          <button type="button" class="btn btn-xs mobile-menu-btn" data-action="close-sidebar">✕</button>
+        </div>
+        <div class="ws-card">
+          <div class="ws-card-title">
+            <span>A Journey to London</span>
+            <span class="badge badge-indigo">MIXED</span>
+          </div>
+          <div class="ws-card-meta">4 Cards · 11 Units · 37 Bilingual Segments</div>
+          <div class="ws-card-meta" style="margin-top:4px;font-weight:600;color:var(--record-strong)">
+            ${stats.exact}/${stats.total} Split Exact Ready · Text rev #${state.textRev}
+          </div>
+        </div>
+      </div>
+
+      <div class="quick-audio-box is-listen">
+        <div class="side-heading" style="margin-bottom:0;color:var(--listen-strong)">
+          <span>🎧 Quick Audio</span>
+          <span class="badge badge-listen">Listening</span>
+        </div>
+
+        <div class="field" style="margin-bottom:0">
+          <div class="field-label">
+            <span>Active Playback Package</span>
+            ${isTtsOnly ? '<span class="badge badge-muted">🔒 Locked</span>' : '<span class="badge badge-record">Active</span>'}
+          </div>
+          <select class="control-select" data-action="switch-playback-pkg" ${isTtsOnly ? 'disabled' : ''}>
+            ${state.packages.map(p => `<option value="${p.id}" ${p.id === state.activePlaybackPkgId ? 'selected' : ''}>${p.name} (v${p.rev})</option>`).join('')}
+          </select>
+          ${isTtsOnly
+            ? `<div style="font-size:11px;color:var(--text-soft);margin-top:2px">Saved selection retained & inactive in Browser TTS Only.</div>`
+            : `<div style="font-size:11px;color:var(--text-soft);margin-top:2px">Device-local playback selection.</div>`}
+        </div>
+
+        <div class="field" style="margin-bottom:0">
+          <div class="field-label"><span>Playback Source / Missing Policy</span></div>
+          <select class="control-select" data-action="change-playback-mode">
+            ${PLAYBACK_MODES.map(m => `<option value="${m.id}" ${m.id === state.playbackMode ? 'selected' : ''}>${m.short}</option>`).join('')}
+          </select>
+        </div>
+
+        <div class="${isTtsOnly ? 'locked-box' : ''}">
+          <div class="field-label" style="margin-bottom:4px">
+            <span>${state.playbackMode === 'local_auto' ? 'Unified Speed Override' : 'Local Playback Speed'}</span>
+            ${isTtsOnly ? '<span class="badge badge-muted">🔒 Locked</span>' : ''}
+          </div>
+          <div class="range-row">
+            <span style="font-size:11px;width:20px;font-weight:700">EN</span>
+            <input type="range" min="0.7" max="1.5" step="0.05" value="${state.localSpeed.en}" data-action="local-speed" data-lang="en" ${isTtsOnly ? 'disabled' : ''}>
+            <span class="mono-val">${state.localSpeed.en.toFixed(2)}×</span>
+          </div>
+          <div class="range-row" style="margin-top:4px">
+            <span style="font-size:11px;width:20px;font-weight:700">ID</span>
+            <input type="range" min="0.7" max="1.5" step="0.05" value="${state.localSpeed.id}" data-action="local-speed" data-lang="id" ${isTtsOnly ? 'disabled' : ''}>
+            <span class="mono-val">${state.localSpeed.id.toFixed(2)}×</span>
+          </div>
+          ${state.playbackMode === 'local_auto'
+            ? `<div style="font-size:11px;color:var(--listen-strong);margin-top:4px">Auto aligns TTS rate to baked render × live speed. No separate Sync Speed switch.</div>`
+            : ''}
+        </div>
+
+        <button type="button" class="btn btn-listen btn-sm" data-action="quick-play-sample">
+          ▶ Test Playback (C1 · Turn 4 · EN)
+        </button>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <button type="button" class="btn btn-listen-soft" data-action="go-tab" data-tab="workspace">🎛 Workspace Audio</button>
+        <button type="button" class="btn btn-listen-soft" data-action="go-tab" data-tab="packages">📦 Packages & Library</button>
+        <button type="button" class="btn btn-record-soft" data-action="open-gen" data-preset="package" data-scope="workspace">🎙 Generate Audio…</button>
+      </div>
+    `;
+  }
+
+  function renderStudioHeader() {
+    const el = document.getElementById('studio-header');
+    const activePkg = getActivePlaybackPkg();
+    const stats = computePackageStats(activePkg);
+    const isTtsOnly = state.playbackMode === 'browser_tts_only';
+    const modeObj = PLAYBACK_MODES.find(m => m.id === state.playbackMode);
+
+    el.innerHTML = `
+      <div class="studio-title-row">
+        <div>
+          <h1 class="studio-title">
+            Audio Control Center
+            <span class="badge badge-indigo">MIXED</span>
+            ${isDraftDirty() ? '<span class="badge badge-warn">Modified (Unsaved Recipe)</span>' : ''}
+          </h1>
+          <div class="studio-sub">
+            A Journey to London · Active Playback: <strong>${stats.exact}/${stats.total} Exact</strong> · Mode: <strong>${modeObj.label}</strong>
+          </div>
+        </div>
+
+        <div class="pkg-switcher ${isTtsOnly ? 'locked' : ''}" title="${isTtsOnly ? 'Retained while inactive in Browser TTS Only' : 'Switch active playback package'}">
+          <label for="hdr-pkg-select">${isTtsOnly ? '🔒 Active Playback (Inactive)' : '🎧 Active Playback'}</label>
+          <select id="hdr-pkg-select" class="control-select" style="width:auto;padding:4px 8px" data-action="switch-playback-pkg" ${isTtsOnly ? 'disabled' : ''}>
+            ${state.packages.map(p => `<option value="${p.id}" ${p.id === state.activePlaybackPkgId ? 'selected' : ''}>${p.name} (v${p.rev})</option>`).join('')}
+          </select>
+          ${isTtsOnly
+            ? `<button type="button" class="btn btn-xs btn-listen-soft" data-action="set-mode" data-mode="local_auto">Resume Local</button>`
+            : `<span class="badge badge-listen">${modeObj.label}</span>`}
+        </div>
+      </div>
+
+      <nav class="tabs-nav" role="tablist" aria-label="Audio Control Center Tabs">
+        <button type="button" class="tab-btn" role="tab" aria-selected="${state.activeTab === 'workspace'}" data-action="go-tab" data-tab="workspace">🎛 Workspace Audio</button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="${state.activeTab === 'cards'}" data-action="go-tab" data-tab="cards">🗂 Cards</button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="${state.activeTab === 'packages'}" data-action="go-tab" data-tab="packages">📦 Packages & Library</button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="${state.activeTab === 'transfer'}" data-action="go-tab" data-tab="transfer">⇄ Transfer</button>
+      </nav>
+    `;
+  }
+
+  function renderMobileLangSwitcher() {
+    return `
+      <div class="mobile-lang-tabs" role="tablist" aria-label="Language Channel">
+        <button type="button" class="${state.mobileLang === 'en' ? 'active' : ''}" data-action="set-mobile-lang" data-lang="en">🇬🇧 English (EN)</button>
+        <button type="button" class="${state.mobileLang === 'id' ? 'active' : ''}" data-action="set-mobile-lang" data-lang="id">🇮🇩 Indonesian (ID)</button>
+      </div>
+      <div class="swipe-hint">← Swipe horizontally or tap tabs to switch EN / ID →</div>
+    `;
+  }
+
+  function renderStudioContent() {
+    const el = document.getElementById('studio-content');
+    if (state.activeTab === 'workspace') el.innerHTML = renderWorkspaceTab();
+    else if (state.activeTab === 'cards') el.innerHTML = renderCardsTab();
+    else if (state.activeTab === 'packages') el.innerHTML = renderPackagesLibraryTab();
+    else el.innerHTML = renderTransferTab();
+  }
+
+  /* =========================================================
+     TAB 1: WORKSPACE AUDIO (§02, §03, §04, §05)
+     ========================================================= */
+  function renderWorkspaceTab() {
+    const activePkg = getActivePlaybackPkg();
+    const role = state.roles.find(r => r.id === state.wsScope) || state.roles[0];
+    const ttsLocked = isBrowserTtsLocked();
+    const isTtsOnly = state.playbackMode === 'browser_tts_only';
+    const modeObj = PLAYBACK_MODES.find(m => m.id === state.playbackMode);
+
+    const compatEn = computeEffectiveCompatibility(activePkg, role.id, 'en');
+    const compatId = computeEffectiveCompatibility(activePkg, role.id, 'id');
+    const anyUnavail = compatEn.status === 'unavailable' || compatId.status === 'unavailable';
+
+    const renderLangListenCol = (lang) => {
+      const langTitle = lang === 'en' ? 'English (EN)' : 'Indonesian (ID)';
+      const pkgProfile = activePkg.profiles[role.id]?.[lang] || { voice: null, rate: 0, pitch: 0 };
+      const mapped = pkgProfile.voice ? resolveMappedBrowserVoice(lang, pkgProfile.voice) : { status: 'unassigned', label: 'Unassigned' };
+      const aligned = computeAlignedTtsRate(pkgProfile.rate || 0, state.localSpeed[lang]);
+      const compat = lang === 'en' ? compatEn : compatId;
+
+      return `
+        <div class="lang-col panel" data-lang="${lang}" style="padding:11px;background:var(--surface)">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:6px;flex-wrap:wrap">
+            <strong>${langTitle}</strong>
+            <span class="badge ${compat.tone}">${compat.text}</span>
+          </div>
+
+          <!-- Local Playback Controls -->
+          <div class="field ${isTtsOnly ? 'locked-box' : ''}">
+            <div class="field-label">
+              <span>${state.playbackMode === 'local_auto' ? 'Unified Speed Override (Local + Auto)' : 'Local Playback Speed'}</span>
+              <span class="mono-val">${state.localSpeed[lang].toFixed(2)}×</span>
+            </div>
+            <div class="range-row">
+              <input type="range" min="0.7" max="1.5" step="0.05" value="${state.localSpeed[lang]}" data-action="local-speed" data-lang="${lang}" ${isTtsOnly ? 'disabled' : ''}>
+            </div>
+            ${state.playbackMode === 'local_auto' && pkgProfile.voice
+              ? `<div style="font-size:11px;color:var(--text-muted)">
+                   Render <strong>${formatRate(pkgProfile.rate)}</strong> × Live <strong>${state.localSpeed[lang].toFixed(2)}×</strong> →
+                   Local media <strong>${state.localSpeed[lang].toFixed(2)}×</strong> · Aligned TTS <strong>~${aligned.clamped}×</strong>
+                 </div>`
+              : isTtsOnly
+                ? `<div style="font-size:11px;color:var(--text-soft)">🔒 Locked in Browser TTS Only (preserved at ${state.localSpeed[lang].toFixed(2)}×).</div>`
+                : `<div style="font-size:11px;color:var(--text-soft)">Applies to local recordings only (no RF change).</div>`}
+          </div>
+
+          <!-- Current Browser TTS Controls (Authoritative §04 Lock Matrix) -->
+          <div class="field ${ttsLocked ? 'locked-box' : ''}" style="margin-top:10px">
+            <div class="field-label">
+              <span>Current Browser TTS</span>
+              ${ttsLocked ? '<span class="badge badge-muted">🔒 Locked (Read-only)</span>' : '<span class="badge badge-listen">Unlocked · Audition Ready</span>'}
+            </div>
+
+            ${ttsLocked ? `
+              <div style="font-size:12px;margin-top:2px">
+                <div><strong>Resolved voice:</strong> ${state.playbackMode === 'local_auto' ? mapped.label : `${state.customTts[lang].voiceUri} (preserved, inactive)`}</div>
+                <div><strong>Resolved rate:</strong> <span class="mono-val">${state.playbackMode === 'local_auto' ? `~${aligned.clamped}×` : `${state.customTts[lang].speed.toFixed(2)}× (preserved)`}</span></div>
+              </div>
+              <div class="locked-note">
+                <span>Switch mode to audition independent Browser TTS.</span>
+                <span style="display:inline-flex;gap:4px">
+                  <button type="button" class="btn btn-xs btn-listen-soft" data-action="set-mode" data-mode="local_custom_tts">Custom TTS</button>
+                  <button type="button" class="btn btn-xs btn-listen-soft" data-action="set-mode" data-mode="browser_tts_only">TTS Only</button>
+                </span>
+              </div>
+            ` : `
+              <select class="control-select" data-action="custom-tts-voice" data-lang="${lang}">
+                ${BROWSER_VOICES[lang].map(v => {
+                  const avail = state.deviceMode === 'checking' ? true : v.availableIn.includes(state.deviceMode);
+                  return `<option value="${v.uri}" ${v.uri === state.customTts[lang].voiceUri ? 'selected' : ''}>${v.label}${!avail ? ' [Unavailable]' : ''}</option>`;
+                }).join('')}
+              </select>
+              <div class="range-row" style="margin-top:6px">
+                <span style="font-size:11px;color:var(--text-soft)">TTS Rate</span>
+                <input type="range" min="0.7" max="1.5" step="0.05" value="${state.customTts[lang].speed}" data-action="custom-tts-speed" data-lang="${lang}">
+                <span class="mono-val">${state.customTts[lang].speed.toFixed(2)}×</span>
+              </div>
+              <div style="display:flex;gap:6px;margin-top:6px">
+                <button type="button" class="btn btn-xs btn-listen" data-action="audition-tts" data-lang="${lang}">🔊 Audition ${lang.toUpperCase()}</button>
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    };
+
+    const renderLangRecordCol = (lang) => {
+      const langTitle = lang === 'en' ? 'English (EN) Edge Target' : 'Indonesian (ID) Edge Target';
+      const rec = state.recordingTargets[role.id]?.[lang] || { voice: EDGE_VOICES[lang][0].id, rate: 0, pitch: 0 };
+      const preview = state.followCapturePreview && state.followCapturePreview.lang === lang ? state.followCapturePreview : null;
+
+      return `
+        <div class="lang-col panel" data-lang="${lang}" style="padding:11px;background:var(--surface)">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:6px;flex-wrap:wrap">
+            <strong>${langTitle}</strong>
+            <button type="button" class="btn btn-xs btn-record-soft" data-action="request-follow-tts" data-lang="${lang}"
+              ${ttsLocked ? 'disabled title="Disabled while Browser TTS controls are locked"' : ''}>
+              ${ttsLocked ? '🔒 Follow Browser TTS' : '↙ Follow Browser TTS'}
+            </button>
+          </div>
+          ${ttsLocked ? `
+            <div style="font-size:11px;color:var(--text-soft);margin-bottom:8px">
+              Follow capture disabled while Browser TTS is locked (never captures hidden or Auto-resolved fallback values). Manual Edge selection stays open.
+            </div>
+          ` : ''}
+          ${preview ? `
+            <div class="banner ${preview.needsManual ? 'banner-warn' : 'banner-record'}" style="margin-bottom:8px;padding:8px">
+              <div style="font-size:11.5px">
+                <strong>Explicit Capture Preview:</strong><br>
+                Audition: <code>${preview.auditionUri}</code><br>
+                ${preview.needsManual
+                  ? `⚠ No verified Edge mapping — pick an explicit Edge voice below (no silent default).`
+                  : `→ Verified Edge Target: <strong>${voiceLabel(lang, preview.proposedEdge)}</strong>`}
+              </div>
+              <div style="display:flex;gap:5px">
+                ${!preview.needsManual ? `<button type="button" class="btn btn-xs btn-record" data-action="confirm-follow-tts" data-lang="${lang}">Confirm Capture</button>` : ''}
+                <button type="button" class="btn btn-xs" data-action="cancel-follow-tts">Dismiss</button>
+              </div>
+            </div>
+          ` : ''}
+
+          <div class="field">
+            <div class="field-label"><span>Edge Neural Voice</span></div>
+            <select class="control-select" data-action="rec-voice" data-lang="${lang}">
+              ${EDGE_VOICES[lang].map(v => `<option value="${v.id}" ${v.id === rec.voice ? 'selected' : ''}>${v.label}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <div class="field-label"><span>Render Rate (baked into bytes)</span><span class="mono-val">${formatRate(rec.rate)}</span></div>
+            <div class="range-row record-range">
+              <input type="range" min="-30" max="30" step="5" value="${rec.rate}" data-action="rec-rate" data-lang="${lang}">
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-label"><span>Render Pitch</span><span class="mono-val">${rec.pitch >= 0 ? '+' : ''}${rec.pitch} Hz</span></div>
+            <div class="range-row record-range">
+              <input type="range" min="-10" max="10" step="2" value="${rec.pitch}" data-action="rec-pitch" data-lang="${lang}">
+            </div>
+          </div>
+        </div>
+      `;
+    };
+
+    return `
+      <!-- Authoritative Playback Mode Bar (§04) -->
+      <div class="banner banner-listen">
+        <div>
+          <div style="font-weight:700;color:var(--listen-strong)">Playback Source & Missing Policy</div>
+          <div style="font-size:12px;color:var(--text-muted)">${modeObj.desc}</div>
+        </div>
+        <div class="segmented" role="group" aria-label="Playback Mode">
+          ${PLAYBACK_MODES.map(m => `
+            <button type="button" class="seg-btn ${m.id === state.playbackMode ? 'active' : ''}" data-action="set-mode" data-mode="${m.id}">
+              ${m.label}
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      ${anyUnavail && state.playbackMode === 'local_auto' ? `
+        <div class="banner banner-warn">
+          <div>
+            <strong>⚠ Auto TTS Fallback Unavailable on this Device</strong> — Saved recipe <em>${activePkg.name}</em> stays intact, and its Edge recording target remains usable for completion.
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-xs btn-listen-soft" data-action="set-mode" data-mode="local_custom_tts">Use Custom TTS</button>
+            <button type="button" class="btn btn-xs" data-action="set-mode" data-mode="local_alt">Use Alt Local</button>
+            <button type="button" class="btn btn-xs" data-action="set-mode" data-mode="local_skip">Skip Missing</button>
+            <button type="button" class="btn btn-xs btn-record" data-action="open-gen" data-preset="package" data-scope="role:${role.id}">Complete Missing</button>
+          </div>
+        </div>
+      ` : ''}
+
+      <!-- Role Scope Selector (Global, Narrator, Speakers) -->
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <div class="segmented" role="group" aria-label="Workspace Audio Scope">
+          ${state.roles.map(r => `
+            <button type="button" class="seg-btn ${r.id === state.wsScope ? 'active' : ''}" data-action="set-ws-scope" data-scope="${r.id}">
+              ${r.kind === 'global' ? '🌐 Global / Headings' : r.kind === 'narrator' ? '📖 Narrator' : '🗣 ' + r.name}
+            </button>
+          `).join('')}
+        </div>
+        <span style="font-size:11.5px;color:var(--text-soft)">
+          Audition & live controls never mutate saved package <strong>${activePkg.name}</strong>.
+        </span>
+      </div>
+
+      ${renderMobileLangSwitcher()}
+
+      <!-- Blue Listening & Green Recording Panels -->
+      <div class="grid-2">
+        <section class="panel panel-listen" aria-label="Listening Playback Controls">
+          <div class="panel-title listen-title">
+            <span>🎧 Listening — Playback & Fallback (${role.name})</span>
+            <span class="badge badge-listen">Blue = Listening</span>
+          </div>
+          <div class="en-id-grid swipe-zone" data-active-lang="${state.mobileLang}">
+            ${renderLangListenCol('en')}
+            ${renderLangListenCol('id')}
+          </div>
+        </section>
+
+        <section class="panel panel-record" aria-label="Recording Edge Generation Targets">
+          <div class="panel-title record-title">
+            <span>🎙 Recording — Edge Generation Targets (${role.name})</span>
+            <span class="badge badge-record">Green = Recording</span>
+          </div>
+          <div class="en-id-grid swipe-zone" data-active-lang="${state.mobileLang}">
+            ${renderLangRecordCol('en')}
+            ${renderLangRecordCol('id')}
+          </div>
+          <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;justify-content:flex-end">
+            <button type="button" class="btn btn-record-soft" data-action="save-current-as-pkg">📦 Save Recording Setup as New Package</button>
+            <button type="button" class="btn btn-record" data-action="open-gen" data-preset="current" data-scope="role:${role.id}">🎙 Generate Audio…</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- Technical controls kept under Advanced (§02, §04) -->
+      <details class="mwg-details" data-detail-id="ws-advanced" ${state.openDetails.has('ws-advanced') ? 'open' : ''}>
+        <summary>⚙ Advanced — Exact Pin, Priority Order & Fallback Chain</summary>
+        <div class="details-body">
+          <div style="font-size:12px;color:var(--text-muted)">
+            Advanced fallback chains enable only the controls they actually use. Exact Pin and Priority remain technical overrides outside ordinary package flow.
+          </div>
+          <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center">
+            <label style="display:inline-flex;align-items:center;gap:6px">
+              <input type="checkbox" ${state.advancedFallbackChain.useAltLocal ? 'checked' : ''} data-action="toggle-adv-chain" data-key="useAltLocal">
+              Permit Alternative Local recordings in priority order
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:6px">
+              <input type="checkbox" ${state.advancedFallbackChain.useBrowserTts ? 'checked' : ''} data-action="toggle-adv-chain" data-key="useBrowserTts">
+              Chain Browser TTS after Alternative Local (unlocks Browser TTS controls in Local + Alt mode)
+            </label>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-soft)">
+            Exact Recorded Pin: <code>Managed by Active Package (${activePkg.name})</code> · Heading/Title Profile: preserves <code>Global</code> by default (§03).
+          </div>
+        </div>
+      </details>
+    `;
+  }
+
+  /* =========================================================
+     TAB 2: CARDS — Content Audio Override Editor (§02, §06)
+     ========================================================= */
+  function renderCardsTab() {
+    const pkg = getActivePlaybackPkg();
+    return `
+      <div class="banner banner-listen">
+        <div>
+          <strong>Cards — Content Audio Override Editor</strong>
+          <div style="font-size:12px;color:var(--text-muted)">
+            Inspect Card/Unit/Sentence playback under <strong>${pkg.name}</strong>, test Full Card vs. Core2 Unit eligibility, or add sparse content exceptions.
+          </div>
+        </div>
+        <button type="button" class="btn btn-record btn-sm" data-action="open-gen" data-preset="package" data-scope="workspace">🎙 Complete Missing…</button>
+      </div>
+
+      ${renderMobileLangSwitcher()}
+
+      ${state.cards.map(card => {
+        const fcEn = state.fullCards[`${card.id}:en`];
+        const fcId = state.fullCards[`${card.id}:id`];
+        let cardExact = 0, cardTotal = 0;
+        for (const u of card.units) {
+          for (const s of u.sentences) {
+            for (const lang of ['en', 'id']) {
+              cardTotal++;
+              if (evaluateSlot(pkg, s.id, u.role, lang).exactStatus === 'exact') cardExact++;
+            }
+          }
+        }
+        const detailKey = `cards-tab-${card.id}`;
+        return `
+          <details class="mwg-details" data-detail-id="${detailKey}" ${state.openDetails.has(detailKey) ? 'open' : ''}>
+            <summary>
+              <span class="badge ${card.type === 'paragraph' ? 'badge-indigo' : 'badge-alt'}">${card.code} · ${card.type.toUpperCase()}</span>
+              <span style="flex:1">${card.title} <span style="color:var(--text-soft);font-weight:400">/ ${card.titleId}</span></span>
+              <span class="badge badge-record">${cardExact}/${cardTotal} Exact</span>
+              <span class="badge ${fcEn?.verified ? 'badge-record' : 'badge-muted'}">Full EN: ${fcEn?.verified ? 'Verified' : 'Split Only'}</span>
+            </summary>
+            <div class="details-body">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button type="button" class="btn btn-xs btn-listen" data-action="play-full-card" data-card="${card.id}" data-lang="en">▶ Play Full EN (${state.localSpeed.en.toFixed(2)}×)</button>
+                  <button type="button" class="btn btn-xs btn-listen-soft" data-action="play-full-card" data-card="${card.id}" data-lang="id">▶ Play Full ID (${state.localSpeed.id.toFixed(2)}×)</button>
+                  <span style="font-size:11.5px;color:var(--text-soft)">
+                    ${card.type === 'conversation' ? 'Conversation Full requires ordered verified 1× Split prerequisites (independent of live speed).' : 'Paragraph Full Card native artifact.'}
+                  </span>
+                </div>
+                <button type="button" class="btn btn-xs btn-record" data-action="open-gen" data-preset="package" data-scope="card:${card.id}">🎙 Complete Card Missing</button>
+              </div>
+
+              ${card.units.map(unit => {
+                const roleName = state.roles.find(r => r.id === unit.role)?.name || unit.role;
+                const unitExactEn = unit.sentences.every(s => evaluateSlot(pkg, s.id, unit.role, 'en').exactStatus === 'exact');
+                const unitExactId = unit.sentences.every(s => evaluateSlot(pkg, s.id, unit.role, 'id').exactStatus === 'exact');
+                return `
+                  <div class="panel" style="padding:10px;background:var(--surface-alt)">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                      <div>
+                        <strong>${unit.label}</strong> · <span class="badge badge-muted">${roleName}</span>
+                        <span class="badge ${unitExactEn && unitExactId ? 'badge-alt' : 'badge-muted'}" title="Core2 ephemeral composition eligibility adds 0 exact recording coverage">
+                          Core2 Full Unit: ${unitExactEn && unitExactId ? 'Eligible (Ephemeral)' : 'Needs Split Inputs'}
+                        </span>
+                      </div>
+                      <button type="button" class="btn btn-xs btn-record-soft" data-action="open-gen" data-preset="package" data-scope="unit:${unit.id}">
+                        Complete ${unit.kind === 'turn' ? 'Turn (Split)' : 'Section'}
+                      </button>
+                    </div>
+
+                    <div class="en-id-grid swipe-zone" data-active-lang="${state.mobileLang}">
+                      ${['en', 'id'].map(lang => `
+                        <div class="lang-col" data-lang="${lang}" style="display:flex;flex-direction:column;gap:5px">
+                          <div style="font-size:11px;font-weight:700;color:var(--text-soft)">${lang === 'en' ? 'ENGLISH (EN)' : 'INDONESIAN (ID)'}</div>
+                          ${unit.sentences.map((s, idx) => {
+                            const ev = evaluateSlot(pkg, s.id, unit.role, lang);
+                            const pill = slotBadgeHtml(ev);
+                            const text = lang === 'en' ? s.en : s.idText;
+                            return `
+                              <div class="tree-row ${slotRowClass(ev)}">
+                                <div class="sent-text">
+                                  <strong>#${idx + 1}</strong> ${text}
+                                  ${ev.target.isException ? '<span class="badge badge-indigo">Sparse Exception</span>' : ''}
+                                </div>
+                                <div style="display:flex;align-items:center;gap:4px">
+                                  ${pill}
+                                  <button type="button" class="btn btn-xs btn-listen-soft" data-action="play-slot"
+                                    data-card-code="${card.code}" data-unit-label="${unit.label}" data-sent="${s.id}" data-role="${unit.role}" data-lang="${lang}">▶</button>
+                                  <button type="button" class="btn btn-xs" title="Toggle sparse voice exception on active recipe"
+                                    data-action="toggle-exception" data-sent="${s.id}" data-lang="${lang}">
+                                    ${ev.target.isException ? 'Remove Exc.' : 'Exception'}
+                                  </button>
+                                </div>
+                              </div>
+                            `;
+                          }).join('')}
+                        </div>
+                      `).join('')}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </details>
+        `;
+      }).join('')}
+    `;
+  }
+
+  function slotBadgeHtml(ev) {
+    if (ev.exactStatus === 'exact') return '<span class="badge badge-record">● Exact</span>';
+    if (ev.exactStatus === 'repair') return '<span class="badge badge-danger">⚠ Repair</span>';
+    if (ev.exactStatus === 'unassigned') return '<span class="badge badge-warn">○ Unassigned</span>';
+    const prefix = ev.exactStatus === 'stale' ? 'Stale → ' : 'Missing → ';
+    if (ev.playSource === 'alt_local') return `<span class="badge badge-alt">${prefix}Alt Local</span>`;
+    if (ev.playSource === 'auto_tts') return `<span class="badge badge-listen">${prefix}Auto TTS</span>`;
+    if (ev.playSource === 'custom_tts') return `<span class="badge badge-listen">${prefix}Custom TTS</span>`;
+    if (ev.playSource === 'unavailable') return `<span class="badge badge-warn">${prefix}TTS Unavail</span>`;
+    if (ev.playSource === 'checking') return `<span class="badge badge-muted">${prefix}Checking</span>`;
+    return `<span class="badge badge-muted">${prefix}Skip</span>`;
+  }
+  function slotRowClass(ev) {
+    if (ev.exactStatus === 'exact') return 'is-exact';
+    if (ev.exactStatus === 'repair') return 'is-repair';
+    if (ev.exactStatus === 'unassigned') return 'is-unassigned';
+    return 'is-missing';
+  }
+
+  /* =========================================================
+     TAB 3: PACKAGES & LIBRARY (§02, §03, §04, §05, §06)
+     ========================================================= */
+  function renderPackagesLibraryTab() {
+    const managedPkg = getManagedPkg();
+    const activePkg = getActivePlaybackPkg();
+    const isSameAsActive = managedPkg.id === activePkg.id;
+    const isTtsOnly = state.playbackMode === 'browser_tts_only';
+    const stats = computePackageStats(managedPkg);
+    const missingCount = stats.missing + stats.stale;
+
+    return `
+      <!-- Subview Switcher: Packages (Default) | Recordings (Secondary) -->
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <div class="segmented" role="tablist" aria-label="Library Subviews">
+          <button type="button" class="seg-btn ${state.librarySubview === 'packages' ? 'active' : ''}" data-action="set-lib-subview" data-subview="packages">📦 Packages (Default)</button>
+          <button type="button" class="seg-btn ${state.librarySubview === 'recordings' ? 'active' : ''}" data-action="set-lib-subview" data-subview="recordings">🎵 Recordings (Inventory)</button>
+        </div>
+
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" class="btn btn-sm btn-listen-soft" data-action="open-adopt">✨ Create from Existing…</button>
+          <button type="button" class="btn btn-sm" data-action="new-package">+ New Package</button>
+          <button type="button" class="btn btn-sm btn-record" data-action="open-gen" data-preset="package" data-scope="workspace">🎙 Generate Audio…</button>
+        </div>
+      </div>
+
+      ${state.librarySubview === 'recordings' ? renderRecordingsSubview() : `
+        <!-- Independent Package Management vs Active Playback Banner (§04 Clarification) -->
+        ${(!isSameAsActive || isTtsOnly) ? `
+          <div class="banner banner-listen">
+            <div>
+              <strong>Independent Management View:</strong>
+              Inspecting/editing <strong>${managedPkg.name}</strong>.
+              Active Playback remains <strong>${activePkg.name}</strong>
+              ${isTtsOnly ? '<span class="badge badge-muted">🔒 Locked in Browser TTS Only</span>' : '<span class="badge badge-record">Active</span>'}.
+              Browsing recipes never switches playback implicitly.
+            </div>
+            <div style="display:flex;gap:6px">
+              ${!isSameAsActive && !isTtsOnly ? `<button type="button" class="btn btn-xs btn-listen" data-action="activate-managed-pkg">Set "${managedPkg.name}" Active for Playback</button>` : ''}
+              ${isTtsOnly ? `<button type="button" class="btn btn-xs btn-listen-soft" data-action="resume-and-activate">Switch to Local + Auto & Activate</button>` : ''}
+            </div>
+          </div>
+        ` : ''}
+
+        <!-- Package Roster -->
+        <div class="pkg-roster">
+          ${state.packages.map(p => {
+            const ps = computePackageStats(p);
+            const pct = ps.total ? Math.round((ps.exact / ps.total) * 100) : 0;
+            const isActive = p.id === state.activePlaybackPkgId;
+            const isManaged = p.id === state.managedPkgId;
+            return `
+              <button type="button" class="pkg-card ${isManaged ? 'managed' : ''}" data-action="select-managed-pkg" data-pkg="${p.id}">
+                <div class="pkg-card-top">
+                  <span class="pkg-card-name">${p.name}</span>
+                  <span class="badge badge-muted">v${p.rev}</span>
+                </div>
+                <div style="display:flex;gap:4px;flex-wrap:wrap">
+                  ${isActive ? (isTtsOnly ? '<span class="badge badge-muted">🔒 Retained Playback</span>' : '<span class="badge badge-listen">🎧 Active Playback</span>') : ''}
+                  ${isManaged ? '<span class="badge badge-indigo">Inspecting</span>' : ''}
+                  <span class="badge badge-record">${ps.exact}/${ps.total} Exact</span>
+                </div>
+                <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+                <div style="font-size:11px;color:var(--text-soft)">
+                  ${ps.missing + ps.stale} Missing/Stale · ${ps.repair} Repair · ${Object.keys(p.exceptions).length} Sparse Exc.
+                </div>
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        <!-- Managed Package Toolbar + Explicit Edit Mode (§03) -->
+        <div class="panel" style="display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <strong style="font-size:15px">${managedPkg.name}</strong>
+                <span class="badge badge-muted">Recipe rev #${managedPkg.rev}</span>
+                ${state.editMode ? (isDraftDirty() ? '<span class="badge badge-warn">Modified · Unsaved</span>' : '<span class="badge badge-indigo">Editing Recipe</span>') : ''}
+              </div>
+              <div style="font-size:11.5px;color:var(--text-soft)">
+                Bilingual Workspace recipe referencing verified audio profiles (zero copied bytes).
+              </div>
+            </div>
+
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              ${state.editMode ? `
+                <button type="button" class="btn btn-sm btn-record" data-action="save-pkg-edit" ${!isDraftDirty() ? 'disabled' : ''}>✓ Save Recipe</button>
+                <button type="button" class="btn btn-sm" data-action="discard-pkg-edit">Discard</button>
+              ` : `
+                <button type="button" class="btn btn-sm btn-listen-soft" data-action="enter-pkg-edit">✎ Edit Package</button>
+                <button type="button" class="btn btn-sm" data-action="rename-pkg">Rename</button>
+                <button type="button" class="btn btn-sm" data-action="duplicate-pkg">Duplicate</button>
+                <button type="button" class="btn btn-sm btn-danger-soft" data-action="delete-pkg" ${state.packages.length <= 1 ? 'disabled' : ''} title="Deletes recipe only; recordings are preserved">Delete Recipe</button>
+              `}
+            </div>
+          </div>
+
+          <!-- §06 Separated Exact Coverage vs. Predicted Playability -->
+          <div class="grid-2">
+            <div class="panel" style="padding:10px;background:var(--record-bg);border-color:var(--record-border)">
+              <div class="field-label" style="color:var(--record-strong);margin-bottom:6px">
+                <span>EXACT RECORDING COVERAGE (Native Assets Only)</span>
+                <span class="mono-val">${Math.round((stats.exact / stats.total) * 100)}%</span>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <span class="badge badge-record">Exact Ready: ${stats.exact}/${stats.total}</span>
+                <span class="badge badge-warn">Missing/Stale: ${missingCount}</span>
+                ${stats.repair ? `<span class="badge badge-danger">Blocked/Repair: ${stats.repair}</span>` : ''}
+                ${stats.unassigned ? `<span class="badge badge-warn">Unassigned: ${stats.unassigned}</span>` : ''}
+                <span class="badge badge-muted">Full Cards: ${stats.fullCardsReady}/${stats.fullCardsTotal}</span>
+              </div>
+            </div>
+
+            <div class="panel" style="padding:10px;background:var(--listen-bg);border-color:var(--listen-border)">
+              <div class="field-label" style="color:var(--listen-strong);margin-bottom:6px">
+                <span>PREDICTED PLAYABILITY (Device + Policy · Adds 0 Exact)</span>
+                <span class="badge badge-listen">${PLAYBACK_MODES.find(m => m.id === state.playbackMode).label}</span>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <span class="badge badge-record">Local Exact: ${stats.playExact}</span>
+                ${stats.playAlt ? `<span class="badge badge-alt">Alt Local: ${stats.playAlt}</span>` : ''}
+                ${stats.playTts ? `<span class="badge badge-listen">TTS: ${stats.playTts}</span>` : ''}
+                ${stats.playUnavail ? `<span class="badge badge-warn">Unavail TTS: ${stats.playUnavail}</span>` : ''}
+                ${stats.playSkip ? `<span class="badge badge-muted">Skip: ${stats.playSkip}</span>` : ''}
+                <span class="badge badge-alt" title="Core2 runtime ephemeral composition">Core2 Full Units: ${stats.eligibleUnits}/${stats.totalUnits}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Compact Cast Summary (Consistent Voice per Narrator/Speaker) -->
+          <div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+              <strong>Cast Profiles (Consistent Voice per Role)</strong>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn btn-sm btn-record" data-action="open-gen" data-preset="package" data-scope="workspace">
+                  🎙 Complete All Missing (${missingCount + stats.repair})
+                </button>
+                ${stats.missingNoTts > 0 ? `
+                  <button type="button" class="btn btn-sm btn-warn-soft" data-action="open-gen" data-preset="package" data-scope="missing_no_tts">
+                    Complete Missing w/o Usable TTS (${stats.missingNoTts})
+                  </button>
+                ` : ''}
+              </div>
+            </div>
+
+            ${renderMobileLangSwitcher()}
+
+            <div class="en-id-grid swipe-zone" data-active-lang="${state.mobileLang}">
+              ${['en', 'id'].map(lang => `
+                <div class="lang-col" data-lang="${lang}" style="display:flex;flex-direction:column;gap:7px">
+                  <div style="font-size:11.5px;font-weight:700;color:var(--text-soft)">${lang === 'en' ? '🇬🇧 ENGLISH (EN) CAST' : '🇮🇩 INDONESIAN (ID) CAST'}</div>
+                  ${state.roles.map(r => {
+                    const rp = managedPkg.profiles[r.id]?.[lang];
+                    const rb = stats.byRole[r.id][lang];
+                    const mapped = rp?.voice ? resolveMappedBrowserVoice(lang, rp.voice) : { status: 'unassigned' };
+                    return `
+                      <div class="cast-row">
+                        <div style="flex:1;min-width:150px">
+                          <div style="font-weight:700;font-size:12.5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                            <span>${r.name}</span>
+                            ${!rp?.voice ? '<span class="badge badge-warn">Unassigned</span>' : ''}
+                            ${mapped.status === 'unavailable' ? '<span class="badge badge-warn" title="Device lacks Browser voice; Edge target still usable for completion">⚠ Browser TTS Unavail</span>' : ''}
+                          </div>
+                          ${state.editMode ? `
+                            <div style="display:flex;gap:5px;margin-top:5px;flex-wrap:wrap">
+                              <select class="control-select" style="width:auto;padding:3px 6px;font-size:11.5px" data-action="edit-pkg-voice" data-role="${r.id}" data-lang="${lang}">
+                                <option value="">— Unassigned —</option>
+                                ${EDGE_VOICES[lang].map(v => `<option value="${v.id}" ${v.id === rp?.voice ? 'selected' : ''}>${v.label}</option>`).join('')}
+                              </select>
+                              <select class="control-select" style="width:auto;padding:3px 6px;font-size:11.5px" data-action="edit-pkg-rate" data-role="${r.id}" data-lang="${lang}">
+                                ${[-20, -10, 0, 10, 20].map(rt => `<option value="${rt}" ${(rp?.rate || 0) === rt ? 'selected' : ''}>${formatRate(rt)}</option>`).join('')}
+                              </select>
+                            </div>
+                          ` : `
+                            <div style="font-size:11.5px;color:var(--text-muted)">
+                              ${rp?.voice ? `${voiceLabel(lang, rp.voice)} · Render ${formatRate(rp.rate)}` : 'No voice assigned — click Edit Package'}
+                            </div>
+                          `}
+                        </div>
+                        <div style="display:flex;align-items:center;gap:5px">
+                          ${rb.total > 0 ? `<span class="badge ${rb.exact === rb.total ? 'badge-record' : 'badge-warn'}">${rb.exact}/${rb.total}</span>` : '<span class="badge badge-muted">Headings</span>'}
+                          ${rb.missing + rb.repair > 0 ? `<button type="button" class="btn btn-xs btn-record-soft" data-action="open-gen" data-preset="package" data-scope="role:${r.id}" data-lang="${lang}">Complete</button>` : ''}
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- Expandable Coverage Hierarchy Tree (Collapsed by default on mobile §02) -->
+          <div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+              <strong>Coverage Hierarchy (Card → Section / Turn → Sentence)</strong>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                <div class="segmented">
+                  <button type="button" class="seg-btn ${state.coverageFilter === 'all' ? 'active' : ''}" data-action="set-cov-filter" data-filter="all">All</button>
+                  <button type="button" class="seg-btn ${state.coverageFilter === 'missing' ? 'active' : ''}" data-action="set-cov-filter" data-filter="missing">Missing/Stale</button>
+                  <button type="button" class="seg-btn ${state.coverageFilter === 'missing_no_tts' ? 'active' : ''}" data-action="set-cov-filter" data-filter="missing_no_tts">No Usable TTS</button>
+                  <button type="button" class="seg-btn ${state.coverageFilter === 'repair' ? 'active' : ''}" data-action="set-cov-filter" data-filter="repair">Repair</button>
+                </div>
+                <button type="button" class="btn btn-xs" data-action="select-all-missing">Select Missing</button>
+                ${state.selectedSlots.size > 0 ? `
+                  <button type="button" class="btn btn-xs btn-record" data-action="open-gen" data-preset="package" data-scope="selected">
+                    🎙 Generate Selected (${state.selectedSlots.size})
+                  </button>
+                  <button type="button" class="btn btn-xs" data-action="clear-selection">Clear</button>
+                ` : ''}
+              </div>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:8px">
+              ${state.cards.map(card => renderCoverageCardDetails(managedPkg, card)).join('')}
+            </div>
+          </div>
+
+          <!-- Advanced Package Section -->
+          <details class="mwg-details" data-detail-id="pkg-advanced" ${state.openDetails.has('pkg-advanced') ? 'open' : ''}>
+            <summary>⚙ Advanced — Sparse Exceptions & Independent EN/ID Proposal</summary>
+            <div class="details-body">
+              <div style="font-size:12px;color:var(--text-muted)">
+                Active sparse exceptions in <strong>${managedPkg.name}</strong>: ${Object.keys(managedPkg.exceptions).length || 'None'}.
+                Independent EN/ID package selection is an advanced proposal (not required for core bilingual recipes per §03).
+              </div>
+              ${Object.entries(managedPkg.exceptions).map(([k, ex]) => `
+                <div class="tree-row">
+                  <span><code>${k}</code> → <strong>${ex.voice}</strong> (${formatRate(ex.rate)})</span>
+                  ${state.editMode ? `<button type="button" class="btn btn-xs btn-danger-soft" data-action="prune-exception" data-key="${k}">Prune on Save</button>` : '<span class="badge badge-indigo">Saved Exception</span>'}
+                </div>
+              `).join('')}
+            </div>
+          </details>
+        </div>
+      `}
+    `;
+  }
+
+  function renderCoverageCardDetails(pkg, card) {
+    const detailId = `tree-${card.id}`;
+    const isMobile = state.mobileSim || window.innerWidth <= 900;
+    const isOpen = isMobile ? state.openDetails.has(`mob-${detailId}`) : state.openDetails.has(detailId);
+    const activeDetailKey = isMobile ? `mob-${detailId}` : detailId;
+
+    let exact = 0, total = 0, visibleCount = 0;
+    const unitHtml = card.units.map(unit => {
+      const roleName = state.roles.find(r => r.id === unit.role)?.name || unit.role;
+      const rows = [];
+      for (const s of unit.sentences) {
+        for (const lang of ['en', 'id']) {
+          total++;
+          const ev = evaluateSlot(pkg, s.id, unit.role, lang);
+          if (ev.exactStatus === 'exact') exact++;
+          const matchesFilter =
+            state.coverageFilter === 'all' ||
+            (state.coverageFilter === 'missing' && (ev.exactStatus === 'missing' || ev.exactStatus === 'stale')) ||
+            (state.coverageFilter === 'missing_no_tts' && ev.exactStatus !== 'exact' && !ev.usableAutoTts) ||
+            (state.coverageFilter === 'repair' && ev.exactStatus === 'repair');
+          if (matchesFilter) {
+            visibleCount++;
+            rows.push({ s, lang, ev });
+          }
+        }
+      }
+      if (!rows.length) return '';
+      return `
+        <div style="border:1px solid var(--border);border-radius:8px;padding:8px;background:var(--surface)">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;flex-wrap:wrap">
+            <span style="font-weight:700;font-size:12px">${unit.label} · ${roleName}</span>
+            <button type="button" class="btn btn-xs btn-record-soft" data-action="open-gen" data-preset="package" data-scope="unit:${unit.id}">
+              Complete ${unit.label}
+            </button>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px">
+            ${rows.map(({ s, lang, ev }) => `
+              <div class="tree-row ${slotRowClass(ev)}">
+                <label style="display:flex;align-items:center;gap:7px;flex:1;min-width:190px;cursor:pointer">
+                  <input type="checkbox" ${state.selectedSlots.has(ev.slotKey) ? 'checked' : ''} data-action="toggle-slot-select" data-slot="${ev.slotKey}">
+                  <span class="badge badge-muted">${lang.toUpperCase()}</span>
+                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:440px">${lang === 'en' ? s.en : s.idText}</span>
+                </label>
+                <div style="display:flex;align-items:center;gap:5px">
+                  ${slotBadgeHtml(ev)}
+                  ${ev.exactStatus === 'repair'
+                    ? `<button type="button" class="btn btn-xs btn-danger-soft" data-action="repair-slot" data-slot="${ev.slotKey}">Repair Bytes</button>`
+                    : ''}
+                  <button type="button" class="btn btn-xs btn-listen-soft" data-action="play-slot"
+                    data-card-code="${card.code}" data-unit-label="${unit.label}" data-sent="${s.id}" data-role="${unit.role}" data-lang="${lang}">▶</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    if (state.coverageFilter !== 'all' && visibleCount === 0) return '';
+
+    return `
+      <details class="mwg-details" data-detail-id="${activeDetailKey}" ${isOpen ? 'open' : ''}>
+        <summary>
+          <span class="badge ${card.type === 'paragraph' ? 'badge-indigo' : 'badge-alt'}">${card.code}</span>
+          <span style="flex:1">${card.title}</span>
+          <span class="badge ${exact === total ? 'badge-record' : 'badge-warn'}">${exact}/${total} Exact</span>
+        </summary>
+        <div class="details-body">
+          ${unitHtml}
+        </div>
+      </details>
+    `;
+  }
+
+  function renderRecordingsSubview() {
+    const entries = Object.entries(state.recordings);
+    const totalClips = entries.reduce((sum, [, arr]) => sum + arr.length, 0);
+    return `
+      <div class="banner">
+        <div>
+          <strong>Recordings — Verified Inventory (Secondary Subview)</strong>
+          <div style="font-size:12px;color:var(--text-muted)">
+            ${totalClips} stored clips across ${entries.length} native slots. Inspect fingerprints, repair damaged bindings, or run free generation using the shared panel.
+          </div>
+        </div>
+        <button type="button" class="btn btn-sm btn-record" data-action="open-gen" data-preset="current" data-scope="workspace">🎙 Free Generate…</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;max-height:460px;overflow-y:auto">
+        ${entries.slice(0, 26).map(([slotKey, clips]) => {
+          const [sentId, lang] = slotKey.split(':');
+          return clips.map(c => `
+            <div class="tree-row ${c.status === 'damaged' ? 'is-repair' : 'is-exact'}">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span class="badge badge-muted">${sentId} · ${lang.toUpperCase()}</span>
+                <strong>${voiceLabel(lang, c.voice)}</strong>
+                <span class="mono-val">Render ${formatRate(c.rate)}</span>
+                <span class="badge badge-muted">${c.rf} · ${c.bytesKb} KB</span>
+              </div>
+              <div style="display:flex;gap:5px;align-items:center">
+                <span class="badge ${c.status === 'damaged' ? 'badge-danger' : 'badge-record'}">${c.status === 'damaged' ? 'Damaged Binding' : 'Verified'}</span>
+                ${c.status === 'damaged'
+                  ? `<button type="button" class="btn btn-xs btn-danger-soft" data-action="repair-slot" data-slot="${slotKey}">Repair Exact Bytes</button>`
+                  : `<button type="button" class="btn btn-xs btn-listen-soft" data-action="replay-clip" data-slot="${slotKey}" data-voice="${c.voice}">▶ Replay</button>`}
+              </div>
+            </div>
+          `).join('');
+        }).join('')}
+      </div>
+    `;
+  }
+
+  /* =========================================================
+     TAB 4: TRANSFER (§02, §07)
+     ========================================================= */
+  function renderTransferTab() {
+    const activePkg = getActivePlaybackPkg();
+    const stats = computePackageStats(activePkg);
+    return `
+      <div class="grid-2">
+        <section class="panel panel-listen">
+          <div class="panel-title listen-title">
+            <span>📦 Portable Audio ZIP</span>
+            <span class="badge badge-indigo">PL_PORTABLE · Manifest v3</span>
+          </div>
+          <p style="font-size:12px;color:var(--text-muted);margin:0 0 10px">
+            Preserves exact SHA-256 identities and additive re-import without overwriting recordings. Adds versioned recipe companion validation on import.
+          </p>
+          <label style="display:flex;align-items:center;gap:7px;margin-bottom:6px">
+            <input type="checkbox" checked> Include versioned Package Recipes companion (<code>${state.packages.length}</code> recipes)
+          </label>
+          <label style="display:flex;align-items:center;gap:7px;margin-bottom:12px">
+            <input type="checkbox" checked> Include alternate recorded profiles
+          </label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-listen" data-action="sim-export-portable">⬇ Export Portable Audio</button>
+            <button type="button" class="btn btn-listen-soft" data-action="sim-import-portable">⬆ Simulate Additive Import…</button>
+          </div>
+          ${state.transferImportReport ? `
+            <div class="banner banner-warn" style="margin-top:12px">
+              <div style="font-size:12px">
+                <strong>Import Validation Preview (No Full Restore Claimed Until Verified):</strong><br>
+                • Manifest v3 Assets: <strong>44 verified bytes merged</strong> (0 overwritten)<br>
+                • Recipe Companion v1: <strong>2 recipes remapped</strong> to Workspace UID<br>
+                • Unresolved Rows: <strong>1 speaker owner unresolved</strong> (marked Unassigned)<br>
+                • Device Voice Revalidation: <strong>${state.deviceMode === 'safari' ? '2 Browser voices unavailable on this device' : 'All voices matched'}</strong>
+              </div>
+            </div>
+          ` : ''}
+        </section>
+
+        <section class="panel panel-record">
+          <div class="panel-title record-title">
+            <span>🎧 Listening Audio ZIP</span>
+            <span class="badge badge-record">PL_LISTENING · 1× WAV Contract</span>
+          </div>
+          <p style="font-size:12px;color:var(--text-muted);margin:0 0 10px">
+            Exports human-readable folders for external players. Derived Full Section/Turn WAVs strictly require 1.0× prerequisite inputs (live speed remains separate).
+          </p>
+          <div class="field">
+            <div class="field-label"><span>Source Package</span></div>
+            <select class="control-select">
+              ${state.packages.map(p => `<option ${p.id === activePkg.id ? 'selected' : ''}>${p.name} (v${p.rev})</option>`).join('')}
+            </select>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+            <span class="badge badge-record">Split Ready: ${stats.exact}/${stats.total}</span>
+            <span class="badge badge-alt">1× Full Units Eligible: ${stats.eligibleUnits}/${stats.totalUnits}</span>
+          </div>
+          <button type="button" class="btn btn-record" data-action="sim-export-listening">⬇ Export Listening Audio</button>
+        </section>
+      </div>
+    `;
+  }
+
+  function renderGlobalPlayer() {
+    const el = document.getElementById('global-player');
+    const p = state.player;
+    el.innerHTML = `
+      <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1">
+        <span style="font-size:16px">🎧</span>
+        <div style="min-width:0">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <strong style="font-size:12.5px">Global Player</strong>
+            <span class="badge ${p.sourceTone}">${p.sourceBadge}</span>
+            <span style="font-size:12px;color:var(--text-muted)">${p.itemLabel}</span>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-soft)">${p.detail}</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:6px">
+        <button type="button" class="btn btn-sm btn-listen" data-action="quick-play-sample">▶ Play Sample</button>
+        <button type="button" class="btn btn-sm" data-action="stop-player" ${!p.playing ? 'disabled' : ''}>■ Stop</button>
+      </div>
+    `;
+  }
+
+  /* =========================================================
+     5. SHARED GREEN GENERATE AUDIO MODAL (§02, §05)
+     ========================================================= */
+  function resolveScopeSlots(scope, langFilter) {
+    const pkg = getManagedPkg();
+    const langs = langFilter === 'both' ? ['en', 'id'] : [langFilter];
+    const slots = [];
+    const seen = new Set();
+
+    const pushSlot = (card, unit, sent, lang) => {
+      const k = `${sent.id}:${lang}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      slots.push({ card, unit, sent, lang, slotKey: k });
+    };
+
+    for (const card of state.cards) {
+      for (const unit of card.units) {
+        for (const sent of unit.sentences) {
+          for (const lang of langs) {
+            const k = `${sent.id}:${lang}`;
+            if (scope === 'workspace') pushSlot(card, unit, sent, lang);
+            else if (scope === 'selected' && state.selectedSlots.has(k)) pushSlot(card, unit, sent, lang);
+            else if (scope === 'missing_no_tts') {
+              const ev = evaluateSlot(pkg, sent.id, unit.role, lang);
+              if (ev.exactStatus !== 'exact' && !ev.usableAutoTts) pushSlot(card, unit, sent, lang);
+            } else if (scope.startsWith('role:') && unit.role === scope.slice(5)) pushSlot(card, unit, sent, lang);
+            else if (scope.startsWith('card:') && card.id === scope.slice(5)) pushSlot(card, unit, sent, lang);
+            else if (scope.startsWith('unit:') && unit.id === scope.slice(5)) pushSlot(card, unit, sent, lang);
+          }
+        }
+      }
+    }
+    return slots;
+  }
+
+  function openGenerateModal(preset = 'package', scope = 'workspace', lang = 'both') {
+    const pkg = getManagedPkg();
+    state.genModal = {
+      preset, // 'package' | 'current' | 'custom'
+      scope,
+      lang,
+      includeFullCard: false,
+      customEnVoice: 'en-US-JennyNeural',
+      customIdVoice: 'id-ID-ArdiNeural',
+      customRate: 0,
+      customPitch: 0,
+      jobs: [
+        { id: 'job-1', label: preset === 'package' ? `Saved Recipe: ${pkg.name}` : preset === 'current' ? 'Current Recording Settings' : 'Custom Profile (Alt Recording)', mode: preset, rateOffset: 0, voiceOverride: null, status: 'pending', done: 0, total: 0 }
+      ],
+      running: false,
+      cancelled: false,
+      fenceTextRev: state.textRev,
+      fenceCovRev: state.coverageRev,
+      fenceRecipeRev: pkg.rev,
+      log: []
+    };
+    renderGenerateModal();
+    const dlg = document.getElementById('gen-dialog');
+    if (!dlg.open) dlg.showModal();
+  }
+
+  function computeGenPreview(gm) {
+    const pkg = getManagedPkg();
+    const slots = resolveScopeSlots(gm.scope, gm.lang);
+    let missing = 0, reusable = 0, repair = 0, blocked = 0;
+    const isDifferentFromPkg = gm.preset === 'custom';
+
+    for (const item of slots) {
+      const ev = evaluateSlot(pkg, item.sent.id, item.unit.role, item.lang);
+      if (gm.preset === 'package') {
+        if (ev.exactStatus === 'exact') reusable++;
+        else if (ev.exactStatus === 'repair') repair++;
+        else if (ev.exactStatus === 'unassigned') blocked++;
+        else missing++;
+      } else {
+        // Alternative / custom profile check
+        const targetVoice = gm.preset === 'current'
+          ? (state.recordingTargets[item.unit.role]?.[item.lang]?.voice || EDGE_VOICES[item.lang][0].id)
+          : (item.lang === 'en' ? gm.customEnVoice : gm.customIdVoice);
+        const targetRate = gm.preset === 'current'
+          ? (state.recordingTargets[item.unit.role]?.[item.lang]?.rate || 0)
+          : gm.customRate;
+        const pKey = profileKey(targetVoice, targetRate, gm.customPitch);
+        const existing = (state.recordings[item.slotKey] || []).find(c => c.profileKey === pKey && c.status === 'verified');
+        if (existing) reusable++;
+        else missing++;
+      }
+    }
+    const totalToSynth = (missing + repair) * gm.jobs.length;
+    const estMb = ((totalToSynth * 34) / 1024).toFixed(2);
+    return { slots, missing, reusable, repair, blocked, totalToSynth, estMb, isDifferentFromPkg };
+  }
+
+  function renderGenerateModal() {
+    const gm = state.genModal;
+    if (!gm) return;
+    const pkg = getManagedPkg();
+    const prev = computeGenPreview(gm);
+    const body = document.getElementById('gen-dialog-body');
+    const foot = document.getElementById('gen-dialog-foot');
+
+    const scopeLabel = gm.scope === 'workspace' ? 'Whole Workspace (All 4 Cards)'
+      : gm.scope === 'selected' ? `Selected Missing Items (${state.selectedSlots.size})`
+      : gm.scope === 'missing_no_tts' ? 'Missing Without Usable Device TTS'
+      : gm.scope.startsWith('role:') ? `Role: ${state.roles.find(r => r.id === gm.scope.slice(5))?.name}`
+      : gm.scope.startsWith('card:') ? `Card: ${state.cards.find(c => c.id === gm.scope.slice(5))?.title}`
+      : `Unit: ${gm.scope.slice(5)} (Generates required native Split recordings)`;
+
+    body.innerHTML = `
+      <div class="grid-2">
+        <div class="field">
+          <div class="field-label"><span>Profile Source</span></div>
+          <select class="control-select" data-gen="preset" ${gm.running ? 'disabled' : ''}>
+            <option value="package" ${gm.preset === 'package' ? 'selected' : ''}>Saved Package Recipe (${pkg.name})</option>
+            <option value="current" ${gm.preset === 'current' ? 'selected' : ''}>Current Workspace Recording Settings</option>
+            <option value="custom" ${gm.preset === 'custom' ? 'selected' : ''}>Different / Custom Profile (Alternative Recording)</option>
+          </select>
+        </div>
+        <div class="field">
+          <div class="field-label"><span>Channels</span></div>
+          <select class="control-select" data-gen="lang" ${gm.running ? 'disabled' : ''}>
+            <option value="both" ${gm.lang === 'both' ? 'selected' : ''}>EN + ID (Bilingual)</option>
+            <option value="en" ${gm.lang === 'en' ? 'selected' : ''}>English (EN) Only</option>
+            <option value="id" ${gm.lang === 'id' ? 'selected' : ''}>Indonesian (ID) Only</option>
+          </select>
+        </div>
+      </div>
+
+      ${gm.preset === 'custom' ? `
+        <div class="banner banner-warn">
+          <div style="font-size:12px">
+            <strong>Different-Profile Rule (§05):</strong> Saves as <strong>Alternative Recording</strong>; the exact package gap in <em>${pkg.name}</em> remains open. To adopt a scoped exception or create a new variant, use explicit <em>Edit Package</em> or <em>Duplicate</em>.
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;width:100%">
+            <select class="control-select" style="width:auto" data-gen="customEnVoice" ${gm.running ? 'disabled' : ''}>
+              ${EDGE_VOICES.en.map(v => `<option value="${v.id}" ${v.id === gm.customEnVoice ? 'selected' : ''}>EN: ${v.label}</option>`).join('')}
+            </select>
+            <select class="control-select" style="width:auto" data-gen="customIdVoice" ${gm.running ? 'disabled' : ''}>
+              ${EDGE_VOICES.id.map(v => `<option value="${v.id}" ${v.id === gm.customIdVoice ? 'selected' : ''}>ID: ${v.label}</option>`).join('')}
+            </select>
+            <select class="control-select" style="width:auto" data-gen="customRate" ${gm.running ? 'disabled' : ''}>
+              ${[-20, -10, 0, 10].map(r => `<option value="${r}" ${r === gm.customRate ? 'selected' : ''}>Rate ${formatRate(r)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+      ` : ''}
+
+      <div class="panel" style="padding:10px;background:var(--surface-alt)">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
+          <div><strong>Scope:</strong> ${scopeLabel}</div>
+          <label style="font-size:12px;display:inline-flex;align-items:center;gap:5px">
+            <input type="checkbox" ${gm.includeFullCard ? 'checked' : ''} data-gen="includeFullCard" ${gm.running ? 'disabled' : ''}>
+            Include Full Card prerequisite check (1× Split required)
+          </label>
+        </div>
+        <div style="font-size:11.5px;color:var(--text-soft);margin-top:4px">
+          Slots deduplicated automatically. Completing a Conversation Turn generates its required native Split recordings (no permanent Full Turn files).
+        </div>
+      </div>
+
+      <!-- Batch Variants (+ Add Variant) -->
+      <div class="panel" style="padding:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:6px;flex-wrap:wrap">
+          <strong>Sequential Batch Jobs (${gm.jobs.length})</strong>
+          <button type="button" class="btn btn-xs btn-record-soft" data-gen="add-variant" ${gm.running ? 'disabled' : ''}>+ Add Variant (Clone Scope)</button>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          ${gm.jobs.map((job, idx) => `
+            <div class="tree-row">
+              <div>
+                <strong>Job ${idx + 1}:</strong> ${job.label}
+                ${idx > 0 ? `<span class="badge badge-alt">Variant · Rate ${formatRate(job.rateOffset)}</span>` : ''}
+              </div>
+              <div style="display:flex;align-items:center;gap:6px">
+                <span class="badge ${job.status === 'done' ? 'badge-record' : job.status === 'running' ? 'badge-listen' : job.status === 'cancelled' ? 'badge-warn' : 'badge-muted'}">
+                  ${job.status === 'done' ? `Accepted (${job.done})` : job.status === 'running' ? `Running ${job.done}/${job.total}…` : job.status}
+                </span>
+                ${idx > 0 && !gm.running ? `<button type="button" class="btn btn-xs" data-gen="remove-variant" data-idx="${idx}">✕</button>` : ''}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <!-- Mandatory Preview & Confirm Breakdown (§05) -->
+      <div class="metrics-strip">
+        <div class="metric-box"><div class="metric-k">Missing to Synthesize</div><div class="metric-v" style="color:var(--record-strong)">${prev.missing}</div></div>
+        <div class="metric-box"><div class="metric-k">Reusable Verified Bytes</div><div class="metric-v">${prev.reusable}</div></div>
+        <div class="metric-box"><div class="metric-k">Repair / Blocked</div><div class="metric-v" style="color:${prev.repair + prev.blocked ? 'var(--danger)' : 'inherit'}">${prev.repair} / ${prev.blocked}</div></div>
+        <div class="metric-box"><div class="metric-k">Est. Batch Size</div><div class="metric-v">~${prev.estMb} MB</div></div>
+      </div>
+
+      <div style="font-size:11.5px;color:var(--text-soft)">
+        <strong>Preview Approval Fences (§05):</strong>
+        Text rev #${gm.fenceTextRev} · Coverage rev #${gm.fenceCovRev} · Recipe rev #${gm.fenceRecipeRev} · Connection OK.
+        Each sequential job re-verifies attributable batch receipts before advancing.
+      </div>
+
+      ${gm.log.length ? `
+        <div class="panel" style="padding:8px 10px;background:var(--surface-alt);font-family:ui-monospace,monospace;font-size:11px;max-height:110px;overflow-y:auto">
+          ${gm.log.map(l => `<div>${l}</div>`).join('')}
+        </div>
+      ` : ''}
+    `;
+
+    foot.innerHTML = `
+      <span style="font-size:11.5px;color:var(--text-soft)">
+        ${gm.running ? 'Executing sequentially — accepted clips are preserved on cancel (no Pause promise).' : 'Confirm preview to run sequential synthesis.'}
+      </span>
+      <div style="display:flex;gap:8px">
+        ${gm.running ? `
+          <button type="button" class="btn btn-danger-soft" data-gen="cancel-batch">Cancel Remaining</button>
+        ` : `
+          <button type="button" class="btn" id="gen-foot-close">Close</button>
+          ${gm.cancelled ? `<button type="button" class="btn btn-warn-soft" data-gen="retry-fresh">Retry Missing (Fresh Preview)</button>` : ''}
+          <button type="button" class="btn btn-record" data-gen="start-batch" ${(prev.missing + prev.repair) === 0 ? 'disabled' : ''}>
+            ✓ Confirm & Generate (${prev.totalToSynth} clips)
+          </button>
+        `}
+      </div>
+    `;
+  }
+
+  let batchTimer = null;
+  function runSimulatedBatch() {
+    const gm = state.genModal;
+    if (!gm || gm.running) return;
+    const pkg = getManagedPkg();
+    const prev = computeGenPreview(gm);
+    gm.running = true;
+    gm.cancelled = false;
+    gm.log.push(`[Fence OK] Approved Text rev #${gm.fenceTextRev}, Coverage rev #${gm.fenceCovRev}, Recipe rev #${gm.fenceRecipeRev}.`);
+
+    let jobIdx = 0;
+    const runNextJob = () => {
+      if (!state.genModal || gm.cancelled) {
+        gm.running = false;
+        gm.log.push('[Cancelled] Accepted work preserved. Run fresh missing preview to retry.');
+        renderGenerateModal();
+        renderAll();
+        return;
+      }
+      if (jobIdx >= gm.jobs.length) {
+        gm.running = false;
+        state.coverageRev++;
+        if (gm.includeFullCard) {
+          // Verify C1 full card if all C1 slots are now exact
+          for (const card of state.cards) {
+            for (const lang of ['en', 'id']) {
+              const allExact = card.units.every(u => u.sentences.every(s => evaluateSlot(pkg, s.id, u.role, lang).exactStatus === 'exact'));
+              if (allExact) state.fullCards[`${card.id}:${lang}`] = { profileKey: `full-${card.id}-${lang}`, verified: true, prereq1x: true };
+            }
+          }
+        }
+        gm.log.push(`[Complete] Batch finished cleanly. Coverage rev advanced to #${state.coverageRev}.`);
+        renderGenerateModal();
+        renderAll();
+        showToast('Batch generation complete — coverage updated!');
+        return;
+      }
+
+      const job = gm.jobs[jobIdx];
+      job.status = 'running';
+      const workItems = prev.slots.filter(item => {
+        if (gm.preset === 'package' && jobIdx === 0) {
+          const ev = evaluateSlot(pkg, item.sent.id, item.unit.role, item.lang);
+          return ev.exactStatus === 'missing' || ev.exactStatus === 'stale' || ev.exactStatus === 'repair';
+        }
+        return true;
+      });
+      job.total = workItems.length;
+      job.done = 0;
+      gm.log.push(`[Job ${jobIdx + 1}] Fence verified against attributable receipt. Processing ${workItems.length} native slots…`);
+      renderGenerateModal();
+
+      let i = 0;
+      const step = () => {
+        if (gm.cancelled) {
+          job.status = 'cancelled';
+          runNextJob();
+          return;
+        }
+        const chunk = Math.min(4, workItems.length - i);
+        for (let c = 0; c < chunk; c++) {
+          const item = workItems[i++];
+          const target = gm.preset === 'package'
+            ? resolveTargetProfile(pkg, item.sent.id, item.unit.role, item.lang)
+            : gm.preset === 'current'
+              ? state.recordingTargets[item.unit.role][item.lang]
+              : { voice: item.lang === 'en' ? gm.customEnVoice : gm.customIdVoice, rate: gm.customRate, pitch: gm.customPitch };
+          if (target.voice) {
+            const effRate = Math.max(-30, Math.min(30, (target.rate || 0) + (job.rateOffset || 0)));
+            const pKey = profileKey(target.voice, effRate, target.pitch || 0);
+            if (!state.recordings[item.slotKey]) state.recordings[item.slotKey] = [];
+            const existing = state.recordings[item.slotKey].find(x => x.profileKey === pKey);
+            if (existing) existing.status = 'verified';
+            else state.recordings[item.slotKey].push({ profileKey: pKey, voice: target.voice, rate: effRate, pitch: target.pitch || 0, status: 'verified', bytesKb: 33, rf: 'RF-new' });
+            if (gm.preset === 'package' && jobIdx === 0) state.staleSlots.delete(item.slotKey);
+          }
+          job.done++;
+        }
+        renderGenerateModal();
+        if (i < workItems.length) {
+          batchTimer = setTimeout(step, 180);
+        } else {
+          job.status = 'done';
+          gm.log.push(`[Job ${jobIdx + 1}] Committed ${job.done} verified clips (receipt accepted).`);
+          jobIdx++;
+          batchTimer = setTimeout(runNextJob, 220);
+        }
+      };
+      batchTimer = setTimeout(step, 160);
+    };
+    runNextJob();
+  }
+
+  /* =========================================================
+     6. CREATE PACKAGE FROM EXISTING RECORDINGS MODAL (§05)
+     ========================================================= */
+  function openAdoptModal() {
+    // Inspect verified recordings by role (never dominant-name-only or re-download)
+    const suggested = {};
+    for (const r of state.roles) {
+      suggested[r.id] = { en: null, id: null };
+      for (const lang of ['en', 'id']) {
+        const counts = new Map();
+        for (const card of state.cards) {
+          for (const u of card.units) {
+            if (u.role !== r.id) continue;
+            for (const s of u.sentences) {
+              const clips = (state.recordings[`${s.id}:${lang}`] || []).filter(c => c.status === 'verified');
+              for (const c of clips) {
+                counts.set(c.profileKey, (counts.get(c.profileKey) || 0) + 1);
+              }
+            }
+          }
+        }
+        let best = null, bestCount = 0;
+        for (const [pk, cnt] of counts.entries()) {
+          if (cnt > bestCount) { bestCount = cnt; best = pk; }
+        }
+        if (best) {
+          const [voice, rate, pitch] = best.split('|');
+          suggested[r.id][lang] = { voice, rate: +rate, pitch: +pitch, count: bestCount };
+        }
+      }
+    }
+
+    const body = document.getElementById('adopt-dialog-body');
+    const foot = document.getElementById('adopt-dialog-foot');
+    body.innerHTML = `
+      <p style="margin:0;font-size:12.5px;color:var(--text-muted)">
+        Suggests verified compatible exact profiles from existing local clips without re-downloading. Review and confirm before saving a new recipe.
+      </p>
+      <div class="field">
+        <div class="field-label"><span>New Package Name</span></div>
+        <input class="control-input" id="adopt-pkg-name" value="Adopted Existing Cast" autofocus>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        ${state.roles.map(r => {
+          const en = suggested[r.id].en;
+          const id = suggested[r.id].id;
+          return `
+            <div class="tree-row">
+              <strong>${r.name}</strong>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <span class="badge ${en ? 'badge-record' : 'badge-warn'}">EN: ${en ? `${voiceLabel('en', en.voice)} ${formatRate(en.rate)} (${en.count} clips)` : 'No verified clips'}</span>
+                <span class="badge ${id ? 'badge-record' : 'badge-warn'}">ID: ${id ? `${voiceLabel('id', id.voice)} ${formatRate(id.rate)} (${id.count} clips)` : 'No verified clips'}</span>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+    foot.innerHTML = `
+      <span style="font-size:11.5px;color:var(--text-soft)">Creates a partial recipe referencing existing bytes (0 downloads).</span>
+      <div style="display:flex;gap:8px">
+        <button type="button" class="btn" id="adopt-cancel">Cancel</button>
+        <button type="button" class="btn btn-listen" id="adopt-confirm">✓ Confirm & Save Recipe</button>
+      </div>
+    `;
+
+    const dlg = document.getElementById('adopt-dialog');
+    dlg.showModal();
+
+    document.getElementById('adopt-cancel').onclick = () => dlg.close('cancel');
+    document.getElementById('adopt-confirm').onclick = () => {
+      const name = document.getElementById('adopt-pkg-name').value.trim() || 'Adopted Package';
+      const newPkg = {
+        id: 'pkg-' + Date.now(),
+        name,
+        rev: 1,
+        defaultMissingPolicy: 'local_auto',
+        profiles: {},
+        exceptions: {}
+      };
+      for (const r of state.roles) {
+        newPkg.profiles[r.id] = {
+          en: suggested[r.id].en ? { voice: suggested[r.id].en.voice, rate: suggested[r.id].en.rate, pitch: suggested[r.id].en.pitch } : { voice: 'en-GB-SoniaNeural', rate: 0, pitch: 0 },
+          id: suggested[r.id].id ? { voice: suggested[r.id].id.voice, rate: suggested[r.id].id.rate, pitch: suggested[r.id].id.pitch } : { voice: 'id-ID-GadisNeural', rate: 0, pitch: 0 }
+        };
+      }
+      state.packages.push(newPkg);
+      state.managedPkgId = newPkg.id;
+      state.activeTab = 'packages';
+      state.librarySubview = 'packages';
+      dlg.close('confirm');
+      renderAll();
+      showToast(`Saved "${name}" from existing verified recordings (0 bytes re-downloaded).`);
+    };
+  }
+
+  /* =========================================================
+     7. EVENT WIRING & SWIPE GESTURES & DIALOG FALLBACKS
+     ========================================================= */
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action]');
+    if (btn) {
+      const act = btn.dataset.action;
+      if (act === 'go-tab') {
+        state.activeTab = btn.dataset.tab;
+        state.mobileSidebarOpen = false;
+        renderAll();
+      } else if (act === 'close-sidebar') {
+        state.mobileSidebarOpen = false;
+        renderSidebar();
+      } else if (act === 'set-lib-subview') {
+        state.librarySubview = btn.dataset.subview;
+        renderAll();
+      } else if (act === 'set-ws-scope') {
+        state.wsScope = btn.dataset.scope;
+        state.followCapturePreview = null;
+        renderAll();
+      } else if (act === 'set-mobile-lang') {
+        state.mobileLang = btn.dataset.lang;
+        renderAll();
+      } else if (act === 'set-mode') {
+        state.playbackMode = btn.dataset.mode;
+        state.followCapturePreview = null;
+        invalidatePlaybackSession('playback mode changed');
+        renderAll();
+        showToast(`Playback mode: ${PLAYBACK_MODES.find(m => m.id === state.playbackMode).short}`);
+      } else if (act === 'select-managed-pkg') {
+        if (state.editMode && isDraftDirty() && !confirm('Discard unsaved edits to current package?')) return;
+        state.editMode = false;
+        state.draftPkg = null;
+        state.managedPkgId = btn.dataset.pkg;
+        renderAll();
+      } else if (act === 'activate-managed-pkg') {
+        state.activePlaybackPkgId = state.managedPkgId;
+        invalidatePlaybackSession('active playback package changed');
+        renderAll();
+        showToast(`Active playback package: ${getActivePlaybackPkg().name}`);
+      } else if (act === 'resume-and-activate') {
+        state.playbackMode = 'local_auto';
+        state.activePlaybackPkgId = state.managedPkgId;
+        invalidatePlaybackSession('resumed Local + Auto');
+        renderAll();
+        showToast(`Switched to Local + Auto & activated ${getActivePlaybackPkg().name}`);
+      } else if (act === 'enter-pkg-edit') {
+        state.editMode = true;
+        state.draftPkg = JSON.parse(JSON.stringify(getPkg(state.managedPkgId)));
+        renderAll();
+      } else if (act === 'save-pkg-edit') {
+        const idx = state.packages.findIndex(p => p.id === state.managedPkgId);
+        if (idx >= 0 && state.draftPkg) {
+          state.draftPkg.rev++;
+          state.packages[idx] = state.draftPkg;
+        }
+        state.editMode = false;
+        state.draftPkg = null;
+        invalidatePlaybackSession('recipe saved');
+        renderAll();
+        showToast(`Saved recipe "${getPkg(state.managedPkgId).name}" (rev #${getPkg(state.managedPkgId).rev}).`);
+      } else if (act === 'discard-pkg-edit') {
+        state.editMode = false;
+        state.draftPkg = null;
+        renderAll();
+        showToast('Discarded unsaved recipe edits.');
+      } else if (act === 'rename-pkg') {
+        const pkg = getPkg(state.managedPkgId);
+        const next = prompt('Rename package recipe (recordings untouched):', pkg.name);
+        if (next && next.trim()) {
+          pkg.name = next.trim();
+          pkg.rev++;
+          renderAll();
+          showToast(`Renamed recipe to "${pkg.name}".`);
+        }
+      } else if (act === 'duplicate-pkg') {
+        const orig = getPkg(state.managedPkgId);
+        const copy = JSON.parse(JSON.stringify(orig));
+        copy.id = 'pkg-' + Date.now();
+        copy.name = orig.name + ' (Copy)';
+        copy.rev = 1;
+        state.packages.push(copy);
+        state.managedPkgId = copy.id;
+        renderAll();
+        showToast(`Duplicated recipe "${copy.name}" without copying audio bytes.`);
+      } else if (act === 'delete-pkg') {
+        if (state.packages.length <= 1) return;
+        const orig = getPkg(state.managedPkgId);
+        state.packages = state.packages.filter(p => p.id !== orig.id);
+        state.managedPkgId = state.packages[0].id;
+        if (state.activePlaybackPkgId === orig.id) state.activePlaybackPkgId = state.packages[0].id;
+        renderAll();
+        showToast(`Deleted recipe "${orig.name}" (all audio recordings preserved).`);
+      } else if (act === 'new-package' || act === 'save-current-as-pkg') {
+        const name = prompt('New Package Recipe Name:', act === 'save-current-as-pkg' ? 'Custom Studio Cast' : 'New Book Package');
+        if (!name || !name.trim()) return;
+        const np = {
+          id: 'pkg-' + Date.now(),
+          name: name.trim(),
+          rev: 1,
+          defaultMissingPolicy: 'local_auto',
+          profiles: JSON.parse(JSON.stringify(state.recordingTargets)),
+          exceptions: {}
+        };
+        state.packages.push(np);
+        state.managedPkgId = np.id;
+        state.activeTab = 'packages';
+        state.librarySubview = 'packages';
+        renderAll();
+        showToast(`Created package "${np.name}".`);
+      } else if (act === 'open-adopt') {
+        openAdoptModal();
+      } else if (act === 'open-gen') {
+        openGenerateModal(btn.dataset.preset || 'package', btn.dataset.scope || 'workspace', btn.dataset.lang || 'both');
+      } else if (act === 'request-follow-tts') {
+        const lang = btn.dataset.lang;
+        const uri = state.customTts[lang].voiceUri;
+        const bv = BROWSER_VOICES[lang].find(v => v.uri === uri);
+        state.followCapturePreview = {
+          lang,
+          auditionUri: uri,
+          proposedEdge: bv?.edgeMap || null,
+          needsManual: !bv?.edgeMap
+        };
+        renderStudioContent();
+      } else if (act === 'confirm-follow-tts') {
+        const pv = state.followCapturePreview;
+        if (pv && pv.proposedEdge) {
+          if (!state.recordingTargets[state.wsScope]) state.recordingTargets[state.wsScope] = { en: { voice: 'en-GB-SoniaNeural', rate: 0, pitch: 0 }, id: { voice: 'id-ID-GadisNeural', rate: 0, pitch: 0 } };
+          state.recordingTargets[state.wsScope][pv.lang].voice = pv.proposedEdge;
+          showToast(`Captured verified Edge target: ${voiceLabel(pv.lang, pv.proposedEdge)}`);
+        }
+        state.followCapturePreview = null;
+        renderStudioContent();
+      } else if (act === 'cancel-follow-tts') {
+        state.followCapturePreview = null;
+        renderStudioContent();
+      } else if (act === 'audition-tts') {
+        const lang = btn.dataset.lang;
+        const c = state.customTts[lang];
+        state.player = {
+          playing: true,
+          itemLabel: `Audition · ${lang.toUpperCase()}`,
+          sourceBadge: 'Browser TTS Audition',
+          sourceTone: 'badge-listen',
+          detail: `Speaking sample via ${c.voiceUri} @ ${c.speed.toFixed(2)}× (saved package untouched).`
+        };
+        renderGlobalPlayer();
+        showToast(`Auditioning ${c.voiceUri} @ ${c.speed.toFixed(2)}×`);
+      } else if (act === 'set-cov-filter') {
+        state.coverageFilter = btn.dataset.filter;
+        renderStudioContent();
+      } else if (act === 'select-all-missing') {
+        const pkg = getManagedPkg();
+        for (const card of state.cards) {
+          for (const u of card.units) {
+            for (const s of u.sentences) {
+              for (const lang of ['en', 'id']) {
+                const ev = evaluateSlot(pkg, s.id, u.role, lang);
+                if (ev.exactStatus !== 'exact') state.selectedSlots.add(ev.slotKey);
+              }
+            }
+          }
+        }
+        renderStudioContent();
+      } else if (act === 'clear-selection') {
+        state.selectedSlots.clear();
+        renderStudioContent();
+      } else if (act === 'repair-slot') {
+        const sk = btn.dataset.slot;
+        const clips = state.recordings[sk] || [];
+        for (const c of clips) if (c.status === 'damaged') c.status = 'verified';
+        state.coverageRev++;
+        renderAll();
+        showToast(`Repaired exact bytes for ${sk} (binding verified).`);
+      } else if (act === 'replay-clip') {
+        state.player = {
+          playing: true,
+          itemLabel: `Library Clip · ${btn.dataset.slot}`,
+          sourceBadge: 'Verified Clip',
+          sourceTone: 'badge-record',
+          detail: `Replaying verified recording (${btn.dataset.voice}) from Recordings inventory.`
+        };
+        renderGlobalPlayer();
+      } else if (act === 'play-slot') {
+        simulatePlaySentence(btn.dataset.cardCode, btn.dataset.unitLabel, btn.dataset.sent, btn.dataset.role, btn.dataset.lang);
+      } else if (act === 'play-full-card') {
+        const card = state.cards.find(c => c.id === btn.dataset.card);
+        if (card) simulatePlayFullCard(card, btn.dataset.lang);
+      } else if (act === 'quick-play-sample') {
+        simulatePlaySentence('C1', 'Turn 4', 'c1-t4-1', 'officer', 'en');
+      } else if (act === 'stop-player') {
+        state.player.playing = false;
+        state.player.sourceBadge = 'Stopped';
+        state.player.sourceTone = 'badge-muted';
+        renderGlobalPlayer();
+      } else if (act === 'toggle-exception') {
+        const pkg = getActivePlaybackPkg();
+        const k = `${btn.dataset.sent}:${btn.dataset.lang}`;
+        if (pkg.exceptions[k]) {
+          delete pkg.exceptions[k];
+          pkg.rev++;
+          showToast(`Removed sparse exception on ${k}.`);
+        } else {
+          pkg.exceptions[k] = {
+            voice: btn.dataset.lang === 'en' ? 'en-US-JennyNeural' : 'id-ID-ArdiNeural',
+            rate: 0, pitch: 0, label: 'Sparse Exception'
+          };
+          pkg.rev++;
+          showToast(`Saved explicit sparse exception on ${k} (primary role unchanged).`);
+        }
+        renderAll();
+      } else if (act === 'prune-exception') {
+        if (state.editMode && state.draftPkg) {
+          delete state.draftPkg.exceptions[btn.dataset.key];
+          renderAll();
+        }
+      } else if (act === 'sim-export-portable') {
+        showToast('Exported PL_PORTABLE Manifest v3 + Recipe Companion v1 (simulated).');
+      } else if (act === 'sim-import-portable') {
+        state.transferImportReport = true;
+        renderStudioContent();
+      } else if (act === 'sim-export-listening') {
+        showToast('Exported PL_LISTENING 1× WAV archive (simulated).');
+      }
+      return;
+    }
+
+    // Shared Generate Modal clicks
+    const gBtn = e.target.closest('[data-gen]');
+    if (gBtn && state.genModal) {
+      const ga = gBtn.dataset.gen;
+      if (ga === 'add-variant') {
+        const n = state.genModal.jobs.length + 1;
+        state.genModal.jobs.push({
+          id: 'job-' + n,
+          label: `Slow Variant #${n} (Cloned Scope)`,
+          mode: state.genModal.preset,
+          rateOffset: -15,
+          status: 'pending', done: 0, total: 0
+        });
+        renderGenerateModal();
+      } else if (ga === 'remove-variant') {
+        state.genModal.jobs.splice(+gBtn.dataset.idx, 1);
+        renderGenerateModal();
+      } else if (ga === 'start-batch') {
+        runSimulatedBatch();
+      } else if (ga === 'cancel-batch') {
+        state.genModal.cancelled = true;
+      } else if (ga === 'retry-fresh') {
+        state.genModal.cancelled = false;
+        state.genModal.fenceTextRev = state.textRev;
+        state.genModal.fenceCovRev = state.coverageRev;
+        state.genModal.jobs.forEach(j => { if (j.status !== 'done') { j.status = 'pending'; j.done = 0; } });
+        state.genModal.log.push('[Fresh Preview] Refreshed missing slots & revision fences.');
+        renderGenerateModal();
+      }
+      return;
+    }
+    if (e.target.id === 'gen-foot-close' || e.target.id === 'gen-close-btn') {
+      document.getElementById('gen-dialog').close('close');
+    }
+    if (e.target.id === 'adopt-close-btn') {
+      document.getElementById('adopt-dialog').close('close');
+    }
+  });
+
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    const act = t.dataset.action;
+    if (act === 'switch-playback-pkg') {
+      state.activePlaybackPkgId = t.value;
+      invalidatePlaybackSession('active playback package changed');
+      renderAll();
+      showToast(`Active playback package: ${getActivePlaybackPkg().name}`);
+    } else if (act === 'change-playback-mode') {
+      state.playbackMode = t.value;
+      state.followCapturePreview = null;
+      invalidatePlaybackSession('playback mode changed');
+      renderAll();
+    } else if (act === 'custom-tts-voice') {
+      state.customTts[t.dataset.lang].voiceUri = t.value;
+      state.followCapturePreview = null;
+      renderAll();
+    } else if (act === 'rec-voice') {
+      state.recordingTargets[state.wsScope][t.dataset.lang].voice = t.value;
+      renderStudioContent();
+    } else if (act === 'toggle-adv-chain') {
+      state.advancedFallbackChain[t.dataset.key] = t.checked;
+      renderStudioContent();
+    } else if (act === 'edit-pkg-voice' && state.editMode && state.draftPkg) {
+      if (!state.draftPkg.profiles[t.dataset.role]) state.draftPkg.profiles[t.dataset.role] = { en: { voice: null, rate: 0, pitch: 0 }, id: { voice: null, rate: 0, pitch: 0 } };
+      state.draftPkg.profiles[t.dataset.role][t.dataset.lang].voice = t.value || null;
+      renderAll();
+    } else if (act === 'edit-pkg-rate' && state.editMode && state.draftPkg) {
+      state.draftPkg.profiles[t.dataset.role][t.dataset.lang].rate = +t.value;
+      renderAll();
+    } else if (act === 'toggle-slot-select') {
+      if (t.checked) state.selectedSlots.add(t.dataset.slot);
+      else state.selectedSlots.delete(t.dataset.slot);
+      renderStudioContent();
+    }
+
+    // Generate Modal changes
+    if (t.dataset.gen && state.genModal) {
+      const k = t.dataset.gen;
+      if (k === 'includeFullCard') state.genModal.includeFullCard = t.checked;
+      else if (k === 'customRate') state.genModal.customRate = +t.value;
+      else state.genModal[k] = t.value;
+      if (k === 'preset') {
+        const pkg = getManagedPkg();
+        state.genModal.jobs[0].label = t.value === 'package' ? `Saved Recipe: ${pkg.name}` : t.value === 'current' ? 'Current Recording Settings' : 'Custom Profile (Alt Recording)';
+      }
+      renderGenerateModal();
+    }
+  });
+
+  document.addEventListener('input', (e) => {
+    const t = e.target;
+    const act = t.dataset.action;
+    if (act === 'local-speed') {
+      state.localSpeed[t.dataset.lang] = +t.value;
+      renderAll();
+    } else if (act === 'custom-tts-speed') {
+      state.customTts[t.dataset.lang].speed = +t.value;
+      renderStudioContent();
+    } else if (act === 'rec-rate') {
+      state.recordingTargets[state.wsScope][t.dataset.lang].rate = +t.value;
+      renderStudioContent();
+    } else if (act === 'rec-pitch') {
+      state.recordingTargets[state.wsScope][t.dataset.lang].pitch = +t.value;
+      renderStudioContent();
+    }
+  });
+
+  // Preserve native <details> open states across re-renders (toggle does not bubble → capture)
+  document.addEventListener('toggle', (e) => {
+    if (e.target instanceof HTMLDetailsElement && e.target.dataset.detailId) {
+      if (e.target.open) state.openDetails.add(e.target.dataset.detailId);
+      else state.openDetails.delete(e.target.dataset.detailId);
+    }
+  }, { capture: true });
+
+  // Modern Web Guidance: Reset dialog.returnValue on close & light-dismiss fallback when closedBy missing
+  for (const dlg of document.querySelectorAll('dialog.mwg-dialog')) {
+    dlg.addEventListener('close', () => {
+      if (dlg.id === 'gen-dialog' && state.genModal?.running) state.genModal.cancelled = true;
+      dlg.returnValue = '';
+    });
+  }
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    const outside = (e, dialog) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+      let pressedOutside = false;
+      dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, dialog); });
+      dialog.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e, dialog)) dialog.close(); });
+    }
+  }
+
+  // Mobile horizontal swipe EN / ID switching
+  function bindSwipeGestures() {
+    for (const zone of document.querySelectorAll('.swipe-zone')) {
+      let startX = null;
+      zone.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') startX = e.clientX; });
+      zone.addEventListener('pointerup', (e) => {
+        if (startX === null) return;
+        const dx = e.clientX - startX;
+        startX = null;
+        if (Math.abs(dx) > 48) {
+          state.mobileLang = dx < 0 ? 'id' : 'en';
+          renderStudioContent();
+        }
+      });
+    }
+  }
+
+  // D4 Prototype Simulator Bar Controls
+  document.getElementById('btn-mobile-sidebar').onclick = () => {
+    state.mobileSidebarOpen = !state.mobileSidebarOpen;
+    renderSidebar();
+  };
+  document.getElementById('sim-device').onchange = (e) => {
+    state.deviceMode = e.target.value;
+    renderAll();
+    showToast(`Simulated device voice inventory: ${e.target.options[e.target.selectedIndex].text}`);
+  };
+  document.getElementById('sim-viewport').onchange = (e) => {
+    state.mobileSim = e.target.value === 'mobile';
+    document.getElementById('viewport-frame').classList.toggle('mobile-sim', state.mobileSim);
+    renderAll();
+  };
+  document.getElementById('sim-theme').onclick = () => {
+    const root = document.documentElement;
+    root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  };
+  document.getElementById('sim-edit-text').onclick = () => {
+    state.textRev++;
+    state.staleSlots.add('p1-s2-1:en');
+    state.staleSlots.add('p1-s2-1:id');
+    renderAll();
+    showToast(`Content edited (Text rev #${state.textRev}): P1·Sec 2·Sent 1 invalidated as Stale.`);
+  };
+  document.getElementById('sim-add-speaker').onclick = () => {
+    if (state.roles.some(r => r.id === 'conductor')) {
+      showToast('Speaker "Train Conductor" already added.');
+      return;
+    }
+    state.roles.push({ id: 'conductor', name: 'Train Conductor', kind: 'speaker' });
+    state.recordingTargets.conductor = { en: { voice: 'en-GB-RyanNeural', rate: 0, pitch: 0 }, id: { voice: 'id-ID-ArdiNeural', rate: 0, pitch: 0 } };
+    state.cards[3].units.push({
+      id: 'c2-t5', kind: 'turn', label: 'Turn 5', role: 'conductor',
+      sentences: [{ id: 'c2-t5-1', en: 'Tickets, please. Next stop is Reading.', idText: 'Mohon tunjukkan tiket. Pemberhentian berikutnya Reading.' }]
+    });
+    renderAll();
+    showToast('Added new Speaker "Train Conductor" (explicitly Unassigned in saved recipes per §06).');
+  };
+  document.getElementById('sim-reset').onclick = () => {
+    state = createInitialState();
+    document.getElementById('sim-device').value = 'chrome';
+    document.getElementById('sim-viewport').value = 'auto';
+    document.getElementById('viewport-frame').classList.remove('mobile-sim');
+    renderAll();
+    showToast('Reset A4.1 D4 prototype to initial Journey to London state.');
+  };
+
+  renderAll();
+})();
+</script>
+</body>
+</html>
