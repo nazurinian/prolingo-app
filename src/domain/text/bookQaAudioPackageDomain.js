@@ -88,6 +88,7 @@ const validateRecipe = (recipe, document, strictOwners = false) => {
     && recipe.exceptions.every(value => validException(value, document, strictOwners))
     && unique(recipe.exceptions.map(exceptionKey)) && size(recipe) <= 64 * 1024;
 };
+export { validateRecipe as isBookAudioPackageRecipe };
 
 const readRecords = document => {
   const value = document?.metadata?.[BOOK_AUDIO_PACKAGES];

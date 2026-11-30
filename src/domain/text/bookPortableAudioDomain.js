@@ -1,7 +1,8 @@
 import { BOOK_AUDIO_BINARY, BOOK_AUDIO_COMPOSITION, readBookAudioReferences, readBookHeadingReferences, resolveBookAudioTarget, isBookBodyAudioCard, bookAudioError } from './bookQaAudioDomain.js';
 import { resolveTextLibraryDocumentTree } from './textLibraryDomain.js';
-import { resolveBookAtomicHeading, planBookAtomicGeneration } from './bookQaHeadingAudioDomain.js';
-import { getBookBodyGenerationRequests } from './bookQaBodyAudioDomain.js';
+import { resolveBookAtomicHeading, planBookAtomicGeneration, planBookAtomicPlayback } from './bookQaHeadingAudioDomain.js';
+import { getBookBodyGenerationRequests, getBookFullPlaybackRequests, getBookSplitPlaybackRequests } from './bookQaBodyAudioDomain.js';
+import { resolveBookPackageSlot } from './bookQaAudioPackageDomain.js';
 import { buildTextStructuredFullRepresentation, getTextStructuredFullAudioArtifacts } from './textStructuredSplitFullDomain.js';
 import { buildTextStructuredAudioContentFingerprintV2 } from './textStructuredAudioRenderFingerprintDomain.js';
 import { BOOK_PORTABLE_KINDS, portablePhysicalType, portableReferenceKey } from './bookPortableAudioManifestDomain.js';
@@ -58,6 +59,28 @@ const refFor = (target, fingerprint, channel) => ({
   fingerprint, representation: target.representation, workspaceUid: target.doc.uid,
   ownerUid: target.owner.uid, channel, order: target.order
 });
+
+export const listBookPackagePortableRequirements = (targets, recipe, preferences, includeAlternates) => targets.flatMap(target =>
+  channels.flatMap(channel => {
+    const { doc, block, segment, native, representation } = target;
+    const kind = BOOK_PORTABLE_KINDS[representation];
+    const atomic = kind === 'heading';
+    const audible = atomic ? resolveBookAtomicHeading(doc, block, native.slot, channel)
+      : segment ? segment[channel]?.trim() : block.segments.some(segment => segment[channel]?.trim());
+    if (!audible) return [];
+    const options = { preferences, packageContext: { workspaceUid: doc.uid, packageId: recipe.packageId, revision: recipe.revision,
+      playback: { policy: includeAlternates ? 'alternative-local' : 'skip' } } };
+    const exact = atomic ? planBookAtomicGeneration(doc, block, native.slot, channel, preferences, options, true)
+      : getBookBodyGenerationRequests(doc, block, channel, { segment, full: kind === 'full', options, coverage: true })[0];
+    const blocker = representation === 'full-conversation' ? (exact ? null : 'unavailable-prerequisites')
+      : resolveBookPackageSlot(doc, block, segment, channel, kind, options).blocker;
+    const primary = { entry: exact, ref: refFor(target, exact?.fingerprint ?? null, channel), status: blocker, packageId: recipe.packageId };
+    if (!includeAlternates || representation === 'full-conversation') return [primary];
+    const local = atomic ? planBookAtomicPlayback(doc, block, native.slot, channel, options)
+      : kind === 'full' ? getBookFullPlaybackRequests(doc, block, channel, options) : getBookSplitPlaybackRequests(doc, block, segment, channel, options);
+    return [primary, ...local.filter(entry => entry.fingerprint !== exact?.fingerprint)
+      .map(entry => ({ entry, ref: refFor(target, entry.fingerprint, channel), packageId: recipe.packageId, alternate: true }))];
+  }));
 
 // An authored channel can require audio even when the snapshot has no stored reference.
 export const listBookPortableRequirements = (targets, preferences = {}) => targets.flatMap(target =>
@@ -116,7 +139,7 @@ export const collectBookPortableReferences = (snapshot, targets, preferences = {
   });
 };
 
-export const resolveBookPortableReference = (snapshot, targets, ref, asset) => {
+export const resolveBookPortableReference = (snapshot, targets, ref, asset, lineageOnly = false) => {
   // 'rf' is an internal compatibility marker for a file without logical ownership.
   const choices = targets.filter(target => ref.representation === 'rf'
     ? BOOK_PORTABLE_KINDS[target.representation] !== 'full' : target.representation === ref.representation);
@@ -137,13 +160,14 @@ export const resolveBookPortableReference = (snapshot, targets, ref, asset) => {
   const copies = ref.ownerUid ? choices.filter(target =>
     hasSourceUid(target.owner, ref.ownerUid) && hasSourceUid(target.doc, ref.workspaceUid)) : [];
   if (copies.length) {
+    if (lineageOnly && copies.length !== 1) return { status: 'ambiguous' };
     const checked = copies.map(target => ({ target, error: validates(snapshot, requestFor(target, asset.fingerprint, asset.descriptor)) }));
     const matching = checked.filter(row => !row.error);
     if (matching.length === 1) return matchedTarget(matching[0].target);
     return { status: matching.length > 1 ? 'ambiguous'
       : checked.some(row => row.error === 'INVALID_AUDIO_COMPOSITION') ? 'unverified-composition' : 'stale' };
   }
-  if (ref.workspaceUid && targets.some(target => target.doc.uid === ref.workspaceUid)) return { status: 'unmatched' };
+  if (lineageOnly || (ref.workspaceUid && targets.some(target => target.doc.uid === ref.workspaceUid))) return { status: 'unmatched' };
   const matched = [];
   let compositionUnavailable = false;
   for (const target of choices) {

@@ -7,12 +7,13 @@ import { createBookQaAudioStaging } from './persistence/bookQaAudioStagingServic
 import { createDisposableBookAudioCommitter } from './persistence/textDataManagementPersistenceService.js';
 import { executeTextStructuredAudioGenerationRequest } from './audio/textStructuredAudioGenerationService.js';
 import { buildDerivedTextConversationFullAudioWav } from './audio/textStructuredFullAudioExportService.js';
-import { exportBookPortableAudio, importBookPortableAudio } from './audio/bookPortableAudioService.js';
+import { exportBookPackagePortable, exportBookPortableAudio, importBookPortableAudio, scanBookPackagePortable } from './audio/bookPortableAudioService.js';
 import { exportBookNormalAudio } from './audio/bookNormalAudioService.js';
 import { readBoundBookAudioBytes } from './audio/bookQaBodyAudioService.js';
 import { createBookAudioCoverageVerifier, verifyBookAudioCoverage, verifyBookRecordedProfileCatalog } from './audio/bookQaAudioCoverageService.js';
 import { assertBookGenerationPackage, captureBookGenerateMissing, planBookGenerateMissing, planBookPackageAdoption } from './audio/bookQaGenerateMissingService.js';
-import { isBookAudioPackageId } from '../domain/text/bookQaAudioPackageDomain.js';
+import { isBookAudioPackageId, updateBookAudioPackageMetadata } from '../domain/text/bookQaAudioPackageDomain.js';
+import { remapBookPackageCompanion, requireBookPackageWorkspace } from '../domain/text/bookPortablePackageDomain.js';
 import { resolveTextLibraryDocumentTree } from '../domain/text/textLibraryDomain.js';
 import { createBookUnitCompositionCache } from './audio/bookQaUnitCompositionCache.js';
 import { prepareBookFullUnitPlayback, selectBookUnitRuntimeInputs, verifyBookUnitListeningZipEligibility } from './audio/bookQaUnitPlaybackService.js';
@@ -31,7 +32,7 @@ const errorCode = (error, status) => error?.code && typeof error.code === 'strin
 const stopReport = error => ({ code: error.code ?? 'AUDIO_GENERATION_FAILED', message: error.message,
   status: error.status, operationId: error.operationId, reloadRequired: Boolean(error.reloadRequired) || ['STALE_RESULT', 'REFRESH_REQUIRED'].includes(error.code) });
 
-export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getRevision, publish, blockWrites, assertWritable, assertReadable, createPackage }) => {
+export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getRevision, publish, blockWrites, assertWritable, assertReadable, createPackage, isDestinationCurrent }) => {
   const connectionId = crypto.randomUUID();
   const urls = new Map();
   const lifetime = new AbortController();
@@ -40,6 +41,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
   let pending = false, generating = false, disposed = false, touched = false, recovered = false;
   const generationPreviews = new WeakMap();
   const adoptionPreviews = new WeakMap();
+  const packageImportPreviews = new WeakMap();
   let confirmedGeneration;
   let coldRead;
   let coverageRevision = 0;
@@ -181,7 +183,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
     assertWritable();
     const signal = callerSignal ? AbortSignal.any([callerSignal, lifetime.signal]) : lifetime.signal;
     checkCancelled(signal);
-    const generationOwner = sequence?.generationOwner;
+    const generationOwner = sequence?.generationOwner ?? portable?.owner;
     generationOwner?.assertScope();
     if (!Array.isArray(items) || !items.length || items.length > BOOK_AUDIO_MAX_ITEMS) {
       fail('INVALID_AUDIO_REQUEST', 'An audio operation requires 1 to 32 entries');
@@ -653,6 +655,144 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
         return result;
       }, signal);
   };
+
+  const previewPackagePortable = async ({ file, destination, expectedRevision, expectedCoverageRevision, isCurrent, signal } = {}) => {
+    if (!Number.isSafeInteger(expectedRevision) || !Number.isSafeInteger(expectedCoverageRevision) || typeof isCurrent !== 'function'
+      || !destination || Object.keys(destination).length !== 2 || typeof destination.workspaceId !== 'string' || typeof destination.workspaceUid !== 'string') {
+      fail('INVALID_PORTABLE_SCOPE', 'Capture the explicitly selected Workspace and both revisions');
+    }
+    const scope = { workspaceId: destination.workspaceId, workspaceUid: destination.workspaceUid };
+    const combined = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
+    const stamp = { revision: expectedRevision, coverage: expectedCoverageRevision, signal: combined,
+      isCurrent: () => isCurrent() && isDestinationCurrent?.(scope) === true };
+    const { archive, recipes } = await scopedGenerationRead({}, () => assertGenerationStamp(stamp), async ({ snapshot }) => {
+      const workspace = requireBookPackageWorkspace(snapshot, scope);
+      const archive = await scanBookPackagePortable(file, combined);
+      return { archive, recipes: remapBookPackageCompanion(archive.companion, workspace) };
+    }, combined);
+    const preview = freezeTextManagementView({ destination: scope, source: archive.companion.workspace, recipes,
+      revision: expectedRevision, coverageRevision: expectedCoverageRevision, assets: {
+        declared: archive.assets.length, references: archive.assets.reduce((count, asset) => count + asset.refs.length, 0)
+      } });
+    packageImportPreviews.set(preview, { file, archive, stamp, snapshot: getSnapshot() });
+    return preview;
+  };
+
+  const confirmPackagePortable = async (preview, { packageIds, allowPartial = false, importAudio = true, signal, onProgress } = {}) => {
+    assertCurrent();
+    assertWritable();
+    if (pending || generating || confirmedGeneration) fail('AUDIO_BUSY', 'Another audio operation is active on this connection');
+    const approval = packageImportPreviews.get(preview);
+    if (!approval || !Array.isArray(packageIds) || !packageIds.length || packageIds.length > 16
+      || new Set(packageIds).size !== packageIds.length || !packageIds.every(isBookAudioPackageId)
+      || typeof allowPartial !== 'boolean' || typeof importAudio !== 'boolean' || (onProgress !== undefined && typeof onProgress !== 'function')) {
+      fail('INVALID_AUDIO_PLAN', 'Confirm selected recipe IDs from an unused Portable Package preview');
+    }
+    const chosen = preview.recipes.filter(row => packageIds.includes(row.sourcePackageId));
+    if (chosen.length !== packageIds.length) fail('INVALID_AUDIO_PLAN', 'A selected recipe was not in the Portable Package preview');
+    if (!allowPartial && chosen.some(row => row.unresolved.length)) fail('UNRESOLVED_PACKAGE_OWNERS', 'Explicitly approve the unresolved recipe scopes before importing');
+    packageImportPreviews.delete(preview);
+    const { destination } = preview;
+    const { file, archive, stamp, snapshot } = approval;
+    const combined = signal ? AbortSignal.any([signal, stamp.signal]) : stamp.signal;
+    const report = { assets: null, recipes: { imported: [], unresolved: chosen.flatMap(row =>
+      row.unresolved.map(unresolved => ({ sourcePackageId: row.sourcePackageId, ...unresolved }))), stopped: null } };
+    const owner = {
+      ...stamp, signal: combined, snapshot,
+      assertScope() {
+        if (confirmedGeneration !== owner || owner.snapshot !== getSnapshot()) fail('AUDIO_PLAN_STALE', 'The import destination snapshot changed');
+        assertGenerationStamp(owner);
+      },
+      acceptReceipt({ job, receipt, before }) {
+        const next = getSnapshot();
+        if (before !== owner.snapshot || job.revision !== owner.revision || getRevision() !== owner.revision + 1
+          || canonicalJsonStringify(next) !== receipt.snapshotFingerprint || coverageRevision !== owner.coverage) {
+          fail('INVALID_AUDIO_RECEIPT', 'The accepted asset publication could not be attributed to this import');
+        }
+        owner.snapshot = next;
+        owner.revision++;
+      }
+    };
+    confirmedGeneration = owner;
+    let phase = 'preflight';
+    try {
+      const commands = await scopedGenerationRead({}, owner.assertScope, async ({ snapshot }) => {
+        let workspace = requireBookPackageWorkspace(snapshot, destination);
+        const remapped = remapBookPackageCompanion(archive.companion, workspace);
+        if (!same(remapped, preview.recipes)) fail('AUDIO_PLAN_STALE', 'Package mappings changed after preview');
+        return chosen.map(({ sourcePackageId, recipe }) => {
+          const command = { workspaceUid: workspace.uid, packageId: crypto.randomUUID(), action: 'create', recipe };
+          workspace = { ...workspace, metadata: updateBookAudioPackageMetadata(workspace, command) };
+          return { sourcePackageId, command };
+        });
+      }, combined, owner);
+      if (importAudio && archive.assets.length) {
+        phase = 'assets';
+        report.assets = await importBookPortableAudio({ files: [file], workspaceId: destination.workspaceId,
+          snapshot: owner.snapshot, signal: combined, onProgress,
+          publish: async (items, expected, proofs) => {
+            owner.assertScope();
+            const result = await perform(items, combined, false, { snapshot: expected, proofs, owner });
+            owner.coverage += Number(result.repaired.length > 0);
+            if (owner.snapshot !== result.snapshot || getRevision() !== owner.revision || coverageRevision !== owner.coverage) {
+              blockWrites();
+              fail('REFRESH_REQUIRED', 'Refresh before continuing the Portable Package import');
+            }
+            return result;
+          }
+        }, archive);
+        if (report.assets.stopped) {
+          report.recipes.stopped = { ...report.assets.stopped, phase: 'assets' };
+          return report;
+        }
+      }
+      phase = 'recipes';
+      for (const { sourcePackageId, command } of commands) {
+        await scopedGenerationRead({}, owner.assertScope, () => null, combined, owner, async () => {
+          owner.assertScope();
+          const result = await createPackage(destination, command, owner.revision);
+          if (!result.ok) {
+            let reloadRequired = result.error?.reloadRequired === true;
+            if (!reloadRequired) {
+              try { reloadRequired = (await loadState()).snapshotFingerprint !== canonicalJsonStringify(owner.snapshot); }
+              catch { reloadRequired = true; }
+            }
+            if (reloadRequired) {
+              blockWrites();
+              report.recipes.pending = { sourcePackageId, packageId: command.packageId };
+            }
+            throw Object.assign(bookAudioError(result.error?.code ?? 'PACKAGE_IMPORT_FAILED', result.error?.message ?? 'Recipe save failed'),
+              { reloadRequired });
+          }
+          if (result.snapshot !== getSnapshot() || getRevision() !== owner.revision + 1 || coverageRevision !== owner.coverage) {
+            blockWrites();
+            report.recipes.pending = { sourcePackageId, packageId: command.packageId };
+            fail('REFRESH_REQUIRED', 'Refresh to reconcile the recipe save before continuing');
+          }
+          owner.snapshot = result.snapshot;
+          owner.revision++;
+          report.recipes.imported.push({ sourcePackageId, packageId: command.packageId, revision: 1 });
+        });
+      }
+      phase = 'coverage';
+      await scopedGenerationRead({}, owner.assertScope, async input => {
+        for (const imported of report.recipes.imported) {
+          const packageContext = { workspaceUid: destination.workspaceUid, packageId: imported.packageId, revision: imported.revision };
+          const options = { packageContext, preferences: {} };
+          const { slots } = await verifyBookRecordedProfileCatalog({ ...input, scope: destination,
+            optionsByChannel: { text: options, meaning: options } });
+          const statuses = {};
+          for (const { generation, generationBlocker } of slots) {
+            const status = generation?.status ?? generationBlocker ?? 'unassigned';
+            statuses[status] = (statuses[status] ?? 0) + 1;
+          }
+          imported.coverage = { total: slots.length, statuses };
+        }
+      }, combined, owner);
+    } catch (error) { report.recipes.stopped = { ...stopReport(error), phase }; }
+    finally { confirmedGeneration = undefined; }
+    return report;
+  };
   const readVerifiedBinding = async (entry, captured, getBinding = readBookAudioBinding) => {
     const assertReadScope = () => {
       assertCurrent();
@@ -806,6 +946,14 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
       return result.status;
     },
     exportPortable: options => exportAudio(options, exportBookPortableAudio),
+    exportPackagePortable: ({ scope, packages, includeAudio, includeAlternates, preferences, signal } = {}) => {
+      const edgeVoices = Array.isArray(preferences?.edgeVoices) ? preferences.edgeVoices.map(({ id, available, unavailable }) =>
+        ({ id, available, unavailable })) : [];
+      const capture = structuredClone({ scope, packages, includeAudio, includeAlternates, preferences: { edgeVoices } });
+      return exportAudio({ ...capture, signal }, exportBookPackagePortable);
+    },
+    previewPackagePortable,
+    confirmPackagePortable,
     importPortable: (files, options) => {
       assertCurrent();
       assertWritable();

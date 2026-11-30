@@ -4,7 +4,10 @@ import {
   BOOK_PORTABLE_AUDIO_VERSION, BOOK_PORTABLE_MAX_ASSETS, BOOK_PORTABLE_MAX_REFERENCES, buildBookPortableAudioManifest,
   portableFilenameMatches, portableMime, portablePhysicalType, portableReferenceKey, validateBookPortableAudioManifest
 } from '../../domain/text/bookPortableAudioManifestDomain.js';
-import { bookPortableLegacyRequirements, collectBookPortableReferences, currentBookPortableFingerprints, listBookPortableRequirements, listBookPortableTargets, resolveBookPortableReference, uniqueBookPortableReferences } from '../../domain/text/bookPortableAudioDomain.js';
+import { bookPortableLegacyRequirements, collectBookPortableReferences, currentBookPortableFingerprints, listBookPackagePortableRequirements,
+  listBookPortableRequirements, listBookPortableTargets, resolveBookPortableReference, uniqueBookPortableReferences } from '../../domain/text/bookPortableAudioDomain.js';
+import { BOOK_PACKAGE_COMPANION_FILENAME, BOOK_PACKAGE_COMPANION_LIMIT, buildBookPackageCompanion, requireBookPackageWorkspace,
+  validateBookPackageCompanion } from '../../domain/text/bookPortablePackageDomain.js';
 import { validateProLingoTextAudioManifest } from '../../domain/text/textAudioManifestDomain.js';
 import {
   buildCanonicalTextFullArtifactFilename, buildCanonicalTextRenderAudioFilename, isSafePortableZipPath, parseCanonicalTextFullArtifactFilename,
@@ -43,10 +46,14 @@ export const buildBookPortableAudioIndex = manifest => {
   })]);
 };
 
-export const exportBookPortableAudio = async ({ snapshot, workspaceId = null, preferences, includeAlternate = true, read, signal }) => {
-  const targets = listBookPortableTargets(snapshot, workspaceId);
+export const exportBookPortableAudio = async ({ snapshot, workspaceId = null, preferences, includeAlternate = true, read, signal }, packageBackup = null) => {
+  const targets = packageBackup?.includeAudio === false ? [] : listBookPortableTargets(snapshot, workspaceId);
   const rows = uniqueBookPortableReferences(collectBookPortableReferences(snapshot, targets, preferences));
-  const requirements = listBookPortableRequirements(targets, preferences);
+  const requirements = packageBackup ? packageBackup.companion.recipes.flatMap(recipe =>
+    listBookPackagePortableRequirements(targets, recipe, preferences ?? {}, packageBackup.includeAlternates)) : listBookPortableRequirements(targets, preferences);
+  const packageTargets = packageBackup && new Map(requirements.filter(row => row.entry)
+    .map(row => [portableReferenceKey(row.ref), row.alternate ? 'other-profile' : 'current']));
+  if (packageTargets) for (const row of requirements) if (row.entry && !row.alternate) packageTargets.set(portableReferenceKey(row.ref), 'current');
   const omissions = new Map(), selected = [], reads = new Map();
   const omit = (ref, status) => omissions.set(portableReferenceKey(ref), { ref, status });
   const verified = async row => {
@@ -81,13 +88,16 @@ export const exportBookPortableAudio = async ({ snapshot, workspaceId = null, pr
       if (!source || !['current', 'other-profile'].includes(source.state)) return null;
       const result = await verified(source);
       if (result.status !== 'ready') return null;
-      dependencies.push({ ...result, ref: source.ref, state: source.state });
+      dependencies.push({ ...result, ref: source.ref, state: packageTargets ? packageTargets.get(portableReferenceKey(source.ref)) ?? 'current' : source.state });
     }
     return dependencies.length === audible.length ? dependencies : null;
   };
   for (const row of rows) {
     abort(signal);
     const { ref, state, trustedComposition } = row;
+    const packageState = packageTargets?.get(portableReferenceKey(ref));
+    if (packageTargets && !packageState) continue;
+    if (packageBackup && ref.representation === 'full-conversation' && !trustedComposition) { omit(ref, 'unverified-composition'); continue; }
     if (!['current', 'other-profile'].includes(state) || (!includeAlternate && state === 'other-profile')) {
       omit(ref, state === 'unsupported' && !row.entry.descriptor && !row.binary ? 'legacy-unverified' : state);
       continue;
@@ -96,7 +106,7 @@ export const exportBookPortableAudio = async ({ snapshot, workspaceId = null, pr
     if (result.status !== 'ready') { omit(ref, result.status); continue; }
     const dependencies = ref.representation === 'full-conversation' ? await compositionInputs(row) : [];
     if (!dependencies) { omit(ref, 'missing-composition-input'); continue; }
-    selected.push(...dependencies, { ...result, ref, state, trustedComposition });
+    selected.push(...dependencies, { ...result, ref, state: packageState ?? state, trustedComposition });
   }
   const logical = uniqueBookPortableReferences(selected);
   const physical = [...new Map(logical.map(row => [row.asset.fingerprint, row])).values()];
@@ -112,6 +122,7 @@ export const exportBookPortableAudio = async ({ snapshot, workspaceId = null, pr
     omissions.delete(key);
     if (row.state === 'other-profile') groupFor(row.ref).alternateExported++;
   }
+  const packageSlots = [];
   for (const requirement of requirements) {
     abort(signal);
     const { ref } = requirement;
@@ -130,20 +141,38 @@ export const exportBookPortableAudio = async ({ snapshot, workspaceId = null, pr
     if (status === 'ready') group.available++;
     group.statuses[status] = (group.statuses[status] ?? 0) + 1;
     if (!row) omit(ref, status);
+    if (packageBackup) packageSlots.push({ packageId: requirement.packageId, ref, alternate: Boolean(requirement.alternate),
+      status, ...(requirement.status ? { generationBlocker: requirement.status } : {}) });
   }
   const report = { physical: physical.length, logical: logical.length, omissions: [...omissions.values()],
     coverage: [...groups.values()], alternate: logical.filter(row => row.state === 'other-profile').length };
-  if (!physical.length) return { blob: null, manifest: null, report };
+  const companionBlob = packageBackup && json(packageBackup.companion);
+  if (companionBlob?.size > BOOK_PACKAGE_COMPANION_LIMIT) fail('PORTABLE_LIMIT', 'Recipe companion exceeds 4 MiB. Export fewer packages.');
+  if (packageBackup) Object.assign(report, { packageSlots, recipes: packageBackup.companion.recipes.length, audioRequested: packageBackup.includeAudio });
+  if (!physical.length) {
+    const blob = companionBlob ? await buildStoredZipBlob([{ filename: BOOK_PACKAGE_COMPANION_FILENAME, blob: companionBlob }],
+      { relativePaths: true, onProgress: () => abort(signal) }) : null;
+    return { blob, manifest: null, report };
+  }
   if (physical.length > BOOK_PORTABLE_MAX_ASSETS || logical.length > BOOK_PORTABLE_MAX_REFERENCES) fail('PORTABLE_LIMIT', 'Export exceeds the portable asset or reference limit');
   const manifest = buildBookPortableAudioManifest(physical.map(row => row.asset), logical.map(row => row.ref));
   const manifestBlob = json(manifest);
   const entries = [{ filename: TEXT_AUDIO_MANIFEST_FILENAME, blob: manifestBlob },
     { filename: 'AUDIO_INDEX.csv', blob: buildBookPortableAudioIndex(manifest) },
     ...physical.map(({ asset, blob }) => ({ filename: asset.path, blob }))];
-  if (manifestBlob.size > PORTABLE_ZIP_LIMITS.manifest || entries.reduce((size, row) => size + row.blob.size + 100 + row.filename.length * 4, 22)
+  if (companionBlob) entries.push({ filename: BOOK_PACKAGE_COMPANION_FILENAME, blob: companionBlob });
+  if (entries.length > PORTABLE_ZIP_LIMITS.entries || manifestBlob.size > PORTABLE_ZIP_LIMITS.manifest || entries.reduce((size, row) => size + row.blob.size + 100 + row.filename.length * 4, 22)
       > PORTABLE_ZIP_LIMITS.bytes) fail('PORTABLE_LIMIT', 'Export exceeds the archive limit. Select a smaller Workspace or current profiles.');
   const blob = await buildStoredZipBlob(entries, { relativePaths: true, onProgress: () => abort(signal) });
   return { blob, manifest, report };
+};
+
+export const exportBookPackagePortable = async ({ snapshot, scope, packages, includeAudio = true, includeAlternates = false, preferences, read, signal }) => {
+  if (typeof includeAudio !== 'boolean' || typeof includeAlternates !== 'boolean') fail('INVALID_PORTABLE_SCOPE', 'Choose explicit package backup options');
+  const document = requireBookPackageWorkspace(snapshot, scope);
+  const companion = buildBookPackageCompanion(document, packages);
+  return { ...await exportBookPortableAudio({ snapshot, workspaceId: document.id, preferences, read, signal },
+    { companion, includeAudio, includeAlternates }), companion };
 };
 
 const legacyReferences = (fingerprint, kind, descriptor, declared = []) => {
@@ -158,7 +187,7 @@ const legacyReferences = (fingerprint, kind, descriptor, declared = []) => {
   return refs.length ? refs : [{ fingerprint, representation: kind }];
 };
 
-const scanArchive = async (file, signal, known, report) => {
+const scanArchive = async (file, signal, known, report, requireCompanion = false) => {
   if (LEGACY_AUDIO.test(file.name ?? '')) {
     const fingerprint = parseCanonicalTextRenderAudioFilename(file.name)?.renderFingerprint
       ?? parseCanonicalTextFullArtifactFilename(file.name)?.fullArtifactFingerprint;
@@ -171,6 +200,19 @@ const scanArchive = async (file, signal, known, report) => {
       refs: legacyReferences(fingerprint, kind, descriptor), legacy: true, invalid }] };
   }
   const archive = await openPortableAudioZip(file, { signal });
+  let companion;
+  if (requireCompanion) {
+    const candidates = archive.entries.filter(entry => portableZipPathKey(basename(entry.filename.replace(/\/$/u, ''))) === BOOK_PACKAGE_COMPANION_FILENAME);
+    if (candidates.length !== 1 || candidates[0].filename !== BOOK_PACKAGE_COMPANION_FILENAME) {
+      fail('INVALID_PACKAGE_COMPANION', 'Use one recipe companion at its exact root path');
+    }
+    if (candidates[0].uncompressedSize > BOOK_PACKAGE_COMPANION_LIMIT) fail('PORTABLE_LIMIT', 'Recipe companion exceeds 4 MiB');
+    const blob = await archive.read(candidates[0], BOOK_PACKAGE_COMPANION_LIMIT);
+    let input;
+    try { input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await blob.arrayBuffer())); }
+    catch { fail('INVALID_PACKAGE_COMPANION', 'The recipe companion is not valid UTF-8 JSON'); }
+    companion = validateBookPackageCompanion(input);
+  }
   const manifests = archive.entries.filter(entry => portableZipPathKey(basename(entry.filename)) === TEXT_AUDIO_MANIFEST_FILENAME);
   if (manifests.length > 1) fail('AMBIGUOUS_PORTABLE_MANIFEST', 'Archive contains multiple manifest paths');
   const raw = manifests.length ? JSON.parse(await (await archive.read(manifests[0], PORTABLE_ZIP_LIMITS.manifest)).text()) : null;
@@ -181,11 +223,15 @@ const scanArchive = async (file, signal, known, report) => {
     const paths = new Map(archive.entries.map(entry => [entry.filename, entry]));
     const refs = Map.groupBy(manifest.references, ref => ref.fingerprint);
     const declared = new Set(manifest.assets.map(asset => asset.path));
+    if (companion && manifest.references.some(ref => ref.workspaceUid !== companion.workspace.uid)) {
+      fail('INVALID_PACKAGE_COMPANION', 'Audio manifest includes references outside the recipe source Workspace');
+    }
     if (archive.entries.some(entry => LEGACY_AUDIO.test(entry.filename) && !declared.has(entry.filename))) {
       fail('INVALID_PORTABLE_MANIFEST', 'Archive contains undeclared v3 audio entries');
     }
     for (const asset of manifest.assets) assets.push({ asset, entry: paths.get(asset.path), refs: refs.get(asset.fingerprint), legacy: false });
   } else {
+    if (companion && (manifests.length || archive.entries.length !== 1)) fail('INVALID_PACKAGE_COMPANION', 'Package audio requires a v3 manifest');
     if (manifests.length && !raw) fail('INVALID_PORTABLE_MANIFEST', 'Legacy archive manifest is empty');
     if (raw?.entries?.some?.(entry => entry?.representation != null && !['split', 'full'].includes(String(entry.representation).toLowerCase()))) {
       fail('INVALID_PORTABLE_MANIFEST', 'Unrecognized legacy representation');
@@ -219,16 +265,24 @@ const scanArchive = async (file, signal, known, report) => {
     }
   }
   report.physicalDiscovered += assets.length;
-  return { archive, assets };
+  return { archive, assets, companion };
 };
 
-const preparePortable = async (files, signal, known, report) => {
+export const scanBookPackagePortable = async (file, signal) => {
+  if (!(file instanceof Blob) || LEGACY_AUDIO.test(file.name ?? '')) fail('INVALID_PACKAGE_COMPANION', 'Select a Portable Package ZIP');
+  return scanArchive(file, signal, new Map(), { physicalDiscovered: 0 }, true);
+};
+
+const preparePortable = async (files, signal, known, report, packageArchive) => {
   const physical = new Map(), blocked = new Set();
   let expanded = 0, count = 0, logical = 0;
   for (const file of files) {
     abort(signal);
     let scanned;
-    try { scanned = await scanArchive(file, signal, known, report); }
+    try {
+      scanned = packageArchive ?? await scanArchive(file, signal, known, report);
+      if (packageArchive) report.physicalDiscovered += scanned.assets.length;
+    }
     catch (error) { abort(signal); report.issues.push({ archive: zipName(file), status: 'invalid-archive', ...resultError(error) }); continue; }
     count += scanned.assets.length;
     logical += scanned.assets.reduce((total, row) => total + row.refs.length, 0);
@@ -266,7 +320,7 @@ const preparePortable = async (files, signal, known, report) => {
 
 const targetKey = entry => JSON.stringify([entry.kind, entry.target, entry.fingerprint]);
 
-export const importBookPortableAudio = async ({ files, snapshot, workspaceId = null, preferences = {}, publish, signal, onProgress }) => {
+export const importBookPortableAudio = async ({ files, snapshot, workspaceId = null, preferences = {}, publish, signal, onProgress }, packageArchive = null) => {
   const report = {
     physicalDiscovered: 0, physicalValidated: 0, physicalUniqueValidated: 0, physicalStored: 0, physicalReused: 0, physicalRepaired: 0,
     logicalMatched: 0, logicalCommitted: 0, alreadyAvailable: 0, otherProfile: 0, batches: [], issues: [], logical: [], stopped: null
@@ -279,7 +333,7 @@ export const importBookPortableAudio = async ({ files, snapshot, workspaceId = n
   const current = currentBookPortableFingerprints(targets, preferences);
   const stored = new Set(), reused = new Set(), repaired = new Set(), seen = new Set();
   try {
-    const physical = await preparePortable(selected, signal, known, report);
+    const physical = await preparePortable(selected, signal, known, report, packageArchive);
     report.physicalUniqueValidated = physical.size;
     const flush = async (items, representations) => {
       if (!items.length) return;
@@ -312,7 +366,7 @@ export const importBookPortableAudio = async ({ files, snapshot, workspaceId = n
         if ((asset.descriptor.engine === 'derived') !== derived) continue;
         for (const ref of refs) {
           abort(signal);
-          const outcome = resolveBookPortableReference(snapshot, targets, ref, asset);
+          const outcome = resolveBookPortableReference(snapshot, targets, ref, asset, Boolean(packageArchive));
           if (outcome.status !== 'matched') { report.logical.push({ ref, status: outcome.status }); continue; }
           const { entry } = outcome;
           const key = targetKey(entry);

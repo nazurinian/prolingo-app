@@ -82,6 +82,8 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
       loadState: adapter.loadState,
       getSnapshot: session.getSnapshot,
       getRevision: () => session.getState().revision,
+      isDestinationCurrent: scope => session.getState().view?.selection.workspaceId === scope.workspaceId
+        && session.getSnapshot()?.documents.some(document => document.id === scope.workspaceId && document.uid === scope.workspaceUid),
       createPackage(scope, audioPackage, revision) {
         if (session.getState().revision !== revision || session.getState().view?.selection.workspaceId !== scope.workspaceId) {
           throw failure('STALE_RESULT', 'The selected Workspace changed before package creation');
@@ -123,6 +125,8 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
       reconcilePlayback: packagePlayback.reconcile,
       previewAdoption: audio.previewPackageAdoption,
       confirmAdoption: audio.confirmPackageAdoption,
+      ...(canTransfer ? { exportPortable: audio.exportPackagePortable, previewPortableImport: audio.previewPackagePortable,
+        confirmPortableImport: audio.confirmPackagePortable } : {}),
       verifyCoverage({ packageId, recipeRevision, scope, optionsByChannel, isCurrent, ...request }) {
         const document = workspaceByUid(scope?.workspaceUid);
         const recipe = readBookAudioPackages(document).find(value => value.packageId === packageId && value.revision === recipeRevision);

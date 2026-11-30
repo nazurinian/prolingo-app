@@ -282,7 +282,7 @@ const createIdAssignment = ({ kind, incomingRecords, localRecords, counter, text
   return { map, highWater };
 };
 
-const stripSpeakerRegistryGlobalUids = metadata => {
+const stripSpeakerRegistryGlobalUids = (metadata, preserveSourceAliases) => {
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return metadata;
   const source = metadata.speakerRegistryV1;
   const entries = Array.isArray(source) ? source : Array.isArray(source?.speakers) ? source.speakers : null;
@@ -291,6 +291,10 @@ const stripSpeakerRegistryGlobalUids = metadata => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
     const next = { ...entry };
     delete next.uid;
+    if (preserveSourceAliases && entry.uid) {
+      const aliases = Array.isArray(entry.sourceUids) ? entry.sourceUids : [];
+      next.sourceUids = [...new Set([entry.uid, ...aliases])].slice(0, 32);
+    }
     return next;
   });
   return {
@@ -300,9 +304,9 @@ const stripSpeakerRegistryGlobalUids = metadata => {
 };
 
 const importedUid = (record, uidMode) => uidMode === PROLINGO_TEXT_PACK_UID_MODE_PRESERVE ? record?.uid : null;
-const importedMetadata = (record, uidMode) => uidMode === PROLINGO_TEXT_PACK_UID_MODE_PRESERVE
+const importedMetadata = (record, uidMode, preserveSourceAliases = false) => uidMode === PROLINGO_TEXT_PACK_UID_MODE_PRESERVE
   ? record?.metadata
-  : stripSpeakerRegistryGlobalUids(record?.metadata);
+  : stripSpeakerRegistryGlobalUids(record?.metadata, preserveSourceAliases);
 
 const sourceMetadata = ({ originalMetadata, pack, sourceId, sourceUid, entity, now, extra = {} }) => ({
   ...(originalMetadata && typeof originalMetadata === 'object' && !Array.isArray(originalMetadata) ? originalMetadata : {}),
@@ -387,7 +391,7 @@ export const mergeProLingoTextPack = ({ localSnapshot: localCandidate, pack: pac
         collectionId: mappedCollectionId,
         order: mappedCollectionId ? index + 1 : localRootDocumentMaxOrder + index + 1,
         metadata: sourceMetadata({
-          originalMetadata: importedMetadata(record, uidMode),
+          originalMetadata: importedMetadata(record, uidMode, preserveSourceAliases),
           pack,
           sourceId: record.id,
           ...lineage,

@@ -25,6 +25,9 @@ const normalizeRegistryEntry = (candidate, { ensureUid = false } = {}) => {
     || (ensureUid ? createTextGlobalUid(TEXT_GLOBAL_UID_KINDS.SPEAKER) : null);
   const externalKey = clean(candidate?.externalKey || candidate?.speakerKey);
   const base = externalKey ? { id, label, externalKey } : { id, label };
+  const sourceUids = Array.isArray(candidate?.sourceUids) ? [...new Set(candidate.sourceUids.slice(0, 32)
+    .map(value => normalizeTextGlobalUid(value, TEXT_GLOBAL_UID_KINDS.SPEAKER)).filter(value => value && value !== uid))] : [];
+  if (sourceUids.length) base.sourceUids = sourceUids;
   return uid ? { ...base, uid } : base;
 };
 
