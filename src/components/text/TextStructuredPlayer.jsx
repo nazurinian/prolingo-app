@@ -199,11 +199,18 @@ const StructuredPlayerCard = ({
   onSelectSharedContextualSegment = null,
   onFollowSharedContextualAudible = null,
   onDismissSharedContextualTarget = null,
-  onSharedManualNavigate = null
+  onSharedManualNavigate = null,
+  sentenceDetailsOpen = null,
+  onToggleSentenceDetails = null
 }) => {
   const [audioPanelOpen, setAudioPanelOpen] = useState(false);
   const [segmentToolsId, setSegmentToolsId] = useState(null);
-  const [paragraphSentenceDetailsOpen, setParagraphSentenceDetailsOpen] = useState(false);
+  const [localSentenceDetailsOpen, setLocalSentenceDetailsOpen] = useState(false);
+  const paragraphSentenceDetailsOpen = sentenceDetailsOpen !== null ? Boolean(sentenceDetailsOpen) : localSentenceDetailsOpen;
+  const toggleParagraphSentenceDetails = useCallback(() => {
+    if (onToggleSentenceDetails) onToggleSentenceDetails();
+    else setLocalSentenceDetailsOpen(value => !value);
+  }, [onToggleSentenceDetails]);
   const cardRef = useRef(null);
   const segments = block.segments || [];
   const isParagraphCard = block.blockType === 'paragraph';
@@ -233,7 +240,7 @@ const StructuredPlayerCard = ({
         window.clearTimeout(timer);
       };
     }
-    if (!isActiveCard || bookInteraction?.follow === false || sharedPlaybackCursor?.waitingForAudio) return undefined;
+    if (!isActiveCard || bookInteraction?.follow === false || paragraphSentenceDetailsOpen || sharedPlaybackCursor?.waitingForAudio) return undefined;
     if (userNavigationRef?.current && Date.now() - userNavigationRef.current < 1800) return undefined;
     const frame = window.requestAnimationFrame(() => {
       const target = cardRef.current?.querySelector('[data-text-player-segment-active="true"]') || cardRef.current;
@@ -518,7 +525,7 @@ const StructuredPlayerCard = ({
             />
             {segments.length > 0 && (
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1 border-t border-slate-100 dark:border-slate-800/80">
-                <button type="button" onClick={() => setParagraphSentenceDetailsOpen(value => !value)} className={`shrink-0 min-h-8 px-2.5 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 transition-colors ${paragraphSentenceDetailsOpen ? 'border-violet-400 bg-violet-50 dark:border-violet-700 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300' : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/50 text-slate-600 dark:text-slate-300 hover:border-slate-300'}`} aria-expanded={paragraphSentenceDetailsOpen}>
+                <button type="button" data-sentence-list-toggle="true" onClick={toggleParagraphSentenceDetails} className={`shrink-0 min-h-8 px-2.5 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 transition-colors ${paragraphSentenceDetailsOpen ? 'border-violet-400 bg-violet-50 dark:border-violet-700 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300' : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/50 text-slate-600 dark:text-slate-300 hover:border-slate-300'}`} aria-expanded={paragraphSentenceDetailsOpen}>
                   <ChevronDown className={`w-3.5 h-3.5 transition-transform ${paragraphSentenceDetailsOpen ? 'rotate-180' : ''}`} />
                   {paragraphSentenceDetailsOpen ? 'Hide Sentence List' : `Sentence List (${segments.length})`}
                 </button>
@@ -547,7 +554,7 @@ const StructuredPlayerCard = ({
               {bookInteraction ? 'Use Reader interaction settings to choose how text activates. EN and ID buttons play the Card channel.'
                 : !isFullRepresentation ? 'Split mode: tap any sentence above to play it, or use TEXT / MEANING buttons for full-card channel playback.' : 'Full mode: plays uninterrupted card audio. Switch to Split in bottom bar to tap individual sentences.'}
             </p>
-            <button type="button" onClick={() => setParagraphSentenceDetailsOpen(value => !value)} className={`shrink-0 min-h-8 px-2.5 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 transition-colors ${paragraphSentenceDetailsOpen ? 'border-violet-400 bg-violet-50 dark:border-violet-700 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300' : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/50 text-slate-600 dark:text-slate-300 hover:border-slate-300'}`} aria-expanded={paragraphSentenceDetailsOpen}>
+            <button type="button" data-sentence-list-toggle="true" onClick={toggleParagraphSentenceDetails} className={`shrink-0 min-h-8 px-2.5 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 transition-colors ${paragraphSentenceDetailsOpen ? 'border-violet-400 bg-violet-50 dark:border-violet-700 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300' : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/50 text-slate-600 dark:text-slate-300 hover:border-slate-300'}`} aria-expanded={paragraphSentenceDetailsOpen}>
               <ChevronDown className={`w-3.5 h-3.5 transition-transform ${paragraphSentenceDetailsOpen ? 'rotate-180' : ''}`} />
               {paragraphSentenceDetailsOpen ? 'Hide Sentence List' : `Sentence List (${segments.length})`}
             </button>
@@ -816,6 +823,7 @@ export const TextStructuredPlayer = ({
   mobileWorkspaceMeta = null
 }) => {
   const [customExpandedIds, setCustomExpandedIds] = useState(() => new Set());
+  const [expandedSentenceListCardIds, setExpandedSentenceListCardIds] = useState(() => new Set());
   const [lastActiveBlockId, setLastActiveBlockId] = useState(null);
   const [bookReveal, setBookReveal] = useState(null);
   const [bookAudioPanelBlockId, setBookAudioPanelBlockId] = useState(null);
@@ -908,6 +916,7 @@ export const TextStructuredPlayer = ({
     lastProcessedActiveBlockIdRef.current = null;
     setLastActiveBlockId(null);
     setCustomExpandedIds(new Set());
+    setExpandedSentenceListCardIds(new Set());
     setBookAudioPanelBlockId(null);
   }, [documentTree?.id]);
 
@@ -994,14 +1003,24 @@ export const TextStructuredPlayer = ({
     view: activeSharedView
   }).isContextualActive, [sharedModeResolution.mode, activeSharedView]);
 
+  const onToggleSentenceListExpanded = useCallback((blockId) => {
+    setExpandedSentenceListCardIds(previous => {
+      const next = new Set(previous);
+      if (next.has(blockId)) next.delete(blockId);
+      else next.add(blockId);
+      return next;
+    });
+  }, []);
+
   const sharedPlayingCardCollapsed = Boolean(
     !showSharedBookPage
     && expansionMode === TEXT_CARD_EXPANSION_MODES.CUSTOM
     && activeBlockId
     && !expandedCardIds.has(activeBlockId)
   );
+  const activeCardSentenceListExpanded = Boolean(activeBlockId && expandedSentenceListCardIds.has(activeBlockId));
   const sharedFollowScrollBlocked = Boolean(
-    bookInteraction?.follow === false || sharedPlayingCardCollapsed
+    bookInteraction?.follow === false || sharedPlayingCardCollapsed || activeCardSentenceListExpanded
     || (activeBlockId && sharedSelectionStore.hasManualSelection(activeBlockId))
     || Boolean(sharedContextualModeActive && sharedSelectionStore.activeContextualTarget && sharedWorkspaceContextualState.divergedFromAudible)
     || (
@@ -1097,7 +1116,7 @@ export const TextStructuredPlayer = ({
     if (card && bookSegment && bookInteraction?.follow === false) {
       sharedSelectionStore.selectCardSegment({ card, lookup: buildCardUnitLookup(card), segmentId: bookSegment });
     }
-    setBookReveal({ workspaceId: documentTree?.id, cardId: bookTarget });
+    setBookReveal({ workspaceId: documentTree?.id, cardId: bookTarget, nonce: Date.now() });
   };
   useEffect(() => {
     if (!bookReveal || bookReveal.workspaceId !== documentTree?.id) return undefined;
@@ -1622,6 +1641,8 @@ export const TextStructuredPlayer = ({
           onFollowSharedContextualAudible={useSharedCardReader ? (bookInteraction ? returnToBookPlayback : handleFollowSharedContextualAudible) : null}
           onDismissSharedContextualTarget={useSharedCardReader ? handleDismissSharedContextualTarget : null}
           onSharedManualNavigate={useSharedCardReader ? markSharedUserNavigation : null}
+          sentenceDetailsOpen={expandedSentenceListCardIds.has(block.id)}
+          onToggleSentenceDetails={() => onToggleSentenceListExpanded(block.id)}
         />)}
         {!bookQaAudioDisabled && bookAudioPanelBlock && typeof document !== 'undefined' && createPortal(<TextStructuredCardAudioPanel
           documentTree={documentTree}

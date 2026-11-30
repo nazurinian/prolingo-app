@@ -1,6 +1,6 @@
-import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Swiper, SwiperSlide } from 'swiper/react';
-import { A11y } from 'swiper/modules';
+import { A11y, Keyboard, Mousewheel } from 'swiper/modules';
 import 'swiper/css';
 import './sharedFocusCarousel.css';
 import {
@@ -8,28 +8,28 @@ import {
   normalizeTextWorkspaceStyleState
 } from '../../../domain/text/textCardPresentationStateDomain.js';
 import SharedBilingualUnitsBody from './SharedBilingualUnitsBody.jsx';
-import { WorkspaceReaderScrollContext } from './useWorkspaceReaderScroll.js';
 import {
   IDLE_SHARED_CURSOR,
   buildUnitPreviewExcerpt,
-  getSharedUnitShortCode,
   getSharedUnitTerms,
   isPrefersReducedMotion,
   resolveTurnSpeakerPresentation
 } from './sharedCardPresentationUtils.js';
 import {
   SHARED_SEMANTIC_COLORS,
-  SHARED_SPACING_TOKENS,
   resolvePlaybackSemanticTone
 } from './sharedDesignTokens.js';
 
-const SWIPER_MODULES = [A11y];
+const SWIPER_MODULES = [A11y, Keyboard, Mousewheel];
 const SWIPER_A11Y_CONFIG = Object.freeze({
   enabled: true,
   containerRoleDescriptionMessage: 'carousel',
   slideRole: 'group',
   scrollOnFocus: false
 });
+
+const DRAG_THRESHOLD_PX = 6;
+const DRAG_RELEASE_GUARD_MS = 180;
 
 const useReducedMotionPreference = () => {
   const [reduced, setReduced] = useState(() => isPrefersReducedMotion());
@@ -52,20 +52,21 @@ const useReducedMotionPreference = () => {
 };
 
 /**
- * Horizontal Focus Carousel backed by Swiper React (`swiper@14.4.0`).
- * - Centered active slide (`centeredSlides`, `slidesPerView="auto"`) so first,
- *   interior, and last slides genuinely align to track midpoint while peeking
- *   adjacent Units with Expo-inspired scale/opacity.
- * - Real mouse-drag and touch-swipe gestures without accidental playback triggers.
- * - Adaptive variable height (`autoHeight`) updated on content/style/viewport changes.
- * - Offscreen/inactive slides are marked `inert` and `aria-hidden` so keyboard Tab
- *   never enters hidden controls; scoped keyboard navigation lives on the Card's rail.
- * - ProLingo Reader remains the sole owner of selected Unit identity; Swiper indices
- *   are derived UI values with feedback-loop prevention and safe user interruption.
+ * Unified A5-B Nested 3D Focus Carousel backed by Swiper React (`swiper@14.4.0`).
+ * Supports both `horizontal-focus` and `vertical-focus` orientations with:
+ * - Three stable visual slots: Previous (reduced depth), Current (dominant fixed center),
+ *   Next (reduced depth). At most 3 slides are ever visible (`|progress| < 1.35`).
+ * - Honest 0 / 1 / 2 / 3 / 4+ Unit behavior: empty edge slots, `loop={false}`, no
+ *   wrapping or duplicated Units.
+ * - Bounded internal scrolling (`.prolingo-focus-inner-scroll`) for long content with
+ *   clean gesture ownership between inner text scroll, carousel drag/wheel, and outer page.
+ * - Strict drag-vs-tap guard so dragging/swiping never triggers accidental Tap to Play.
+ * - Reduced-motion support (disables 3D tilt/transitions while keeping 3-slot clarity).
  */
-export const SharedHorizontalFocusCarousel = ({
+export const SharedNestedFocusCarousel = ({
+  orientation = 'horizontal-focus',
   card,
-  units,
+  units = [],
   workspace,
   speakerAppearanceMap,
   presentationState = null,
@@ -86,61 +87,149 @@ export const SharedHorizontalFocusCarousel = ({
   renderUnitHeader,
   isConsecutiveSpeakerTurn
 }) => {
+  const isVertical = orientation === 'vertical-focus';
   const resolvedStyle = useMemo(
     () => normalizeTextWorkspaceStyleState(workspaceStyle),
     [workspaceStyle]
   );
   const reducedMotion = useReducedMotionPreference();
-  const activeIndex = Math.max(0, Math.min(units.length - 1, selection.selectedUnitIndex >= 0 ? selection.selectedUnitIndex : 0));
+  const unitCount = units.length;
+  const activeIndex = unitCount > 0
+    ? Math.max(0, Math.min(unitCount - 1, selection?.selectedUnitIndex >= 0 ? selection.selectedUnitIndex : 0))
+    : 0;
+  const emptyEdgeSlots = unitCount === 0
+    ? 'all'
+    : unitCount === 1
+      ? 'both'
+      : activeIndex === 0
+        ? 'previous'
+        : activeIndex === unitCount - 1
+          ? 'next'
+          : 'none';
 
   const swiperRef = useRef(null);
   const activeSlideContentRef = useRef(null);
-  const selectedUnitViewKeyRef = useRef(selection.selectedUnitViewKey);
+  const selectedUnitViewKeyRef = useRef(selection?.selectedUnitViewKey || null);
   const unitsRef = useRef(units);
   const onSelectUnitRef = useRef(onSelectUnit);
+  const reducedMotionRef = useRef(reducedMotion);
+  const isVerticalRef = useRef(isVertical);
   const programmaticTargetRef = useRef(null);
   const draggingRef = useRef(false);
+  const pointerOriginRef = useRef(null);
   const dragReleaseTimerRef = useRef(null);
   const resizeTimerRef = useRef(null);
   const mountedSyncRef = useRef(false);
-  const lastTrackWidthRef = useRef(0);
+  const lastTrackSizeRef = useRef(0);
+  const innerTouchStartRef = useRef(null);
 
   useLayoutEffect(() => {
-    selectedUnitViewKeyRef.current = selection.selectedUnitViewKey;
+    selectedUnitViewKeyRef.current = selection?.selectedUnitViewKey || null;
     unitsRef.current = units;
     onSelectUnitRef.current = onSelectUnit;
-  }, [selection.selectedUnitViewKey, units, onSelectUnit]);
+    reducedMotionRef.current = reducedMotion;
+    isVerticalRef.current = isVertical;
+  }, [selection?.selectedUnitViewKey, units, onSelectUnit, reducedMotion, isVertical]);
 
   useEffect(() => () => {
     window.clearTimeout(dragReleaseTimerRef.current);
     window.clearTimeout(resizeTimerRef.current);
   }, []);
 
+  // Reset mount sync flag when orientation changes so Swiper re-initializes without animation jump.
+  useEffect(() => {
+    mountedSyncRef.current = false;
+    swiperRef.current = null;
+  }, [isVertical]);
+
+  const applySlideDepth = useCallback((swiper, immediate = false) => {
+    if (!swiper || swiper.destroyed || !swiper.slides?.length) return;
+    const vertical = isVerticalRef.current;
+    const reduced = reducedMotionRef.current;
+    const fallbackActive = typeof swiper.activeIndex === 'number' ? swiper.activeIndex : 0;
+
+    for (let i = 0; i < swiper.slides.length; i += 1) {
+      const slideEl = swiper.slides[i];
+      if (!slideEl) continue;
+      const rawProgress = Number.isFinite(slideEl.progress) ? slideEl.progress : (i - fallbackActive);
+      const abs = Math.abs(rawProgress);
+      const inner = slideEl.querySelector('.prolingo-focus-slide-inner');
+      if (!inner) continue;
+
+      const scale = 1 - Math.min(abs, 1) * 0.14;
+      const tz = reduced ? 0 : -Math.min(abs, 1.5) * 72;
+      let transform;
+      if (reduced) {
+        transform = `scale(${scale.toFixed(3)})`;
+      } else if (vertical) {
+        const rx = Math.max(-16, Math.min(16, rawProgress * 14));
+        transform = `translate3d(0, 0, ${tz.toFixed(1)}px) rotateX(${rx.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+      } else {
+        const ry = Math.max(-18, Math.min(18, rawProgress * -16));
+        transform = `translate3d(0, 0, ${tz.toFixed(1)}px) rotateY(${ry.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+      }
+
+      let opacity;
+      let visibility;
+      let pointerEvents;
+      if (abs <= 1) {
+        opacity = 1 - abs * 0.34;
+        visibility = 'visible';
+        pointerEvents = '';
+      } else if (abs < 1.35) {
+        opacity = Math.max(0, 0.66 * (1 - (abs - 1) / 0.35));
+        visibility = 'visible';
+        pointerEvents = 'none';
+      } else {
+        opacity = 0;
+        visibility = 'hidden';
+        pointerEvents = 'none';
+      }
+
+      if (immediate || reduced) {
+        inner.style.transitionDuration = '0ms';
+      }
+      inner.style.transform = transform;
+      inner.style.opacity = opacity.toFixed(3);
+      slideEl.style.visibility = visibility;
+      slideEl.style.pointerEvents = pointerEvents;
+      slideEl.style.zIndex = String(Math.max(1, Math.round(10 - Math.min(abs, 5) * 2)));
+    }
+  }, []);
+
   const syncSwiperLayout = useCallback(() => {
     const swiper = swiperRef.current;
     if (!swiper || swiper.destroyed) return;
     swiper.update();
-    swiper.updateAutoHeight(0);
-  }, []);
+    if (!isVerticalRef.current) swiper.updateAutoHeight(0);
+    swiper.updateProgress();
+    applySlideDepth(swiper, true);
+  }, [applySlideDepth]);
 
   // Sync programmatic Reader selection -> Swiper slide position without feedback loops.
   useEffect(() => {
     const swiper = swiperRef.current;
-    if (!swiper || swiper.destroyed) return;
+    if (!swiper || swiper.destroyed || unitCount === 0) return;
     const isInitial = !mountedSyncRef.current;
     mountedSyncRef.current = true;
+    swiper.update();
     const duration = isInitial || reducedMotion ? 0 : 280;
     if (swiper.activeIndex !== activeIndex) {
       programmaticTargetRef.current = activeIndex;
       swiper.slideTo(activeIndex, duration, false);
+    } else {
+      swiper.slideTo(activeIndex, 0, false);
     }
-    swiper.updateAutoHeight(isInitial || reducedMotion ? 0 : 220);
-  }, [activeIndex, reducedMotion, units.length]);
+    if (!isVertical) swiper.updateAutoHeight(isInitial || reducedMotion ? 0 : 220);
+    swiper.updateProgress();
+    applySlideDepth(swiper, isInitial || reducedMotion);
+  }, [activeIndex, reducedMotion, unitCount, isVertical, applySlideDepth]);
 
   const activeContextualSegmentId = contextualState?.target?.segmentId || null;
 
-  // Recalculate autoHeight cleanly when bilingual layout, Contextual target, Typography, or Workspace Style changes.
+  // Recalculate layout cleanly when bilingual layout, Contextual target, Typography, or Workspace Style changes.
   useEffect(() => {
+    if (unitCount === 0) return undefined;
     const frame = typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
       ? window.requestAnimationFrame(() => syncSwiperLayout())
       : null;
@@ -148,6 +237,8 @@ export const SharedHorizontalFocusCarousel = ({
       if (frame !== null && typeof window !== 'undefined') window.cancelAnimationFrame(frame);
     };
   }, [
+    unitCount,
+    isVertical,
     bilingualLayout,
     presentationState?.readingLanguage,
     presentationState?.bilingualStyle,
@@ -165,9 +256,9 @@ export const SharedHorizontalFocusCarousel = ({
     syncSwiperLayout
   ]);
 
-  // Observe active slide height changes (font reflow, viewport resize, bilingual switch).
-  // Defer updateAutoHeight to a macrotask to prevent synchronous ResizeObserver loops.
+  // Observe active slide height changes in horizontal mode (font reflow, viewport resize, bilingual switch).
   useEffect(() => {
+    if (isVertical || unitCount === 0) return undefined;
     const node = activeSlideContentRef.current;
     if (!node || typeof ResizeObserver !== 'function') return undefined;
     let timerId = null;
@@ -178,6 +269,7 @@ export const SharedHorizontalFocusCarousel = ({
         const swiper = swiperRef.current;
         if (!swiper || swiper.destroyed) return;
         swiper.updateAutoHeight(0);
+        applySlideDepth(swiper, true);
       }, 0);
     });
     observer.observe(node);
@@ -185,11 +277,13 @@ export const SharedHorizontalFocusCarousel = ({
       observer.disconnect();
       if (timerId !== null) window.clearTimeout(timerId);
     };
-  }, [activeIndex]);
+  }, [activeIndex, isVertical, unitCount, applySlideDepth]);
 
   const handleSwiperInit = useCallback(swiper => {
     swiperRef.current = swiper;
-    lastTrackWidthRef.current = swiper.el?.clientWidth || 0;
+    lastTrackSizeRef.current = isVerticalRef.current
+      ? (swiper.el?.clientHeight || 0)
+      : (swiper.el?.clientWidth || 0);
     swiper.setTransition(0);
     if (swiper.activeIndex !== activeIndex) {
       programmaticTargetRef.current = activeIndex;
@@ -197,11 +291,19 @@ export const SharedHorizontalFocusCarousel = ({
     }
     swiper.update();
     swiper.setTransition(0);
-    swiper.updateAutoHeight(0);
-  }, [activeIndex]);
+    if (!isVerticalRef.current) swiper.updateAutoHeight(0);
+    swiper.updateProgress();
+    applySlideDepth(swiper, true);
+  }, [activeIndex, applySlideDepth]);
+
+  const scheduleDragRelease = useCallback(() => {
+    window.clearTimeout(dragReleaseTimerRef.current);
+    dragReleaseTimerRef.current = window.setTimeout(() => {
+      draggingRef.current = false;
+    }, DRAG_RELEASE_GUARD_MS);
+  }, []);
 
   const handleUserGestureStart = useCallback(() => {
-    // Allow real touch/drag input to immediately interrupt any programmatic transition.
     programmaticTargetRef.current = null;
   }, []);
 
@@ -212,15 +314,30 @@ export const SharedHorizontalFocusCarousel = ({
   }, []);
 
   const handleTouchEnd = useCallback(() => {
-    window.clearTimeout(dragReleaseTimerRef.current);
-    dragReleaseTimerRef.current = window.setTimeout(() => {
-      draggingRef.current = false;
-    }, 120);
+    if (draggingRef.current) scheduleDragRelease();
+  }, [scheduleDragRelease]);
+
+  const handleSetTranslate = useCallback(swiper => {
+    applySlideDepth(swiper, true);
+  }, [applySlideDepth]);
+
+  const handleSetTransition = useCallback((swiper, duration) => {
+    if (!swiper || swiper.destroyed || !swiper.slides?.length) return;
+    const ms = reducedMotionRef.current ? 0 : Math.max(0, Number(duration) || 0);
+    for (let i = 0; i < swiper.slides.length; i += 1) {
+      const inner = swiper.slides[i]?.querySelector('.prolingo-focus-slide-inner');
+      if (inner) inner.style.transitionDuration = `${ms}ms`;
+    }
   }, []);
+
+  const handleProgress = useCallback(swiper => {
+    applySlideDepth(swiper, false);
+  }, [applySlideDepth]);
 
   const handleSlideChange = useCallback(swiper => {
     if (!swiper || swiper.destroyed) return;
     const nextIndex = swiper.activeIndex;
+    applySlideDepth(swiper, false);
     if (programmaticTargetRef.current === nextIndex) {
       programmaticTargetRef.current = null;
       return;
@@ -231,19 +348,22 @@ export const SharedHorizontalFocusCarousel = ({
       selectedUnitViewKeyRef.current = nextUnit.viewKey;
       onSelectUnitRef.current?.(nextUnit.viewKey);
     }
-  }, []);
+  }, [applySlideDepth]);
 
   const handleSlideChangeTransitionEnd = useCallback(swiper => {
     if (!swiper || swiper.destroyed) return;
     programmaticTargetRef.current = null;
-    swiper.updateAutoHeight(0);
-  }, []);
+    if (!isVerticalRef.current) swiper.updateAutoHeight(0);
+    applySlideDepth(swiper, true);
+  }, [applySlideDepth]);
 
   const handleResize = useCallback(swiper => {
     if (!swiper || swiper.destroyed) return;
-    const nextWidth = swiper.el?.clientWidth || 0;
-    if (!nextWidth || Math.abs(nextWidth - lastTrackWidthRef.current) <= 1) return;
-    lastTrackWidthRef.current = nextWidth;
+    const nextSize = isVerticalRef.current
+      ? (swiper.el?.clientHeight || 0)
+      : (swiper.el?.clientWidth || 0);
+    if (!nextSize || Math.abs(nextSize - lastTrackSizeRef.current) <= 1) return;
+    lastTrackSizeRef.current = nextSize;
     window.clearTimeout(resizeTimerRef.current);
     resizeTimerRef.current = window.setTimeout(() => {
       resizeTimerRef.current = null;
@@ -255,8 +375,71 @@ export const SharedHorizontalFocusCarousel = ({
       swiper.setTransition(0);
       programmaticTargetRef.current = target;
       swiper.slideTo(target, 0, false);
-      swiper.updateAutoHeight(0);
+      if (!isVerticalRef.current) swiper.updateAutoHeight(0);
+      swiper.updateProgress();
+      applySlideDepth(swiper, true);
     }, 0);
+  }, [applySlideDepth]);
+
+  // Shell-level pointer drag detection to guarantee no accidental Tap to Play after drag/swipe.
+  const handleShellPointerDown = useCallback(event => {
+    pointerOriginRef.current = { x: event.clientX, y: event.clientY };
+  }, []);
+
+  const handleShellPointerMove = useCallback(event => {
+    const origin = pointerOriginRef.current;
+    if (!origin) return;
+    const dx = event.clientX - origin.x;
+    const dy = event.clientY - origin.y;
+    if (Math.hypot(dx, dy) > DRAG_THRESHOLD_PX) {
+      draggingRef.current = true;
+      window.clearTimeout(dragReleaseTimerRef.current);
+    }
+  }, []);
+
+  const handleShellPointerUp = useCallback(() => {
+    pointerOriginRef.current = null;
+    if (draggingRef.current) scheduleDragRelease();
+  }, [scheduleDragRelease]);
+
+  const handleShellClickCapture = useCallback(event => {
+    if (draggingRef.current) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, []);
+
+  // Inner scroll gesture ownership: long Unit content scrolls internally before handing off to Swiper.
+  const handleInnerWheel = useCallback(event => {
+    const el = event.currentTarget;
+    if (!el || el.scrollHeight <= el.clientHeight + 2) return;
+    const deltaY = event.deltaY;
+    if (deltaY > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 2) {
+      event.stopPropagation();
+    } else if (deltaY < 0 && el.scrollTop > 2) {
+      event.stopPropagation();
+    }
+  }, []);
+
+  const handleInnerTouchStart = useCallback(event => {
+    const touch = event.touches?.[0];
+    if (!touch) return;
+    innerTouchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  }, []);
+
+  const handleInnerTouchMove = useCallback(event => {
+    const el = event.currentTarget;
+    const origin = innerTouchStartRef.current;
+    const touch = event.touches?.[0];
+    if (!el || !origin || !touch || el.scrollHeight <= el.clientHeight + 2) return;
+    const dx = touch.clientX - origin.x;
+    const dy = touch.clientY - origin.y;
+    if (Math.abs(dy) <= Math.abs(dx)) return;
+    if (dy < 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 2) {
+      event.stopPropagation();
+    } else if (dy > 0 && el.scrollTop > 2) {
+      event.stopPropagation();
+    }
   }, []);
 
   const safePlaySegment = useCallback((segmentId, channel) => {
@@ -269,33 +452,74 @@ export const SharedHorizontalFocusCarousel = ({
     onSelectUnit?.(unitViewKey);
   }, [onSelectUnit]);
 
+  const cardTerms = getSharedUnitTerms(card);
+
+  if (unitCount === 0) {
+    return (
+      <div
+        className="prolingo-focus-shell prolingo-focus-empty-stage rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-6 text-center"
+        data-shared-focus-carousel="true"
+        data-shared-focus-carousel-engine="swiper"
+        data-shared-focus-orientation={orientation}
+        data-shared-part-layout={orientation}
+        data-shared-focus-empty="true"
+        data-shared-focus-slot-empty="all"
+      >
+        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+          No {cardTerms.plural} yet.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div
-      className="relative overflow-x-hidden"
-      data-shared-focus-horizontal-shell="true"
+      className="prolingo-focus-shell"
+      data-shared-focus-carousel="true"
+      data-shared-focus-horizontal-shell={!isVertical ? 'true' : undefined}
+      data-shared-focus-vertical-shell={isVertical ? 'true' : undefined}
       data-shared-focus-carousel-engine="swiper"
+      data-shared-focus-orientation={orientation}
+      data-shared-focus-single-unit={unitCount === 1 ? 'true' : undefined}
+      data-shared-focus-slot-empty={emptyEdgeSlots}
+      data-shared-focus-reduced-motion={reducedMotion ? 'true' : 'false'}
+      onPointerDown={handleShellPointerDown}
+      onPointerMove={handleShellPointerMove}
+      onPointerUp={handleShellPointerUp}
+      onPointerCancel={handleShellPointerUp}
+      onClickCapture={handleShellClickCapture}
     >
       <Swiper
+        key={isVertical ? 'vertical-focus' : 'horizontal-focus'}
         modules={SWIPER_MODULES}
         a11y={SWIPER_A11Y_CONFIG}
-        className="prolingo-focus-swiper"
+        direction={isVertical ? 'vertical' : 'horizontal'}
+        className={`prolingo-focus-swiper ${isVertical ? 'prolingo-focus-swiper-vertical' : 'prolingo-focus-swiper-horizontal'}`}
         initialSlide={activeIndex}
         runCallbacksOnInit={false}
         centeredSlides
         slidesPerView="auto"
-        spaceBetween={12}
-        autoHeight
+        spaceBetween={isVertical ? 14 : 12}
+        autoHeight={!isVertical}
         loop={false}
         autoplay={false}
         speed={reducedMotion ? 0 : 280}
         threshold={8}
         longSwipesRatio={0.22}
-        grabCursor
-        simulateTouch
-        allowTouchMove
+        grabCursor={unitCount > 1}
+        simulateTouch={unitCount > 1}
+        allowTouchMove={unitCount > 1}
         preventClicks
         preventClicksPropagation
         watchSlidesProgress
+        keyboard={{ enabled: unitCount > 1, onlyInViewport: true }}
+        mousewheel={{
+          enabled: unitCount > 1,
+          forceToAxis: true,
+          releaseOnEdges: true,
+          thresholdDelta: 18,
+          sensitivity: 0.8
+        }}
         observer
         observeParents
         resizeObserver
@@ -303,17 +527,28 @@ export const SharedHorizontalFocusCarousel = ({
         onTouchStart={handleUserGestureStart}
         onSliderFirstMove={handleSliderFirstMove}
         onTouchEnd={handleTouchEnd}
+        onSetTranslate={handleSetTranslate}
+        onSetTransition={handleSetTransition}
+        onProgress={handleProgress}
         onSlideChange={handleSlideChange}
         onSlideChangeTransitionEnd={handleSlideChangeTransitionEnd}
         onResize={handleResize}
-        data-shared-part-layout="horizontal-focus"
-        data-shared-focus-orientation="horizontal-focus"
-        data-shared-part-track="horizontal"
-        aria-label={`Horizontal ${getSharedUnitTerms(card).plural} focus carousel`}
+        data-shared-part-layout={orientation}
+        data-shared-focus-orientation={orientation}
+        data-shared-part-track={isVertical ? 'vertical' : 'horizontal'}
+        aria-label={`${isVertical ? 'Vertical' : 'Horizontal'} ${cardTerms.plural} focus carousel`}
       >
         {units.map((unit, unitIndex) => {
-          const isSelected = unit.viewKey === selection.selectedUnitViewKey;
-          const isAudible = unit.viewKey === selection.audibleUnitViewKey;
+          const isSelected = unit.viewKey === selection?.selectedUnitViewKey || (unitCount === 1 && unitIndex === 0);
+          const isAudible = unit.viewKey === selection?.audibleUnitViewKey;
+          const slot = unitIndex === activeIndex
+            ? 'current'
+            : unitIndex === activeIndex - 1
+              ? 'previous'
+              : unitIndex === activeIndex + 1
+                ? 'next'
+                : 'hidden';
+          const isHiddenSlot = slot === 'hidden';
           const segCount = unit.segments?.length || 0;
           const isTurn = unit.kind === 'turn';
           const playbackTone = resolvePlaybackSemanticTone({
@@ -326,7 +561,9 @@ export const SharedHorizontalFocusCarousel = ({
           const speakerInfo = isTurn
             ? resolveTurnSpeakerPresentation({ unit, appearanceMap: speakerAppearanceMap })
             : null;
-          const repeated = isConsecutiveSpeakerTurn(units, unitIndex, speakerAppearanceMap);
+          const repeated = isConsecutiveSpeakerTurn
+            ? isConsecutiveSpeakerTurn(units, unitIndex, speakerAppearanceMap)
+            : false;
           const excerpt = !isSelected ? buildUnitPreviewExcerpt(unit, presentationState || bilingualLayout, 180) : '';
           const peekAccentBorder = !isSelected && resolvedStyle.showAccents
             ? (isTurn
@@ -337,21 +574,25 @@ export const SharedHorizontalFocusCarousel = ({
           return (
             <SwiperSlide
               key={unit.viewKey}
+              inert={isHiddenSlot || undefined}
               aria-hidden={!isSelected ? 'true' : undefined}
               data-shared-part-slide={unit.viewKey}
               data-shared-part-slide-unit-id={unit.id || undefined}
               data-shared-part-slide-index={unitIndex}
+              data-shared-focus-slot={slot}
+              data-shared-part-neighbor={slot === 'previous' || slot === 'next' ? slot : undefined}
               data-shared-part-focused={isSelected ? unit.viewKey : undefined}
               data-shared-part-focused-unit-id={isSelected ? (unit.id || undefined) : undefined}
               data-shared-part-active={isSelected ? 'true' : undefined}
               data-shared-part-audible={isAudible ? 'true' : undefined}
               data-shared-turn-speaker-palette={speakerInfo?.palette?.id || undefined}
+              style={isHiddenSlot ? { visibility: 'hidden', pointerEvents: 'none' } : undefined}
             >
               <div
                 ref={isSelected ? activeSlideContentRef : null}
                 className={`prolingo-focus-slide-inner rounded-2xl border ${peekAccentBorder} ${
                   isSelected
-                    ? (isAudible
+                    ? (isAudible || selection?.isCardPrecisionPlaying
                         ? `${playbackTone.cardActive} bg-white dark:bg-slate-900 shadow-md p-3.5 sm:p-5`
                         : `${focusSurface} bg-white dark:bg-slate-900 shadow-sm p-3.5 sm:p-5`)
                     : (isAudible
@@ -361,12 +602,12 @@ export const SharedHorizontalFocusCarousel = ({
               >
                 {isSelected ? (
                   <>
-                    <div className="mb-2.5 pb-2 border-b border-slate-100/90 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
+                    <div className="mb-2.5 pb-2 border-b border-slate-100/90 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
                       {renderUnitHeader({
                         unit,
                         unitIndex,
-                        totalUnits: units.length,
-                        rolePrefix: 'Focused',
+                        totalUnits: unitCount,
+                        rolePrefix: unitCount > 1 ? 'Focused' : null,
                         segCount,
                         isAudible,
                         isRepeatedSpeaker: repeated,
@@ -374,27 +615,35 @@ export const SharedHorizontalFocusCarousel = ({
                         showSpeakerInHeader: false
                       })}
                     </div>
-                    <SharedBilingualUnitsBody
-                      card={card}
-                      unitsOverride={[unit]}
-                      workspace={workspace}
-                      speakerAppearanceMap={speakerAppearanceMap}
-                      presentationState={presentationState}
-                      bilingualLayout={bilingualLayout}
-                      readerMode="focus"
-                      workspaceStyle={resolvedStyle}
-                      playbackCursor={playbackCursor}
-                      focusSegmentId={focusSegmentId}
-                      contextualState={contextualState}
-                      playableSegmentIds={playableSegmentIds}
-                      audioCoverageMap={audioCoverageMap}
-                      disabled={disabled}
-                      forceSectionHeaders={isTurn}
-                      onPlaySegment={safePlaySegment}
-                      onSelectContextualSegment={onSelectContextualSegment}
-                      onFollowContextualAudible={onFollowContextualAudible}
-                      onDismissContextualTarget={onDismissContextualTarget}
-                    />
+                    <div
+                      className="prolingo-focus-inner-scroll pr-1"
+                      data-shared-focus-inner-scroll="true"
+                      onWheel={handleInnerWheel}
+                      onTouchStart={handleInnerTouchStart}
+                      onTouchMove={handleInnerTouchMove}
+                    >
+                      <SharedBilingualUnitsBody
+                        card={card}
+                        unitsOverride={[unit]}
+                        workspace={workspace}
+                        speakerAppearanceMap={speakerAppearanceMap}
+                        presentationState={presentationState}
+                        bilingualLayout={bilingualLayout}
+                        readerMode="focus"
+                        workspaceStyle={resolvedStyle}
+                        playbackCursor={playbackCursor}
+                        focusSegmentId={focusSegmentId}
+                        contextualState={contextualState}
+                        playableSegmentIds={playableSegmentIds}
+                        audioCoverageMap={audioCoverageMap}
+                        disabled={disabled}
+                        forceSectionHeaders={isTurn}
+                        onPlaySegment={safePlaySegment}
+                        onSelectContextualSegment={onSelectContextualSegment}
+                        onFollowContextualAudible={onFollowContextualAudible}
+                        onDismissContextualTarget={onDismissContextualTarget}
+                      />
+                    </div>
                   </>
                 ) : (
                   <div
@@ -404,14 +653,14 @@ export const SharedHorizontalFocusCarousel = ({
                     data-shared-part-focus={unit.viewKey}
                     data-shared-part-focus-unit-id={unit.id || undefined}
                     data-shared-focus-peek="true"
-                    className="w-full text-left space-y-2 rounded-xl"
+                    className="w-full text-left space-y-2 rounded-xl overflow-hidden"
                   >
                     <div className="pb-1.5 border-b border-slate-200/70 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-1.5">
                       {renderUnitHeader({
                         unit,
                         unitIndex,
-                        totalUnits: units.length,
-                        rolePrefix: null,
+                        totalUnits: unitCount,
+                        rolePrefix: slot === 'previous' ? 'Previous' : slot === 'next' ? 'Next' : null,
                         segCount,
                         isAudible,
                         isRepeatedSpeaker: repeated,
@@ -422,7 +671,7 @@ export const SharedHorizontalFocusCarousel = ({
                         Focus
                       </span>
                     </div>
-                    <p className="text-xs sm:text-[13px] leading-relaxed text-slate-600 dark:text-slate-400 line-clamp-4 whitespace-pre-line break-words">
+                    <p className={`text-xs sm:text-[13px] leading-relaxed text-slate-600 dark:text-slate-400 whitespace-pre-line break-words ${isVertical ? 'line-clamp-3' : 'line-clamp-4'}`}>
                       {excerpt || `Empty ${getSharedUnitTerms(unit).lower} — no sentences yet.`}
                     </p>
                   </div>
@@ -436,222 +685,16 @@ export const SharedHorizontalFocusCarousel = ({
   );
 };
 
-/**
- * Document-flow Vertical Focus. Page scrolling and Unit selection are independent.
- * Renders all authored Units in stable vertical document flow with ZERO fixed-height
- * containers and ZERO nested vertical scroll traps so oversized bilingual Units stay
- * 100% readable and ordinary document scrolling works seamlessly across multiple open Cards.
- *
- */
-export const SharedVerticalScrollFocusView = ({
-  card,
-  units,
-  workspace,
-  speakerAppearanceMap,
-  presentationState = null,
-  bilingualLayout,
-  workspaceStyle = DEFAULT_TEXT_WORKSPACE_STYLE_STATE,
-  playbackCursor = IDLE_SHARED_CURSOR,
-  focusSegmentId = null,
-  contextualState = null,
-  playableSegmentIds = null,
-  audioCoverageMap = null,
-  disabled = false,
-  selection,
-  onNavigateUnit,
-  navigationRef,
-  onPlaySegment,
-  onSelectContextualSegment = null,
-  onFollowContextualAudible = null,
-  onDismissContextualTarget = null,
-  renderUnitHeader,
-  isConsecutiveSpeakerTurn
-}) => {
-  const resolvedStyle = normalizeTextWorkspaceStyleState(workspaceStyle);
-  const scroll = useContext(WorkspaceReaderScrollContext);
-  const activeIndex = Math.max(0, Math.min(units.length - 1, selection.selectedUnitIndex >= 0 ? selection.selectedUnitIndex : 0));
-  const cardTerms = getSharedUnitTerms(card);
+export const SharedHorizontalFocusCarousel = props => (
+  <SharedNestedFocusCarousel {...props} orientation="horizontal-focus" />
+);
 
-  const unitNodeMapRef = useRef(new Map());
-  const setUnitNode = useCallback((viewKey, node) => {
-    if (node) unitNodeMapRef.current.set(viewKey, node);
-    else unitNodeMapRef.current.delete(viewKey);
-  }, []);
+export const SharedVerticalScrollFocusView = ({ onNavigateUnit, onSelectUnit, ...props }) => (
+  <SharedNestedFocusCarousel
+    {...props}
+    orientation="vertical-focus"
+    onSelectUnit={onSelectUnit || onNavigateUnit}
+  />
+);
 
-  useEffect(() => {
-    const key = selection.selectedUnitViewKey;
-    const requestedKey = navigationRef.current;
-    navigationRef.current = null;
-    if (!requestedKey || requestedKey !== key || selection.source !== 'manual') return undefined;
-
-    const target = unitNodeMapRef.current.get(key);
-    if (!target) return undefined;
-    return scroll?.reveal({ target, origin: 'unit', block: 'center' });
-  }, [scroll, navigationRef, selection.selectedUnitViewKey, selection.source]);
-
-  useLayoutEffect(() => () => { navigationRef.current = null; }, [navigationRef]);
-
-  return (
-    <div
-      className="space-y-3.5"
-      data-shared-part-layout="vertical-focus"
-      data-shared-focus-orientation="vertical-focus"
-      data-shared-focus-vertical-flow="true"
-      data-shared-focus-carousel-engine="document-flow-scroll"
-    >
-      {activeIndex === 0 && (
-        <p className="text-xs italic text-slate-400 dark:text-slate-500 px-1 text-left" data-shared-part-boundary="start">
-          Start of {cardTerms.cardLower} · {getSharedUnitShortCode(units[0], 0)} of {units.length}
-        </p>
-      )}
-
-      {units.map((unit, unitIndex) => {
-        const isSelected = unit.viewKey === selection.selectedUnitViewKey;
-        const isAudible = unit.viewKey === selection.audibleUnitViewKey;
-        const isTurn = unit.kind === 'turn';
-        const playbackTone = resolvePlaybackSemanticTone({
-          state: playbackCursor?.state,
-          channel: playbackCursor?.channel
-        });
-        const focusSurface = isTurn
-          ? SHARED_SEMANTIC_COLORS.conversation.focusRing
-          : SHARED_SEMANTIC_COLORS.paragraph.focusRing;
-        const speakerInfo = isTurn
-          ? resolveTurnSpeakerPresentation({ unit, appearanceMap: speakerAppearanceMap })
-          : null;
-        const repeated = isConsecutiveSpeakerTurn(units, unitIndex, speakerAppearanceMap);
-        const segCount = unit.segments?.length || 0;
-        const neighborRole = unitIndex === activeIndex - 1
-          ? 'previous'
-          : unitIndex === activeIndex + 1
-            ? 'next'
-            : undefined;
-        const rolePrefix = isSelected
-          ? 'Focused'
-          : neighborRole === 'previous'
-            ? 'Previous'
-            : neighborRole === 'next'
-              ? 'Next'
-              : null;
-        const accentBorder = !isSelected && resolvedStyle.showAccents
-          ? (isTurn
-              ? `border-l-4 ${isAudible ? speakerInfo.palette.rail : speakerInfo.palette.railMuted}`
-              : 'border-l-4 border-l-teal-400/50 dark:border-l-teal-600/50')
-          : '';
-
-        return (
-          <div
-            key={unit.viewKey}
-            ref={node => setUnitNode(unit.viewKey, node)}
-            data-shared-focus-vertical-unit={unit.viewKey}
-            data-shared-focus-vertical-unit-id={unit.id || undefined}
-            data-shared-part-neighbor={neighborRole}
-            data-shared-focus-preview={neighborRole}
-            data-shared-part-focused={isSelected ? unit.viewKey : undefined}
-            data-shared-part-focused-unit-id={isSelected ? (unit.id || undefined) : undefined}
-            data-shared-part-active={isSelected ? 'true' : undefined}
-            data-shared-part-audible={isAudible ? 'true' : undefined}
-            data-shared-turn-speaker-palette={speakerInfo?.palette?.id || undefined}
-            className={`${SHARED_SPACING_TOKENS.mobileScrollMargin} prolingo-focus-vertical-unit rounded-2xl ${accentBorder} ${
-              isSelected
-                ? (isAudible
-                    ? `border ${playbackTone.cardActive} bg-white dark:bg-slate-900 shadow-md p-3.5 sm:p-5`
-                    : `${focusSurface} bg-white dark:bg-slate-900 shadow-sm p-3.5 sm:p-5`)
-                : (isAudible
-                    ? `border ${playbackTone.border} ${playbackTone.bgSoft} px-3 py-2.5 sm:px-4 sm:py-3`
-                    : 'border border-slate-200/85 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/55 px-3 py-2.5 sm:px-4 sm:py-3')
-            }`}
-          >
-            <div className={`${isSelected ? 'mb-2.5 pb-2' : 'mb-1.5 pb-1.5'} border-b border-slate-100/90 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2`}>
-              {renderUnitHeader({
-                unit,
-                unitIndex,
-                totalUnits: units.length,
-                rolePrefix,
-                segCount,
-                isAudible,
-                isRepeatedSpeaker: repeated,
-                emphasize: isSelected,
-                showSpeakerInHeader: !isSelected && isTurn
-              })}
-              {!isSelected && (
-                <button
-                  type="button"
-                  onClick={() => onNavigateUnit?.(unit.viewKey)}
-                  data-shared-part-focus={unit.viewKey}
-                  data-shared-part-focus-unit-id={unit.id || undefined}
-                  aria-label={`Focus ${getSharedUnitShortCode(unit, unitIndex)}${speakerInfo ? ` ${speakerInfo.displayName}` : ''}`}
-                  className="min-h-8 sm:min-h-7 px-2.5 py-0.5 rounded-lg border border-indigo-200/80 dark:border-indigo-800/80 bg-white dark:bg-slate-800 text-[11px] font-semibold text-indigo-700 dark:text-indigo-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 shrink-0"
-                >
-                  View {getSharedUnitShortCode(unit, unitIndex)}
-                </button>
-              )}
-            </div>
-
-            {isSelected ? (
-              <SharedBilingualUnitsBody
-                card={card}
-                unitsOverride={[unit]}
-                workspace={workspace}
-                speakerAppearanceMap={speakerAppearanceMap}
-                presentationState={presentationState}
-                bilingualLayout={bilingualLayout}
-                readerMode="focus"
-                workspaceStyle={resolvedStyle}
-                playbackCursor={playbackCursor}
-                focusSegmentId={focusSegmentId}
-                contextualState={contextualState}
-                playableSegmentIds={playableSegmentIds}
-                audioCoverageMap={audioCoverageMap}
-                disabled={disabled}
-                forceSectionHeaders={isTurn}
-                onPlaySegment={onPlaySegment}
-                onSelectContextualSegment={onSelectContextualSegment}
-                onFollowContextualAudible={onFollowContextualAudible}
-                onDismissContextualTarget={onDismissContextualTarget}
-              />
-            ) : (
-              <div
-                role="presentation"
-                onClick={() => onNavigateUnit?.(unit.viewKey)}
-                className="cursor-pointer relative max-h-[4.75rem] sm:max-h-[5.75rem] overflow-hidden"
-              >
-                <div inert aria-hidden="true" className="pointer-events-none">
-                  <SharedBilingualUnitsBody
-                    card={card}
-                    unitsOverride={[unit]}
-                    workspace={workspace}
-                    speakerAppearanceMap={speakerAppearanceMap}
-                    presentationState={presentationState}
-                    bilingualLayout={bilingualLayout}
-                    readerMode="focus"
-                    workspaceStyle={resolvedStyle}
-                    playbackCursor={playbackCursor}
-                    focusSegmentId={focusSegmentId}
-                    contextualState={contextualState}
-                    playableSegmentIds={playableSegmentIds}
-                    audioCoverageMap={audioCoverageMap}
-                    disabled
-                    forceSectionHeaders={false}
-                  />
-                </div>
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-slate-50/95 via-slate-50/55 to-transparent dark:from-slate-900/95 dark:via-slate-900/55"
-                />
-              </div>
-            )}
-          </div>
-        );
-      })}
-
-      {activeIndex === units.length - 1 && (
-        <p className="text-xs italic text-slate-400 dark:text-slate-500 px-1 text-left" data-shared-part-boundary="end">
-          End of {cardTerms.cardLower} · {getSharedUnitShortCode(units[units.length - 1], units.length - 1)} of {units.length}
-        </p>
-      )}
-    </div>
-  );
-};
-
-export default SharedHorizontalFocusCarousel;
+export default SharedNestedFocusCarousel;

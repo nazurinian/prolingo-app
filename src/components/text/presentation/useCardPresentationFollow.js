@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useWorkspaceReaderScroll } from './useWorkspaceReaderScroll.js';
+import { isPrefersReducedMotion } from './sharedCardPresentationUtils.js';
 
 const USER_NAVIGATION_GRACE_MS = 1800;
 const NAV_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
@@ -54,6 +55,7 @@ export const useCardPresentationFollow = ({
   onFocusConsumed = null
 }) => {
   const internalNavRef = useRef(0);
+  const lastRevealedCardIdRef = useRef(null);
 
   const markUserNavigation = useCallback(() => {
     const now = Date.now();
@@ -81,6 +83,7 @@ export const useCardPresentationFollow = ({
   });
   useEffect(() => {
     internalNavRef.current = 0;
+    lastRevealedCardIdRef.current = null;
   }, [workspaceKey]);
 
   useEffect(() => {
@@ -102,11 +105,11 @@ export const useCardPresentationFollow = ({
         ? findSegmentTarget({ rootNode: rootRef.current, cardEl, segmentId: focusTarget.segmentId })
         : cardEl;
       if (!target && !cardEl) return;
-      const horizontalTrack = target?.closest('[data-shared-part-track="horizontal"]');
+      const focusCarousel = target?.closest('[data-shared-focus-carousel="true"], [data-shared-part-track="horizontal"]');
       cancelReveal = scroll.reveal({
-        target: horizontalTrack || target || cardEl,
+        target: focusCarousel ? (cardEl || focusCarousel) : (target || cardEl),
         origin: 'search',
-        block: horizontalTrack ? 'nearest' : 'center'
+        block: focusCarousel ? 'start' : 'center'
       });
     });
     const timer = window.setTimeout(() => onFocusConsumed?.(focusTarget?.nonce), 1400);
@@ -143,14 +146,49 @@ export const useCardPresentationFollow = ({
 
     const cardEl = findCardElement(rootRef.current, cursorCardId);
     if (!cardEl) return undefined;
+    const focusCarousel = cardEl.querySelector('[data-shared-focus-carousel="true"]');
+    const segTarget = (cursorPrecision === 'segment' && cursorSegmentId)
+      ? (findSegmentTarget({
+          rootNode: rootRef.current,
+          cardEl,
+          segmentId: cursorSegmentId,
+          preferredChannel: cursorChannel
+        }) || cardEl.querySelector('[data-text-player-segment-active="true"]'))
+      : null;
+
+    if (focusCarousel) {
+      if (segTarget) {
+        const innerScroll = segTarget.closest('[data-shared-focus-inner-scroll="true"]');
+        if (innerScroll && innerScroll.scrollHeight > innerScroll.clientHeight + 2) {
+          const innerRect = innerScroll.getBoundingClientRect();
+          const segRect = segTarget.getBoundingClientRect();
+          if (segRect.top < innerRect.top + 8 || segRect.bottom > innerRect.bottom - 8) {
+            const desiredInnerTop = innerScroll.scrollTop
+              + (segRect.top - innerRect.top)
+              - Math.max(8, (innerScroll.clientHeight - segRect.height) / 3);
+            innerScroll.scrollTo({
+              top: Math.max(0, Math.min(innerScroll.scrollHeight - innerScroll.clientHeight, desiredInnerTop)),
+              behavior: isPrefersReducedMotion() ? 'instant' : 'smooth'
+            });
+          }
+        }
+      }
+      const cardChanged = lastRevealedCardIdRef.current !== cursorCardId;
+      lastRevealedCardIdRef.current = cursorCardId;
+      const cardRect = cardEl.getBoundingClientRect();
+      const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 900;
+      const comfortablyVisible = cardRect.top >= 12 && cardRect.top <= viewportHeight * 0.48 && cardRect.bottom > 120;
+      if (!cardChanged && comfortablyVisible) return undefined;
+      return scroll.reveal({
+        target: cardEl,
+        origin: 'playback',
+        block: cardChanged ? 'start' : 'nearest'
+      });
+    }
+
+    lastRevealedCardIdRef.current = cursorCardId;
     let target = cardEl;
     if (cursorPrecision === 'segment' && cursorSegmentId) {
-      const segTarget = findSegmentTarget({
-        rootNode: rootRef.current,
-        cardEl,
-        segmentId: cursorSegmentId,
-        preferredChannel: cursorChannel
-      }) || cardEl.querySelector('[data-text-player-segment-active="true"]');
       target = segTarget?.closest('[data-shared-part-track="horizontal"]') || segTarget || cardEl;
     } else if (cursorPrecision === 'card' && cursorChannel) {
       target = cardEl.querySelector(`[data-shared-card-flow="${escapeSelectorValue(cursorChannel)}"]`) || cardEl;

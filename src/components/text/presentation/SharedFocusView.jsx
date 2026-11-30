@@ -1,15 +1,10 @@
-import React, { useCallback, useRef } from 'react';
+import React, { useCallback } from 'react';
 import { ChevronLeft, ChevronRight, Radio } from 'lucide-react';
 import {
   DEFAULT_TEXT_CARD_PRESENTATION_STATE,
-  DEFAULT_TEXT_WORKSPACE_STYLE_STATE,
-  normalizeTextWorkspaceStyleState
+  DEFAULT_TEXT_WORKSPACE_STYLE_STATE
 } from '../../../domain/text/textCardPresentationStateDomain.js';
-import SharedBilingualUnitsBody from './SharedBilingualUnitsBody.jsx';
-import {
-  SharedHorizontalFocusCarousel,
-  SharedVerticalScrollFocusView
-} from './SharedFocusCarousel.jsx';
+import { SharedNestedFocusCarousel } from './SharedFocusCarousel.jsx';
 import {
   IDLE_SHARED_CURSOR,
   getSharedUnitHeading,
@@ -373,127 +368,17 @@ const FocusNavigationRail = ({
 };
 
 /**
- * Single-Unit Focus surface (e.g., P2 — On the Train): renders the complete Unit cleanly
- * with Workspace Style and suppresses unnecessary carousel controls, rail, and neighbor previews.
- */
-const FocusSingleUnitView = ({
-  card,
-  unit,
-  workspace,
-  speakerAppearanceMap,
-  presentationState = null,
-  bilingualLayout,
-  workspaceStyle,
-  partLayout,
-  playbackCursor,
-  focusSegmentId,
-  contextualState = null,
-  playableSegmentIds,
-  audioCoverageMap,
-  disabled,
-  selection,
-  onPlaySegment,
-  onSelectContextualSegment = null,
-  onFollowContextualAudible = null,
-  onDismissContextualTarget = null
-}) => {
-  const resolvedStyle = normalizeTextWorkspaceStyleState(workspaceStyle);
-  const cursor = playbackCursor || IDLE_SHARED_CURSOR;
-  const playbackTone = resolvePlaybackSemanticTone({ state: cursor.state, channel: cursor.channel });
-  const isTurn = unit.kind === 'turn';
-  const isAudible = unit.viewKey === selection.audibleUnitViewKey;
-  const isV1Compat = unit.identitySource === 'v1-paragraph-compat';
-  const speakerInfo = isTurn ? resolveTurnSpeakerPresentation({ unit, appearanceMap: speakerAppearanceMap }) : null;
-
-  return (
-    <div
-      data-shared-part-layout={partLayout}
-      data-shared-focus-single-unit="true"
-      className="space-y-2.5"
-    >
-      {(isV1Compat || selection.isCardPrecisionPlaying) && (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-left">
-          {isV1Compat && (
-            <span
-              className="text-[11px] font-medium text-slate-400 dark:text-slate-500"
-              data-shared-part-compat-badge="true"
-              title="Virtual compatibility section for v1 Paragraph schema"
-            >
-              Virtual v1 section
-            </span>
-          )}
-          {selection.isCardPrecisionPlaying && (
-            <span
-              data-shared-part-full-notice="true"
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${playbackTone.bgSoft} ${playbackTone.border} ${playbackTone.text}`}
-            >
-              <Radio aria-hidden="true" className="w-3 h-3" />
-              <span>{cursor.state === 'paused' ? 'Paused' : 'Playing'} {cursor.channel === 'meaning' ? 'ID' : 'EN'} · Full {isTurn ? 'Scene' : 'Card'}</span>
-            </span>
-          )}
-        </div>
-      )}
-      <div
-        data-shared-part-focused={unit.viewKey}
-        data-shared-part-focused-unit-id={unit.id || undefined}
-        data-shared-part-active="true"
-        data-shared-part-audible={isAudible ? 'true' : undefined}
-        data-shared-turn-speaker-palette={speakerInfo?.palette?.id || undefined}
-        className={`rounded-2xl border p-4 sm:p-5 bg-white dark:bg-slate-900/90 transition-colors motion-reduce:transition-none ${
-          isAudible || selection.isCardPrecisionPlaying
-            ? playbackTone.cardActive
-            : 'border-slate-200/90 dark:border-slate-800'
-        }`}
-      >
-        <div className="mb-3 pb-2 border-b border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
-          <FocusUnitTopHeader
-            unit={unit}
-            unitIndex={0}
-            totalUnits={1}
-            speakerAppearanceMap={speakerAppearanceMap}
-            segCount={unit.segments?.length || 0}
-            isAudible={isAudible}
-            cursorState={cursor.state}
-            cursorChannel={cursor.channel}
-            emphasize
-          />
-        </div>
-        <SharedBilingualUnitsBody
-          card={card}
-          unitsOverride={[unit]}
-          workspace={workspace}
-          speakerAppearanceMap={speakerAppearanceMap}
-          presentationState={presentationState}
-          bilingualLayout={bilingualLayout}
-          readerMode="focus"
-          workspaceStyle={resolvedStyle}
-          playbackCursor={playbackCursor}
-          focusSegmentId={focusSegmentId}
-          contextualState={contextualState}
-          playableSegmentIds={playableSegmentIds}
-          audioCoverageMap={audioCoverageMap}
-          disabled={disabled}
-          forceSectionHeaders={isTurn}
-          onPlaySegment={onPlaySegment}
-          onSelectContextualSegment={onSelectContextualSegment}
-          onFollowContextualAudible={onFollowContextualAudible}
-          onDismissContextualTarget={onDismissContextualTarget}
-        />
-      </div>
-    </div>
-  );
-};
-
-/**
- * 4B2 / C-HF2 Focus Mode Surface: displays one active Content Unit (Paragraph Section
- * or Conversation Turn) per expanded Card with:
- * - Horizontal Focus: Swiper React centered carousel (`SharedHorizontalFocusCarousel`).
- * - Vertical Focus: document flow with explicit Unit navigation (`SharedVerticalScrollFocusView`).
- * - Single-Unit Cards bypass all carousel/scroll mechanics completely.
+ * A5-B Nested 3D Focus Mode Surface: displays one centered active Content Unit
+ * (Paragraph Section or Conversation Turn) per expanded Card inside a bounded
+ * 3-slot Swiper 14.4.0 carousel (`Previous`, `Current`, `Next`):
+ * - Supports both Horizontal (`horizontal-focus`) and Vertical (`vertical-focus`).
+ * - 0 Units: honest empty stage.
+ * - 1 Unit: centered single Unit with empty Previous/Next slots and suppressed rail/Prev/Next.
+ * - 2+ Units: rich navigation rail + progressive 3D nested carousel.
  */
 export const SharedFocusView = ({
   card,
-  units,
+  units = [],
   workspace = null,
   speakerAppearanceMap,
   presentationState = null,
@@ -515,13 +400,8 @@ export const SharedFocusView = ({
   onDismissContextualTarget = null
 }) => {
   const effectiveOrientation = partLayout === 'horizontal-focus' ? 'horizontal-focus' : 'vertical-focus';
-  const verticalNavigationRef = useRef(null);
-  const navigateVertically = useCallback(viewKey => {
-    if (viewKey !== selection.selectedUnitViewKey) verticalNavigationRef.current = viewKey;
-    onSelectUnit?.(viewKey);
-  }, [onSelectUnit, selection.selectedUnitViewKey]);
-
   const cursor = playbackCursor || IDLE_SHARED_CURSOR;
+  const playbackTone = resolvePlaybackSemanticTone({ state: cursor.state, channel: cursor.channel });
   const renderUnitHeader = useCallback(headerProps => (
     <FocusUnitTopHeader
       speakerAppearanceMap={speakerAppearanceMap}
@@ -531,96 +411,74 @@ export const SharedFocusView = ({
     />
   ), [speakerAppearanceMap, cursor.state, cursor.channel]);
 
-  if (units.length === 1) {
-    return (
-      <div data-shared-part-view="true" data-shared-focus-view="true">
-        <FocusSingleUnitView
-          card={card}
-          unit={units[0]}
-          workspace={workspace}
-          speakerAppearanceMap={speakerAppearanceMap}
-          presentationState={presentationState}
-          bilingualLayout={bilingualLayout}
-          workspaceStyle={workspaceStyle}
-          partLayout={effectiveOrientation}
-          playbackCursor={playbackCursor}
-          focusSegmentId={focusSegmentId}
-          contextualState={contextualState}
-          playableSegmentIds={playableSegmentIds}
-          audioCoverageMap={audioCoverageMap}
-          disabled={disabled}
-          selection={selection}
-          onPlaySegment={onPlaySegment}
-          onSelectContextualSegment={onSelectContextualSegment}
-          onFollowContextualAudible={onFollowContextualAudible}
-          onDismissContextualTarget={onDismissContextualTarget}
-        />
-      </div>
-    );
-  }
+  const singleUnit = units.length === 1 ? units[0] : null;
+  const singleUnitIsV1Compat = singleUnit?.identitySource === 'v1-paragraph-compat';
+  const singleUnitIsTurn = singleUnit?.kind === 'turn';
 
   return (
-    <div data-shared-part-view="true" data-shared-focus-view="true">
-      <FocusNavigationRail
-        card={card}
-        units={units}
-        speakerAppearanceMap={speakerAppearanceMap}
-        selection={selection}
-        playbackCursor={playbackCursor}
-        orientation={effectiveOrientation}
-        onSelectUnit={effectiveOrientation === 'vertical-focus' ? navigateVertically : onSelectUnit}
-        onFollowAudible={onFollowAudible}
-      />
-      {effectiveOrientation === 'horizontal-focus' ? (
-        <SharedHorizontalFocusCarousel
+    <div
+      data-shared-part-view="true"
+      data-shared-focus-view="true"
+      data-shared-focus-single-unit={units.length === 1 ? 'true' : undefined}
+    >
+      {units.length >= 2 && (
+        <FocusNavigationRail
           card={card}
           units={units}
-          workspace={workspace}
           speakerAppearanceMap={speakerAppearanceMap}
-          presentationState={presentationState}
-          bilingualLayout={bilingualLayout}
-          workspaceStyle={workspaceStyle}
-          playbackCursor={playbackCursor}
-          focusSegmentId={focusSegmentId}
-          contextualState={contextualState}
-          playableSegmentIds={playableSegmentIds}
-          audioCoverageMap={audioCoverageMap}
-          disabled={disabled}
           selection={selection}
+          playbackCursor={playbackCursor}
+          orientation={effectiveOrientation}
           onSelectUnit={onSelectUnit}
-          onPlaySegment={onPlaySegment}
-          onSelectContextualSegment={onSelectContextualSegment}
-          onFollowContextualAudible={onFollowContextualAudible}
-          onDismissContextualTarget={onDismissContextualTarget}
-          renderUnitHeader={renderUnitHeader}
-          isConsecutiveSpeakerTurn={isConsecutiveSpeakerTurn}
-        />
-      ) : (
-        <SharedVerticalScrollFocusView
-          card={card}
-          units={units}
-          workspace={workspace}
-          speakerAppearanceMap={speakerAppearanceMap}
-          presentationState={presentationState}
-          bilingualLayout={bilingualLayout}
-          workspaceStyle={workspaceStyle}
-          playbackCursor={playbackCursor}
-          focusSegmentId={focusSegmentId}
-          contextualState={contextualState}
-          playableSegmentIds={playableSegmentIds}
-          audioCoverageMap={audioCoverageMap}
-          disabled={disabled}
-          selection={selection}
-          onNavigateUnit={navigateVertically}
-          navigationRef={verticalNavigationRef}
-          onPlaySegment={onPlaySegment}
-          onSelectContextualSegment={onSelectContextualSegment}
-          onFollowContextualAudible={onFollowContextualAudible}
-          onDismissContextualTarget={onDismissContextualTarget}
-          renderUnitHeader={renderUnitHeader}
-          isConsecutiveSpeakerTurn={isConsecutiveSpeakerTurn}
+          onFollowAudible={onFollowAudible}
         />
       )}
+      {units.length === 1 && (singleUnitIsV1Compat || selection?.isCardPrecisionPlaying) && (
+        <div className="mb-2.5 flex flex-wrap items-center gap-2 text-xs text-left">
+          {singleUnitIsV1Compat && (
+            <span
+              className="text-[11px] font-medium text-slate-400 dark:text-slate-500"
+              data-shared-part-compat-badge="true"
+              title="Virtual compatibility section for v1 Paragraph schema"
+            >
+              Virtual v1 section
+            </span>
+          )}
+          {selection?.isCardPrecisionPlaying && (
+            <span
+              data-shared-part-full-notice="true"
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${playbackTone.bgSoft} ${playbackTone.border} ${playbackTone.text}`}
+            >
+              <Radio aria-hidden="true" className="w-3 h-3" />
+              <span>{cursor.state === 'paused' ? 'Paused' : 'Playing'} {cursor.channel === 'meaning' ? 'ID' : 'EN'} · Full {singleUnitIsTurn ? 'Scene' : 'Card'}</span>
+            </span>
+          )}
+        </div>
+      )}
+      <SharedNestedFocusCarousel
+        orientation={effectiveOrientation}
+        card={card}
+        units={units}
+        workspace={workspace}
+        speakerAppearanceMap={speakerAppearanceMap}
+        presentationState={presentationState}
+        bilingualLayout={bilingualLayout}
+        workspaceStyle={workspaceStyle}
+        playbackCursor={playbackCursor}
+        focusSegmentId={focusSegmentId}
+        contextualState={contextualState}
+        playableSegmentIds={playableSegmentIds}
+        audioCoverageMap={audioCoverageMap}
+        disabled={disabled}
+        selection={selection}
+        onSelectUnit={onSelectUnit}
+        onPlaySegment={onPlaySegment}
+        onSelectContextualSegment={onSelectContextualSegment}
+        onFollowContextualAudible={onFollowContextualAudible}
+        onDismissContextualTarget={onDismissContextualTarget}
+        renderUnitHeader={renderUnitHeader}
+        isConsecutiveSpeakerTurn={isConsecutiveSpeakerTurn}
+      />
     </div>
   );
 };
