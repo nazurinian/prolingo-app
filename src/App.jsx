@@ -4958,8 +4958,10 @@ const MainApp = ({
   const handleStructuredTextPlayContinue = (segmentId, { scope: boundary } = {}) => boundary
     ? playStructuredFromHere(segmentId, { boundary, repeatMode: 'once', toggle: true }) : false;
 
-  const handleStructuredTextPlayDocument = () => startStructuredTextPlayback({
-    scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.DOCUMENT, toggle: true
+  const handleStructuredTextPlayDocument = (options = null) => startStructuredTextPlayback({
+    scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.DOCUMENT,
+    playbackChannelMode: typeof options?.playbackChannelMode === 'string' ? options.playbackChannelMode : undefined,
+    toggle: true
   });
 
   const playBookHeading = (blockId, playbackChannelMode) => startStructuredTextPlayback({

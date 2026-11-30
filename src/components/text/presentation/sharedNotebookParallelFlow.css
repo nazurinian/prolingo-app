@@ -69,6 +69,29 @@
   background-color: rgb(245 158 11 / .34);
 }
 
+.prolingo-notebook-fragment[data-notebook-paired="true"] {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+  text-decoration-color: rgb(59 130 246 / .8);
+}
+
+.prolingo-notebook-fragment[data-notebook-paired="true"][data-shared-card-channel="meaning"] {
+  text-decoration-color: rgb(139 92 246 / .8);
+}
+
+.prolingo-notebook-fragment[data-book-selected-channel="text"] {
+  outline: 2px solid rgb(59 130 246 / .85);
+  outline-offset: 1px;
+  border-radius: .15em;
+}
+
+.prolingo-notebook-fragment[data-book-selected-channel="meaning"] {
+  outline: 2px solid rgb(139 92 246 / .85);
+  outline-offset: 1px;
+  border-radius: .15em;
+}
+
 .prolingo-notebook-actions button:not(:focus-visible) {
   position: absolute;
   width: 1px;

@@ -401,9 +401,10 @@ const ContextualBlockCallout = ({
         data-shared-reading-role="secondary"
         data-shared-reading-kind="contextual"
         data-shared-reading-align={bodyStyle.textAlign}
+        data-shared-reading-width={appearancePres.appearance.readingWidth}
         data-shared-reading-size={appearancePres.appearance.secondaryFontSize}
         style={bodyStyle.inlineStyle}
-        className={`max-w-[66ch] break-words whitespace-pre-line ${appearancePres.secondaryTextClass} ${bodyStyle.className}`}
+        className={`${appearancePres.appearance.readingWidth === 'comfortable' ? 'max-w-[66ch]' : 'w-full max-w-none'} break-words whitespace-pre-line ${appearancePres.secondaryTextClass} ${bodyStyle.className}`}
       >
         {secondaryText ? (
           <ContextualTranslationText text={secondaryText} segmentId={target.segmentId} channel={secondaryChannel}
@@ -489,9 +490,10 @@ const UnitChannelStream = ({
         data-shared-reading-role={channelRole}
         data-shared-reading-kind={readingKind}
         data-shared-reading-align={bodyStyle.textAlign}
+        data-shared-reading-width={appearancePres.appearance.readingWidth}
         data-shared-reading-size={primarySizeToken}
         style={bodyStyle.inlineStyle}
-        className={`max-w-[66ch] break-words ${bodyStyle.className}`}
+        className={`${appearancePres.appearance.readingWidth === 'comfortable' ? 'max-w-[66ch]' : 'w-full max-w-none'} break-words ${bodyStyle.className}`}
       >
         {inlineLeadIn}
         <span
@@ -512,9 +514,10 @@ const UnitChannelStream = ({
       data-shared-reading-role={channelRole}
       data-shared-reading-kind={readingKind}
       data-shared-reading-align={bodyStyle.textAlign}
+      data-shared-reading-width={appearancePres.appearance.readingWidth}
       data-shared-reading-size={primarySizeToken}
       style={bodyStyle.inlineStyle}
-      className={`max-w-[66ch] break-words ${toneClass} ${bodyStyle.className}`}
+      className={`${appearancePres.appearance.readingWidth === 'comfortable' ? 'max-w-[66ch]' : 'w-full max-w-none'} break-words ${toneClass} ${bodyStyle.className}`}
     >
       {inlineLeadIn}
       {visibleEntries.map(({ segment, localIndex, content }, visibleIdx) => {
@@ -827,6 +830,7 @@ export const SharedBilingualUnitsBody = ({
   presentationState = null,
   bilingualPresentation = null,
   readerMode = null,
+  cleanClearReading = false,
   appearance = null,
   workspaceStyle = DEFAULT_TEXT_WORKSPACE_STYLE_STATE,
   playbackCursor = IDLE_SHARED_CURSOR,
@@ -886,7 +890,7 @@ export const SharedBilingualUnitsBody = ({
   const hasPersistentEmpty = units.some(unit => unit.identitySource === 'persistent' && (unit.segments?.length || 0) === 0);
   const showSectionHeaders = forceSectionHeaders !== null
     ? forceSectionHeaders
-    : (card?.blockType === 'conversation' || hasMultipleUnits || hasPersistentEmpty);
+    : (card?.blockType === 'conversation' || (!cleanClearReading && (hasMultipleUnits || hasPersistentEmpty)));
 
   const primaryChannel = effectiveBilingual.primaryChannel;
   const secondaryChannel = effectiveBilingual.secondaryChannel;
@@ -953,7 +957,8 @@ export const SharedBilingualUnitsBody = ({
     'data-shared-appearance-font': appearancePres.appearance.fontFamily,
     'data-shared-appearance-line-height': appearancePres.appearance.lineHeight,
     'data-shared-appearance-contrast': appearancePres.appearance.translationContrast,
-    'data-shared-appearance-spacing': appearancePres.appearance.textSpacing
+    'data-shared-appearance-spacing': appearancePres.appearance.textSpacing,
+    'data-shared-reading-width': appearancePres.appearance.readingWidth
   };
 
   if (units.length === 0) {
@@ -1008,7 +1013,7 @@ export const SharedBilingualUnitsBody = ({
   const fullSecondaryHighlighted = isSpeakingCard && cursor.precision === 'card' && cursor.channel === secondaryChannel;
   const activeContextualTarget = renderMode === 'contextual' ? (contextualState?.target || null) : null;
   const renderUnitPlay = unit => {
-    if (!onPlayUnit || disabled || !unit.segments?.some(item =>
+    if (cleanClearReading || !onPlayUnit || disabled || !unit.segments?.some(item =>
       normalizeSegmentDisplayText(item.text) || normalizeSegmentDisplayText(item.meaning))) return null;
     const target = {
       blockId: card.id, unitId: unit.id, virtualUnit: unit.identitySource === 'v1-paragraph-compat',
@@ -1140,9 +1145,10 @@ export const SharedBilingualUnitsBody = ({
                               data-shared-reading-role="primary"
                               data-shared-reading-kind={meta.readingKind}
                               data-shared-reading-align={primaryBodyStyle.textAlign}
+                              data-shared-reading-width={appearancePres.appearance.readingWidth}
                               data-shared-reading-size={appearancePres.appearance.primaryFontSize}
                               style={primaryBodyStyle.inlineStyle}
-                              className={`max-w-[66ch] break-words ${isNotebook ? 'whitespace-pre-wrap' : ''} ${isTitleRole ? 'font-medium text-slate-900 dark:text-slate-50' : appearancePres.primaryTextClass} ${primaryBodyStyle.className}`}
+                              className={`${appearancePres.appearance.readingWidth === 'comfortable' ? 'max-w-[66ch]' : 'w-full max-w-none'} break-words ${isNotebook ? 'whitespace-pre-wrap' : ''} ${isTitleRole ? 'font-medium text-slate-900 dark:text-slate-50' : appearancePres.primaryTextClass} ${primaryBodyStyle.className}`}
                             >
                               {primaryText ? (
                                 <TextSegmentInteraction
@@ -1180,9 +1186,10 @@ export const SharedBilingualUnitsBody = ({
                               data-shared-reading-role="secondary"
                               data-shared-reading-kind={meta.readingKind}
                               data-shared-reading-align={secondaryBodyStyle.textAlign}
+                              data-shared-reading-width={appearancePres.appearance.readingWidth}
                               data-shared-reading-size={appearancePres.appearance.secondaryFontSize}
                               style={secondaryBodyStyle.inlineStyle}
-                              className={`max-w-[66ch] break-words ${isNotebook ? 'whitespace-pre-wrap' : ''} ${appearancePres.secondaryTextClass} ${secondaryBodyStyle.className}`}
+                              className={`${appearancePres.appearance.readingWidth === 'comfortable' ? 'max-w-[66ch]' : 'w-full max-w-none'} break-words ${isNotebook ? 'whitespace-pre-wrap' : ''} ${appearancePres.secondaryTextClass} ${secondaryBodyStyle.className}`}
                             >
                               {secondaryText ? (
                                 <TextSegmentInteraction
@@ -1222,31 +1229,36 @@ export const SharedBilingualUnitsBody = ({
                 );
                 if (!isNotebook) return renderSentenceBody();
                 return (
-                  <SharedNotebookUnitsBody
-                    key={`${workspace?.id || ''}:${workspace?.uid || ''}:${unit.viewKey}`}
-                    segments={meta.unitSegments.map(segment => ({
-                      id: segment.id,
-                      joinAfter: segment.joinAfter,
-                      separator: resolveSegmentJoinSeparator(segment.joinAfter),
-                      primary: String(segment[primaryChannel] ?? ''),
-                      secondary: String(segment[secondaryChannel] ?? '')
-                    }))}
-                    primaryChannel={primaryChannel}
-                    secondaryChannel={secondaryChannel}
-                    primaryStyle={{ ...(meta.isTurn ? conversationPrimaryStyle : paragraphPrimaryStyle).inlineStyle, letterSpacing: notebookLetterSpacing }}
-                    secondaryStyle={secondaryBodyStyle.inlineStyle}
-                    primaryClassName={isTitleRole ? 'font-medium text-slate-900 dark:text-slate-50' : appearancePres.primaryTextClass}
-                    secondaryClassName={appearancePres.secondaryTextClass}
-                    primaryLang={primaryMeta.lang}
-                    secondaryLang={secondaryMeta.lang}
-                    guides={appearancePres.appearance.notebookGuideLines}
-                    spacing={appearancePres.appearance.notebookSpacing}
-                    cursorPaused={cursor.state === 'paused'}
-                    inlineLeadIn={inlineLeadIn}
-                    resolveFlags={(index, channel) => getFlags(meta.unitSegments[index], channel)}
-                    onActivate={handleSegmentActivate}
-                    renderFallback={renderSentenceBody}
-                  />
+                  <div
+                    className={appearancePres.appearance.readingWidth === 'comfortable' ? 'max-w-[66ch]' : 'w-full max-w-none'}
+                    data-shared-reading-width={appearancePres.appearance.readingWidth}
+                  >
+                    <SharedNotebookUnitsBody
+                      key={`${workspace?.id || ''}:${workspace?.uid || ''}:${unit.viewKey}`}
+                      segments={meta.unitSegments.map(segment => ({
+                        id: segment.id,
+                        joinAfter: segment.joinAfter,
+                        separator: resolveSegmentJoinSeparator(segment.joinAfter),
+                        primary: String(segment[primaryChannel] ?? ''),
+                        secondary: String(segment[secondaryChannel] ?? '')
+                      }))}
+                      primaryChannel={primaryChannel}
+                      secondaryChannel={secondaryChannel}
+                      primaryStyle={{ ...(meta.isTurn ? conversationPrimaryStyle : paragraphPrimaryStyle).inlineStyle, letterSpacing: notebookLetterSpacing }}
+                      secondaryStyle={secondaryBodyStyle.inlineStyle}
+                      primaryClassName={isTitleRole ? 'font-medium text-slate-900 dark:text-slate-50' : appearancePres.primaryTextClass}
+                      secondaryClassName={appearancePres.secondaryTextClass}
+                      primaryLang={primaryMeta.lang}
+                      secondaryLang={secondaryMeta.lang}
+                      guides={appearancePres.appearance.notebookGuideLines}
+                      spacing={appearancePres.appearance.notebookSpacing}
+                      cursorPaused={cursor.state === 'paused'}
+                      inlineLeadIn={inlineLeadIn}
+                      resolveFlags={(index, channel) => getFlags(meta.unitSegments[index], channel)}
+                      onActivate={handleSegmentActivate}
+                      renderFallback={renderSentenceBody}
+                    />
+                  </div>
                 );
               }}
             />

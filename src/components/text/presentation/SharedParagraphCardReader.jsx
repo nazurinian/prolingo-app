@@ -1,7 +1,7 @@
 import React, { useCallback, useContext, useMemo, useRef, useState } from 'react';
 import BookMediaStatus from './BookMediaStatus.jsx';
 import { BookReaderInteractionContext } from './BookReaderInteractionContext.js';
-import { ChevronRight, Play, Radio, Square } from 'lucide-react';
+import { ChevronRight, Play, Radio, SlidersHorizontal, Square } from 'lucide-react';
 import { matchesStructuredPlaybackControl } from '../../../domain/playback/nowPlayingDomain.js';
 import { describeBookSplitCoverage } from '../../../domain/text/textStructuredAudioCoverageDomain.js';
 import {
@@ -83,6 +83,8 @@ export const SharedBookPageView = ({
   audioCoverageMap = null,
   disabled = false,
   embedded = false,
+  onPlayDocument = null,
+  onOpenCardAudioSettings = null,
   onPlayCard,
   onPlaySegment,
   onSelectContextualSegment = null,
@@ -90,6 +92,8 @@ export const SharedBookPageView = ({
   onDismissContextualTarget = null,
   renderCardActions = null
 }) => {
+  const [cardAudioManagerOpen, setCardAudioManagerOpen] = useState(false);
+  const bookInteraction = useContext(BookReaderInteractionContext);
   const viewState = useMemo(() => (
     presentationState
       ? normalizeTextCardPresentationState(presentationState)
@@ -102,6 +106,7 @@ export const SharedBookPageView = ({
 
   if (!presentation) return null;
 
+  const isClearMode = viewState.fullPresentation === 'clear';
   const cards = presentation.cards || [];
   const workspace = presentation.workspace;
   const cursor = playbackCursor || IDLE_SHARED_CURSOR;
@@ -115,53 +120,169 @@ export const SharedBookPageView = ({
     : workspace?.documentType === 'conversation'
       ? 'Conversation Workspace'
       : 'Paragraph Workspace';
+  const workspaceHasText = cards.some(item => resolveCardChannelAvailability(item).hasText);
+  const workspaceHasMeaning = cards.some(item => resolveCardChannelAvailability(item).hasMeaning);
+  const stopsWorkspaceDoc = docChannel => matchesStructuredPlaybackControl(cursor, {
+    scope: 'document',
+    cardChannel: docChannel
+  });
+  const docTone = resolvePlaybackSemanticTone({ state: cursor.state, channel: cursor.channel });
+  const canOpenCardAudioManager = typeof onOpenCardAudioSettings === 'function' && cards.length > 0;
 
   return (
     <article
       data-shared-book-page="true"
+      data-shared-full-presentation={viewState.fullPresentation}
       data-shared-workspace-id={workspace?.id}
       data-shared-workspace-align={stylePresentation.style.textAlign}
       data-shared-workspace-indent={stylePresentation.style.paragraphIndent ? 'on' : 'off'}
       data-shared-workspace-speaker-layout={stylePresentation.style.speakerLayout}
       data-shared-workspace-accents={stylePresentation.style.showAccents ? 'on' : 'off'}
-      className={`${SHARED_SPACING_TOKENS.mobileScrollMargin} rounded-2xl border border-slate-200/85 dark:border-slate-800 bg-white dark:bg-slate-900/95 shadow-xs px-3.5 py-2.5 sm:px-9 sm:py-6 space-y-3 sm:space-y-5 transition-colors motion-reduce:transition-none`}
+      className={`${SHARED_SPACING_TOKENS.mobileScrollMargin} rounded-2xl border border-slate-200/85 dark:border-slate-800 bg-white dark:bg-slate-900/95 shadow-xs ${
+        isClearMode ? 'px-4 py-4 sm:px-10 sm:py-8 space-y-4 sm:space-y-6' : 'px-3.5 py-2.5 sm:px-9 sm:py-6 space-y-3 sm:space-y-5'
+      } transition-colors motion-reduce:transition-none`}
     >
       <header
         data-shared-book-header="true"
-        className={`${embedded ? 'pb-2 sm:pb-3.5' : 'pb-3 sm:pb-4'} border-b border-slate-100 dark:border-slate-800/90 text-left`}
+        className={`${embedded ? 'pb-2 sm:pb-3.5' : 'pb-3 sm:pb-4'} border-b border-slate-100 dark:border-slate-800/90 text-left space-y-2.5`}
       >
-        {embedded ? (
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            {!embedded && !isClearMode && (
+              <span className="font-bold uppercase tracking-wider text-[10px] text-indigo-700 dark:text-indigo-300 block">
+                {workspaceTypeLabel}
+              </span>
+            )}
             {bookHeadings ? bookHeadings.mainTitle && (
               <div data-book-main-title="true">
-                <h2 lang="en" className="text-[15px] sm:text-[1.35rem] font-bold leading-snug text-slate-900 dark:text-white break-words">{bookHeadings.mainTitle.en}</h2>
-                {bookHeadings.mainTitle.id && <p lang="id" className="text-sm text-slate-500 dark:text-slate-400">{bookHeadings.mainTitle.id}</p>}
+                <h2 lang="en" className={`${isClearMode ? 'text-lg sm:text-2xl' : 'text-[15px] sm:text-[1.35rem]'} font-bold leading-snug text-slate-900 dark:text-white break-words`}>
+                  {bookHeadings.mainTitle.en}
+                </h2>
+                {bookHeadings.mainTitle.id && (
+                  <p lang="id" className="text-sm text-slate-500 dark:text-slate-400">
+                    {bookHeadings.mainTitle.id}
+                  </p>
+                )}
               </div>
             ) : (
-              <h2 className="text-[15px] sm:text-[1.35rem] font-bold tracking-tight leading-snug text-slate-900 dark:text-white break-words">
+              <h2 className={`${isClearMode ? 'text-lg sm:text-2xl' : 'text-[15px] sm:text-[1.35rem]'} font-bold tracking-tight leading-snug text-slate-900 dark:text-white break-words`}>
                 {workspace?.title || workspaceTypeLabel}
               </h2>
             )}
-            <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
-              <span className="sm:hidden">{cards.length} {cards.length === 1 ? 'card' : 'cards'} · {totalUnits} {totalUnits === 1 ? 'unit' : 'units'}</span>
-              <span className="hidden sm:inline">{cards.length} {cards.length === 1 ? 'Card' : 'Cards'} · {totalUnits} {totalUnits === 1 ? 'Unit' : 'Units'} · {totalSegments} {totalSegments === 1 ? 'Segment' : 'Segments'}</span>
-            </span>
           </div>
-        ) : (
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <span className="font-bold uppercase tracking-wider text-[10px] text-indigo-700 dark:text-indigo-300">
-                {workspaceTypeLabel}
+
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {!isClearMode && (
+              <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 tabular-nums shrink-0 mr-1">
+                <span className="sm:hidden">{cards.length} {cards.length === 1 ? 'card' : 'cards'} · {totalUnits} {totalUnits === 1 ? 'unit' : 'units'}</span>
+                <span className="hidden sm:inline">{cards.length} {cards.length === 1 ? 'Card' : 'Cards'} · {totalUnits} {totalUnits === 1 ? 'Unit' : 'Units'} · {totalSegments} {totalSegments === 1 ? 'Segment' : 'Segments'}</span>
               </span>
-              <span className="tabular-nums text-[11px] text-slate-400 dark:text-slate-500">
-                {cards.length} {cards.length === 1 ? 'Card' : 'Cards'} · {totalUnits} {totalUnits === 1 ? 'Unit' : 'Units'} · {totalSegments} {totalSegments === 1 ? 'Segment' : 'Segments'}
+            )}
+
+            {isClearMode && typeof onPlayDocument === 'function' && (
+              <div className="inline-flex items-center gap-1" data-shared-full-clear-play-group="true">
+                <button
+                  type="button"
+                  disabled={disabled || !workspaceHasText}
+                  onClick={() => onPlayDocument({ playbackChannelMode: 'text-only' })}
+                  data-shared-workspace-play-channel="text"
+                  aria-label={stopsWorkspaceDoc('text-only') ? 'Stop Workspace EN' : 'Play Workspace EN'}
+                  className={`min-h-8 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-40 transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
+                    stopsWorkspaceDoc('text-only')
+                      ? `${SHARED_SEMANTIC_COLORS.en.solid} border-blue-600`
+                      : `${SHARED_SEMANTIC_COLORS.en.border} ${SHARED_SEMANTIC_COLORS.en.bgSoft} ${SHARED_SEMANTIC_COLORS.en.text} hover:bg-blue-100/90 dark:hover:bg-blue-900/60`
+                  }`}
+                >
+                  {stopsWorkspaceDoc('text-only') ? <Square aria-hidden="true" className="w-2.5 h-2.5 fill-current" /> : <Play aria-hidden="true" className="w-2.5 h-2.5 fill-current" />}
+                  <span>{stopsWorkspaceDoc('text-only') ? 'Stop EN' : 'EN'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled || !workspaceHasMeaning}
+                  onClick={() => onPlayDocument({ playbackChannelMode: 'meaning-only' })}
+                  data-shared-workspace-play-channel="meaning"
+                  aria-label={stopsWorkspaceDoc('meaning-only') ? 'Stop Workspace ID' : 'Play Workspace ID'}
+                  className={`min-h-8 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-40 transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
+                    stopsWorkspaceDoc('meaning-only')
+                      ? `${SHARED_SEMANTIC_COLORS.id.solid} border-violet-600`
+                      : `${SHARED_SEMANTIC_COLORS.id.border} ${SHARED_SEMANTIC_COLORS.id.bgSoft} ${SHARED_SEMANTIC_COLORS.id.text} hover:bg-violet-100/90 dark:hover:bg-violet-900/60`
+                  }`}
+                >
+                  {stopsWorkspaceDoc('meaning-only') ? <Square aria-hidden="true" className="w-2.5 h-2.5 fill-current" /> : <Play aria-hidden="true" className="w-2.5 h-2.5 fill-current" />}
+                  <span>{stopsWorkspaceDoc('meaning-only') ? 'Stop ID' : 'ID'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled || (!workspaceHasText && !workspaceHasMeaning)}
+                  onClick={() => onPlayDocument()}
+                  data-shared-workspace-play="true"
+                  aria-label={stopsWorkspaceDoc() ? 'Stop Workspace playback' : 'Play Workspace'}
+                  className={`min-h-8 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 shadow-xs disabled:opacity-40 transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
+                    stopsWorkspaceDoc() ? docTone.solid : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                  }`}
+                >
+                  {stopsWorkspaceDoc() ? <Square aria-hidden="true" className="w-2.5 h-2.5 fill-current" /> : <Play aria-hidden="true" className="w-2.5 h-2.5 fill-current" />}
+                  <span>{stopsWorkspaceDoc() ? 'Stop' : 'Play'}</span>
+                </button>
+              </div>
+            )}
+
+            {canOpenCardAudioManager && (
+              <button
+                type="button"
+                aria-expanded={cardAudioManagerOpen}
+                onClick={() => setCardAudioManagerOpen(open => !open)}
+                data-shared-central-card-audio-toggle="true"
+                className={`min-h-8 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
+                  cardAudioManagerOpen
+                    ? 'border-violet-300 dark:border-violet-700 bg-violet-50/90 dark:bg-violet-950/50 text-violet-800 dark:text-violet-200'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-violet-300 dark:hover:border-violet-700'
+                }`}
+                title="Open central Card Audio Settings manager for all Cards in this Workspace"
+              >
+                <SlidersHorizontal aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
+                <span>Card Audio Settings</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {canOpenCardAudioManager && cardAudioManagerOpen && (
+          <div
+            data-shared-central-card-audio-panel="true"
+            className="rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/90 dark:bg-slate-900/75 p-2.5 sm:p-3 space-y-2"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Card Audio Settings ({cards.length} {cards.length === 1 ? 'Card' : 'Cards'})
+              </span>
+              <span className="text-slate-400 dark:text-slate-500">
+                Select any Card to edit its native audio &amp; voice overrides
               </span>
             </div>
-            {workspace?.title && (
-              <h2 className="text-lg sm:text-[1.5rem] font-bold tracking-tight leading-snug text-slate-900 dark:text-white break-words">
-                {workspace.title}
-              </h2>
-            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
+              {cards.map((item, idx) => {
+                const tag = resolveCardTypeOrdinal(cards, idx);
+                const itemHeading = bookHeadings?.cards[item.id];
+                const label = (itemHeading?.visible && (itemHeading.en || itemHeading.fallback)) || item.title || `${tag} ${item.blockType === 'conversation' ? 'Conversation' : 'Paragraph'}`;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => onOpenCardAudioSettings(item.id)}
+                    data-shared-central-card-audio-item={item.id}
+                    className={`min-h-9 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-left text-xs flex items-center justify-between gap-2 hover:border-violet-300 dark:hover:border-violet-700 transition-colors disabled:opacity-40 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                  >
+                    <span className="min-w-0 truncate">
+                      <span className="font-bold text-indigo-700 dark:text-indigo-300 mr-1.5">{tag}</span>
+                      <span className="font-medium text-slate-700 dark:text-slate-200">{label}</span>
+                    </span>
+                    <SlidersHorizontal aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </header>
@@ -214,8 +335,71 @@ export const SharedBookPageView = ({
                 data-shared-card-precision={isSpeakingCard ? cursor.precision : 'none'}
                 data-shared-card-speaking={isSpeakingCard ? cursor.precision : undefined}
                 data-text-search-focus-card={isFocusCard ? 'true' : undefined}
-                className={`${SHARED_SPACING_TOKENS.mobileScrollMargin} ${cardIndex > 0 ? 'pt-5 sm:pt-6 border-t border-slate-200/75 dark:border-slate-800/80' : ''} ${speakingAccent} space-y-2 sm:space-y-3.5 transition-colors motion-reduce:transition-none`}
+                className={`${SHARED_SPACING_TOKENS.mobileScrollMargin} ${
+                  cardIndex > 0
+                    ? (isClearMode ? 'pt-4 sm:pt-5' : 'pt-5 sm:pt-6 border-t border-slate-200/75 dark:border-slate-800/80')
+                    : ''
+                } ${speakingAccent} ${isClearMode ? 'space-y-1.5 sm:space-y-2.5' : 'space-y-2 sm:space-y-3.5'} transition-colors motion-reduce:transition-none`}
               >
+                {isClearMode ? (
+                  (headingLabel || isSpeakingCard || (bookInteraction?.selection?.blockId === card.id)) && (
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 text-left" data-shared-clear-card-header={card.id}>
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        {headingLabel && (
+                          <h3
+                            data-book-card-heading={heading?.visible && heading.en ? card.id : undefined}
+                            data-shared-clear-heading-state={isSpeakingCard ? 'active' : 'idle'}
+                            className={`text-left break-words transition-colors ${
+                              isTitleRole
+                                ? (isSpeakingCard
+                                    ? 'text-lg sm:text-xl font-bold tracking-tight leading-snug text-slate-900 dark:text-white'
+                                    : 'text-base sm:text-lg font-semibold tracking-tight leading-snug text-slate-700 dark:text-slate-200')
+                                : (isSpeakingCard
+                                    ? 'text-[15px] sm:text-base font-semibold leading-snug text-slate-900 dark:text-white'
+                                    : 'text-xs sm:text-sm font-medium leading-snug text-slate-500 dark:text-slate-400')
+                            }`}
+                          >
+                            {headingLabel}
+                          </h3>
+                        )}
+                        {heading?.visible && heading.id && (
+                          <p lang="id" data-book-card-heading-id={card.id} className="text-xs text-slate-400 dark:text-slate-500">
+                            {heading.id}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {isSpeakingCard && (
+                          <span
+                            data-shared-card-status-pill="true"
+                            className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              cursor.state === 'paused' ? playbackTone.badge : playbackTone.solid
+                            }`}
+                          >
+                            <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${cursor.state === 'paused' ? playbackTone.dot : 'bg-white'}`} />
+                            {!cursor.bookMedia && (cursor.state === 'paused' ? 'Paused ' : 'Playing ')}{channelBadge}
+                            {cursorAuthored.authoredLabel ? ` · ${cursorAuthored.authoredLabel}` : ''}
+                            <BookMediaStatus cursor={cursor} cardBlockType={card.blockType} />
+                          </span>
+                        )}
+                        {bookInteraction && !disabled && (isSpeakingCard || bookInteraction.selection?.blockId === card.id) && (
+                          <button
+                            type="button"
+                            data-shared-clear-from-here={card.id}
+                            onClick={() => bookInteraction.unitFrom({
+                              blockId: card.id,
+                              workspaceId: workspace?.id,
+                              workspaceUid: workspace?.uid
+                            })}
+                            className={`min-h-7 px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-800/90 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:border-indigo-300 hover:text-indigo-700 dark:hover:text-indigo-200 transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
+                          >
+                            From Here
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )
+                ) : (
                 <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 text-left">
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px]">
@@ -246,7 +430,7 @@ export const SharedBookPageView = ({
                             <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${cursor.state === 'paused' ? playbackTone.dot : 'bg-white'}`} />
                             {!cursor.bookMedia && (cursor.state === 'paused' ? 'Paused ' : 'Playing ')}{channelBadge}
                             {cursorAuthored.authoredLabel ? ` · ${cursorAuthored.authoredLabel}` : ''}
-                <BookMediaStatus cursor={cursor} />
+                            <BookMediaStatus cursor={cursor} cardBlockType={card.blockType} />
                           </span>
                           {cursorAuthored.variationLabel && (
                             <span
@@ -344,6 +528,7 @@ export const SharedBookPageView = ({
                     {renderCardActions?.(card, cardIndex)}
                   </div>
                 </div>
+                )}
 
                 <div data-shared-card-body={card.id}>
                   <SharedBilingualUnitsBody
@@ -353,6 +538,7 @@ export const SharedBookPageView = ({
                     presentationState={viewState}
                     bilingualLayout={viewState.bilingualLayout}
                     readerMode="full"
+                    cleanClearReading={isClearMode}
                     workspaceStyle={stylePresentation.style}
                     playbackCursor={cursor}
                     focusSegmentId={effectiveFocusSegmentId}

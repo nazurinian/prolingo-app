@@ -54,10 +54,12 @@ import {
   SHARED_APPEARANCE_PRIMARY_SIZE_OPTIONS,
   SHARED_APPEARANCE_SECONDARY_SIZE_OPTIONS,
   SHARED_APPEARANCE_SPACING_OPTIONS,
+  SHARED_APPEARANCE_WIDTH_OPTIONS,
   SHARED_BILINGUAL_STYLE_OPTIONS,
   SHARED_CONTEXTUAL_PLACEMENT_OPTIONS,
   SHARED_CONVERSATION_SPEAKER_LAYOUT_OPTIONS,
   SHARED_FOCUS_ORIENTATION_OPTIONS,
+  SHARED_FULL_PRESENTATION_OPTIONS,
   SHARED_LEVEL_OPTIONS,
   SHARED_PART_LAYOUT_OPTIONS,
   SHARED_READING_LANGUAGE_OPTIONS,
@@ -291,6 +293,14 @@ export const SharedAppearanceTypographyPanel = ({
           activeId={appearance.textSpacing}
           attrName="data-shared-appearance-spacing"
           onSelect={textSpacing => onChangeAppearance({ textSpacing })}
+        />
+        <AppearanceOptionRow
+          label="Reading Width"
+          ariaLabel="Reading width measure (display only)"
+          options={SHARED_APPEARANCE_WIDTH_OPTIONS}
+          activeId={appearance.readingWidth}
+          attrName="data-shared-appearance-width"
+          onSelect={readingWidth => onChangeAppearance({ readingWidth })}
         />
         {showNotebook && (
           <>
@@ -1551,6 +1561,43 @@ export const SharedBilingualLayoutToolbar = ({
             {readerInteractionSlot && focusOrientationControls && (
               <div className="mt-2 border-t border-slate-200 pt-1.5 dark:border-slate-700" data-book-focus-sub-toolbar>
                 {focusOrientationControls}
+              </div>
+            )}
+            {supportsFourModes && activeReaderMode === 'full' && (
+              <div
+                className="mt-2 border-t border-slate-200 pt-1.5 dark:border-slate-700 flex flex-wrap items-center gap-2 text-left"
+                data-book-full-sub-toolbar="true"
+              >
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0">
+                  Full View
+                </span>
+                <div
+                  role="group"
+                  aria-label="Full reading presentation style (display only)"
+                  className={`inline-flex items-center gap-0.5 ${SHARED_SURFACE_TOKENS.segmentedTrackCompact}`}
+                >
+                  {SHARED_FULL_PRESENTATION_OPTIONS.map(option => {
+                    const active = activeState.fullPresentation === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => emitPatch({ fullPresentation: option.id })}
+                        title={option.description}
+                        data-shared-full-presentation-option={option.id}
+                        className={`min-h-8 sm:min-h-7 px-2.5 py-0.5 rounded-md text-xs font-semibold transition-colors duration-150 motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
+                          active
+                            ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-200 shadow-xs ring-1 ring-indigo-200/70 dark:ring-slate-600'
+                            : SHARED_CONTROL_TOKENS.segmentInactive
+                        }`}
+                      >
+                        <span className="sm:hidden">{option.shortLabel}</span>
+                        <span className="hidden sm:inline">{option.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
             {subtitle && (

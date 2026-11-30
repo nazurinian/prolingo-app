@@ -22,10 +22,18 @@ export const TextSegmentInteraction = ({
   const speakingTone = channel === 'meaning'
     ? SHARED_SEMANTIC_COLORS.id.segmentSpeaking
     : SHARED_SEMANTIC_COLORS.en.segmentSpeaking;
+  const isPairedActive = Boolean(active && !speaking && !paused && !fullChannelHighlighted);
+  const pairedTone = channel === 'meaning'
+    ? 'underline decoration-violet-400/85 dark:decoration-violet-400/80 decoration-2 underline-offset-4'
+    : 'underline decoration-blue-400/85 dark:decoration-blue-400/80 decoration-2 underline-offset-4';
+  const pausedTone = SHARED_SEMANTIC_COLORS.paused.segmentFull;
+  const selectedEdgeTone = channel === 'meaning'
+    ? 'ring-2 ring-violet-500/85 dark:ring-violet-400/85 rounded-sm'
+    : 'ring-2 ring-blue-500/85 dark:ring-blue-400/85 rounded-sm';
   const baseClasses = fullChannelHighlighted
     ? `inline align-baseline transition-colors rounded-sm ${interactive ? 'focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ' : ''}${interactive && !disabled ? 'cursor-pointer' : ''} ${fullHighlightTone}`
     : interactive
-      ? `inline align-baseline transition-colors duration-150 rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${disabled ? 'cursor-default' : 'cursor-pointer hover:bg-slate-200/60 dark:hover:bg-slate-800/60'} ${speaking ? speakingTone : active ? 'bg-slate-200/60 dark:bg-slate-800/50 underline decoration-slate-400/70 decoration-2 underline-offset-4' : focused ? 'bg-amber-100/90 dark:bg-amber-950/45 ring-1 ring-amber-300/70 dark:ring-amber-700/60' : ''}`
+      ? `inline align-baseline transition-colors duration-150 rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${disabled ? 'cursor-default' : 'cursor-pointer hover:bg-slate-200/60 dark:hover:bg-slate-800/60'} ${paused ? pausedTone : speaking ? speakingTone : isPairedActive ? pairedTone : focused ? 'bg-amber-100/90 dark:bg-amber-950/45 ring-1 ring-amber-300/70 dark:ring-amber-700/60' : ''}`
       : `inline transition-colors ${focused ? 'bg-amber-100 dark:bg-amber-950/40' : ''}`;
   const classes = className ? `${baseClasses} ${className}` : baseClasses;
   const activate = event => {
@@ -39,6 +47,7 @@ export const TextSegmentInteraction = ({
   return <span
     {...dataAttributes}
     data-book-selected-channel={selected ? channel : undefined}
+    data-shared-paired-underline={isPairedActive ? 'true' : undefined}
     aria-pressed={interaction.book && interactive ? Boolean(selected) : undefined}
     data-text-player-segment={segmentId}
     data-text-player-segment-active={active ? 'true' : undefined}
@@ -48,7 +57,7 @@ export const TextSegmentInteraction = ({
       onClick: activate, onKeyDown: activate, title, 'aria-label': interaction.label(channel, accessibleLabel),
       style: { font: 'inherit', lineHeight: 'inherit', color: 'inherit', boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' }
     } : {})}
-    className={selected ? classes + ' ring-1 ring-indigo-400' : classes}
+    className={selected ? `${classes} ${selectedEdgeTone}` : classes}
   >{children}</span>;
 };
 

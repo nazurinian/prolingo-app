@@ -105,6 +105,7 @@ export default function SharedNotebookUnitsBody({
     const selected = interaction.isSelected(segment.id, channel);
     const isNotebookPaused = flags.paused || (flags.fullChannelHighlighted && cursorPaused);
     const isNotebookSpeaking = !isNotebookPaused && (flags.speaking || flags.fullChannelHighlighted);
+    const isNotebookPaired = !isNotebookPaused && !isNotebookSpeaking && Boolean(flags.active);
     return (
       <span
         lang={lang}
@@ -117,6 +118,8 @@ export default function SharedNotebookUnitsBody({
         data-text-search-focus-segment={flags.focused ? 'true' : undefined}
         data-notebook-speaking={isNotebookSpeaking ? 'true' : undefined}
         data-notebook-paused={isNotebookPaused ? 'true' : undefined}
+        data-notebook-paired={isNotebookPaired ? 'true' : undefined}
+        data-shared-paired-underline={isNotebookPaired ? 'true' : undefined}
         data-notebook-target={segment.id + ':' + channel}
         data-book-selected-channel={selected ? channel : undefined}
         className={`prolingo-notebook-fragment ${className} ${flags.className}${flags.focused ? ' outline outline-1 outline-amber-400' : ''}${flags.segmentDisabled ? '' : ' cursor-pointer'}${selected ? ' ring-1 ring-indigo-400' : ''}`}

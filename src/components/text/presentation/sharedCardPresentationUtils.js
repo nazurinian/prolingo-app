@@ -65,6 +65,36 @@ export const SHARED_BILINGUAL_STYLE_OPTIONS = Object.freeze([
   })
 ]);
 
+export const SHARED_FULL_PRESENTATION_OPTIONS = Object.freeze([
+  Object.freeze({
+    id: 'structured',
+    label: 'Full Structured',
+    shortLabel: 'Structured',
+    description: 'Full Book page with Card badges, cast chips, and per-Card playback controls'
+  }),
+  Object.freeze({
+    id: 'clear',
+    label: 'Full Clear',
+    shortLabel: 'Clear',
+    description: 'Clean reading layout with natural paragraphs, aligned dialogue, subdued headings, and one top playback group'
+  })
+]);
+
+export const SHARED_APPEARANCE_WIDTH_OPTIONS = Object.freeze([
+  Object.freeze({
+    id: 'fit',
+    label: 'Fit Container',
+    shortLabel: 'Fit',
+    description: 'Use available container width across reading surfaces'
+  }),
+  Object.freeze({
+    id: 'comfortable',
+    label: 'Comfortable',
+    shortLabel: 'Comfortable',
+    description: 'Constrained ~66ch reading measure for long-form focus'
+  })
+]);
+
 export const SHARED_CONTEXTUAL_PLACEMENT_OPTIONS = Object.freeze([
   Object.freeze({
     id: 'above',

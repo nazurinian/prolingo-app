@@ -5,6 +5,8 @@ export const TEXT_CARD_PART_LAYOUTS = Object.freeze(['horizontal-focus', 'vertic
 export const TEXT_READING_LANGUAGE_MODES = Object.freeze(['en-only', 'id-only', 'en-id', 'id-en']);
 export const TEXT_BILINGUAL_STYLES = Object.freeze(['separated', 'interlinear', 'contextual', 'notebook']);
 export const TEXT_CONTEXTUAL_PLACEMENTS = Object.freeze(['above', 'below', 'inline']);
+export const TEXT_FULL_PRESENTATION_STYLES = Object.freeze(['structured', 'clear']);
+export const TEXT_APPEARANCE_READING_WIDTHS = Object.freeze(['fit', 'comfortable']);
 
 export const TEXT_APPEARANCE_PRIMARY_FONT_SIZES = Object.freeze(['sm', 'md', 'lg', 'xl']);
 export const TEXT_APPEARANCE_SECONDARY_FONT_SIZES = Object.freeze(['xs', 'sm', 'md', 'lg']);
@@ -21,12 +23,14 @@ export const DEFAULT_TEXT_READER_APPEARANCE_STATE = Object.freeze({
   translationContrast: 'balanced',
   textSpacing: 'normal',
   notebookSpacing: 'compact',
-  notebookGuideLines: true
+  notebookGuideLines: true,
+  readingWidth: 'fit'
 });
 const TEXT_READER_APPEARANCE_KEYS = Object.freeze(Object.keys(DEFAULT_TEXT_READER_APPEARANCE_STATE));
 
 export const DEFAULT_TEXT_CARD_PRESENTATION_STATE = Object.freeze({
   level: 'full',
+  fullPresentation: 'structured',
   bilingualLayout: 'text-only',
   partLayout: 'vertical-list',
   readingLanguage: 'en-only',
@@ -73,7 +77,10 @@ export const normalizeTextReaderAppearanceState = candidate => Object.freeze({
     : DEFAULT_TEXT_READER_APPEARANCE_STATE.notebookSpacing,
   notebookGuideLines: typeof candidate?.notebookGuideLines === 'boolean'
     ? candidate.notebookGuideLines
-    : DEFAULT_TEXT_READER_APPEARANCE_STATE.notebookGuideLines
+    : DEFAULT_TEXT_READER_APPEARANCE_STATE.notebookGuideLines,
+  readingWidth: TEXT_APPEARANCE_READING_WIDTHS.includes(candidate?.readingWidth)
+    ? candidate.readingWidth
+    : DEFAULT_TEXT_READER_APPEARANCE_STATE.readingWidth
 });
 
 export const updateTextReaderAppearanceState = (current, patch) => {
@@ -155,6 +162,9 @@ export const normalizeTextCardPresentationState = candidate => {
     level: TEXT_CARD_PRESENTATION_LEVELS.includes(candidate?.level)
       ? candidate.level
       : DEFAULT_TEXT_CARD_PRESENTATION_STATE.level,
+    fullPresentation: TEXT_FULL_PRESENTATION_STYLES.includes(candidate?.fullPresentation)
+      ? candidate.fullPresentation
+      : DEFAULT_TEXT_CARD_PRESENTATION_STATE.fullPresentation,
     bilingualLayout,
     partLayout: TEXT_CARD_PART_LAYOUTS.includes(candidate?.partLayout)
       ? candidate.partLayout
@@ -172,6 +182,7 @@ export const updateTextCardPresentationState = (current, patch) => {
 
   const next = {
     level: Object.hasOwn(patch, 'level') ? patch.level : base.level,
+    fullPresentation: Object.hasOwn(patch, 'fullPresentation') ? patch.fullPresentation : base.fullPresentation,
     partLayout: Object.hasOwn(patch, 'partLayout') ? patch.partLayout : base.partLayout,
     readingLanguage: base.readingLanguage,
     bilingualStyle: base.bilingualStyle,

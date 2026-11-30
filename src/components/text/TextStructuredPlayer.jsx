@@ -365,7 +365,7 @@ const StructuredPlayerCard = ({
                     <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${cardPlaybackState === 'paused' ? cardPlaybackTone.dot : 'bg-white'}`} />
                     {!bookCardCursor?.bookMedia && (cardPlaybackState === 'paused' ? 'Paused ' : 'Playing ')}{cardPlaybackChannel === 'meaning' ? 'ID' : cardPlaybackChannel === 'text' ? 'EN' : 'Audio'}
                     {sharedCursorAuthored.authoredLabel ? ` · ${sharedCursorAuthored.authoredLabel}` : ''}
-                    {bookCardCursor && <BookMediaStatus cursor={bookCardCursor} />}
+                    {bookCardCursor && <BookMediaStatus cursor={bookCardCursor} cardBlockType={block.blockType} />}
                   </span>
                   {sharedCursorAuthored.variationLabel && (
                     <span
@@ -1527,6 +1527,14 @@ export const TextStructuredPlayer = ({
             audioCoverageMap={audioCoverageMap}
             disabled={generationBusy}
             embedded
+            onPlayDocument={onPlayDocument}
+            onOpenCardAudioSettings={(!bookQaAudioDisabled || onOpenBookQaCardAudio) ? (cardId => {
+              if (onOpenBookQaCardAudio) {
+                onOpenBookQaCardAudio(cardId);
+                return;
+              }
+              setBookAudioPanelBlockId(cardId);
+            }) : null}
             onPlayCard={onPlayCard}
             onPlaySegment={onPlaySegment}
             onSelectContextualSegment={handleSelectSharedContextualSegment}

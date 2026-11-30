@@ -66,9 +66,14 @@ export const SharedSegmentStudyBox = ({
   onPlayContinueFromSegment = null
 }) => {
   const [classicContinueScope, setClassicContinueScope] = useState('card');
+  const [localSelectedChannel, setLocalSelectedChannel] = useState(null);
+  const [fullLockOverridden, setFullLockOverridden] = useState(false);
   const book = useContext(BookReaderInteractionContext);
   const continueScope = book?.boundary ?? classicContinueScope;
   const setContinueScope = book?.setBoundary ?? setClassicContinueScope;
+  useEffect(() => {
+    if (!selection?.isCardPrecisionPlaying) setFullLockOverridden(false);
+  }, [selection?.isCardPrecisionPlaying]);
   const unitRailRef = useRef(null);
   const units = lookup?.units || card?.units || [];
   const entries = lookup?.entries || [];
@@ -239,13 +244,14 @@ export const SharedSegmentStudyBox = ({
   const playable = segment
     ? (playableSegmentIds?.has ? playableSegmentIds.has(segment.id) : (hasText || hasMeaning))
     : false;
-  const playSegmentDisabled = disabled || !segment || !playable || (!hasText && !hasMeaning);
+  const fullOwnershipLocked = Boolean(selection?.isCardPrecisionPlaying && !fullLockOverridden);
+  const playSegmentDisabled = fullOwnershipLocked || disabled || !segment || !playable || (!hasText && !hasMeaning);
 
   const supportsChannelPlay = typeof onPlaySegmentChannel === 'function';
   const supportsContinuePlay = typeof onPlayContinueFromSegment === 'function';
-  const playEnDisabled = !supportsChannelPlay || disabled || !segment || !hasText;
-  const playIdDisabled = !supportsChannelPlay || disabled || !segment || !hasMeaning;
-  const playContinueDisabled = !supportsContinuePlay || disabled || (!stopsContinue && (!segment || (!hasText && !hasMeaning)));
+  const playEnDisabled = fullOwnershipLocked || !supportsChannelPlay || disabled || !segment || !hasText;
+  const playIdDisabled = fullOwnershipLocked || !supportsChannelPlay || disabled || !segment || !hasMeaning;
+  const playContinueDisabled = fullOwnershipLocked || !supportsContinuePlay || disabled || (!stopsContinue && (!segment || (!hasText && !hasMeaning)));
 
   const atUnitStart = localIndex <= 0;
   const atUnitEnd = localIndex < 0 || localIndex >= activeUnitSegments.length - 1;
@@ -315,6 +321,10 @@ export const SharedSegmentStudyBox = ({
           : 'border-l-4 border-l-teal-500/60 dark:border-l-teal-400/55')
     : '';
 
+  const readingWidthClass = appearancePres.appearance.readingWidth === 'comfortable'
+    ? 'max-w-[66ch]'
+    : 'w-full max-w-none';
+
   const renderStudyChannelBlock = (channel, role) => {
     const isMeaningChannel = channel === 'meaning';
     const isPrimaryRole = role === 'primary';
@@ -322,35 +332,66 @@ export const SharedSegmentStudyBox = ({
     const sizeToken = isPrimaryRole
       ? appearancePres.appearance.primaryFontSize
       : appearancePres.appearance.secondaryFontSize;
-    const isChannelPlaying = isMeaningChannel ? isSelectedPlayingMeaning : isSelectedPlayingText;
-    const isChannelPaused = isSelectedPaused && cursor.channel === channel;
     const content = isMeaningChannel ? meaningContent : textContent;
     const hasContent = isMeaningChannel ? hasMeaning : hasText;
+    const isChannelPlaying = hasContent && (isMeaningChannel ? isSelectedPlayingMeaning : isSelectedPlayingText);
+    const isChannelPaused = hasContent && isSelectedPaused && cursor.channel === channel;
+    const isSiblingActive = hasContent && isSelectedAudible && !isChannelPlaying && !isChannelPaused && Boolean(cursor.channel && cursor.channel !== channel);
+    const isChannelSelected = Boolean(
+      hasContent && (
+        (book?.selection?.segmentId === segment?.id && book?.selection?.channel === channel)
+        || (!book?.selection && localSelectedChannel === channel)
+      )
+    );
     const langTag = isMeaningChannel ? meaningLang : textLang;
     const labelText = isMeaningChannel ? 'Indonesian (ID)' : 'English (EN)';
     const semantic = isMeaningChannel ? SHARED_SEMANTIC_COLORS.id : SHARED_SEMANTIC_COLORS.en;
     const textTone = isPrimaryRole
       ? 'font-medium text-slate-900 dark:text-slate-50'
       : appearancePres.secondaryTextClass;
+    const selectedEdgeClass = isChannelSelected
+      ? (isMeaningChannel
+          ? 'ring-2 ring-violet-500/85 dark:ring-violet-400/85 rounded-lg px-2.5 py-2 -mx-2.5'
+          : 'ring-2 ring-blue-500/85 dark:ring-blue-400/85 rounded-lg px-2.5 py-2 -mx-2.5')
+      : '';
     const activeSurface = isChannelPaused
       ? `${SHARED_SEMANTIC_COLORS.paused.rowActive} rounded-lg px-2.5 py-2 -mx-2.5`
       : isChannelPlaying
         ? `${semantic.rowActive} rounded-lg px-2.5 py-2 -mx-2.5`
         : '';
+    const pairedUnderlineClass = isSiblingActive
+      ? (isMeaningChannel
+          ? 'underline decoration-violet-400/85 dark:decoration-violet-400/80 decoration-2 underline-offset-4'
+          : 'underline decoration-blue-400/85 dark:decoration-blue-400/80 decoration-2 underline-offset-4')
+      : '';
 
     return (
       <div
         key={channel}
-        className={`${isPrimaryRole ? 'space-y-1' : 'pt-2.5 border-t border-slate-100 dark:border-slate-800/90 space-y-1'} ${activeSurface} transition-colors motion-reduce:transition-none`}
+        onClick={() => {
+          if (!hasContent) return;
+          setLocalSelectedChannel(channel);
+        }}
+        className={`${isPrimaryRole ? 'space-y-1' : 'pt-2.5 border-t border-slate-100 dark:border-slate-800/90 space-y-1'} ${activeSurface} ${selectedEdgeClass} transition-colors motion-reduce:transition-none`}
         data-shared-segment-channel-block={channel}
         data-study-box-channel={channel}
         data-study-box-role={role}
         data-study-box-channel-state={isChannelPaused ? 'paused' : isChannelPlaying ? 'playing' : 'idle'}
+        data-study-box-selected-edge={isChannelSelected ? channel : undefined}
+        data-study-box-paired={isSiblingActive ? 'true' : undefined}
       >
         <div className="flex items-center gap-2 text-left">
           <span className={`text-[10px] font-bold uppercase tracking-wider select-none ${semantic.text}`}>
             {labelText}
           </span>
+          {isChannelSelected && !isChannelPlaying && !isChannelPaused && (
+            <span
+              data-study-box-selected-badge={channel}
+              className={`inline-flex items-center rounded-full border px-1.5 py-0.2 text-[9px] font-semibold ${semantic.border} ${semantic.text}`}
+            >
+              Selected {isMeaningChannel ? 'ID' : 'EN'}
+            </span>
+          )}
           {isChannelPlaying && (
             <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${semantic.solid}`}>
               <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-white" />
@@ -370,17 +411,18 @@ export const SharedSegmentStudyBox = ({
           data-shared-reading-channel={channel}
           data-shared-reading-role={role}
           data-shared-reading-kind="study-box"
+          data-shared-reading-width={appearancePres.appearance.readingWidth}
           data-shared-reading-align={bodyStyle.textAlign}
           data-study-box-effective-align={bodyStyle.textAlign === 'justify' ? 'left-mobile-adapted' : bodyStyle.textAlign}
           data-shared-reading-size={sizeToken}
           data-study-box-text={!isMeaningChannel ? segment.id : undefined}
           data-study-box-meaning={isMeaningChannel ? segment.id : undefined}
           style={bodyStyle.inlineStyle}
-          className={`max-w-[66ch] break-words whitespace-pre-line ${textTone} ${bodyStyle.className} ${
+          className={`${readingWidthClass} break-words whitespace-pre-line ${textTone} ${bodyStyle.className} ${pairedUnderlineClass} ${
             bodyStyle.textAlign === 'justify' ? 'max-sm:!text-left' : ''
           }`}
         >
-          {hasContent ? (book ? <TextSegmentInteraction segmentId={segment.id} channel={channel} interactive disabled={disabled}
+          {hasContent ? (book ? <TextSegmentInteraction segmentId={segment.id} channel={channel} interactive disabled={disabled || fullOwnershipLocked}
             accessibleLabel={`Read ${isMeaningChannel ? 'ID' : 'EN'} sentence`}>{content}</TextSegmentInteraction> : content) : (
             <span
               data-shared-card-missing-text={!isMeaningChannel ? segment.id : undefined}
@@ -703,6 +745,26 @@ export const SharedSegmentStudyBox = ({
             className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-900/60 p-3.5 text-sm italic text-slate-500 dark:text-slate-400"
           >
             Empty {activeUnitTerms.lower} ({activeUnitShortCode}) — no sentences to study yet.
+          </div>
+        )}
+
+        {/* Full Audio Ownership Lock Notice (explicit replacement path only) */}
+        {fullOwnershipLocked && (
+          <div
+            data-study-box-full-lock="true"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/80 dark:border-amber-700/70 bg-amber-50/85 dark:bg-amber-950/35 px-3 py-2 text-xs"
+          >
+            <span className="font-medium text-amber-900 dark:text-amber-200">
+              Full {isConversation ? 'Scene' : 'Card'} audio owns playback. Local Segment playback is locked while browsing.
+            </span>
+            <button
+              type="button"
+              data-study-box-replace-full="true"
+              onClick={() => setFullLockOverridden(true)}
+              className={`min-h-8 px-2.5 py-1 rounded-lg border border-amber-400/90 dark:border-amber-600 bg-white dark:bg-slate-900 text-[11px] font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-100/80 dark:hover:bg-amber-950/60 transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
+            >
+              Replace Full Audio
+            </button>
           </div>
         )}
 
