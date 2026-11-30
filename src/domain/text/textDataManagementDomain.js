@@ -10,6 +10,7 @@ import { buildTextStructuredAudioCoverageMap } from './textStructuredAudioCovera
 import { getBookAuthoringField, prepareBookAuthoringCommand } from './textBookHeadingDomain.js';
 import { updateBookBodyProfileMetadata, updateBookCardAudioMetadata, updateBookSegmentAudioMetadata, updateBookSpeakerSyncMetadata } from './bookQaAudioOverrideDomain.js';
 import { applyBookJsonImport, validateBookJsonImport } from './bookQaTransferDomain.js';
+import { updateBookAudioPackageMetadata } from './bookQaAudioPackageDomain.js';
 
 export class TextDataManagementError extends Error {
   constructor(code, message) { super(message); this.name = 'TextDataManagementError'; this.code = code; }
@@ -34,7 +35,7 @@ export const TEXT_DATA_MANAGEMENT_COMMAND_FIELDS = freezeTextManagementView({
 const plain = value => value && typeof value === 'object' && !Array.isArray(value)
   && [Object.prototype, null].includes(Object.getPrototypeOf(value));
 const bookSettings = {
-  'document.update': ['bodyAudioProfile', 'headingRead', 'speakerSync'],
+  'document.update': ['bodyAudioProfile', 'headingRead', 'speakerSync', 'audioPackage'],
   'block.update': ['cardAudioProfile'],
   'segment.update': ['segmentAudioProfile']
 };
@@ -205,6 +206,11 @@ export const validateAndScopeTextDataManagementCommand = (candidate, command, { 
       if (payload.metadata !== undefined && (!plain(payload.metadata) || canonicalJsonStringify(Object.fromEntries(Object.entries(payload.metadata).filter(([k]) => k !== 'note'))) !== '{}')) fail('PROTECTED_METADATA', 'Only metadata.note may be authored');
     } else scoped = scopeTextStructuredEditorCommand(snapshot, { workspace: tree, cards: tree.blocks, speakerRegistry: state.speakers }, scoped);
     if (type === 'block.create' && tree.documentType !== 'mixed' && payload.blockType !== tree.documentType) fail('INVALID_COMMAND', 'Card kind must match this Workspace');
+  }
+  if (bookSetting === 'audioPackage') {
+    if (boundary !== 'disposable' || snapshot.schemaVersion !== 2) fail('PERMISSION_DENIED', 'Book packages require isolated v2');
+    const workspace = resolveTextLibraryDocumentTree(snapshot, selected.workspaceId);
+    return { snapshot, selected, scoped: { type, payload: { ...scoped.payload, metadata: updateBookAudioPackageMetadata(workspace, bookFields.audioPackage) } } };
   }
   if (bookSetting === 'bodyAudioProfile') {
     const workspace = snapshot.documents.find(record => record.id === selected.workspaceId);

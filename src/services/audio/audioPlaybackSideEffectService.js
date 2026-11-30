@@ -21,7 +21,8 @@ export const executeBrowserTtsPlaybackService = ({
   onNowPlaying = null,
   continuous = false,
   language = null,
-  canStart = null
+  canStart = null,
+  resolveVoice = null
 }) => {
     const session = playbackSessionRef?.current;
     const isCurrent = () => !stopSignalRef.current && playbackSessionRef?.current === session;
@@ -73,11 +74,17 @@ export const executeBrowserTtsPlaybackService = ({
               return false;
           }
 
+          const voice = resolveVoice ? resolveVoice() : targetVoice;
+          if (resolveVoice && !voice) {
+              onError?.('voice-unavailable');
+              finish();
+              return false;
+          }
           const utterance = new SpeechSynthesisUtterance(textToRead);
           ownedUtterance = utterance;
           const generation = ++utteranceGeneration;
           currentUtteranceRef.current = utterance;
-          if (targetVoice) utterance.voice = targetVoice;
+          if (voice) utterance.voice = voice;
           else if (language) utterance.lang = language;
           utterance.rate = Number(rateRef?.current ?? rate) || 1;
           utterance.pitch = Number(pitch) || 1;

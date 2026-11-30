@@ -5,6 +5,13 @@ import { BOOK_HEADING_AUDIO_KEY } from './textBookHeadingDomain.js';
 import { BOOK_AUDIO_BINARY, BOOK_AUDIO_COMPOSITION, BOOK_AUDIO_REFS } from './bookQaAudioDomain.js';
 import { TEXT_STRUCTURED_FULL_AUDIO_ARTIFACTS_METADATA_KEY as fullKey } from './textStructuredSplitFullDomain.js';
 import { isBookQaWorkspace } from './bookQaCapabilities.js';
+import { BOOK_AUDIO_PACKAGES } from './bookQaAudioPackageDomain.js';
+
+const stripRecipes = pack => ({ ...pack, documents: pack.documents.map(document => {
+  const metadata = { ...document.metadata };
+  delete metadata[BOOK_AUDIO_PACKAGES];
+  return { ...document, metadata };
+}) });
 
 export const BOOK_JSON_MAX_BYTES = 16 * 1024 * 1024;
 const envelopeType = 'prolingo-book-library';
@@ -19,7 +26,7 @@ const envelope = (scope, packs, now) => {
 
 export const createBookJsonExport = (snapshot, selection, scope, now = Date.now()) => {
   const pack = (scopeType, rootId, allowEmptyCollection = false) =>
-    createProLingoTextPack({ snapshot, scopeType, rootId, now, allowEmptyCollection });
+    stripRecipes(createProLingoTextPack({ snapshot, scopeType, rootId, now, allowEmptyCollection }));
   if (scope === 'workspace' && selection.workspaceId) return pack('document', selection.workspaceId);
   if (scope === 'collection' && selection.collectionId) {
     const result = pack('collection', selection.collectionId, true);
@@ -49,7 +56,7 @@ export const inspectBookJson = candidate => {
       if (pack.audioBinaryIncluded !== false || (wrapped && pack.textSchemaVersion !== 2) || !pack.documents.every(isBookQaWorkspace)) {
         fail('INVALID_BOOK_JSON', 'Choose data-only Book Workspace or Collection JSON.');
       }
-      return pack;
+      return stripRecipes(pack);
     } catch (error) {
       fail('INVALID_BOOK_JSON', error.message);
     }

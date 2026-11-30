@@ -3,12 +3,13 @@ import { readBookSplitCoverageBinding } from '../domain/text/bookQaAudioDomain.j
 import { BOOK_BODY_CHANNELS, getBookBodyGenerationRequests } from '../domain/text/bookQaBodyAudioDomain.js';
 import { buildTextStructuredRuntimeAudioKey } from '../domain/text/textStructuredAudioRuntimeDomain.js';
 import { canonicalJsonStringify } from '../domain/text/textCanonicalFingerprintDomain.js';
+import { resolveBookPackageSlot } from '../domain/text/bookQaAudioPackageDomain.js';
 
 const EMPTY = Object.freeze({});
 const subscribeEmpty = () => () => {};
 const getEmptyRevision = () => 0;
 
-export function useBookQaBodyCoverage(audio, snapshot, document, preferences) {
+export function useBookQaBodyCoverage(audio, snapshot, document, preferences, packageContext = null) {
   const revision = useSyncExternalStore(audio?.subscribeCoverage ?? subscribeEmpty, audio?.getCoverageRevision ?? getEmptyRevision);
   const workspaceUid = document?.uid;
   const scope = useMemo(() => ({ audio, revision, workspaceUid }), [audio, revision, workspaceUid]);
@@ -19,20 +20,27 @@ export function useBookQaBodyCoverage(audio, snapshot, document, preferences) {
     const checks = [], initial = {};
     for (const block of document.blocks) {
       for (const channel of BOOK_BODY_CHANNELS) {
-        const entries = getBookBodyGenerationRequests(document, block, channel, { options: { preferences } });
+        const options = { preferences, packageContext };
+        const entries = getBookBodyGenerationRequests(document, block, channel, { options, coverage: true });
+        if (packageContext) for (const segment of block.segments) {
+          if (!segment[channel]?.trim()) continue;
+          const slot = resolveBookPackageSlot(document, block, segment, channel, 'split', options);
+          if (slot?.blocker) initial[buildTextStructuredRuntimeAudioKey(segment.id, channel)] = { status: slot.blocker };
+        }
         for (const entry of entries) {
           const key = buildTextStructuredRuntimeAudioKey(entry.target.segmentId, channel);
           let binding;
           try { binding = readBookSplitCoverageBinding(snapshot, entry); }
           catch { binding = { status: 'corrupt' }; }
-          initial[key] = { status: binding.status === 'bound' ? 'verifying' : binding.status,
+          initial[key] = { ...initial[key], status: binding.status === 'bound' ? 'verifying' : initial[key]?.status ?? binding.status,
+            generationBlocker: initial[key]?.status,
             requiredVoiceId: entry.descriptor.voiceId, expectedRenderFingerprint: entry.fingerprint };
           if (binding.status === 'bound') checks.push({ entry, key, proof: canonicalJsonStringify([entry.fingerprint, binding.binary]) });
         }
       }
     }
     return { initial, checks };
-  }, [audio, snapshot, document, preferences]);
+  }, [audio, snapshot, document, preferences, packageContext]);
   useEffect(() => {
     if (readback?.scope === scope && readback.planned === planned) return undefined;
     if (!planned?.checks.some(({ proof }) => !previousProofs?.has(proof) || previousProofs.get(proof) === 'unverified')) return undefined;

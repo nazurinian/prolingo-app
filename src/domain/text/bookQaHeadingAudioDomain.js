@@ -4,6 +4,7 @@ import { resolveTextStructuredEffectiveDownloadVoice } from './textStructuredAud
 import { buildTextStructuredAudioRenderFingerprint } from './textStructuredAudioRenderFingerprintDomain.js';
 import { bookAudioLanguage } from './bookQaAudioOverrideDomain.js';
 import { resolveBookRecordedProfile } from './bookQaRecordedProfileDomain.js';
+import { resolveBookPackageSlot } from './bookQaAudioPackageDomain.js';
 
 export const BOOK_HEADING_LABELS = Object.freeze({
   mainTitle: 'Main Title', paragraph: 'Paragraph Heading', scene: 'Conversation Scene Heading'
@@ -44,10 +45,25 @@ const globalRender = (preferences, channel) => ({
   rate: preferences.edgeRate, pitch: preferences.edgePitch
 });
 
-export const planBookAtomicGeneration = (document, block, slot, channel, preferences) =>
-  buildBookAtomicAudioRequest(document, block, slot, channel, globalRender(preferences, channel));
+export const planBookAtomicGeneration = (document, block, slot, channel, preferences, options = null, coverage = false) => {
+  const scoped = resolveBookPackageSlot(document, block, null, channel, 'heading', options);
+  return buildBookAtomicAudioRequest(document, block, slot, channel,
+    scoped ? (coverage ? scoped.exactProfile : scoped.generationProfile) : globalRender(preferences, channel));
+};
+
+export const captureBookHeadingPackageProfiles = (document, optionsByChannel, approvedMapping = () => undefined) =>
+  Object.fromEntries(['text', 'meaning'].map(channel => {
+    const preferences = optionsByChannel[channel]?.preferences ?? {};
+    const profile = resolveBookRecordedProfile(globalRender(preferences, channel),
+      bookAudioLanguage(document, channel), 'split', preferences).profile;
+    const browser = approvedMapping({ channel, representation: 'heading', profile });
+    return [channel, { heading: browser ? { profile, browser } : { profile } }];
+  }));
 
 export const planBookAtomicPlayback = (document, block, slot, channel, options) => {
+  const scoped = resolveBookPackageSlot(document, block, null, channel, 'heading', options);
+  if (scoped) return scoped.local.filter(entry => entry.status === 'compatible')
+    .map(entry => buildBookAtomicAudioRequest(document, block, slot, channel, entry.profile)).filter(Boolean);
   if (options.audioSourceMode === 'tts-only') return [];
   const preferences = options.preferences ?? {};
   const fallback = globalRender(preferences, channel);

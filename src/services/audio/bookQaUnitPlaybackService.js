@@ -7,6 +7,7 @@ import { resolveTextStructuredEffectivePlaybackRate } from '../../domain/text/te
 import { inspectBookSplitAudioDuration } from './bookQaAudioBytes.js';
 import { findBookUnitCompositionInputs } from './bookNormalAudioService.js';
 import { buildDerivedTextFullAudioWav } from './textStructuredFullAudioExportService.js';
+import { getBookPackageContext, resolveBookPackageSlot } from '../../domain/text/bookQaAudioPackageDomain.js';
 
 export const BOOK_UNIT_RUNTIME_LIMITS = Object.freeze({
   inputs: BOOK_AUDIO_MAX_ITEMS, encodedBytes: 16 * 1024 ** 2, maxDuration: 120, sampleRate: 48000, channels: 1,
@@ -20,10 +21,12 @@ export const selectBookUnitRuntimeInputs = async ({ snapshot, doc, block, unit, 
   if (!isBookBodyAudioCard(block) || !unit.uid) return { status: 'out-of-scope' };
   const segments = unit.segments.filter(segment => segment[channel]?.trim());
   if (!segments.length) return { status: 'no-content' };
-  if (options.audioSourceMode === 'tts-only') return { status: 'source-disabled' };
+  const context = getBookPackageContext(doc, options);
+  if (context ? context.playback?.source === 'tts-only' : options.audioSourceMode === 'tts-only') return { status: 'source-disabled' };
   if (segments.length > limit.inputs) return { status: 'resource-limit' };
   const owner = projectBookBodyAudioDocument(doc, block.blockType);
-  const rates = new Set(segments.map(segment => resolveRate({ documentTree: owner, block, segment, channel,
+  const rates = new Set(segments.map(segment => context ? resolveBookPackageSlot(doc, block, segment, channel, 'split', options).rate
+    : resolveRate({ documentTree: owner, block, segment, channel,
     globalRate: options.globalRate, respectConversationSync: block.blockType === 'conversation' })));
   if (rates.size !== 1) return { status: 'unequal-speed' };
 

@@ -1,7 +1,7 @@
 import { buildTextStructuredAudioDownloadProfileMetadata, resolveTextStructuredEffectiveDownloadVoice } from './textStructuredAudioDownloadProfileDomain.js';
 import { buildTextStructuredAudioRenderFingerprint } from './textStructuredAudioRenderFingerprintDomain.js';
 import { buildTextStructuredVoiceOverrideMetadata, resolveTextStructuredConversationSyncedVoiceProfile } from './textStructuredVoiceAssignmentDomain.js';
-import { buildTextStructuredSpeakerVoiceProfileV2Metadata, getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry, resolveTextStructuredConversationMasterSpeaker } from './textStructuredSpeakerIdentityDomain.js';
+import { buildTextStructuredSegmentSpeakerIdentityMetadata, buildTextStructuredSpeakerVoiceProfileV2Metadata, getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry, resolveTextStructuredConversationMasterSpeaker } from './textStructuredSpeakerIdentityDomain.js';
 import { buildTextStructuredPlaybackRateProfileMetadata, resolveTextStructuredEffectivePlaybackRate, resolveTextStructuredEffectivePlaybackRateProfile } from './textStructuredPlaybackRateProfileDomain.js';
 import { buildTextStructuredLocalAudioProfileMetadata, getTextStructuredLocalAudioProfile } from './textStructuredLocalAudioProfileDomain.js';
 import { getTextStructuredAudioSyncProfile } from './textStructuredAudioSyncProfileDomain.js';
@@ -11,7 +11,8 @@ import { buildTextStructuredFullArtifactIdentity, buildTextStructuredFullReprese
 import { TEXT_STRUCTURED_SPEAKER_VOICE_METADATA_KEY } from './textStructuredSpeakerVoiceProfileDomain.js';
 import { isBookBodyAudioCard } from './bookQaAudioDomain.js';
 import { BOOK_BODY_PROFILES, BOOK_BODY_CHANNELS, bookAudioLanguage, getBookCardScopeProfile, getBookWorkspaceScopeProfile, getBookScopedPriority } from './bookQaAudioOverrideDomain.js';
-import { resolveBookRecordedProfile } from './bookQaRecordedProfileDomain.js';
+import { getBookRecordedProfileKey, resolveBookRecordedProfile } from './bookQaRecordedProfileDomain.js';
+import { getBookPackageContext, resolveBookPackageSlot, resolveBookPackageLocalRate } from './bookQaAudioPackageDomain.js';
 
 export { BOOK_BODY_PROFILES, BOOK_BODY_CHANNELS, updateBookBodyProfileMetadata } from './bookQaAudioOverrideDomain.js';
 const own = (value, key) => Object.hasOwn(value ?? {}, key);
@@ -115,6 +116,8 @@ const findBookPin = (document, block, segment, channel, globalPin) => {
 };
 
 const resolveRecordedPreferences = (owner, block, segment, channel, options, representation) => {
+  const scoped = resolveBookPackageSlot(owner, block, segment, channel, representation, options);
+  if (scoped) return { mode: scoped.mode, pin: null, priority: { source: scoped.origin, explicit: true, entries: scoped.local }, selected: scoped.local };
   const { preferences = {}, audioSourceMode = 'local-first', globalPlaybackOrder, globalRecordedPins } = options;
   const language = bookAudioLanguage(owner, channel);
   const target = representation === 'full' && block.blockType === 'paragraph' ? null : segment;
@@ -155,12 +158,14 @@ export const resolveBookBodyEffectiveAudio = (document, block, segment, channel,
   const preferences = options.preferences ?? {};
   const target = representation === 'full' && block.blockType === 'paragraph' ? null : segment;
   const context = { documentTree: owner, block, segment: target, channel };
+  const scoped = resolveBookPackageSlot(document, block, target, channel, representation, options);
   return {
     browserVoice: resolveTextStructuredConversationSyncedVoiceProfile({ ...context, defaultVoiceName: options.browserVoiceName,
       representationMode: representation, ignoreSegmentOverride: representation === 'full' }),
-    generationTarget: { ...edgeProfile(owner, block, target, channel, preferences),
-      source: resolveTextStructuredEffectiveDownloadVoice({ ...context, preferences }).source },
-    listeningSpeed: resolveTextStructuredEffectivePlaybackRateProfile({ ...context, globalRate: options.globalRate, respectConversationSync: true }),
+    generationTarget: scoped ? { ...scoped.profile, source: scoped.origin, blocker: scoped.blocker }
+      : { ...edgeProfile(owner, block, target, channel, preferences), source: resolveTextStructuredEffectiveDownloadVoice({ ...context, preferences }).source },
+    listeningSpeed: scoped ? { rate: scoped.rate, source: scoped.origin }
+      : resolveTextStructuredEffectivePlaybackRateProfile({ ...context, globalRate: options.globalRate, respectConversationSync: true }),
     recorded: resolveRecordedPreferences(owner, block, segment, channel, options, representation)
   };
 };
@@ -172,16 +177,27 @@ const splitPlaybackRequests = (owner, block, segment, channel, options) =>
   orderedProfiles(owner, block, segment, channel, options, 'split').map(profile =>
     splitRequest(owner, block, segment, channel, profile, options.preferences ?? {})).filter(Boolean);
 
-const buildConversationFullRequest = (owner, block, channel, options) => {
+export const resolveBookFullCardMediaRate = (document, block, channel, options) => {
+  const context = getBookPackageContext(document, options);
+  if (block.blockType !== 'conversation') return context ? resolveBookPackageSlot(document, block, null, channel, 'full', options).rate : null;
+  const owner = projectBookBodyAudioDocument(document, block.blockType);
+  const rates = new Set(block.segments.filter(segment => segment[channel]?.trim()).map(segment => context
+    ? resolveBookPackageLocalRate(context.playback, block, segment, channel, 'speaker', getTextStructuredSegmentSpeakerId(segment))
+    : resolveTextStructuredEffectivePlaybackRate({ documentTree: owner, block, segment, channel, globalRate: options.globalRate, respectConversationSync: true })));
+  return rates.size === 1 ? [...rates][0] : null;
+};
+
+const buildConversationFullRequest = (owner, block, channel, options, generation = false) => {
   const audible = block.segments.filter(segment => segment[channel]?.trim());
   if (!audible.length) return { entry: null, inputs: [], reason: 'no-content' };
   const inputs = [];
   for (const segment of audible) {
-    const input = splitPlaybackRequests(owner, block, segment, channel, options)[0];
-    const playbackRate = resolveTextStructuredEffectivePlaybackRate({
-      documentTree: owner, block, segment, channel, globalRate: options.globalRate, respectConversationSync: true
-    });
-    if (playbackRate !== 1 || !input) return { entry: null, inputs: [], reason: playbackRate !== 1 ? 'unsupported-composition-rate' : 'no-compatible-playback-profile' };
+    const scoped = resolveBookPackageSlot(owner, block, segment, channel, 'split', options);
+    if (scoped && !generation && scoped.mode === 'tts-only') return { entry: null, inputs: [], reason: 'source-disabled' };
+    const input = scoped
+      ? (scoped.exactProfile ? splitRequest(owner, block, segment, channel, scoped.exactProfile, {}) : null)
+      : splitPlaybackRequests(owner, block, segment, channel, options)[0];
+    if (!input) return { entry: null, inputs: [], reason: 'no-compatible-playback-profile' };
     inputs.push(input);
   }
   const composition = inputs.map(input => ({ renderFingerprint: input.fingerprint, playbackRate: 1 }));
@@ -195,25 +211,102 @@ export const getBookConversationFullRequest = (document, block, channel, options
 export const planBookConversationFullGeneration = (document, block, channel, options) =>
   buildConversationFullRequest(projectBookBodyAudioDocument(document, block.blockType), block, channel, {
     ...options, audioSourceMode: options.audioSourceMode === 'tts-only' ? 'local-first' : options.audioSourceMode
-  });
+  }, true);
 
 export const getBookFullPlaybackRequests = (document, block, channel, options = {}) => {
   if (!isBookBodyAudioCard(block)) return [];
   if (block.blockType === 'conversation') return [getBookConversationFullRequest(document, block, channel, options)].filter(Boolean);
-  return orderedProfiles(projectBookBodyAudioDocument(document, block.blockType), block, null, channel, options, 'full').map(profile =>
+  const scoped = resolveBookPackageSlot(document, block, null, channel, 'full', options);
+  const profiles = scoped
+    // If speech precedes alternatives, defer the missing chain to authored Split.
+    // Whole-card speech would discard sentence-specific voice authority.
+    ? scoped.local.slice(0, scoped.policy[0] === 'alternative-local' ? undefined : 1)
+      .filter(value => value.status === 'compatible').map(value => value.profile)
+    : orderedProfiles(projectBookBodyAudioDocument(document, block.blockType), block, null, channel, options, 'full');
+  return profiles.map(profile =>
     fullRequest(document, block, channel, profile, options.preferences ?? {})).filter(Boolean);
 };
 
-export const getBookBodyGenerationRequests = (document, block, channel, { segment = null, full = false, options }) => {
+export const getBookBodyGenerationRequests = (document, block, channel, { segment = null, full = false, options, coverage = false }) => {
   if (!isBookBodyAudioCard(block)) return [];
   if (full && block.blockType === 'conversation') {
     return [planBookConversationFullGeneration(document, block, channel, options).entry].filter(Boolean);
   }
   const owner = projectBookBodyAudioDocument(document, block.blockType);
+  const preferences = options.preferences ?? {};
+  const target = (item, representation) => {
+    const scoped = resolveBookPackageSlot(owner, block, item, channel, representation, options);
+    return scoped ? (coverage ? scoped.exactProfile : scoped.generationProfile) : edgeProfile(owner, block, item, channel, preferences);
+  };
   if (full) {
-    const request = fullRequest(owner, block, channel, edgeProfile(owner, block, null, channel, options.preferences), options.preferences);
+    const profile = target(null, 'full');
+    const request = profile && fullRequest(owner, block, channel, profile, preferences);
     return request ? [request] : [];
   }
-  return (segment ? [segment] : block.segments).map(item =>
-    splitRequest(owner, block, item, channel, edgeProfile(owner, block, item, channel, options.preferences), options.preferences)).filter(Boolean);
+  return (segment ? [segment] : block.segments).map(item => {
+    const profile = target(item, 'split');
+    return profile && splitRequest(owner, block, item, channel, profile, preferences);
+  }).filter(Boolean);
+};
+
+export const captureBookBodyPackageProfiles = (document, optionsByChannel, approvedMapping = () => undefined) => {
+  const narrator = {}, exceptions = [];
+  const owners = Object.fromEntries(['paragraph', 'conversation'].map(kind => [kind, projectBookBodyAudioDocument(document, kind)]));
+  const assignment = (block, segment, channel, representation) => {
+    const preferences = optionsByChannel[channel]?.preferences ?? {};
+    const owner = owners[block.blockType];
+    const target = resolveTextStructuredEffectiveDownloadVoice({ documentTree: owner, block, segment, channel, preferences });
+    const profile = resolveBookRecordedProfile({ engine: 'edge', voiceId: target.voiceId,
+      rate: preferences.edgeRate ?? 0, pitch: preferences.edgePitch ?? 0 },
+      bookAudioLanguage(document, channel), representation, preferences).profile;
+    const browser = approvedMapping({ block, segment, channel, representation, profile });
+    if (target.presetMode === 'follow-player' && (!target.matchedPlaybackVoice
+      || browser?.method !== 'confirmed' || browser.providerVoiceId !== profile.voiceId || browser.identity?.name !== target.playbackVoiceName)) {
+      throw Object.assign(new Error('Confirm the concrete Browser-to-Edge pairing or choose an explicit Edge recording target.'),
+        { code: 'UNCONFIRMED_PACKAGE_VOICE' });
+    }
+    return browser ? { profile, browser } : { profile };
+  };
+  const differs = (value, parent) => getBookRecordedProfileKey(value.profile) !== getBookRecordedProfileKey(parent?.profile)
+    || JSON.stringify(value.browser ?? null) !== JSON.stringify(parent?.browser ?? null);
+  for (const channel of BOOK_BODY_CHANNELS) if (document.documentType !== 'conversation') {
+    narrator[channel] = Object.fromEntries(['split', 'full'].map(slot => [slot, assignment({ blockType: 'paragraph' }, null, channel, slot)]));
+  }
+  const speakers = getTextStructuredSpeakerRegistry(document).map(speaker => {
+    const segment = { speaker: speaker.label, metadata: buildTextStructuredSegmentSpeakerIdentityMetadata({}, speaker.id) };
+    const channels = Object.fromEntries(BOOK_BODY_CHANNELS.map(channel =>
+      [channel, { split: assignment({ blockType: 'conversation' }, segment, channel, 'split') }]));
+    return { speakerId: speaker.id, channels };
+  });
+  for (const block of document.blocks.filter(isBookBodyAudioCard)) {
+    const card = { cardId: block.id, cardUid: block.uid };
+    for (const channel of BOOK_BODY_CHANNELS) {
+      let cardSplit;
+      const bySpeaker = new Map();
+      if (block.blockType === 'paragraph') for (const representation of ['split', 'full']) {
+        const value = assignment(block, null, channel, representation);
+        if (representation === 'split') cardSplit = value;
+        if (differs(value, narrator[channel][representation])) exceptions.push({ ...card, channel, representation, assignment: value });
+      }
+      for (const segment of block.segments) {
+        const unit = block.units?.find(value => value.id === segment.unitId);
+        const speakerId = getTextStructuredSegmentSpeakerId(segment);
+        const speaker = speakers.find(value => value.speakerId === speakerId);
+        if (block.blockType === 'conversation' && speaker && !bySpeaker.has(speakerId)) {
+          const target = { speaker: segment.speaker, metadata: buildTextStructuredSegmentSpeakerIdentityMetadata({}, speakerId) };
+          const value = assignment(block, target, channel, 'split');
+          bySpeaker.set(speakerId, value);
+          if (differs(value, speaker.channels[channel].split)) {
+            exceptions.push({ ...card, speakerId, channel, representation: 'split', assignment: value });
+          }
+        }
+        const inherited = cardSplit ?? bySpeaker.get(speakerId);
+        if (!unit || !inherited || !segment[channel]?.trim()) continue;
+        const value = assignment(block, segment, channel, 'split');
+        if (differs(value, inherited)) exceptions.push({ ...card, unitId: unit.id, unitUid: unit.uid, segmentId: segment.id,
+          segmentUid: segment.uid, channel, representation: 'split', assignment: value });
+      }
+    }
+  }
+  return { narrator, speakers, exceptions };
 };

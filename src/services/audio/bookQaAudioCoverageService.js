@@ -1,8 +1,10 @@
 import { bookAudioError, readBookAudioBinding } from '../../domain/text/bookQaAudioDomain.js';
 import {
   BOOK_BODY_CHANNELS, getBookBodyGenerationRequests, getBookFullPlaybackRequests, getBookSplitPlaybackRequests,
-  resolveBookBodyEffectiveAudio
+  resolveBookBodyEffectiveAudio, resolveBookFullCardMediaRate
 } from '../../domain/text/bookQaBodyAudioDomain.js';
+import { planBookAtomicGeneration, planBookAtomicPlayback, resolveBookAtomicHeading } from '../../domain/text/bookQaHeadingAudioDomain.js';
+import { getBookPackageContext, resolveBookPackageSlot } from '../../domain/text/bookQaAudioPackageDomain.js';
 import { getBookRecordedProfileFromDescriptor, getBookRecordedProfileKey } from '../../domain/text/bookQaRecordedProfileDomain.js';
 import { getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry } from '../../domain/text/textStructuredSpeakerIdentityDomain.js';
 import { collectBookPortableReferences, listBookPortableRequirements, listBookPortableTargets } from '../../domain/text/bookPortableAudioDomain.js';
@@ -136,21 +138,31 @@ export const verifyBookRecordedProfileCatalog = async ({ snapshot, scope, option
   const sentence = segmentId ? card.segments.find(segment => segment.id === segmentId && segment.uid === segmentUid) : null;
   if (segmentId && (!sentence || (speakerId && getTextStructuredSegmentSpeakerId(sentence) !== speakerId))) outOfScope();
   if (speakerId && !getTextStructuredSpeakerRegistry(doc).some(speaker => speaker.id === speakerId)) outOfScope();
-  const targets = all.filter(target => target.block && (target.representation === 'split' || target.representation.startsWith('full-'))
-    && (!card || target.block.id === card.id) && (!sentence || target.segment?.id === sentence.id)
-    && (!kind || target.block.blockType === kind) && (!speakerId || getTextStructuredSegmentSpeakerId(target.segment) === speakerId));
+  const targets = all.filter(target => (!card || target.block?.id === card.id) && (!sentence || target.segment?.id === sentence.id)
+    && (!kind || target.block?.blockType === kind) && (!speakerId || getTextStructuredSegmentSpeakerId(target.segment) === speakerId));
   const { verify } = createBookAudioCoverageVerifier(snapshot, read, signal);
   const slots = [], inventory = new Map();
   for (const channel of channels) {
     const options = optionsByChannel?.[channel] ?? {};
-    const rowsBySlot = groupCoverageReferences(snapshot, targets, options.preferences);
-    for (const { block, segment, owner, representation } of targets) {
+    const context = getBookPackageContext(doc, options);
+    const channelTargets = targets.filter(target => target.representation === 'split' || target.representation.startsWith('full-')
+      || (context && !kind && !speakerId && !sentence));
+    const rowsBySlot = groupCoverageReferences(snapshot, channelTargets, options.preferences);
+    for (const { block, segment, owner, representation, native } of channelTargets) {
       checkCancelled(signal);
       const full = representation.startsWith('full-');
-      const generation = getBookBodyGenerationRequests(doc, block, channel, { segment, full, options: { ...options, preferences: options.preferences ?? {} } })[0];
-      if (!generation && !(representation === 'full-conversation' && block.segments.some(item => item[channel]?.trim()))) continue;
-      const requests = full ? getBookFullPlaybackRequests(doc, block, channel, options) : getBookSplitPlaybackRequests(doc, block, segment, channel, options);
-      const effective = representation === 'full-conversation' ? null : resolveBookBodyEffectiveAudio(doc, block, segment, channel, options, full ? 'full' : 'split');
+      const heading = !full && representation !== 'split';
+      const slot = heading ? 'heading' : full ? 'full' : 'split';
+      const policy = representation === 'full-conversation' ? null : resolveBookPackageSlot(doc, block, segment, channel, slot, options);
+      const generation = heading ? planBookAtomicGeneration(doc, block, native.slot, channel, options.preferences ?? {}, options, true)
+        : getBookBodyGenerationRequests(doc, block, channel, { segment, full, options, coverage: true })[0];
+      const hasContent = heading ? resolveBookAtomicHeading(doc, block, native.slot, channel)
+        : segment ? segment[channel]?.trim() : block.segments.some(item => item[channel]?.trim());
+      if (!generation && !(hasContent && (context || representation === 'full-conversation'))) continue;
+      const rateConflict = context && representation === 'full-conversation' && resolveBookFullCardMediaRate(doc, block, channel, options) === null;
+      const requests = heading ? planBookAtomicPlayback(doc, block, native.slot, channel, options)
+        : full ? getBookFullPlaybackRequests(doc, block, channel, options) : getBookSplitPlaybackRequests(doc, block, segment, channel, options);
+      const effective = heading ? policy : representation === 'full-conversation' ? null : resolveBookBodyEffectiveAudio(doc, block, segment, channel, options, slot);
       const observed = new Map();
       const describe = async entry => {
         if (observed.has(entry.fingerprint)) return observed.get(entry.fingerprint);
@@ -185,15 +197,16 @@ export const verifyBookRecordedProfileCatalog = async ({ snapshot, scope, option
       }
       // An incompatible first entry retains its place in the learner's preference.
       // A lower-ranked verified recording is an alternate, even if it is played first.
-      const first = effective?.recorded.selected[0];
+      const first = policy?.local[0] ?? effective?.recorded?.selected[0];
       const preferred = first && first.status !== 'compatible' ? { profile: first.profile, status: first.status } : allowed[0] ?? null;
       const permittedAlternates = allowed.slice(first && first.status !== 'compatible' ? 0 : 1);
       slots.push({
-        cardId: block.id, cardUid: block.uid, segmentId: segment?.id ?? null, ownerUid: owner.uid,
+        cardId: block?.id ?? null, cardUid: block?.uid ?? null, segmentId: segment?.id ?? null, ownerUid: owner.uid,
         speakerId: getTextStructuredSegmentSpeakerId(segment), channel, representation, effective, generation: current,
+        ...(context ? { generationBlocker: policy?.blocker ?? (generation ? null : 'unavailable-prerequisites') } : {}),
         preferred, permittedAlternates, stored,
-        representationStatus: allowed.some(recording => recording.status === 'ready') ? 'ready'
-          : (options.audioSourceMode === 'tts-only' ? 'tts-only' : full ? 'fallback' : 'unavailable')
+        representationStatus: !rateConflict && allowed.some(recording => recording.status === 'ready') ? 'ready'
+          : ((context ? context.playback?.source : options.audioSourceMode) === 'tts-only' ? 'tts-only' : full ? 'fallback' : 'unavailable')
       });
     }
   }

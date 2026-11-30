@@ -617,8 +617,8 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
         }
       };
       for (const channel of channels) {
-        const { preferences = {}, audioSourceMode, globalRate, globalPlaybackOrder, globalRecordedPins } = optionsByChannel?.[channel] ?? {};
-        const options = structuredClone({ preferences, audioSourceMode, globalRate, globalPlaybackOrder, globalRecordedPins });
+        const { preferences = {}, audioSourceMode, globalRate, globalPlaybackOrder, globalRecordedPins, packageContext } = optionsByChannel?.[channel] ?? {};
+        const options = structuredClone({ preferences, audioSourceMode, globalRate, globalPlaybackOrder, globalRecordedPins, packageContext });
         const input = { ...scope, channel, options };
         const runtime = await verify(selectBookUnitRuntimeInputs, input);
         const listeningZip = await verify(verifyBookUnitListeningZipEligibility, input);

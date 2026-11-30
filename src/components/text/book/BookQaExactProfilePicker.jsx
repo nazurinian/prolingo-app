@@ -7,6 +7,7 @@ import { getBookRecordedProfileKey } from '../../../domain/text/bookQaRecordedPr
 import { TEXT_STRUCTURED_AUDIO_SOURCE_MODES } from '../../../domain/text/textStructuredPlaybackPreferenceDomain.js';
 import {
   buildBookCatalogRequestKey,
+  extractSerializableAudioChannelOptions,
   formatBookChannelLabel,
   formatBookQaError,
   formatBookSourceLabel,
@@ -119,14 +120,14 @@ export default function BookQaExactProfilePicker({
       isCurrent,
       signal: controller.signal,
       scope: capturedScope,
-      optionsByChannel: { [capturedChannel]: capturedOptions }
+      optionsByChannel: { [capturedChannel]: extractSerializableAudioChannelOptions(capturedOptions) }
     }).then(result => {
       if (!isCurrent()) return;
       if (result?.revision !== expectedRevision || result?.coverageRevision !== expectedCoverageRevision) return;
       controllerRef.current = null;
       setRequestState({ key: capturedKey, status: 'ready', catalog: result, error: null });
     }).catch(err => {
-      if (requestId !== activeRequestRef.current || latestRef.current.requestKey !== capturedKey) return;
+      if (!isCurrent()) return;
       controllerRef.current = null;
       const formatted = formatBookQaError(err);
       setRequestState({

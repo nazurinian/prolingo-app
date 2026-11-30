@@ -1,6 +1,9 @@
 import { isBookBodyAudioCard, readBookAudioBinding, resolveBookAudioTarget } from '../../domain/text/bookQaAudioDomain.js';
-import { getBookFullPlaybackRequests, getBookSplitPlaybackRequests } from '../../domain/text/bookQaBodyAudioDomain.js';
+import { getBookFullPlaybackRequests, getBookSplitPlaybackRequests, planBookConversationFullGeneration,
+  resolveBookFullCardMediaRate } from '../../domain/text/bookQaBodyAudioDomain.js';
 import { buildTextStructuredFullRepresentation } from '../../domain/text/textStructuredSplitFullDomain.js';
+import { getBookPackageContext } from '../../domain/text/bookQaAudioPackageDomain.js';
+import { getBookRecordedProfileFromDescriptor, getBookRecordedProfileKey } from '../../domain/text/bookQaRecordedProfileDomain.js';
 
 export const readBoundBookAudioBytes = async (snapshot, entry, binding, read) => {
   if (binding.trustedComposition) {
@@ -41,10 +44,14 @@ export const canStartVerifiedBookAudio = (snapshot, request, runtime) => {
 };
 
 export const prepareBookFullPlayback = async ({ audio, snapshot, document, block, channel, options, fallback, stillCurrent }) => {
-  if (!isBookBodyAudioCard(block) || options.audioSourceMode === 'tts-only') return fallback;
+  const context = getBookPackageContext(document, options);
+  if (!isBookBodyAudioCard(block) || (!context && options.audioSourceMode === 'tts-only')) return fallback;
   // Retain the established Paragraph Full fallback. Any verified Split input
   // selects the per-Sentence fallback path; all-TTS stays a whole-card read.
   const resolveFallback = async () => {
+    if (context) return block.segments.filter(segment => segment[channel]?.trim()).map(segment => ({
+      type: 'split-tts', segmentId: segment.id, content: segment[channel], channel
+    }));
     if (block.blockType !== 'paragraph' || options.audioSourceMode === 'tts-only') return fallback.steps;
     const steps = [];
     let anyRecorded = false;
@@ -63,14 +70,23 @@ export const prepareBookFullPlayback = async ({ audio, snapshot, document, block
     }
     return anyRecorded ? steps : fallback.steps;
   };
-  const ready = await findBookBodyRuntime(audio, snapshot, getBookFullPlaybackRequests(document, block, channel, options));
+  const rate = resolveBookFullCardMediaRate(document, block, channel, options);
+  const requests = block.blockType === 'conversation' && rate === null ? [] : getBookFullPlaybackRequests(document, block, channel, options);
+  const ready = await findBookBodyRuntime(audio, snapshot, requests);
   if (!stillCurrent()) return { steps: [] };
   if (!ready) return { ...fallback, steps: await resolveFallback() };
   const { request, runtime } = ready;
+  let profiles;
+  if (context) {
+    const entries = request.descriptor.engine === 'derived'
+      ? planBookConversationFullGeneration(document, block, channel, options).inputs : [request];
+    profiles = [...new Map(entries.map(entry => getBookRecordedProfileFromDescriptor(entry.descriptor))
+      .filter(Boolean).map(profile => [getBookRecordedProfileKey(profile), profile])).values()];
+  }
   return { steps: [{
     type: 'full-local', channel, blockId: block.id, segmentId: null,
     content: buildTextStructuredFullRepresentation({ block, channel }).content,
-    runtimeFull: { request, runtime, profile: request.descriptor, artifact: { descriptor: request.descriptor } },
+    runtimeFull: { request, runtime, rate, profiles, profile: request.descriptor, artifact: { descriptor: request.descriptor } },
     resolveFallback
   }] };
 };

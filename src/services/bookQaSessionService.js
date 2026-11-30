@@ -6,6 +6,9 @@ import { createTextDataManagementSession } from './textDataManagementSession.js'
 import { isBookQaDestructiveCommand, isBookQaNativeCommand, isBookQaWorkspace } from '../domain/text/bookQaCapabilities.js';
 import { createBookJsonExport } from '../domain/text/bookQaTransferDomain.js';
 import { createBookQaAudioSession } from './bookQaAudioSessionService.js';
+import { createBookQaPackagePlaybackPreferences } from './persistence/bookQaPackagePlaybackPreferences.js';
+import { readBookAudioPackages } from '../domain/text/bookQaAudioPackageDomain.js';
+import { resolveTextLibraryDocumentTree } from '../domain/text/textLibraryDomain.js';
 
 const origins = new Set(['https://text-uat.prolingo.web.id']);
 for (const host of ['localhost', '127.0.0.1', '[::1]']) {
@@ -90,13 +93,43 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
       }
     }) : null;
   let unitSnapshot = session.getSnapshot();
+  const workspaceByUid = uid => session.getSnapshot()?.documents.find(document => document.uid === uid && isBookQaWorkspace(document));
+  const packagePlayback = authorized ? createBookQaPackagePlaybackPreferences({
+    library: adapter.dbName, getWorkspace: workspaceByUid,
+    getWorkspaceTree: uid => resolveTextLibraryDocumentTree(session.getSnapshot(), workspaceByUid(uid)?.id)
+  }) : null;
   if (audio) session.subscribe(() => {
     const next = session.getSnapshot();
-    if (next !== unitSnapshot) audio.cancelPendingUnitComposition();
+    if (next !== unitSnapshot) {
+      audio.cancelPendingUnitComposition();
+      const uid = next?.documents.find(document => document.id === session.getState().view?.selection.workspaceId)?.uid;
+      if (uid) packagePlayback.reconcile(uid);
+    }
     unitSnapshot = next;
   });
   return {
     dbName: adapter.dbName,
+    ...(packagePlayback ? { packages: {
+      list: uid => readBookAudioPackages(workspaceByUid(uid)),
+      getPlayback: packagePlayback.get,
+      updatePlayback: packagePlayback.update,
+      reconcilePlayback: packagePlayback.reconcile,
+      verifyCoverage({ packageId, recipeRevision, scope, optionsByChannel, isCurrent, ...request }) {
+        const document = workspaceByUid(scope?.workspaceUid);
+        const recipe = readBookAudioPackages(document).find(value => value.packageId === packageId && value.revision === recipeRevision);
+        if (!recipe || scope.workspaceId !== document.id) throw failure('OUT_OF_SCOPE', 'Choose a current package in the scoped Workspace');
+        const playbackStamp = packagePlayback.get(document.uid);
+        const currentPlayback = playbackStamp.value;
+        const packageContext = { workspaceUid: document.uid, packageId, revision: recipeRevision,
+          playback: currentPlayback.packageId === packageId ? currentPlayback : null };
+        const options = Object.fromEntries((scope.channels ?? ['text', 'meaning']).map(channel => [channel, {
+          ...optionsByChannel?.[channel], packageContext
+        }]));
+        return audio.verifyProfileCatalog({ ...request, scope, optionsByChannel: options,
+          isCurrent: () => packagePlayback.get(document.uid) === playbackStamp && isCurrent?.() === true });
+      },
+      subscribePlayback: packagePlayback.subscribe
+    } } : {}),
     ...(audio ? { audio: { name: audio.name, submit: audio.submit, readRuntime: audio.readRuntime, getPlaybackReadStamp: audio.getPlaybackReadStamp, generate: audio.generate, generateSequence: audio.generateSequence, repair: audio.repair,
       previewGenerateMissing: audio.previewGenerateMissing, executeGenerateMissing: audio.executeGenerateMissing,
       exportNormal: audio.exportNormal, exportPortable: audio.exportPortable, importPortable: audio.importPortable, verifyCoverage: audio.verifyCoverage,
@@ -131,7 +164,7 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
         const setting = getTextManagementBookSetting(command);
         const body = setting === 'bodyAudioProfile' ? command.payload.bodyAudioProfile : null;
         const revisedBody = body?.reset === true || Object.hasOwn(body?.values ?? {}, 'localProfile') || Object.hasOwn(body?.values ?? {}, 'playbackPriority');
-        if ((revisedBody || ['cardAudioProfile', 'segmentAudioProfile', 'speakerSync'].includes(setting))
+        if ((revisedBody || ['cardAudioProfile', 'segmentAudioProfile', 'speakerSync', 'audioPackage'].includes(setting))
           && (!authorized || !Number.isSafeInteger(expectedRevision))) {
           return { ok: false, error: { code: authorized ? 'INVALID_COMMAND' : 'PERMISSION_DENIED',
             message: 'An authorized connection and captured revision are required for this audio setting.' } };
