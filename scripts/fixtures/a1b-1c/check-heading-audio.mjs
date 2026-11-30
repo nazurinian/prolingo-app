@@ -1,3 +1,4 @@
+import { audioStudio, generationError, headingField, studioProp } from '../book-qa/audio-studio-controls.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
@@ -6,11 +7,12 @@ export const headingAuditLibraries = Object.fromEntries(names.map(name =>
   [name, 'prolingo_book_qa_audio_staging_v1__' + createHash('sha256').update(name).digest('hex')]));
 const host = 'window.__bookQaProps("[data-book-qa-indicator]", "bookQaConnection", true).bookQaConnection';
 const player = 'window.__bookQaProps("[data-global-player]", "readPlayer", true).readPlayer()';
-const heading = '[data-book-heading-audio]';
-const status = "document.querySelector('[data-book-heading-status]')?.textContent";
+const heading = '[data-book-heading-playback]';
 const q = JSON.stringify;
 
 export async function checkBookHeadingAudio({ evaluate, navigate, waitFor, probe, chooseOptIn, clickButton, uatOrigin, call, bodyRequests }) {
+  const studio = audioStudio({ evaluate, waitFor });
+  let targetId = '', targetChannel = 'text';
   const groups = [];
   const pass = name => { groups.push(name); console.log('PASS', name); };
   const click = selector => evaluate(`document.querySelector(${q(selector)}).click()`);
@@ -21,15 +23,28 @@ export async function checkBookHeadingAudio({ evaluate, navigate, waitFor, probe
     element.dispatchEvent(new Event(element.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
   })()`);
   const select = id => change('[data-app-header] select', id);
-  const action = label => evaluate(`(() => {
-    const button = [...document.querySelectorAll('${heading} button')].find(item => item.textContent.trim() === ${q(label)});
-    if (!button || button.disabled) throw new Error('Unavailable Heading action ' + ${q(label)});
-    button.click();
-  })()`);
-  const run = async (label, expected) => {
-    await action(label);
-    await waitFor(`${status} && ${status} !== 'Working…'`);
-    assert((await evaluate(status)).includes(expected), `${label}: ${await evaluate(status)}`);
+  const playHeading = async label => {
+    await studio.playbackSettings();
+    await studio.select(heading + ' select', targetId);
+    await clickButton(label);
+  };
+  const beginHeading = async () => {
+    await studio.draftGeneration({ scope: targetId ? 'card-heading' : 'main-title',
+      cardId: targetId, channel: targetChannel });
+    await studio.confirm();
+  };
+  const generateHeading = async () => {
+    await beginHeading();
+    assert.match(await studio.generationDone(), /1 recording committed/u);
+    await studio.close();
+  };
+  const verifyHeading = async expected => {
+    await studio.open('workspace');
+    const report = await probe(`module.inspectAtomicRecording(${host}, { cardId: ${q(targetId)}, channel: ${q(targetChannel)},
+      options: ${studioProp('optionsFor')}(${q(targetChannel)}) })`);
+    if (expected === 'ready') assert.equal(report.playable, true);
+    else assert.equal(report.selected, expected);
+    await studio.close();
   };
   const connect = async (name, seed) => {
     await navigate(uatOrigin, '/?qa=book-qa&db=' + name);
@@ -42,19 +57,20 @@ export async function checkBookHeadingAudio({ evaluate, navigate, waitFor, probe
       await select(fixture.workspace);
       await waitFor(`document.querySelector('[data-app-header] select').value === ${q(fixture.workspace)}`);
     }
-    await waitFor(`document.querySelector('${heading} summary')`);
-    await click(heading + ' summary');
-    await waitFor(`document.querySelector('${heading} select')`);
+    targetId = '';
+    targetChannel = 'text';
     return fixture;
   };
-  const channel = value => change(heading + ' select:has(option[value="meaning"])', value);
-  const card = value => change(heading + ' select:has(option[value=""])', value);
+  const channel = value => { targetChannel = value; };
+  const card = value => { targetId = value; };
   const global = async () => {
-    for (const [name, value] of Object.entries({
-      browserTextVoiceName: 'Fixture EN', browserMeaningVoiceName: 'Fixture ID',
-      edgeTextVoiceId: 'en-GB-RyanNeural', edgeMeaningVoiceId: 'id-ID-ArdiNeural'
-    })) await change(`${heading} select[name="${name}"]`, value);
-    await run('Set session Global voices', 'updated');
+    await studio.globalAudio(
+      { field: 'browserVoice', channel: 'text', value: 'Fixture EN' },
+      { field: 'browserVoice', channel: 'meaning', value: 'Fixture ID' },
+      { field: 'edgeVoice', channel: 'text', value: 'en-GB-RyanNeural' },
+      { field: 'edgeVoice', channel: 'meaning', value: 'id-ID-ArdiNeural' }
+    );
+    await studio.close();
   };
   const transport = label => click(`[data-global-player] button[aria-label="${label}"]`);
   const setLanguageOrder = async label => {
@@ -72,23 +88,23 @@ export async function checkBookHeadingAudio({ evaluate, navigate, waitFor, probe
   };
   const now = (source, language) => waitFor(`${player}.nowPlaying.precision === 'heading' && ${player}.nowPlaying.source === ${q(source)}
     && ${player}.nowPlaying.channel === ${q(language)} && (${q(source)} !== 'generated' || ${player}.media?.duration > 0)`);
-  const selected = () => action('Play selected channel');
+  const selected = () => playHeading(targetChannel === 'text' ? 'Play EN' : 'Play ID');
 
   const fixture = await connect(names[0], true);
   await global();
-  assert.equal(await evaluate(`document.querySelector('[aria-label="Show Paragraph Heading"]').checked`), false);
-  await click('[aria-label="Read Paragraph Heading"]');
-  await waitFor(`${status}?.includes('saved')`);
-  assert.equal(await evaluate(`document.querySelector('[aria-label="Show Paragraph Heading"]').checked`), false);
-  await click('[aria-label="Show Main Title"]');
-  assert.equal(await evaluate(`document.querySelector('[aria-label="Read Main Title"]').checked`), true);
+  await studio.readingSettings();
+  assert.equal(await evaluate(`(${headingField('Show', 'Paragraph Heading')}).checked`), false);
+  await studio.headingToggle('Read', 'Paragraph Heading', true);
+  assert.equal(await evaluate(`(${headingField('Show', 'Paragraph Heading')}).checked`), false);
+  await studio.headingToggle('Show', 'Main Title', false);
+  assert.equal(await evaluate(`(${headingField('Read', 'Main Title')}).checked`), true);
   const beforeVoice = bodyRequests.length;
-  await run('Generate Heading', 'committed');
+  await generateHeading();
   await channel('meaning');
-  await run('Generate Heading', 'committed');
+  await generateHeading();
   const synthesis = bodyRequests.slice(beforeVoice);
   assert.deepEqual(synthesis.map(item => [item.text, item.voice]), [[fixture.contents.en, 'en-GB-RyanNeural'], [fixture.contents.id, 'id-ID-ArdiNeural']]);
-  await run('Verify Heading audio', 'Recorded playback available');
+  await verifyHeading('ready');
   await selected();
   await now('generated', 'meaning');
   const playing = await evaluate(`${player}.nowPlaying`);
@@ -107,15 +123,14 @@ export async function checkBookHeadingAudio({ evaluate, navigate, waitFor, probe
   await transport('Resume playback');
   await transport('Stop playback');
   await select(fixture.workspace);
-  await waitFor(`document.querySelector('${heading} summary')`);
-  await click(heading + ' summary');
+  card('');
   pass('Actual Indonesian recorded Main Title, Media Session and owned Pause/Resume across Workspace navigation');
 
-  await click('[data-book-body-audio] summary');
-  await waitFor(`document.querySelector('[data-book-body-audio-status]')`);
   const beforeReuse = bodyRequests.length;
-  await evaluate(`[...document.querySelectorAll('[data-book-body-audio] button')].find(item => item.textContent === 'Generate Sentence').click()`);
-  await waitFor(`document.querySelector('[data-book-body-audio-status]').textContent.includes('committed')`);
+  await studio.draftGeneration({ scope: 'sentence', segmentId: fixture.segment });
+  await studio.confirm();
+  assert.match(await studio.generationDone(), /1 recording committed/u);
+  await studio.close();
   assert.equal(bodyRequests.length, beforeReuse);
   const shared = await probe(`module.inspectHeadingSharing(${host})`);
   assert.deepEqual({ same: shared.same, statuses: shared.statuses, physical: shared.physical }, { same: true, statuses: ['ready', 'ready'], physical: 1 });
@@ -131,7 +146,7 @@ export async function checkBookHeadingAudio({ evaluate, navigate, waitFor, probe
   pass('Heading and Body use one durable RF asset and one connection URL without provider synthesis');
 
   await setLanguageOrder('ID → EN');
-  await action('Play saved language order');
+  await playHeading('Play saved language order');
   await now('generated', 'meaning');
   await evaluate(`${player}.media.currentTime = Math.max(0, ${player}.media.duration - 0.04)`);
   await now('generated', 'text');
@@ -139,7 +154,7 @@ export async function checkBookHeadingAudio({ evaluate, navigate, waitFor, probe
   await transport('Stop playback');
   await card(fixture.scene);
   await setLanguageOrder('EN → ID');
-  await action('Play saved language order');
+  await playHeading('Play saved language order');
   await now('tts', 'text');
   assert.deepEqual((await evaluate('window.__bookQaSpeech.filter(event => event[0] === "speak").at(-1)')).slice(1), ['Atomic scene heading', 'Fixture EN']);
   await evaluate('speechSynthesis.finish()');
@@ -149,7 +164,7 @@ export async function checkBookHeadingAudio({ evaluate, navigate, waitFor, probe
   assert.equal(await evaluate(`${player}.nowPlaying.card.id`), fixture.scene);
   await transport('Stop playback');
   await channel('text');
-  await run('Generate Heading', 'committed');
+  await generateHeading();
   await selected();
   await now('generated', 'text');
   assert.equal(await evaluate(`${player}.nowPlaying.heading.key`), 'scene');
@@ -164,19 +179,19 @@ export async function checkBookHeadingAudio({ evaluate, navigate, waitFor, probe
       kind: 'conversation', speakerId, values: { edgeVoice: edge[index] } } };
     assert((await evaluate(`${host}.session.dispatch(${q({ type: 'document.update', payload })})`)).ok);
   }
-  await run('Verify Heading audio', 'Recorded playback available');
-  await change('[data-book-body-audio] select[aria-label="Body audio Card"]', fixture.scene);
+  await verifyHeading('ready');
   const requestsStart = bodyRequests.length;
-  await evaluate(`[...document.querySelectorAll('[data-book-body-audio] button')].find(item => item.textContent === 'Generate Card Split').click()`);
-  await waitFor(`document.querySelector('[data-book-body-audio-status]').textContent.includes('committed')`);
+  await studio.draftGeneration({ scope: 'card', cardId: fixture.scene });
+  await studio.confirm();
+  await studio.generationDone();
+  await studio.close();
   assert.deepEqual(bodyRequests.slice(requestsStart).map(item => [item.text, item.voice]),
     fixture.sceneSegments.map(item => [item.text, edge[speakers.indexOf(item.speakerId)]]));
   pass('Two stable Speaker voices render in authored Split order and leave the Scene Heading profile unchanged');
 
-  const setRenderRate = async value => {
-    await change('[data-book-body-audio] input[name="rate"]', value);
-    await evaluate(`[...document.querySelectorAll('[data-book-body-audio] button')].find(item => item.textContent === 'Set session audio defaults').click()`);
-    await waitFor(`document.querySelector('[data-book-body-audio-status]').textContent.includes('updated')`);
+  const setRenderRate = async rate => {
+    await studio.globalAudio({ field: 'render', value: { rate, pitch: 0 } });
+    await studio.close();
   };
   const waitForProvider = async rate => {
     for (let elapsed = 0; elapsed < 1000 && !bodyRequests.some(request => request.rate === rate && request.text === 'Atomic scene heading'); elapsed += 20) {
@@ -185,19 +200,19 @@ export async function checkBookHeadingAudio({ evaluate, navigate, waitFor, probe
     assert(bodyRequests.some(request => request.rate === rate && request.text === 'Atomic scene heading'));
   };
   await setRenderRate(14);
-  await action('Generate Heading');
+  await beginHeading();
   await waitForProvider('+14%');
-  await action('Cancel Heading operation');
-  await waitFor(`${status}?.includes('CANCELLED') || ${status}?.includes('abort')`);
+  await studio.click('[data-book-qa-cancel-generate]');
+  await waitFor(`${generationError} === 'AUDIO_CANCELLED'`);
   await setRenderRate(15);
-  await action('Generate Heading');
+  await beginHeading();
   await waitForProvider('+15%');
   const stale = { type: 'block.update', payload: { id: fixture.scene, heading: { en: 'Externally edited scene heading' } } };
   assert((await probe(`module.executeBookTransaction(${q(names[0])}, ${q(fixture.workspace)}, ${q(stale)})`)).ok);
-  await waitFor(`${status}?.includes('STALE_RESULT')`);
+  await waitFor(`${generationError} === 'STALE_RESULT'`);
   await evaluate(`${host}.refresh()`);
   await setRenderRate(0);
-  await run('Verify Heading audio', 'Selected render stale');
+  await verifyHeading('stale');
   pass('Cancelled and stale Heading generation uploads no binding and explicit Refresh projects the external edit');
 
   await select(fixture.empty);
@@ -213,11 +228,12 @@ export async function checkBookHeadingAudio({ evaluate, navigate, waitFor, probe
   await connect(names[0], false);
   await select(fixture.workspace);
   await waitFor(`document.querySelector('[data-app-header] select').value === ${q(fixture.workspace)}`);
-  if (!(await evaluate(`Boolean(document.querySelector('${heading} select'))`))) await click(heading + ' summary');
   await global();
-  assert.equal(await evaluate(`document.querySelector('[aria-label="Show Main Title"]').checked`), true);
-  assert.equal(await evaluate(`document.querySelector('[aria-label="Read Paragraph Heading"]').checked`), true);
-  await run('Verify Heading audio', 'Recorded playback available');
+  await studio.readingSettings();
+  await studio.playbackSettings();
+  assert.equal(await evaluate(`(${headingField('Show', 'Main Title')}).checked`), true);
+  assert.equal(await evaluate(`(${headingField('Read', 'Paragraph Heading')}).checked`), true);
+  await verifyHeading('ready');
   const references = await evaluate(`${host}.session.getSnapshot().documents.find(item => item.id === ${q(fixture.workspace)}).metadata.bookHeadingAudioV1.text`);
   assert(references[shared.fingerprint] && references[alternate]);
   assert.equal(await evaluate(`fetch(${q(shared.url)}).then(() => false, () => true)`), true);
@@ -225,16 +241,16 @@ export async function checkBookHeadingAudio({ evaluate, navigate, waitFor, probe
 
   await connect(names[1], true);
   await global();
-  await run('Verify Heading audio', 'Selected render missing');
-  await run('Generate Heading', 'committed');
+  await verifyHeading('missing');
+  await generateHeading();
   const peer = await probe(`module.inspectHeadingSharing(${host})`);
   assert.equal(peer.fingerprint, shared.fingerprint);
   assert.notEqual(peer.id, shared.id);
   await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-  await waitFor('window.innerWidth === 390 && document.querySelector(\'[data-mobile-controls-toggle][aria-label="Close Controls"]\')?.getClientRects().length');
-  await click('[data-mobile-controls-toggle][aria-label="Close Controls"]');
-  await waitFor(`document.querySelector('${heading} summary')?.getClientRects().length`);
-  await run('Verify Heading audio', 'Recorded playback available');
+  await waitFor('window.innerWidth === 390');
+  await studio.playbackSettings();
+  await waitFor(`document.querySelector('${heading}')?.getClientRects().length`);
+  await verifyHeading('ready');
   await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 920, deviceScaleFactor: 1, mobile: false });
   pass('Same RF in a second library remains scoped, with the same Heading controls on mobile');
   return { groups };

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { core1Source, core1Destination } from './a4-core1-browser-probe.js';
+import { audioStudio, studioProp } from './audio-studio-controls.mjs';
 
 export const core1Libraries = Object.fromEntries([core1Source, core1Destination].map(name =>
   [name, 'prolingo_book_qa_audio_staging_v1__' + createHash('sha256').update(name).digest('hex')]));
@@ -8,9 +9,9 @@ const serialized = JSON.stringify;
 const host = 'window.__bookQaProps("[data-book-qa-indicator]", "bookQaConnection", true).bookQaConnection';
 const player = 'window.__bookQaProps("[data-global-player]", "readPlayer", true).readPlayer()';
 const reader = label => `window.__bookQaProps('[data-text-structured-player]', '${label}', true).${label}`;
-const body = label => `window.__bookQaProps('[data-book-body-audio]', '${label}', true).${label}`;
 
 export async function checkBookQaCore1({ evaluate, waitFor, navigate, chooseOptIn, clickButton, probe, uatOrigin }) {
+  const studio = audioStudio({ evaluate, waitFor });
   const checks = [];
   const pass = label => { checks.push(label); console.log('PASS', label); };
   const connect = async (name, action) => {
@@ -28,8 +29,9 @@ export async function checkBookQaCore1({ evaluate, waitFor, navigate, chooseOptI
   const find = (mode, next = false) => probe(`module.core1PlaybackRequest(${host}, ${serialized(mode)}, ${next})`);
   const dirty = () => probe(`module.core1Dirty(${host})`);
   const renderSettings = async (source, rate, pitch) => {
-    await evaluate(`${body('setGlobal')}(${serialized({ source, rate, pitch })}); true`);
-    await waitFor(`${body('optionsFor')}('text').audioSourceMode === ${serialized(source)} && ${body('optionsFor')}('text').preferences.edgeRate === ${rate}`);
+    await studio.globalAudio({ field: 'source', value: source }, { field: 'render', value: { rate, pitch } });
+    await waitFor(`${studioProp('optionsFor')}('text').audioSourceMode === ${serialized(source)} && ${studioProp('optionsFor')}('text').preferences.edgeRate === ${rate}`);
+    await studio.close();
   };
   const stop = async () => {
     await evaluate(`document.querySelector('[data-global-player] button[aria-label="Stop playback"]').click(); true`);
@@ -139,7 +141,8 @@ export async function checkBookQaCore1({ evaluate, waitFor, navigate, chooseOptI
     await waitFor(`${player}.nowPlaying.voice === ${serialized(ana.voiceId)} && ${player}.media?.duration > 0 && ${player}.media.playbackRate === 1.2`);
   } catch (error) {
     const observed = await evaluate(`({ playing: ${player}.nowPlaying, rate: ${player}.media?.playbackRate, speech: window.__bookQaSpeech.slice(-4),
-      reads: window.core1PlayedReads, mediaErrors: window.core1MediaErrors, card: ${body('workspace')}.blocks[0].metadata.bookBodyAudioProfilesV1 })`);
+      reads: window.core1PlayedReads, mediaErrors: window.core1MediaErrors,
+      card: ${host}.session.getSnapshot().blocks.find(row => row.id === ${serialized(original.card.id)}).metadata.bookBodyAudioProfilesV1 })`);
     throw new Error('Expected verified Ana playback at 1.2×. Observed ' + JSON.stringify(observed), { cause: error });
   }
   const playingAna = await evaluate(`${player}.nowPlaying`);

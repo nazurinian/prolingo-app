@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { audioStudio, transferStatus } from '../book-qa/audio-studio-controls.mjs';
 import { createHash } from 'node:crypto';
 
 const names = ['prolingo_text_library_d3b_qa_portable_source', 'prolingo_text_library_d3b_qa_portable_dest'];
@@ -7,9 +8,9 @@ export const portableAuditLibraries = Object.fromEntries(names.map(name =>
 const host = 'window.__bookQaProps("[data-book-qa-indicator]", "bookQaConnection", true).bookQaConnection';
 const player = 'window.__bookQaProps("[data-global-player]", "readPlayer", true).readPlayer()';
 const q = JSON.stringify;
-const portableRoot = '[data-book-portable-audio]';
 
 export async function checkBookPortableAudio({ navigate, evaluate, waitFor, probe, chooseOptIn, clickButton, uatOrigin, call }) {
+  const studio = audioStudio({ evaluate, waitFor });
   const groups = [];
   const pass = message => { groups.push(message); console.log('PASS', message); };
   const prep = async name => {
@@ -19,7 +20,7 @@ export async function checkBookPortableAudio({ navigate, evaluate, waitFor, prob
   };
   const connect = async () => {
     await clickButton('Load / Connect existing v2 library');
-    await waitFor(`document.querySelector('${portableRoot} summary')`);
+    await studio.connected();
   };
   const click = selector => evaluate(`document.querySelector(${q(selector)}).click()`);
   const change = (selector, value) => evaluate(`(() => {
@@ -62,19 +63,19 @@ export async function checkBookPortableAudio({ navigate, evaluate, waitFor, prob
   assert(normal.wavs.some(item => item.path.includes('/Full_Turn/') && item.sampleRate === 48000));
   assert(normal.entries.every(path => !path.includes('manifest.json')));
   assert.deepEqual([...new Set(normal.entries.map(path => path.split('/')[1]).filter(path => /^0[1-4]_/u.test(path)))].sort().map(path => path.slice(0, 5)), ['01_P1', '02_C1', '03_P2', '04_C2']);
-  await click(portableRoot + ' summary');
-  await waitFor(`document.querySelector('${portableRoot} input[type="file"]')`);
+  await studio.open('transfer');
   await evaluate(`document.addEventListener('click', event => {
     const anchor = event.target.closest('a[download]');
     if (anchor?.href.startsWith('blob:')) { event.preventDefault(); window.__portableDownload = anchor.download; }
   }, { capture: true })`);
-  await clickButton('Export Portable Audio');
-  await waitFor(`window.__portableDownload?.endsWith('.zip') && document.querySelector('[data-book-portable-status]')?.textContent.includes('Exported')`);
-  assert(await evaluate(`[...document.querySelectorAll('[data-book-portable-coverage] li')].some(item => item.textContent.includes('Split ID') && item.textContent.includes('0/37 current available') && item.textContent.includes('37 missing'))`));
+  await studio.click('[data-book-qa-portable-export-btn]');
+  await waitFor(`window.__portableDownload?.endsWith('.zip') && ${transferStatus}?.includes('Exported')`);
+  assert(await evaluate(`[...document.querySelectorAll('[data-book-qa-portable-export-report] li')].some(item =>
+    item.textContent.includes('Split Sentences (ID)') && item.textContent.includes('0/37 ready') && item.textContent.includes('0 exported'))`));
   pass('Scoped v3 export captures six representations, alternate profiles and three RF consumers on one asset');
-  await clickButton('Export Normal Audio');
-  await waitFor(`document.querySelector('[data-book-portable-status]')?.textContent.includes('listening occurrences')`);
-  assert(await evaluate(`document.querySelector('[data-book-portable-status]').textContent.includes('Exported')`));
+  await studio.click('[data-book-qa-listening-export-btn]');
+  await waitFor(`${transferStatus}?.includes('Exported Listening Audio ZIP')`);
+  assert(await evaluate(`document.querySelector('[data-book-qa-listening-export-report]')?.textContent.includes('Persisted occurrences:')`));
   pass('Normal listening archive retains authored mixed order, scoped bytes and verified Section/Turn WAV');
 
   await prep(names[1]);
@@ -191,17 +192,15 @@ export async function checkBookPortableAudio({ navigate, evaluate, waitFor, prob
   assert.deepEqual(atomicReadback, ['ready', 'ready', 'ready']);
   pass('Loose Title and both Heading representations bind uniquely, reject ambiguity and mismatches, and reimport after reconnect without writes');
   await select(dest.preserve);
-  await click('[data-book-heading-audio] summary');
-  await waitFor('document.querySelector("[data-book-heading-audio] select[name=edgeTextVoiceId]")');
-  await change('[data-book-heading-audio] select[name="edgeTextVoiceId"]', 'en-GB-SoniaNeural');
-  await clickButton('Set session Global voices');
-  await waitFor('document.querySelector("[data-book-heading-status]")?.textContent.includes("updated")');
-  await clickButton('Play selected channel');
+  await studio.open('workspace');
+  await studio.select('[aria-label="Global EN Edge Generation Voice"]', 'en-GB-SoniaNeural');
+  await studio.close();
+  await studio.playbackSettings();
+  await clickButton('Play EN');
   await waitFor(`${player}.nowPlaying.heading?.key === 'mainTitle' && ${player}.nowPlaying.source === 'generated' && ${player}.media?.duration > 0`);
   assert.equal(await evaluate(`${player}.nowPlaying.voice`), 'en-GB-SoniaNeural');
   await transport('Stop playback');
-  await click('[aria-label="Read Conversation Scene Heading"]');
-  await waitFor('document.querySelector("[data-book-heading-status]")?.textContent.includes("saved")');
+  await studio.headingToggle('Read', 'Conversation Scene Heading', false);
   await transport('Expand player details');
   await waitFor('document.querySelector("[data-text-global-player-controls] button")');
   await click('[data-text-global-player-controls] button');
@@ -219,9 +218,8 @@ export async function checkBookPortableAudio({ navigate, evaluate, waitFor, prob
   if (await evaluate('Boolean(document.querySelector(\'[data-mobile-controls-toggle][aria-label="Close Controls"]\')?.getClientRects().length)')) {
     await click('[data-mobile-controls-toggle][aria-label="Close Controls"]');
   }
-  await waitFor(`document.querySelector('${portableRoot} summary')?.getClientRects().length`);
-  await click(portableRoot + ' summary');
-  const fileSelector = portableRoot + ' input[type="file"]';
+  await studio.open('transfer');
+  const fileSelector = '[data-book-qa-portable-import-input]';
   await waitFor(`document.querySelector(${q(fileSelector)})`);
   await evaluate(`(() => {
     const file = new File([Uint8Array.from(atob(${q(data.partA)}), value => value.charCodeAt(0))], 'incremental.zip', { type: 'application/zip' });
@@ -231,8 +229,8 @@ export async function checkBookPortableAudio({ navigate, evaluate, waitFor, prob
     input.files = transfer.files;
     input.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
-  await clickButton('Import selected files');
-  await waitFor(`document.querySelector('[data-book-portable-status]')?.textContent.includes('0 references committed and ${data.partACount} already available')`);
+  await studio.click('[data-book-qa-portable-import-btn]');
+  await waitFor(`${transferStatus}?.includes('0 committed, ${data.partACount} already available')`);
   await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 920, deviceScaleFactor: 1, mobile: false });
   pass('The real mobile panel imports selected ZIPs through the same bounded Workspace capability');
   return { groups, first, next, reread, reorganizedAgain, interrupted, stale, uncertain, complete, normal, afterReconnect,

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { audioStudio } from './audio-studio-controls.mjs';
 import { createHash } from 'node:crypto';
 import { createPersistentBookQaDemo } from './persistent-demo.js';
 import { createJourneyToLondonFixture } from '../uat4/journey-to-london.js';
@@ -9,7 +10,6 @@ const name = 'prolingo_text_library_d3b_qa_a2_browser';
 export const demoAuditLibraries = { [name]: 'prolingo_book_qa_audio_staging_v1__' + createHash('sha256').update(name).digest('hex') };
 const q = JSON.stringify;
 const host = 'window.__bookQaProps("[data-book-qa-indicator]", "bookQaConnection", true).bookQaConnection';
-const status = 'document.querySelector("[data-book-body-audio-status]")?.textContent';
 const options = { preferences: { edgeTextVoiceId: 'en-GB-SoniaNeural', edgeMeaningVoiceId: 'id-ID-GadisNeural' } };
 
 const verifyDemoContents = () => {
@@ -76,13 +76,13 @@ export async function checkPersistentBookQaDemo({ evaluate, navigate, waitFor, p
     await select('[data-app-header] select', id);
     await waitFor(`${host}.session.getState().view.selection.workspaceId === ${q(id)}`);
   }
-  await evaluate('document.querySelector("[data-book-body-audio] summary").click()');
-  await waitFor('document.querySelector("[data-book-body-audio-status]")');
-  await clickButton('Generate Sentence');
-  await waitFor(`${status}?.includes('1 committed')`);
-  await select('[data-book-body-audio] select', 'meaning');
-  await clickButton('Generate Sentence');
-  await waitFor(`${status}?.includes('1 committed')`);
+  const studio = audioStudio({ evaluate, waitFor });
+  for (const channel of ['text', 'meaning']) {
+    await studio.draftGeneration({ scope: 'sentence', channel });
+    await studio.confirm();
+    assert.match(await studio.generationDone(), /1 recording committed/u);
+  }
+  await studio.close();
   const routes = bodyRequests.slice(previousRequests).map(({ voice, text }) => [voice, text]);
   assert.deepEqual(routes, [['en-GB-SoniaNeural', 'The path follows the river.'], ['id-ID-GadisNeural', 'Jalur ini mengikuti aliran sungai.']]);
   const partial = await archives(paragraph.id);

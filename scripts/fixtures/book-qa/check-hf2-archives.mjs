@@ -1,33 +1,36 @@
+import { transferStatus } from './audio-studio-controls.mjs';
 import assert from 'node:assert/strict';
 
 const q = JSON.stringify;
 
-export async function checkHf2Archives({ evaluate, waitFor, clickButton, click, change, openBody,
-  run, record, result, selectMode, host, body, mixed, selectWorkspace, probe }) {
+export async function checkHf2Archives({ evaluate, waitFor, studio, generate, coverage, renderRate, record, result, selectMode, host, mixed, selectWorkspace, probe }) {
   await selectWorkspace(mixed);
   await selectMode('card');
-  await openBody();
-  await change(body + ' select', 'text');
   await evaluate(`window.__hf2Clean = ${host}.session.getSnapshot()`);
-  await run('Generate Workspace Split', '37 committed');
-  await run('Generate Card Full', '1 committed');
-  await run('Verify Card audio', '9 ready');
-  const verifyTable = () => evaluate(`Array.from(document.querySelectorAll('${body} [data-book-coverage-row]'), row => ({
-    group: row.dataset.bookCoverageRow, en: row.cells[1].textContent, id: row.cells[2].textContent
-  }))`);
-  const cardCoverage = await verifyTable();
-  await run('Verify Workspace audio', '38 ready, 3 missing');
-  const workspaceCoverage = await verifyTable();
-  assert(cardCoverage.some(row => row.group === 'split' && row.en.includes('8/8') && row.id.includes('0/8')));
-  assert(workspaceCoverage.some(row => row.group === 'split' && row.en.includes('37/37') && row.id.includes('0/37')));
-  assert(workspaceCoverage.some(row => row.group === 'section-composition' && row.en.includes('3/3')));
-  assert(workspaceCoverage.some(row => row.group === 'turn-composition' && row.en.includes('8/8')));
-  assert(workspaceCoverage.some(row => row.group === 'main-title' && row.en.includes('1 Missing')));
+  const cardId = mixed.cards.find(card => card.type === 'paragraph').id;
+  await generate('workspace', 37);
+  await generate('card', 1, { cardId, reps: ['full-paragraph'] });
+  const cardCoverage = await coverage(cardId);
+  const workspaceCoverage = await coverage();
+  const row = (groups, representation, channel = 'text') => groups.find(item => item.representation === representation && item.channel === channel);
+  assert.equal(row(cardCoverage, 'split').statuses.ready, 8);
+  assert.equal(row(cardCoverage, 'split', 'meaning').expected, 8);
+  assert.equal(row(cardCoverage, 'split', 'meaning').statuses.ready ?? 0, 0);
+  assert.equal(row(workspaceCoverage, 'split').statuses.ready, 37);
+  assert.equal(row(workspaceCoverage, 'split', 'meaning').expected, 37);
+  assert.equal(row(workspaceCoverage, 'split', 'meaning').statuses.ready ?? 0, 0);
+  assert.equal(row(workspaceCoverage, 'section-composition').statuses.eligible, 3);
+  assert.equal(row(workspaceCoverage, 'turn-composition').statuses.eligible, 8);
+  assert.equal(row(workspaceCoverage, 'main-title').statuses.missing, 1);
+  const bodyCount = (groups, status) => groups.filter(item => item.channel === 'text' &&
+    (item.representation === 'split' || item.representation.startsWith('full-')))
+    .reduce((total, item) => total + (item.statuses[status] || 0), 0);
+  assert.equal(bodyCount(cardCoverage, 'ready'), 9);
+  assert.deepEqual([bodyCount(workspaceCoverage, 'ready'), bodyCount(workspaceCoverage, 'missing')], [38, 3]);
   result.observations.coverage = { card: cardCoverage, workspace: workspaceCoverage };
   record('London fixture reproduces 9 Card Ready and 38 Workspace Ready / 3 Full Missing');
 
-  await click('[data-book-portable-audio] summary');
-  await waitFor(`document.querySelector('[data-book-portable-audio][open] [name=listeningProfile]')`);
+  await studio.open('transfer');
   await evaluate(`(() => {
     const audio = ${host}.audio;
     const capture = (method, kind) => {
@@ -46,14 +49,17 @@ export async function checkHf2Archives({ evaluate, waitFor, clickButton, click, 
     capture('exportPortable', 'portable');
     capture('exportNormal', 'listening');
   })()`);
-  const exportZip = async (label, status) => {
-    await clickButton(label);
-    await waitFor(`document.querySelector('[data-book-portable-status]')?.textContent.includes(${q(status)})`, 30000);
+  const exportZip = async (kind, count) => {
+    await studio.click(kind === 'portable' ? '[data-book-qa-portable-export-btn]' : '[data-book-qa-listening-export-btn]');
+    const report = kind === 'portable' ? 'physical' : 'logical';
+    const archive = kind === 'portable' ? 'Portable' : 'Listening';
+    await waitFor(`${transferStatus}?.includes('Exported ${archive} Audio ZIP')`, 30000);
+    assert.equal(await evaluate(`window.__hf2Archives.${kind}.report.${report}`), count);
   };
-  assert.equal(await evaluate(`document.querySelector('[name=listeningProfile]').value`), 'current');
-  assert.equal(await evaluate(`document.querySelector('[data-book-portable-audio] input[type=checkbox]').checked`), true);
-  await exportZip('Export Portable Audio', '38 verified assets');
-  await exportZip('Export Normal Audio', '49 listening occurrences');
+  assert.equal(await evaluate('document.querySelector("[data-book-qa-listening-profile]").value'), 'current');
+  assert.equal(await evaluate('document.querySelector("[data-book-qa-portable-alternates]").checked'), true);
+  await exportZip('portable', 38);
+  await exportZip('listening', 49);
   const portable = await probe('module.inspectHf2Archive(window.__hf2Archives.portable.blob)');
   const listening = await probe('module.inspectHf2Archive(window.__hf2Archives.listening.blob)');
   const manifest = await evaluate(`window.__hf2Archives.portable.manifest`);
@@ -82,18 +88,19 @@ export async function checkHf2Archives({ evaluate, waitFor, clickButton, click, 
     additive: { committed: additive.report.logicalCommitted, splitReferences: additive.splitReferences }, reimport };
   record('Actual Reader ZIP downloads, matching digests, generated Unit WAVs and Portable roundtrip');
 
-  await change(body + ' [name=rate]', 20);
-  await clickButton('Set session audio defaults');
-  await run('Generate Sentence', '1 committed');
-  await change(body + ' [name=rate]', 0);
-  await clickButton('Set session audio defaults');
-  await exportZip('Export Portable Audio', '39 verified assets');
-  await exportZip('Export Normal Audio', '49 listening occurrences');
-  await exportZip('Check coverage and profiles', 'profiles verified');
-  const profile = await evaluate(`Array.from(document.querySelector('[name=listeningProfile]').options).find(option => option.textContent.includes('render 20%'))?.value`);
+  await renderRate(20);
+  await generate('sentence', 1, { cardId });
+  await renderRate(0);
+  await studio.open('transfer');
+  await exportZip('portable', 39);
+  await exportZip('listening', 49);
+  await studio.click('[data-book-qa-transfer-verify]');
+  await waitFor(`${transferStatus}?.includes('profiles verified')`);
+  const profile = await evaluate(`Array.from(document.querySelector('[data-book-qa-listening-profile]').options)
+    .find(option => /[+]20%|20% render/.test(option.textContent))?.value`);
   assert(profile);
-  await change('[name=listeningProfile]', profile);
-  await exportZip('Export Normal Audio', '1 listening occurrences');
+  await studio.select('[data-book-qa-listening-profile]', profile);
+  await exportZip('listening', 1);
   const exact = await probe('module.inspectHf2Archive(window.__hf2Archives.listening.blob)');
   assert.equal(exact.length, 1);
   assert.match(exact[0].path, /SG01_EN_EDGE_SONIA_R\+20Pct\.mp3$/u);

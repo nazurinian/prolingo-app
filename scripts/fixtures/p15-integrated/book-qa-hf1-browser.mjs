@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { audioStudio } from '../book-qa/audio-studio-controls.mjs';
 
 const selector = {
   gate: '[data-book-qa-host="disconnected"]',
@@ -12,6 +13,7 @@ const quoted = JSON.stringify;
 export async function checkBookQaHostBoundaries({
   call, evaluate, waitFor, clickButton, navigate, chooseOptIn, readAudit, probe, qaDbName, uatOrigin
 }) {
+  const studio = audioStudio({ evaluate, waitFor });
   const passed = [];
   const check = async (label, run) => { await run(); passed.push(label); console.log('PASS', label); };
   const present = query => `Boolean(document.querySelector(${quoted(query)}))`;
@@ -142,11 +144,8 @@ export async function checkBookQaHostBoundaries({
     assert.equal(await evaluate(`document.querySelector('${title} [lang="en"]')?.textContent`), 'T1 independent title');
     assert.equal(await evaluate(`document.querySelector('${title} [lang="id"]')?.textContent`), 'Judul utama');
     // T1 asserted the Body-empty workspace action with no audible Title.
-    await click('[data-book-heading-audio] summary');
-    await click('[aria-label="Read Main Title"]');
-    await waitFor(`document.querySelector('[data-book-heading-status]')?.textContent.includes('saved')`);
+    await studio.headingToggle('Read', 'Main Title', false);
     assert.equal(await evaluate(`document.querySelector('button[title="Play Workspace from start"]')?.disabled`), true);
-    await click('[data-book-heading-audio] summary');
 
     await openBookData();
     await bookTab('Workspace & Speakers');
@@ -194,10 +193,7 @@ export async function checkBookQaHostBoundaries({
     assert.equal(await refresh(), true);
     const english = `[data-book-card-heading="${paragraph.id}"]`;
     const indonesian = `[data-book-card-heading-id="${paragraph.id}"]`;
-    const showParagraph = async () => {
-      await click('[data-book-heading-audio] summary');
-      await click('[aria-label="Show Paragraph Heading"]');
-    };
+    const showParagraph = () => studio.headingToggle('Show', 'Paragraph Heading', true);
     await showParagraph();
     await waitFor(`document.querySelector(${quoted(english)})?.textContent.trim() === 'Updated heading'`);
     assert.equal(await evaluate(`document.querySelector(${quoted(indonesian)})?.textContent`), 'Judul baru');
@@ -212,7 +208,7 @@ export async function checkBookQaHostBoundaries({
     assert.equal(await evaluate(`document.querySelector('[data-shared-book-page] ' + ${quoted(english)})?.textContent.trim()`), 'Updated heading');
     assert.equal(await evaluate(`document.querySelector('[data-shared-book-page] ' + ${quoted(indonesian)})?.textContent`), 'Judul baru');
     assert.equal(await evaluate(`document.querySelector('[data-shared-book-page] [data-book-card-heading-id="${scene.id}"]')?.textContent`), 'Latihan percakapan');
-    await click('[aria-label="Show Paragraph Heading"]');
+    await studio.headingToggle('Show', 'Paragraph Heading', false);
     assert.equal(await evaluate(`document.querySelector('[data-shared-book-page] [data-shared-book-card="${paragraph.id}"] h3')?.textContent ?? null`), null);
   });
 

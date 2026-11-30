@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { audioStudio, transferError, transferStatus as status } from '../book-qa/audio-studio-controls.mjs';
 import { createHash } from 'node:crypto';
 
 const name = 'prolingo_text_library_d3b_qa_bilingual_normal';
@@ -6,10 +7,10 @@ export const normalAuditLibraries = {
   [name]: 'prolingo_book_qa_audio_staging_v1__' + createHash('sha256').update(name).digest('hex')
 };
 const host = 'window.__bookQaProps("[data-book-qa-indicator]", "bookQaConnection", true).bookQaConnection';
-const status = 'document.querySelector("[data-book-portable-status]")?.textContent';
 const q = JSON.stringify;
 
 export async function checkBookNormalAudio({ navigate, evaluate, waitFor, probe, chooseOptIn, clickButton, uatOrigin }) {
+  const studio = audioStudio({ evaluate, waitFor });
   const groups = [];
   const pass = message => { groups.push(message); console.log('PASS', message); };
   const prep = async () => {
@@ -19,7 +20,7 @@ export async function checkBookNormalAudio({ navigate, evaluate, waitFor, probe,
   };
   const connect = async () => {
     await clickButton('Load / Connect existing v2 library');
-    await waitFor('document.querySelector("[data-book-portable-audio] summary")');
+    await studio.connected();
     await evaluate(`(() => {
       const audio = ${host}.audio;
       const exportNormal = audio.exportNormal;
@@ -43,16 +44,15 @@ export async function checkBookNormalAudio({ navigate, evaluate, waitFor, probe,
           window.__normalDownloads.push({ name: anchor.download, blob: fetch(anchor.href).then(response => response.blob()) });
         }
       }, { capture: true });
-      document.querySelector("[data-book-portable-audio] summary").click();
     })()`);
-    await waitFor('document.querySelector("[data-book-portable-audio] fieldset")');
-    await evaluate('document.querySelector("[data-book-portable-audio] input[type=checkbox]").click()');
+    await studio.open('transfer');
+    assert.equal(await evaluate('document.querySelector("[data-book-qa-listening-profile]").value'), 'current');
   };
   const available = () => evaluate('navigator.locks.request(window.__normalAudioLock, { ifAvailable: true }, lock => Boolean(lock))');
   const fingerprint = () => probe(`module.normalSnapshotFingerprint(${q(name)})`);
   const count = () => evaluate('window.__normalDownloads.length');
-  const run = () => clickButton('Export Normal Audio');
-  const finished = () => waitFor(`${status}?.includes('Exported') && ${status}?.includes('listening occurrences')`);
+  const run = () => studio.click('[data-book-qa-listening-export-btn]');
+  const finished = () => waitFor(`${status}?.includes('Exported Listening Audio ZIP')`);
 
   await prep();
   const fixture = await probe(`module.seedBilingualNormal(${q(name)})`);
@@ -64,9 +64,9 @@ export async function checkBookNormalAudio({ navigate, evaluate, waitFor, probe,
     await run();
     await waitFor('window.__normalDecode.paused');
     assert.equal(await available(), false);
-    await clickButton('Cancel transfer');
+    await studio.click('[data-book-qa-transfer-cancel]');
   } finally { await evaluate('window.__normalDecode.restore()'); }
-  await waitFor(`${status}?.includes('AUDIO_CANCELLED')`);
+  await waitFor(`${status}?.includes('cancelled') && window.__normalOutcome?.code === 'AUDIO_CANCELLED'`);
   const cancelled = await evaluate(`({ opened: window.__normalDecode.opened, closed: window.__normalDecode.closed, decodes: window.__normalDecode.decodes,
     status: ${status}, downloads: window.__normalDownloads.length })`);
   assert.deepEqual([cancelled.opened, cancelled.closed, cancelled.decodes, cancelled.downloads], [1, 1, 1, 0]);
@@ -96,12 +96,12 @@ export async function checkBookNormalAudio({ navigate, evaluate, waitFor, probe,
     current = await fingerprint();
     assert.notEqual(current, before);
   } finally { await evaluate('window.__normalDecode.restore()'); }
-  await waitFor(`${status}?.includes('STALE_RESULT')`);
-  const stale = await evaluate(status);
+  await waitFor(`${transferError} === 'STALE_RESULT'`);
+  const stale = await evaluate(`window.__normalOutcome`);
   assert.equal(await count(), 1);
   assert.equal(await fingerprint(), current);
   assert.equal(await available(), true);
-  await evaluate(`document.querySelector(${q('[aria-label="Refresh isolated Book QA library"]')}).click()`);
+  await studio.click('[data-book-qa-audio-studio] [aria-label="Refresh Book QA library"]');
   await waitFor(`${host}.session.getSnapshot().collections.some(row => row.title === 'Normal export external snapshot')`);
   await run();
   await finished();
@@ -117,7 +117,7 @@ export async function checkBookNormalAudio({ navigate, evaluate, waitFor, probe,
     await evaluate(`${host}.session.dispose()`);
   } finally { await evaluate('window.__normalFinalRead.restore()'); }
   await waitFor('window.__normalOutcome');
-  const disposed = await evaluate(`({ outcome: window.__normalOutcome, status: ${status} ?? null })`);
+  const disposed = await evaluate(`({ outcome: window.__normalOutcome, status: ${transferError} ?? (${status}?.includes('cancelled') ? 'AUDIO_CANCELLED' : null) })`);
   assert.match(disposed.outcome.code ?? '', /^AUDIO_(CANCELLED|CONNECTION_CLOSED)$/u, q(disposed));
   if (disposed.status !== null) assert.match(disposed.status, /AUDIO_(CANCELLED|CONNECTION_CLOSED)/u);
   assert.equal(await count(), 2);
@@ -130,5 +130,6 @@ export async function checkBookNormalAudio({ navigate, evaluate, waitFor, probe,
   assert.equal(await count(), 1);
   assert.equal(await fingerprint(), current);
   pass('Disposal during the final durable read produces a typed failure and no download, with a successful new connection');
+  await studio.close();
   return { groups, workspaceId: fixture.workspaceId, bilingual, diagnostics, cancelled, stale, disposed };
 }

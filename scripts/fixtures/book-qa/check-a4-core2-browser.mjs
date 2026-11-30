@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { core2Library } from './a4-core2-browser-probe.js';
+import { audioStudio, studioProp } from './audio-studio-controls.mjs';
 
 export const core2Libraries = { [core2Library]: 'prolingo_book_qa_audio_staging_v1__' + createHash('sha256').update(core2Library).digest('hex') };
 const q = JSON.stringify;
 const host = 'window.__bookQaProps("[data-book-qa-indicator]", "bookQaConnection", true).bookQaConnection';
 const player = 'window.__bookQaProps("[data-global-player]", "readPlayer", true).readPlayer()';
 const reader = prop => `window.__bookQaProps('[data-text-structured-player]', '${prop}', true).${prop}`;
-const body = prop => `window.__bookQaProps('[data-book-body-audio]', '${prop}', true).${prop}`;
 const indicator = '[data-book-qa-indicator]';
 
 export async function checkBookQaCore2({ evaluate, waitFor, navigate, chooseOptIn, clickButton, probe, uatOrigin }) {
+  const studio = audioStudio({ evaluate, waitFor });
   const checks = [];
   const pass = label => { checks.push(label); console.log('PASS', label); };
   const connect = async action => {
@@ -42,8 +43,9 @@ export async function checkBookQaCore2({ evaluate, waitFor, navigate, chooseOptI
   })()`);
   const refresh = () => evaluate(`window.__bookQaProps(${q(indicator)}, "onBookQaRefresh", true).onBookQaRefresh()`);
   const sourceMode = async (mode, rate = 0) => {
-    await evaluate(`${body('setGlobal')}(${q({ source: mode, rate, pitch: 0 })}); true`);
-    await waitFor(`${body('optionsFor')}('text').audioSourceMode === ${q(mode)} && ${body('optionsFor')}('text').preferences.edgeRate === ${rate}`);
+    await studio.globalAudio({ field: 'source', value: mode }, { field: 'render', value: { rate, pitch: 0 } });
+    await waitFor(`${studioProp('optionsFor')}('text').audioSourceMode === ${q(mode)} && ${studioProp('optionsFor')}('text').preferences.edgeRate === ${rate}`);
+    await studio.close();
   };
   const set = (card, changes) => probe(`module.core2SetCard(${host}, ${q(card.id)}, ${q(changes)})`);
   const status = (card, unit, mode, channels = ['text']) =>

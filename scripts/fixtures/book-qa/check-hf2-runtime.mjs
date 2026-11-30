@@ -3,16 +3,11 @@ import { checkHf2Archives } from './check-hf2-archives.mjs';
 
 const q = JSON.stringify;
 
-export async function checkHf2Runtime({ mode, evaluate, waitFor, clickButton, click, change, control, openBody,
-  run, record, result, adjustPlayback, playFrom, waitAudible, stop, selectMode, player, host, body, paragraph, conversation, mixed,
+export async function checkHf2Runtime({ mode, evaluate, waitFor, click, control, studio, generate, coverage, renderRate, setSource, record, result, adjustPlayback, playFrom, waitAudible, stop, selectMode, player, host, paragraph, conversation, mixed,
   call, selectWorkspace, probe, saveVoice }) {
   const baseline = mode === 'hf2-baseline';
   const [card, nextCard] = paragraph.cards;
   const [first, second, third, fourth] = card.segments;
-  const setSource = async source => {
-    await change(body + ' [name=source]', source);
-    await clickButton('Set session audio defaults');
-  };
   const configure = async options => {
     if (await evaluate(`Boolean(document.querySelector('[aria-label="Collapse player details"]'))`)) await control('Collapse player details');
     await adjustPlayback(options);
@@ -36,8 +31,7 @@ export async function checkHf2Runtime({ mode, evaluate, waitFor, clickButton, cl
     }
     await saveVoice({ browser: voices[0] });
     await saveVoice({ browser: voices[1], channel: 'meaning' });
-    await change(body + ' select', 'text');
-    await run('Generate Sentence', '1 committed');
+    await generate('sentence', 1, { cardId: card.id, segmentId: first.id });
     await configure();
     await playFrom(first);
     await waitAudible(first);
@@ -64,13 +58,9 @@ export async function checkHf2Runtime({ mode, evaluate, waitFor, clickButton, cl
     record('Actual installed EN and ID voices: native Browser startup and recorded-to-ID fallback');
     return result;
   }
-  await openBody();
-  await run('Generate Workspace Split', '6 committed');
-  await change(body + ' select', 'meaning');
-  const sentenceChoice = body + ' select:has(option[value="' + first.id + '"])';
+  await generate('workspace', 6);
   for (const target of [first, second]) {
-    await change(sentenceChoice, target.id);
-    await run('Generate Sentence', '1 committed');
+    await generate('sentence', 1, { cardId: card.id, segmentId: target.id, channel: 'meaning' });
   }
   await configure();
   await evaluate(`(() => {
@@ -205,10 +195,8 @@ export async function checkHf2Runtime({ mode, evaluate, waitFor, clickButton, cl
   await stop();
   await selectWorkspace(conversation);
   await setSource('local-first');
-  await change(body + ' select', 'text');
-  await run('Generate Workspace Split', '6 committed');
-  await change(body + ' select', 'meaning');
-  await run('Generate Workspace Split', '5 committed');
+  await generate('workspace', 6);
+  await generate('workspace', 5, { channel: 'meaning' });
   const [turnOne, turnTwo] = conversation.cards[0].segments;
   assert.notEqual(turnOne.unitId, turnTwo.unitId);
   await playFrom(turnOne);
@@ -229,7 +217,6 @@ export async function checkHf2Runtime({ mode, evaluate, waitFor, clickButton, cl
   await control('Collapse player details');
   await selectWorkspace(paragraph);
   await setSource('tts-only');
-  await click(body + ' summary');
   await selectMode('focus');
   await click('[data-shared-focus-orientation-option="vertical-focus"]');
   await waitFor(`document.querySelector('[data-text-card-expansion-mode="all"]')`);
@@ -280,7 +267,6 @@ export async function checkHf2Runtime({ mode, evaluate, waitFor, clickButton, cl
   await waitFor(`${focused} === ${q(first.unitId)}`);
   await stop();
   record('Vertical Focus passive scroll and explicit Return to Playing checked in all states');
-  if (!baseline) await checkHf2Archives({ evaluate, waitFor, clickButton, click, change, openBody,
-    run, record, result, selectMode, host, body, mixed, selectWorkspace, probe });
+  if (!baseline) await checkHf2Archives({ evaluate, waitFor, studio, generate, coverage, renderRate, record, result, selectMode, host, mixed, selectWorkspace, probe });
   return result;
 }

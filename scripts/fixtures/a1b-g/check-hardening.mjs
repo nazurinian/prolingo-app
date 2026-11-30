@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { audioStudio, studioProp } from '../book-qa/audio-studio-controls.mjs';
 
 const dbName = 'prolingo_text_library_d3b_qa_audio_hardening';
 const q = JSON.stringify;
@@ -8,9 +9,9 @@ export const hardeningAuditLibraries = {
 };
 const host = 'window.__bookQaProps("[data-book-qa-indicator]", "bookQaConnection", true).bookQaConnection';
 const player = 'window.__bookQaProps("[data-global-player]", "readPlayer", true).readPlayer()';
-const status = 'document.querySelector("[data-book-body-audio-status]")?.textContent';
 
 export async function checkBookAudioHardening({ navigate, evaluate, waitFor, probe, chooseOptIn, clickButton, uatOrigin, bodyRequests }) {
+  const studio = audioStudio({ evaluate, waitFor });
   const groups = [];
   const pass = message => { groups.push(message); console.log('PASS', message); };
   await navigate(uatOrigin, '/?qa=book-qa&db=' + dbName);
@@ -18,7 +19,7 @@ export async function checkBookAudioHardening({ navigate, evaluate, waitFor, pro
   await chooseOptIn();
   const { workspaceId, conversationId } = await probe(`module.seedBookAudioHardening(${q(dbName)})`);
   await clickButton('Load / Connect existing v2 library');
-  await waitFor('document.querySelector("[data-book-body-audio] summary")');
+  await studio.connected();
 
   const batching = await probe(`module.exerciseGenerationSequence(${host}, ${q(workspaceId)}, async () => {
     const result = await module.executeExternal(${q(dbName)}, {}, {type:'collection.create',payload:{title:'External batch boundary writer'}});
@@ -46,20 +47,29 @@ export async function checkBookAudioHardening({ navigate, evaluate, waitFor, pro
     await waitFor(`${host}.session.getState().view.selection.workspaceId === ${q(id)}`);
   };
   await selectWorkspace(workspaceId);
-  await evaluate('document.querySelector("[data-book-body-audio] summary").click()');
-  await waitFor('document.querySelector("[data-book-body-audio-status]")');
-  await clickButton('Generate Card Split');
-  await waitFor(`${status}?.includes('67 committed, 0 already available')`, 30000);
-  const card = await evaluate(status);
-  await clickButton('Generate Workspace Split');
-  await waitFor(`${status}?.includes('4 committed, 67 already available')`, 30000);
-  const workspace = await evaluate(status);
+  const cardId = await evaluate(`${host}.session.getSnapshot().blocks.find(row => row.documentId === ${q(workspaceId)}).id`);
+  const count = key => evaluate(`Number(document.querySelector('[data-book-qa-preview-count="${key}"]').textContent)`);
+  const generate = async (scope, missing, ready, target) => {
+    await studio.draftGeneration({ scope, cardId: target });
+    assert.deepEqual([await count('missingExact'), await count('alreadyAvailable')], [missing, ready]);
+    if (!missing) {
+      assert.equal(await evaluate('document.querySelector("[data-book-qa-confirm-generate]").disabled'), true);
+      return { committed: 0, alreadyAvailable: ready };
+    }
+    await studio.confirm();
+    const status = await studio.generationDone();
+    assert.match(status, new RegExp(`${missing} recordings? committed`));
+    if (ready) assert.match(status, new RegExp(`${ready} already verified`));
+    return status;
+  };
+  const card = await generate('card', 67, 0, cardId);
+  const workspace = await generate('workspace', 4, 67);
   const afterWork = bodyRequests.length;
-  await clickButton('Generate Workspace Split');
-  await waitFor(`${status}?.includes('0 committed, 71 already available')`, 30000);
-  const repeat = await evaluate(status);
+  const repeat = await generate('workspace', 0, 71);
   assert.equal(bodyRequests.length, afterWork, 'Existing verified recordings triggered synthesis');
-  pass('The actual QA panel supports 67- and 71-Sentence Card and Workspace operations and verifies repeat requests without rendering');
+  const paragraph = await probe(`module.inspectHardeningParagraph(${host}, ${q(workspaceId)}, ${studioProp('optionsFor')}('text'))`);
+  await studio.close();
+  pass('Studio supports 67- and 71-Sentence Card and Workspace operations and verifies repeat requests without rendering');
 
   const click = selector => evaluate(`document.querySelector(${q(selector)}).click()`);
   const transport = label => click(`[data-global-player] button[aria-label="${label}"]`);
@@ -69,8 +79,6 @@ export async function checkBookAudioHardening({ navigate, evaluate, waitFor, pro
   if (!(await evaluate(`document.querySelector(${q(saved)}).textContent.includes('Saved Full')`))) await click(saved);
   await waitFor(`document.querySelector(${q(saved)}).textContent.includes('Saved Full')`);
   await transport('Collapse player details');
-  const paragraph = await probe(`module.inspectHardeningParagraph(${host}, ${q(workspaceId)},
-    window.__bookQaProps('[data-book-body-audio]', 'optionsFor', true).optionsFor('text'))`);
   const paragraphButton = `[data-text-player-card="${paragraph.cardId}"] button[data-text-card-play-compact]`;
   const observation = await probe(`module.observeHardeningMedia(() => document.querySelector(${q(paragraphButton)}).click(),
     () => ${player}, ${q(paragraph.segmentId)})`);

@@ -15,7 +15,8 @@ import { checkBookQaCore1, core1Libraries } from './fixtures/book-qa/check-a4-co
 import { checkBookQaCore2, core2Libraries } from './fixtures/book-qa/check-a4-core2-browser.mjs';
 import { checkBookQaCore3, core3Libraries } from './fixtures/book-qa/check-a4-core3-browser.mjs';
 import { checkBookQaA4UiPackageA, packageALibraries } from './fixtures/book-qa/check-a4-ui-package-a-browser.mjs';
-import { checkBookQaA4UiPackageB, packageBLibraries } from './fixtures/book-qa/check-a4-ui-package-b-browser.mjs';
+import { checkBookQaA4UiPackageB, checkBookQaPackageBTransferTail, packageBLibraries } from './fixtures/book-qa/check-a4-ui-package-b-browser.mjs';
+import { checkA4TransferTransition, transitionLibrary, transitionAudioDb } from './fixtures/book-qa/check-a4-transfer-transition.mjs';
 import { build } from 'esbuild';
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -30,19 +31,37 @@ const productionRoot = path.join(root, 'dist');
 const qaDbName = 'prolingo_text_library_d3b_qa_a1a_browser';
 const qaPrefix = 'prolingo_text_library_d3b_qa_';
 const canonicalName = 'prolingo_text_library';
+const gateMode = process.env.BOOK_QA_A4_GATE === '1';
+const gateOnly = process.env.BOOK_QA_A4_GATE_ONLY?.split(',');
+const gateResults = {};
+const gateSection = async (name, run) => {
+  if (!gateMode) return run();
+  if (gateOnly && !gateOnly.includes(name)) return;
+  console.log('GATE RUN', name);
+  try {
+    await run();
+    gateResults[name] = 'PASS';
+    console.log('GATE PASS', name);
+  } catch (error) {
+    gateResults[name] = error.message;
+    console.error('GATE FAIL', name, error.stack);
+  }
+};
 const audioAudit = process.env.BOOK_QA_AUDIO_AUDIT === '1';
 const bodyAudit = process.env.BOOK_QA_BODY_AUDIO_AUDIT === '1';
 const headingAudit = process.env.BOOK_QA_HEADING_AUDIO_AUDIT === '1';
-const portableAudit = process.env.BOOK_QA_PORTABLE_AUDIO_AUDIT === '1';
-const hardeningAudit = process.env.BOOK_QA_HARDENING_AUDIT === '1';
+const portableAudit = gateMode || process.env.BOOK_QA_PORTABLE_AUDIO_AUDIT === '1';
+const hardeningAudit = gateMode || process.env.BOOK_QA_HARDENING_AUDIT === '1';
 const demoAudit = process.env.BOOK_QA_A2_AUDIT === '1';
-const a3Audit = process.env.BOOK_QA_A3_AUDIT === '1';
-const a3gAudit = process.env.BOOK_QA_A3G_AUDIT === '1';
-const core1Audit = process.env.BOOK_QA_A4_CORE1_AUDIT === '1';
-const core2Audit = process.env.BOOK_QA_A4_CORE2_AUDIT === '1';
-const core3Audit = process.env.BOOK_QA_A4_CORE3_AUDIT === '1';
-const packageAAudit = process.env.BOOK_QA_A4_UI_PACKAGE_A_AUDIT === '1';
-const packageBAudit = process.env.BOOK_QA_A4_UI_PACKAGE_B_AUDIT === '1';
+const a3Audit = gateMode || process.env.BOOK_QA_A3_AUDIT === '1';
+const a3gAudit = gateMode || process.env.BOOK_QA_A3G_AUDIT === '1';
+const core1Audit = gateMode || process.env.BOOK_QA_A4_CORE1_AUDIT === '1';
+const core2Audit = gateMode || process.env.BOOK_QA_A4_CORE2_AUDIT === '1';
+const core3Audit = gateMode || process.env.BOOK_QA_A4_CORE3_AUDIT === '1';
+const packageAAudit = gateMode || process.env.BOOK_QA_A4_UI_PACKAGE_A_AUDIT === '1';
+const packageBAudit = gateMode || process.env.BOOK_QA_A4_UI_PACKAGE_B_AUDIT === '1';
+const transitionAudit = process.env.BOOK_QA_A4_TRANSFER_TRANSITION === '1';
+const captureScreenshots = !gateMode && process.env.BOOK_QA_NO_SCREENSHOTS !== '1';
 const readerRefinement = process.env.BOOK_QA_HF1_READER_AUDIT;
 const nativeSpeech = ['native', 'hf2-native'].includes(readerRefinement);
 const companionByLibrary = { ...(audioAudit ? bookAudioAuditLibraries : {}), ...(bodyAudit ? bodyAuditLibraries : {}),
@@ -50,7 +69,8 @@ const companionByLibrary = { ...(audioAudit ? bookAudioAuditLibraries : {}), ...
   ...(hardeningAudit ? hardeningAuditLibraries : {}), ...(demoAudit ? demoAuditLibraries : {}),
   ...(readerRefinement ? readerRefinementLibraries : {}), ...(a3Audit ? a3Libraries : {}), ...(a3gAudit ? a3gLibraries : {}),
   ...(core1Audit ? core1Libraries : {}), ...(core2Audit ? core2Libraries : {}), ...(core3Audit ? core3Libraries : {}),
-  ...(packageAAudit ? packageALibraries : {}), ...(packageBAudit ? packageBLibraries : {}) };
+  ...(packageAAudit ? packageALibraries : {}), ...(packageBAudit ? packageBLibraries : {}),
+  ...(transitionAudit ? { [transitionLibrary]: transitionAudioDb } : {}) };
 const bodyRequests = [];
 const evidenceDir = process.env.BOOK_QA_EVIDENCE_DIR || await fs.mkdtemp(path.join(os.tmpdir(), 'prolingo-book-qa-evidence-'));
 const evidenceFile = path.join(evidenceDir, 'a1a-bookqa-main-app.png');
@@ -71,6 +91,7 @@ export * from './scripts/fixtures/book-qa/a3-browser-probe.js';
 export * from './scripts/fixtures/book-qa/a4-core1-browser-probe.js';
 export * from './scripts/fixtures/book-qa/a4-core2-browser-probe.js';
 export * from './scripts/fixtures/book-qa/a4-core3-browser-probe.js';
+export * from './scripts/fixtures/book-qa/retired-panel-native-probe.js';
 import { buildTextStructuredAudioRenderFingerprint } from './src/domain/text/textStructuredAudioRenderFingerprintDomain.js';
 import { createTextDataManagementPersistenceAdapter } from './src/services/persistence/textDataManagementPersistenceService.js';
 import { createTextDataManagementSession } from './src/services/textDataManagementSession.js';
@@ -235,7 +256,7 @@ const startServer = async (serveRoot, uatMode) => {
         response.end(await fs.readFile(path.join(root, 'scripts/fixtures/a1b-1a', 'tone-' + frequency + '.mp3')));
         return;
       }
-      if (uatMode && (bodyAudit || headingAudit || portableAudit || hardeningAudit || demoAudit || readerRefinement || a3Audit || core3Audit || packageBAudit) && pathname === '/api/tts' && request.method === 'POST') {
+      if (uatMode && (bodyAudit || headingAudit || portableAudit || hardeningAudit || demoAudit || readerRefinement || a3Audit || core3Audit || packageBAudit || transitionAudit) && pathname === '/api/tts' && request.method === 'POST') {
         const buffers = [];
         for await (const chunk of request) buffers.push(chunk);
         const body = JSON.parse(Buffer.concat(buffers).toString());
@@ -531,7 +552,12 @@ try {
     return auditByOrigin.get(pageAudit.origin) || pageAudit.audit || {};
   };
   const probe = async expression => evaluate(`(async () => { const module = window.__bookQaProbe || await import('/__a1a_probe.js'); window.__bookQaProbe = module; return ${expression}; })()`);
-  if (readerRefinement) {
+  if (transitionAudit) {
+    const result = await checkA4TransferTransition({ evaluate, waitFor, navigate, chooseOptIn, clickButton, uatOrigin });
+    assert.deepEqual((await readAudit()).violations, []);
+    assert.deepEqual(runtimeErrors, []);
+    console.log(JSON.stringify(result, null, 2));
+  } else if (readerRefinement) {
     const result = await checkBookQaReaderRefinement({
       mode: readerRefinement, evaluate, navigate, waitFor, chooseOptIn, clickButton, uatOrigin, call, bodyRequests, probe
     });
@@ -593,6 +619,7 @@ try {
     } finally { window.__bookQaSentinelSetup = false; }
   })()`);
   const expectedStorage = await storageState(true);
+  await gateSection('host-hf1', async () => {
   await chooseOptIn();
   await evaluate(`(() => {
     const input = document.querySelector('input[aria-label="Book QA database name"]');
@@ -628,9 +655,11 @@ try {
   assert(initial.schemaVersion === 2 && initial.counts.audioVariants === 0, 'Demo initialization must create v2 structured data without audio readiness');
 
   await fs.mkdir(evidenceDir, { recursive: true });
-  const screenshot = await call('Page.captureScreenshot', { format: 'png', fromSurface: true, captureBeyondViewport: false });
-  await fs.writeFile(evidenceFile, Buffer.from(screenshot.data, 'base64'));
-  report.shell.screenshot = path.relative(root, evidenceFile);
+  if (captureScreenshots) {
+    const screenshot = await call('Page.captureScreenshot', { format: 'png', fromSurface: true, captureBeyondViewport: false });
+    await fs.writeFile(evidenceFile, Buffer.from(screenshot.data, 'base64'));
+    report.shell.screenshot = path.relative(root, evidenceFile);
+  }
 
   await evaluate(`document.querySelector('[data-book-qa-system-toggle]')?.click(); true`);
   await waitFor(`Boolean(document.querySelector('[data-book-qa-samples-toggle]'))`);
@@ -711,6 +740,7 @@ try {
   assert(report.isolation.opens.every(item => item.name.startsWith(qaPrefix)), 'All IndexedDB opens in Book QA must target explicit QA names');
   assert(report.isolation.writes.every(item => item.name.startsWith(qaPrefix)), 'All IndexedDB writes in Book QA must target explicit QA names');
   assert(report.transactions.explicitRefreshReconciles, 'Refresh must reconcile the accepted committed receipt');
+  });
 
   if (audioAudit) {
     report.audio = await checkBookQaAudioStorage({ evaluate, navigate, waitFor, probe, chooseOptIn, clickButton, readAudit, uatOrigin, withPeerTab });
@@ -746,22 +776,30 @@ try {
     assert([...audit.opens, ...audit.writes].every(row => row.name === row.selected || row.name === companionByLibrary[row.selected]));
   }
   if (portableAudit) {
-    report.portableAudio = await checkBookPortableAudio({ evaluate, navigate, waitFor, probe, chooseOptIn, clickButton, uatOrigin, call });
-    report.normalAudio = await checkBookNormalAudio({ evaluate, navigate, waitFor, probe, chooseOptIn, clickButton, uatOrigin });
-    if (hardeningAudit) {
-      report.audioPlaybackHardening = await checkBookHardeningPlayback({ evaluate, waitFor, probe, call,
-        workspaceId: report.normalAudio.workspaceId, bilingual: report.normalAudio.bilingual });
-    }
-    const audit = await readAudit();
-    assert.deepEqual(await storageState(false), expectedStorage);
-    assert.deepEqual(await probe(`module.checkSentinels(${JSON.stringify(sentinelNames)}, false)`), sentinels);
-    assert(qaApiRequests.every(url => url === uatOrigin + '/api/tts'));
-    assert.deepEqual(audit.violations, []);
-    assert.deepEqual(audit.storage, []);
-    assert.deepEqual(audit.deletes, []);
-    assert([...audit.opens, ...audit.writes].every(row => row.name === row.selected || row.name === companionByLibrary[row.selected]));
+    const checkTransferIsolation = async () => {
+      const audit = await readAudit();
+      assert.deepEqual(await storageState(false), expectedStorage);
+      assert.deepEqual(await probe(`module.checkSentinels(${JSON.stringify(sentinelNames)}, false)`), sentinels);
+      assert(qaApiRequests.every(url => url === uatOrigin + '/api/tts'));
+      assert.deepEqual(audit.violations, []);
+      assert.deepEqual(audit.storage, []);
+      assert.deepEqual(audit.deletes, []);
+      assert([...audit.opens, ...audit.writes].every(row => row.name === row.selected || row.name === companionByLibrary[row.selected]));
+    };
+    await gateSection('portable', async () => {
+      report.portableAudio = await checkBookPortableAudio({ evaluate, navigate, waitFor, probe, chooseOptIn, clickButton, uatOrigin, call });
+      await checkTransferIsolation();
+    });
+    await gateSection('normal-offline-hardening', async () => {
+      report.normalAudio = await checkBookNormalAudio({ evaluate, navigate, waitFor, probe, chooseOptIn, clickButton, uatOrigin });
+      if (hardeningAudit) {
+        report.audioPlaybackHardening = await checkBookHardeningPlayback({ evaluate, waitFor, probe, call,
+          workspaceId: report.normalAudio.workspaceId, bilingual: report.normalAudio.bilingual });
+      }
+      await checkTransferIsolation();
+    });
   }
-  if (hardeningAudit) {
+  if (hardeningAudit) await gateSection('standalone-hardening', async () => {
     report.audioHardening = await checkBookAudioHardening({ evaluate, navigate, waitFor, probe, chooseOptIn, clickButton, uatOrigin, bodyRequests });
     const audit = await readAudit();
     assert.deepEqual(await storageState(false), expectedStorage);
@@ -771,7 +809,7 @@ try {
     assert.deepEqual(audit.storage, []);
     assert.deepEqual(audit.deletes, []);
     assert([...audit.opens, ...audit.writes].every(row => row.name === row.selected || row.name === companionByLibrary[row.selected]));
-  }
+  });
 
   if (demoAudit) {
     const verifyIsolation = async storage => {
@@ -789,7 +827,7 @@ try {
     assert(qaApiRequests.every(url => url === uatOrigin + '/api/tts'));
   }
 
-  if (a3Audit) {
+  if (a3Audit) await gateSection('a3-hf1', async () => {
     const requestsBefore = bodyRequests.length;
     report.a3 = await checkBookQaA3({ call, evaluate, waitFor, clickButton, navigate, chooseOptIn, probe, uatOrigin, a3gAudit });
     const audit = await readAudit();
@@ -801,8 +839,8 @@ try {
     assert([...audit.opens, ...audit.writes].every(row => row.name === row.selected || row.name === companionByLibrary[row.selected]));
     assert.equal(bodyRequests.length - requestsBefore, 2);
     assert(qaApiRequests.every(url => url === uatOrigin + '/api/tts'));
-  }
-  if (a3gAudit) {
+  });
+  if (a3gAudit) await gateSection('a3-g', async () => {
     const { persisted, ...bookResult } = await checkBookQaA3G({ evaluate, waitFor, navigate, chooseOptIn, clickButton, probe, uatOrigin });
     const audit = await readAudit();
     assert.deepEqual(audit.storage, []);
@@ -814,7 +852,7 @@ try {
     assert.deepEqual((await readAudit()).deletes, []);
     report.a3g = { ...bookResult, tabs: { ...tabs, bookSnapshotUnchanged: true } };
     console.log('PASS G-N UAT routes retain separate authority and release playback across Book, gated Legacy and Table');
-  }
+  });
   const runCoreAudit = async (check, allowFixtureRequests = false) => {
     const before = await readAudit();
     const requests = qaApiRequests.length;
@@ -836,15 +874,21 @@ try {
       providerRequests: qaApiRequests.length - requests, opens: after.opens.length - before.opens.length, writes: after.writes.length - before.writes.length };
     return result;
   };
-  if (core1Audit) report.core1 = await runCoreAudit(checkBookQaCore1);
-  if (core2Audit) report.core2 = await runCoreAudit(checkBookQaCore2);
-  if (core3Audit) report.core3 = await runCoreAudit(checkBookQaCore3, true);
-  if (packageAAudit) {
-    report.packageA = await runCoreAudit(args => checkBookQaA4UiPackageA({ ...args, call, root }));
-  }
-  if (packageBAudit) {
-    report.packageB = await runCoreAudit(args => checkBookQaA4UiPackageB({ ...args, call, root, bodyRequests }), true);
-  }
+  if (core1Audit) await gateSection('core1', async () => { report.core1 = await runCoreAudit(checkBookQaCore1); });
+  if (core2Audit) await gateSection('core2', async () => { report.core2 = await runCoreAudit(checkBookQaCore2); });
+  if (core3Audit) await gateSection('core3', async () => { report.core3 = await runCoreAudit(checkBookQaCore3, true); });
+  const visualOptions = { call, root, captureScreenshots, writeEvidence: !gateMode };
+  if (packageAAudit) await gateSection('package-a', async () => {
+    report.packageA = await runCoreAudit(args => checkBookQaA4UiPackageA({ ...args, ...visualOptions }));
+  });
+  if (packageBAudit) await gateSection('package-b', async () => {
+    report.packageB = await runCoreAudit(args => checkBookQaA4UiPackageB({ ...args, ...visualOptions, bodyRequests }), true);
+  });
+  if (gateMode && gateOnly?.includes('package-b-transfer-tail')) await gateSection('package-b-transfer-tail', async () => {
+    const result = await runCoreAudit(args => checkBookQaPackageBTransferTail({ ...args, call }));
+    console.log(JSON.stringify(result, null, 2));
+  });
+  await gateSection('release-browser', async () => {
   const productionScripts = (await fs.readdir(path.join(productionRoot, 'assets'))).filter(name => name.endsWith('.js'));
   const productionSources = await Promise.all(productionScripts.map(name => fs.readFile(path.join(productionRoot, 'assets', name), 'utf8')));
   report.production = {
@@ -901,9 +945,16 @@ try {
   assert.equal(await evaluate(`['gemini_api_key', 'prolingo_gemini_byok_key_v1'].every(key => localStorage.getItem(key) === null)`), true);
   report.production.tableAndLegacyPlayback = true;
   report.production.normalCredentialCleanup = true;
+  });
 
   report.browserRuntimeErrors = runtimeErrors;
-  assert(runtimeErrors.length === 0, 'Browser emitted runtime exceptions');
+  await gateSection('browser-runtime', async () => {
+    assert.deepEqual(runtimeErrors, [], 'Browser emitted runtime exceptions');
+  });
+  if (gateMode) {
+    console.log('A4 gate ledger', JSON.stringify(gateResults, null, 2));
+    if (Object.values(gateResults).some(result => result !== 'PASS')) process.exitCode = 1;
+  } else {
   if (a3Audit) {
     await fs.writeFile(path.join(evidenceDir, 'a3-book-qa-evidence.json'), JSON.stringify({
       browser: await call('Browser.getVersion'), ...report.a3, safety: report.production, runtimeErrors
@@ -931,6 +982,7 @@ try {
     }, null, 2) + '\n');
   }
   console.log(JSON.stringify(report, null, 2));
+  }
   }
 } catch (error) {
   console.error('Book QA audit failed:', error.message);

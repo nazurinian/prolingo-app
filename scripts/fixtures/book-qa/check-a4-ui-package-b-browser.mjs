@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { audioStudio, transferError } from './audio-studio-controls.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -12,12 +13,12 @@ const q = JSON.stringify;
 const host = 'window.__bookQaProps("[data-book-qa-indicator]", "bookQaConnection", true).bookQaConnection';
 
 export async function checkBookQaA4UiPackageB({
-  call, evaluate, waitFor, clickButton, navigate, chooseOptIn, probe, uatOrigin, root, bodyRequests
+  call, evaluate, waitFor, clickButton, navigate, chooseOptIn, probe, uatOrigin, root, bodyRequests, captureScreenshots = true, writeEvidence = true
 }) {
   const checks = [];
   const screenshots = {};
   const screenshotDir = path.join(root, 'artifacts', 'a4-ui-package-b-screenshots');
-  await fs.mkdir(screenshotDir, { recursive: true });
+  if (captureScreenshots) await fs.mkdir(screenshotDir, { recursive: true });
 
   const pass = (id, detail) => {
     checks.push({ id, detail });
@@ -25,6 +26,7 @@ export async function checkBookQaA4UiPackageB({
   };
 
   const capture = async (key, filename) => {
+    if (!captureScreenshots) return;
     await evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
     const res = await call('Page.captureScreenshot', { format: 'png', fromSurface: true, captureBeyondViewport: false });
     const fullPath = path.join(screenshotDir, filename);
@@ -88,18 +90,7 @@ export async function checkBookQaA4UiPackageB({
   await waitFor(`document.querySelector('[data-book-qa-sidebar]') && document.querySelector('[data-text-structured-player]')`);
 
   // Spy on URL.createObjectURL to capture exported Portable & Listening ZIP Blobs cleanly without disrupting downloads
-  await evaluate(`(() => {
-    if (!window.__pkgBBlobSpy) {
-      window.__pkgBExportedBlobs = [];
-      const origCreate = URL.createObjectURL.bind(URL);
-      URL.createObjectURL = blob => {
-        if (blob instanceof Blob) window.__pkgBExportedBlobs.push(blob);
-        return origCreate(blob);
-      };
-      window.__pkgBBlobSpy = true;
-    }
-    return true;
-  })()`);
+  await captureZipBlobs(evaluate);
 
   // Select A Journey to London (Mixed: has both Paragraph and Conversation Cards!)
   const workspaceMeta = await evaluate(`(() => {
@@ -142,30 +133,7 @@ export async function checkBookQaA4UiPackageB({
   pass('B-01', 'Opening and browsing all 4 Audio Control Center tabs triggered 0 unintended /api/tts requests');
 
   // 2. PA-RF01 & PA-RF02 Browser Proof: seed 3 verified profiles, verify Local First vs Custom Local vs TTS Only in Exact Profile Picker
-  await evaluate(`(async () => {
-    const conn = ${host};
-    const probeMod = window.__bookQaProbe || await import('/__a1a_probe.js');
-    window.__bookQaProbe = probeMod;
-    const snap = conn.session.getSnapshot();
-    const doc = snap.documents.find(d => d.id === ${q(workspaceMeta.docId)});
-    const pCard = snap.blocks.find(b => b.id === ${q(workspaceMeta.paragraphCardId)});
-    const seg = snap.segments.find(s => s.blockId === pCard.id && s.text?.trim());
-    const [low, high] = await Promise.all([
-      fetch('/__book_audio_440.mp3').then(r => r.blob()),
-      fetch('/__book_audio_660.mp3').then(r => r.blob())
-    ]);
-    const target = { documentId: doc.id, documentUid: doc.uid, cardId: pCard.id, cardUid: pCard.uid, segmentId: seg.id, segmentUid: seg.uid };
-    const variants = [
-      { voiceId: 'en-GB-SoniaNeural', rate: 0, pitch: 0, blob: low },
-      { voiceId: 'en-GB-SoniaNeural', rate: 20, pitch: 10, blob: high },
-      { voiceId: 'en-US-AnaNeural', rate: 0, pitch: 0, blob: high }
-    ];
-    await conn.audio.submit(variants.map(v => {
-      const render = probeMod.buildPackageAEntry(seg.text, v.voiceId, v.rate, v.pitch);
-      return { kind: 'split', target, fingerprint: render.renderFingerprint, descriptor: render.descriptor, blob: v.blob };
-    }));
-    return true;
-  })()`);
+  await seedPackageBProfiles(evaluate, workspaceMeta);
 
   await click('[data-book-qa-studio-tab="workspace"]');
   await waitFor(`Boolean(document.querySelector('[data-book-qa-global-pick-pin="text"]'))`);
@@ -651,12 +619,89 @@ export async function checkBookQaA4UiPackageB({
   await waitFor(`Number(document.querySelector('[data-book-qa-preview-count="alreadyAvailable"]')?.textContent || 0) === 1 && !document.querySelector('[data-book-qa-contextual-repair]')`);
   pass('UI4-05', 'Contextual Exact-Byte Repair appeared strictly on damaged row, restored SHA-256 verified bytes, and cleared damage on re-verification');
 
+  const { transferProofs, mobileOverflowProofs } = await checkPackageBTransferAndMobile({
+    evaluate, waitFor, click, capture, setViewport, pass
+  });
+
+  const evidence = {
+    suite: 'A4-UI Package B (PA-RF01/RF02/RF03 + UI3 + UI4)',
+    database: packageBLibrary,
+    checks,
+    screenshots,
+    fixtureProviderRequests: bodyRequests.length - reqsBeforeBrowse,
+    policyProofs: { localFirstPolicy, customLocalPolicy, ttsOnlyPolicy },
+    eligibilityProof: eligNon1x,
+    conversationPreviewProof: convPreviewCheck,
+    transferProofs,
+    mobileOverflowProofs
+  };
+  if (writeEvidence) {
+    await fs.writeFile(path.join(root, 'artifacts', 'a4-ui-package-b-evidence.json'), JSON.stringify(evidence, null, 2) + '\n');
+  }
+  return evidence;
+}
+
+const captureZipBlobs = async evaluate => {
+  return evaluate(`(() => {
+    if (!window.__pkgBBlobSpy) {
+      window.__pkgBExportedBlobs = [];
+      const origCreate = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = blob => {
+        if (blob instanceof Blob) window.__pkgBExportedBlobs.push(blob);
+        return origCreate(blob);
+      };
+      window.__pkgBBlobSpy = true;
+    }
+    return true;
+  })()`);
+};
+
+const seedPackageBProfiles = async (evaluate, workspaceMeta) => {
+  return evaluate(`(async () => {
+    const conn = ${host};
+    const probeMod = window.__bookQaProbe || await import('/__a1a_probe.js');
+    window.__bookQaProbe = probeMod;
+    const snap = conn.session.getSnapshot();
+    const doc = snap.documents.find(d => d.id === ${q(workspaceMeta.docId)});
+    const pCard = snap.blocks.find(b => b.id === ${q(workspaceMeta.paragraphCardId)});
+    const seg = snap.segments.find(s => s.blockId === pCard.id && s.text?.trim());
+    const [low, high] = await Promise.all([
+      fetch('/__book_audio_440.mp3').then(r => r.blob()),
+      fetch('/__book_audio_660.mp3').then(r => r.blob())
+    ]);
+    const target = { documentId: doc.id, documentUid: doc.uid, cardId: pCard.id, cardUid: pCard.uid, segmentId: seg.id, segmentUid: seg.uid };
+    const variants = [
+      { voiceId: 'en-GB-SoniaNeural', rate: 0, pitch: 0, blob: low },
+      { voiceId: 'en-GB-SoniaNeural', rate: 20, pitch: 10, blob: high },
+      { voiceId: 'en-US-AnaNeural', rate: 0, pitch: 0, blob: high }
+    ];
+    await conn.audio.submit(variants.map(v => {
+      const render = probeMod.buildPackageAEntry(seg.text, v.voiceId, v.rate, v.pitch);
+      return { kind: 'split', target, fingerprint: render.renderFingerprint, descriptor: render.descriptor, blob: v.blob };
+    }));
+    return true;
+  })()`);
+};
+
+async function checkPackageBTransferAndMobile({ evaluate, waitFor, click, capture, setViewport, pass, retryAfterSettlement = false }) {
   // 12. UI4 Transfer: Two-Card Portable ZIP (export + additive idempotent re-import) & Listening ZIP (Screenshot 8)
   await waitFor(`!document.querySelector('[data-book-qa-library-catalog]')?.textContent?.includes('Verifying stored recordings') && !${host}.session.getState().pending`);
   await click('[data-book-qa-studio-tab="transfer"]');
   await waitFor(`Boolean(document.querySelector('[data-book-qa-transfer-section]'))`);
+  const verified = "Boolean(document.querySelector('[data-book-qa-coverage]'))";
+  const waitForOutcome = () => waitFor(`${verified} || ${transferError}`, 25000);
   await click('[data-book-qa-transfer-verify]');
-  await waitFor(`Boolean(document.querySelector('[data-book-qa-coverage]'))`, 25000);
+  await waitForOutcome();
+  const firstError = await evaluate(transferError);
+  if (retryAfterSettlement && firstError === 'AUDIO_BUSY') {
+    console.log('Package B Transfer observed AUDIO_BUSY before catalog settlement');
+    await evaluate(`navigator.locks.request(${host}.audio.name, () => true)`);
+    await click('[data-book-qa-transfer-verify]');
+    await waitForOutcome();
+  }
+  assert.equal(await evaluate(transferError), undefined,
+    await evaluate("document.querySelector('[data-book-qa-transfer-error]')?.textContent"));
+  assert.equal(await evaluate(verified), true);
   await evaluate(`document.querySelector('[data-book-qa-transfer-card="portable"]')?.scrollIntoView({ block: 'start' }); true`);
   await capture('08_transfer_two_cards', '08-transfer-two-cards.png');
 
@@ -733,22 +778,32 @@ export async function checkBookQaA4UiPackageB({
   await evaluate(`[...document.querySelectorAll('[data-book-qa-sidebar] [data-book-qa-system-panel] button')].find(b => b.textContent.trim() === 'Light')?.click(); true`);
   await waitFor(`!document.documentElement.classList.contains('dark')`);
   pass('UI3/UI4-Mobile', '390px UI3 Cards (Light) and 360px UI4 Audio Library (Dark) verified with zero horizontal overflow');
+  return { transferProofs: { portableExportText, importReportText, listeningReportText, firstError },
+    mobileOverflowProofs: { mobile390Overflow, mobile360Overflow } };
+}
 
-  const evidence = {
-    suite: 'A4-UI Package B (PA-RF01/RF02/RF03 + UI3 + UI4)',
-    database: packageBLibrary,
-    checks,
-    screenshots,
-    fixtureProviderRequests: bodyRequests.length - reqsBeforeBrowse,
-    policyProofs: { localFirstPolicy, customLocalPolicy, ttsOnlyPolicy },
-    eligibilityProof: eligNon1x,
-    conversationPreviewProof: convPreviewCheck,
-    transferProofs: { portableExportText, importReportText, listeningReportText },
-    mobileOverflowProofs: { mobile390Overflow, mobile360Overflow }
-  };
-  await fs.writeFile(
-    path.join(root, 'artifacts', 'a4-ui-package-b-evidence.json'),
-    JSON.stringify(evidence, null, 2) + '\n'
-  );
-  return evidence;
+export async function checkBookQaPackageBTransferTail({ call, evaluate, waitFor, navigate, chooseOptIn, clickButton, uatOrigin }) {
+  const studio = audioStudio({ evaluate, waitFor });
+  const setViewport = (width, height, mobile) => call('Emulation.setDeviceMetricsOverride',
+    { width, height, deviceScaleFactor: 1, mobile });
+  await setViewport(1440, 920, false);
+  await navigate(uatOrigin, '/?qa=book-qa&db=' + packageBLibrary);
+  await waitFor('document.querySelector(\'input[aria-label="Opt in to isolated Book QA storage"]\')');
+  await chooseOptIn();
+  await clickButton('Initialize A2 demo library');
+  await studio.connected();
+  const workspaceMeta = await evaluate(`(() => {
+    const snapshot = ${host}.session.getSnapshot();
+    const doc = snapshot.documents.find(row => row.documentType === 'mixed');
+    const paragraph = snapshot.blocks.find(row => row.documentId === doc.id && row.blockType === 'paragraph');
+    return { docId: doc.id, paragraphCardId: paragraph.id };
+  })()`);
+  await studio.click(`[data-book-qa-workspace-item="${workspaceMeta.docId}"]`);
+  await waitFor(`${host}.session.getState().view.selection.workspaceId === ${q(workspaceMeta.docId)}`);
+  await captureZipBlobs(evaluate);
+  await seedPackageBProfiles(evaluate, workspaceMeta);
+  await studio.draftGeneration({ scope: 'sentence', cardId: workspaceMeta.paragraphCardId });
+  await waitFor("Number(document.querySelector('[data-book-qa-preview-count=alreadyAvailable]')?.textContent) === 1");
+  return checkPackageBTransferAndMobile({ evaluate, waitFor, click: studio.click, capture: async () => {},
+    setViewport, pass: (id, detail) => console.log('PASS [Package B tail]', id, detail), retryAfterSettlement: true });
 }

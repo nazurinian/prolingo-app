@@ -12,12 +12,12 @@ const q = JSON.stringify;
 const host = 'window.__bookQaProps("[data-book-qa-indicator]", "bookQaConnection", true).bookQaConnection';
 
 export async function checkBookQaA4UiPackageA({
-  call, evaluate, waitFor, clickButton, navigate, chooseOptIn, probe, uatOrigin, root
+  call, evaluate, waitFor, clickButton, navigate, chooseOptIn, probe, uatOrigin, root, captureScreenshots = true, writeEvidence = true
 }) {
   const checks = [];
   const screenshots = {};
   const screenshotDir = path.join(root, 'artifacts', 'a4-ui-package-a-screenshots');
-  await fs.mkdir(screenshotDir, { recursive: true });
+  if (captureScreenshots) await fs.mkdir(screenshotDir, { recursive: true });
 
   const pass = (id, detail) => {
     checks.push({ id, detail });
@@ -25,6 +25,7 @@ export async function checkBookQaA4UiPackageA({
   };
 
   const capture = async (key, filename) => {
+    if (!captureScreenshots) return;
     const res = await call('Page.captureScreenshot', { format: 'png', fromSurface: true, captureBeyondViewport: false });
     const fullPath = path.join(screenshotDir, filename);
     await fs.writeFile(fullPath, Buffer.from(res.data, 'base64'));
@@ -366,9 +367,8 @@ export async function checkBookQaA4UiPackageA({
     pickerSummary,
     narrowCheck
   };
-  await fs.writeFile(
-    path.join(root, 'artifacts', 'a4-ui-package-a-evidence.json'),
-    JSON.stringify(evidence, null, 2) + '\n'
-  );
+  if (writeEvidence) {
+    await fs.writeFile(path.join(root, 'artifacts', 'a4-ui-package-a-evidence.json'), JSON.stringify(evidence, null, 2) + '\n');
+  }
   return evidence;
 }

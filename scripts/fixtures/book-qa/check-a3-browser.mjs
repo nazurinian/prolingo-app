@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { audioStudio, transferStatus } from './audio-studio-controls.mjs';
 import { createHash } from 'node:crypto';
 
 const names = ['prolingo_text_library_d3b_qa_a3_source', 'prolingo_text_library_d3b_qa_a3_destination'];
@@ -9,6 +10,7 @@ const host = 'window.__bookQaProps("[data-book-qa-indicator]", "bookQaConnection
 const q = JSON.stringify;
 
 export async function checkBookQaA3({ call, evaluate, waitFor, clickButton, navigate, chooseOptIn, probe, uatOrigin, a3gAudit }) {
+  const studio = audioStudio({ evaluate, waitFor });
   const checks = [];
   const pass = name => { checks.push(name); console.log('PASS', name); };
   const click = async selector => {
@@ -215,11 +217,8 @@ export async function checkBookQaA3({ call, evaluate, waitFor, clickButton, navi
   await settle();
   await bookButton('Back to Reader');
   await waitFor(`document.querySelector('[data-book-main-title]')?.innerText.includes('A3 Independent Title')`);
-  await click('[data-book-heading-audio] summary');
-  await click('[aria-label="Read Main Title"]');
-  await waitFor(`document.querySelector('[data-book-heading-status]')?.innerText.includes('saved')`);
+  await studio.headingToggle('Read', 'Main Title', false);
   assert.equal(await evaluate(`document.querySelector('[data-book-main-title] [lang="id"]')?.textContent`), 'Judul A3');
-  await click('[data-book-heading-audio] summary');
   pass('A3-B actual Mixed interleave, bilingual title and Heading, empty Card/Section/Turn, Scene threshold, Speaker rename/removal and independent Read');
 
   const requests = await probe(`module.seedA3Audio(${host}, ${q(source.id)})`);
@@ -276,8 +275,8 @@ export async function checkBookQaA3({ call, evaluate, waitFor, clickButton, navi
   assert.deepEqual(rootJson.packs.map(pack => pack.documents[0].title), ['A3 Conversation', 'A3 Paragraph']);
   assert.deepEqual(libraryJson.packs.map(pack => pack.scope.type), ['document', 'document', 'collection']);
   await bookButton('Back to Reader');
-  await click('[data-book-portable-audio] summary');
-  await clickButton('Export Portable Audio');
+  await studio.open('transfer');
+  await studio.click('[data-book-qa-portable-export-btn]');
   const zipName = await getDownload('PL_PORTABLE__');
   const zip = await probe(`module.inspectA3Zip(await window.a3Downloads[${q(zipName)}])`);
   assert.equal(zip.version, 3);
@@ -346,16 +345,20 @@ export async function checkBookQaA3({ call, evaluate, waitFor, clickButton, navi
     };
     return true;
   })()`);
-  const assertBodyClosed = async () => assert.equal(await evaluate(`document.querySelector('[data-book-body-audio]')?.open`), false);
+  const assertStudioClosed = async () => assert.equal(await evaluate(`Boolean(document.querySelector('[data-book-qa-audio-studio]')?.open)`), false);
+  const importAudio = async message => {
+    await studio.open('transfer');
+    await setFile('[data-book-qa-portable-import-input]', zipBytes, zipName, true);
+    await studio.click('[data-book-qa-portable-import-btn]');
+    await waitFor(`${transferStatus}?.includes(${q(message)})`);
+    await studio.close();
+  };
   await trackCoverage();
   const jsonOnlyReadiness = await readiness('0/2');
-  await assertBodyClosed();
-  await click('[data-book-portable-audio] summary');
-  await setFile('[data-book-portable-audio] input[type=file]', zipBytes, zipName, true);
-  await clickButton('Import selected files');
-  await waitFor(`document.querySelector('[data-book-portable-status]')?.innerText.includes('${sourceReads.length} references committed')`);
+  await assertStudioClosed();
+  await importAudio(`${sourceReads.length} committed`);
   const importedReadiness = await readiness('2/2');
-  await assertBodyClosed();
+  await assertStudioClosed();
   await waitFor(`window.hf1.reads.length === 3 && window.hf1.reads.every(row => row.status === 'ready')`);
   const initialReads = await evaluate('window.hf1.reads');
   assert.equal(new Set(initialReads.map(row => row.fingerprint)).size, 3);
@@ -380,8 +383,7 @@ export async function checkBookQaA3({ call, evaluate, waitFor, clickButton, navi
     await click('[data-global-player] [aria-label="Stop playback"]');
     pass('G-P1 imported untrusted Full Conversation falls back to verified Split while its WAV digest remains exact');
   }
-  await clickButton('Import selected files');
-  await waitFor(`document.querySelector('[data-book-portable-status]')?.innerText.includes('0 references committed and ${sourceReads.length} already available')`);
+  await importAudio(`0 committed, ${sourceReads.length} already available`);
   assert.equal(await evaluate('window.hf1.reads.length'), 3);
   pass('A3-C cancellation, malformed JSON, real stale transaction, atomic new destination, remapped UID lineage and idempotent Portable restore');
 
@@ -391,8 +393,7 @@ export async function checkBookQaA3({ call, evaluate, waitFor, clickButton, navi
   await click(`[data-dm-workspace="${copy.id}"]`);
   await bookButton('Back to Reader');
   const reconnectReadiness = await readiness('2/2');
-  await assertBodyClosed();
-  assert.equal(await evaluate(`document.querySelector('[data-book-portable-audio]').open`), false);
+  await assertStudioClosed();
   await trackCoverage();
   await clickButton('Book Data');
   await bookButton('Cards, Units & Sentences');
@@ -435,8 +436,8 @@ export async function checkBookQaA3({ call, evaluate, waitFor, clickButton, navi
   await waitFor(`window.hf1.reads.some(row => row.status === 'ready' && row.voice === 'en-GB-SoniaNeural')`);
   const laterReads = await evaluate('window.hf1.reads');
   assert(laterReads.length <= 6 && laterReads.every(row => row.uid === copy.uid));
-  await assertBodyClosed();
-  pass('HF1-RF04 verified Card coverage after actual JSON/Portable recovery and reconnect with Body closed, selective stale, alternate profile and switched-workspace read guard');
+  await assertStudioClosed();
+  pass('HF1-RF04 verified Card coverage after actual JSON/Portable recovery and reconnect with Studio closed, selective stale, alternate profile and switched-workspace read guard');
   // Restore the fixture text before exercising repair of a currently compatible RF.
   await clickButton('Book Data');
   await bookButton('Cards, Units & Sentences');
@@ -451,15 +452,12 @@ export async function checkBookQaA3({ call, evaluate, waitFor, clickButton, navi
   await waitFor(`!document.querySelector('[data-book-data-error]') && !${host}.session.getState().pending`);
   await bookButton('Back to Reader');
   const missingBytes = await readiness('1/2', 'Metadata only 1');
-  await click('[data-book-portable-audio] summary');
-  await setFile('[data-book-portable-audio] input[type=file]', zipBytes, zipName, true);
-  await clickButton('Import selected files');
+  await importAudio('1 repaired');
   const repairReadiness = await readiness('2/2');
-  await assertBodyClosed();
-  await waitFor(`document.querySelector('[data-book-portable-audio]')?.innerText.includes('repaired 1')`);
+  await assertStudioClosed();
   await setVoice(null);
   assert.deepEqual(await probe(`module.readA3Audio(${host}, ${q(copy.id)})`), copyReads);
-  pass('HF1-RF04 Refresh sees missing durable bytes and Portable exact-byte repair restores Ready without opening Body audio');
+  pass('HF1-RF04 Refresh sees missing durable bytes and Portable exact-byte repair restores Reader Ready with Studio closed');
   await clickButton('Book Data');
   await bookButton('JSON Transfer');
   await setFile(jsonField, collectionJson, 'collection.json');

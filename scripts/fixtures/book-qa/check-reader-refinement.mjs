@@ -1,3 +1,4 @@
+import { audioStudio, generationError, studioProp, transferStatus } from './audio-studio-controls.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { checkHf2Runtime } from './check-hf2-runtime.mjs';
@@ -10,8 +11,6 @@ const q = JSON.stringify;
 const host = 'window.__bookQaProps("[data-book-qa-indicator]", "bookQaConnection", true).bookQaConnection';
 const reader = prop => `window.__bookQaProps('[data-text-structured-player]', ${q(prop)}, true).${prop}`;
 const player = 'window.__bookQaProps("[data-global-player]", "readPlayer", true).readPlayer()';
-const body = '[data-book-body-audio]';
-const bodyStatus = 'document.querySelector("[data-book-body-audio-status]")?.textContent';
 
 export async function checkBookQaReaderRefinement({ mode, evaluate, navigate, waitFor, chooseOptIn, clickButton, uatOrigin, call, bodyRequests, probe }) {
   const baseline = mode === 'baseline';
@@ -35,24 +34,32 @@ export async function checkBookQaReaderRefinement({ mode, evaluate, navigate, wa
     await change('[data-app-header] select', target.id);
     await waitFor(`${host}.session.getState().view.selection.workspaceId === ${q(target.id)}`);
   };
-  const openBody = async () => {
-    if (!(await evaluate(`document.querySelector('${body}').open`))) await click(body + ' summary');
-    await waitFor(`document.querySelector('${body} select')`);
+  const studio = audioStudio({ evaluate, waitFor });
+  const saveVoice = studio.saveVoice;
+  const generate = async (scope, count, { cardId, segmentId, channel = 'text', reps = ['split'], ready } = {}) => {
+    await studio.draftGeneration({ scope, cardId, segmentId, channel, reps });
+    await studio.confirm();
+    const status = await studio.generationDone();
+    assert.match(status, new RegExp(count + (reps.includes('full-conversation') ? ' Full composition' : ' recordings? committed')));
+    if (ready) assert.match(status, new RegExp(ready + ' already verified'));
+    await studio.close();
   };
-  const saveVoice = async ({ browser, edge, kind, speaker, channel = 'text' }) => {
-    await openBody();
-    await change(body + ' select', channel);
-    if (kind) await change(body + ' select:has(option[value="paragraph"])', kind);
-    if (speaker) await change(body + ' select:has(option[value=' + q(speaker) + '])', speaker);
-    if (browser) await change(body + ' [name=browserVoice]', browser);
-    if (edge) await change(body + ' [name=edgeVoice]', edge);
-    await clickButton('Save Workspace profile');
-    try { await waitFor(`${bodyStatus}?.includes('saved')`, 5000); }
-    catch (error) { throw new Error('Voice save result: ' + await evaluate(bodyStatus), { cause: error }); }
+  const coverage = async (cardId = null) => {
+    await studio.open('workspace');
+    const report = await evaluate(`${host}.audio.verifyCoverage({
+      workspaceId: ${host}.session.getState().view.selection.workspaceId, cardId: ${q(cardId)},
+      preferences: ${studioProp('optionsFor')}('text').preferences
+    })`);
+    await studio.close();
+    return report.groups;
   };
-  const run = async (label, wanted) => {
-    await clickButton(label);
-    await waitFor(`${bodyStatus}?.includes(${q(wanted)})`);
+  const renderRate = async rate => {
+    await studio.globalAudio({ field: 'render', value: { rate, pitch: 0 } });
+    await studio.close();
+  };
+  const setSource = async source => {
+    await studio.globalAudio({ field: 'source', value: source });
+    await studio.close();
   };
   const playFrom = segment => evaluate(`${reader('onStartFromSegment')}(${q(segment.id)})`);
   const playOne = (segment, channel = 'text') => evaluate(`${reader('onPlaySegment')}(${q(segment.id)}, ${q(channel)})`);
@@ -113,7 +120,7 @@ export async function checkBookQaReaderRefinement({ mode, evaluate, navigate, wa
   await waitFor(`location.search.includes(${q(name)}) && document.querySelector('[data-book-qa-host="disconnected"]')`);
   await chooseOptIn();
   await clickButton('Initialize A2 demo library');
-  await waitFor(`document.querySelector('${body}')`);
+  await studio.connected();
   await click('[data-text-main-reader-option="shared"]');
   await waitFor(`document.querySelector('[data-text-main-reader="shared"] ${toolbar}')`);
   const documents = await evaluate(`(() => {
@@ -137,8 +144,8 @@ export async function checkBookQaReaderRefinement({ mode, evaluate, navigate, wa
   const [sentence, second] = p1.segments;
   await selectWorkspace(paragraph);
   if (mode.startsWith('hf2-')) return checkHf2Runtime({
-    mode, evaluate, waitFor, clickButton, click, change, control, selectWorkspace, openBody, run, record, result,
-    adjustPlayback, playFrom, waitAudible, stop, selectMode, reader, player, host, body, paragraph, conversation, mixed, probe, call, saveVoice
+    mode, evaluate, waitFor, clickButton, click, change, control, selectWorkspace, studio, generate, coverage, renderRate, setSource, record, result,
+    adjustPlayback, playFrom, waitAudible, stop, selectMode, reader, player, host, paragraph, conversation, mixed, probe, call, saveVoice
   });
   if (mode === 'native') {
     await waitFor(`speechSynthesis.getVoices().length > 0`, 10000).catch(() => {});
@@ -203,9 +210,8 @@ export async function checkBookQaReaderRefinement({ mode, evaluate, navigate, wa
   await stop();
   record('Configured EN to ID gap measured through actual Reader and Global Player');
 
-  await openBody();
-  await run('Generate Card Split', '4 committed');
-  await run('Verify Card audio', '4 ready');
+  await generate('card', 4, { cardId: p1.id });
+  assert.equal((await coverage(p1.id)).find(row => row.channel === 'text' && row.representation === 'split').statuses.ready, 4);
   await evaluate(`(() => {
     const audio = ${host}.audio;
     const read = audio.readRuntime;
@@ -261,8 +267,8 @@ export async function checkBookQaReaderRefinement({ mode, evaluate, navigate, wa
   await stop();
   if (!baseline) {
     assert(local.verification.some(row => row.segmentId === second.id && row.startedBeforePreviousCompletion));
-    await run('Generate Workspace Split', '2 committed, 4 already available');
-    await run('Verify Workspace audio', '6 ready');
+    await generate('workspace', 2, { ready: 4 });
+    assert.equal((await coverage()).find(row => row.channel === 'text' && row.representation === 'split').statuses.ready, 6);
   }
   if (baseline) {
     result.observations.toolbar = await measureToolbar();
@@ -286,7 +292,10 @@ export async function checkBookQaReaderRefinement({ mode, evaluate, navigate, wa
     bodyAudioProfile: { workspaceUid: ${q(conversation.uid)}, kind: 'conversation', channel: 'text', speakerId: ${q(ari.speaker)},
       values: { browserVoice: ${q(unavailable)} } } } })`);
   assert(savedFallback.ok);
-  await waitFor(`document.querySelector('${body} [name=browserVoice] option:checked')?.textContent.includes('saved, unavailable')`);
+  const ariEditor = await studio.workspaceEditor('text', ari.speaker);
+  assert.equal(await evaluate(`document.querySelector(${q(ariEditor + ' select[aria-label$="Browser TTS Voice"]')}).value`), unavailable);
+  assert.match(await evaluate(`document.querySelector(${q(ariEditor)}).textContent`), /not installed/u);
+  await studio.close();
   await playOne(ari);
   await waitAudible(ari);
   const fallback = await current();
@@ -294,8 +303,8 @@ export async function checkBookQaReaderRefinement({ mode, evaluate, navigate, wa
   assert(fallback.fallbackReason.includes(unavailable), q(fallback));
   result.observations.missingVoice = { actual: fallback.voice, reason: fallback.fallbackReason };
   await stop();
-  await run('Generate Card Split', '4 committed');
-  await run('Compose Scene Full', '1 committed');
+  await generate('card', 4, { cardId: c1.id });
+  await generate('card', 1, { cardId: c1.id, reps: ['full-conversation'] });
   const expectedRoutes = bodyRequests.slice(-4).map(({ voice }) => voice);
   assert.notEqual(expectedRoutes[0], expectedRoutes[2]);
   const heard = [];
@@ -317,32 +326,31 @@ export async function checkBookQaReaderRefinement({ mode, evaluate, navigate, wa
   assert.notEqual(heard[0].digest, heard[1].digest);
   record('Browser catalog choices and scoped recorded Edge profiles resolve independently per Speaker');
 
-  const renderRate = async rate => {
-    await change(body + ' [name=rate]', rate);
-    await clickButton('Set session audio defaults');
-  };
   await renderRate(14);
   const beforeCancel = await evaluate(`${host}.session.getSnapshot().audioVariants.length`);
-  await clickButton('Generate Sentence');
-  await waitFor(`[...document.querySelectorAll('${body} button')].some(button => button.textContent === 'Cancel')`);
-  await clickButton('Cancel');
-  await waitFor(`${bodyStatus}?.includes('AUDIO_CANCELLED')`);
+  await studio.draftGeneration({ scope: 'sentence', cardId: c1.id });
+  await studio.confirm();
+  await studio.click('[data-book-qa-cancel-generate]');
+  await waitFor(`${generationError} === 'AUDIO_CANCELLED'`);
   assert.equal(await evaluate(`${host}.session.getSnapshot().audioVariants.length`), beforeCancel);
   await renderRate(16);
-  await run('Generate Sentence', 'start npm run server');
-  result.observations.providerError = await evaluate(bodyStatus);
+  await studio.draftGeneration({ scope: 'sentence', cardId: c1.id });
+  await studio.confirm();
+  await waitFor(`${generationError}`);
+  result.observations.providerError = await evaluate('document.querySelector("[data-book-qa-gen-error]").textContent');
+  assert.match(result.observations.providerError, /offline|unreachable/i);
   await renderRate(0);
-  record('Explicit generation can be cancelled and provider errors give the local startup command');
+  record('Explicit generation can be cancelled and reports a provider failure');
 
-  await click(body + ' a[href="#book-qa-zip"]');
-  await waitFor(`document.querySelector('#book-qa-zip[open] button')`);
+  await studio.open('transfer');
   await evaluate(`window.__hf1Downloads = []; document.addEventListener('click', event => {
     if (event.target instanceof HTMLAnchorElement && event.target.download) window.__hf1Downloads.push(event.target.download);
   });`);
-  await clickButton('Export Portable Audio');
-  await waitFor(`document.querySelector('[data-book-portable-status]')?.textContent.includes('verified assets')`);
-  await clickButton('Export Normal Audio');
-  await waitFor(`document.querySelector('[data-book-portable-status]')?.textContent.includes('listening occurrences')`);
+  await studio.click('[data-book-qa-portable-export-btn]');
+  await waitFor(`${transferStatus}?.includes('Exported Portable Audio ZIP')`);
+  await studio.click('[data-book-qa-listening-export-btn]');
+  await waitFor(`${transferStatus}?.includes('Exported Listening Audio ZIP')`);
+  await studio.close();
   result.observations.downloads = await evaluate('window.__hf1Downloads');
   record('Reader shell generation, coverage verification, Full composition and both ZIP exports');
 
@@ -366,9 +374,7 @@ export async function checkBookQaReaderRefinement({ mode, evaluate, navigate, wa
   result.observations.authoredTraversal = {};
   for (const workspace of [paragraph, conversation, mixed]) {
     await selectWorkspace(workspace);
-    await openBody();
-    await change(body + ' [name=source]', 'tts-only');
-    await clickButton('Set session audio defaults');
+    await setSource('tts-only');
     const [firstCard, nextCard] = workspace.cards;
     const unitBoundary = firstCard.segments.findIndex((row, index) => index > 0 && row.unitId !== firstCard.segments[index - 1].unitId);
     if (unitBoundary > 0) {
@@ -402,11 +408,6 @@ export async function checkBookQaReaderRefinement({ mode, evaluate, navigate, wa
   }
   record('Start From Here continues across authored Sections, Turns, and Cards in all workspace types');
 
-  const setSource = async source => {
-    await openBody();
-    await change(body + ' [name=source]', source);
-    await clickButton('Set session audio defaults');
-  };
   await setSource('local-first');
   await adjustPlayback({ representation: 'Full' });
   await selectWorkspace(paragraph);
