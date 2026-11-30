@@ -12,6 +12,9 @@ import {
 } from './bookQaAudioUiUtils.js';
 
 export function BookQaNavigationContent({
+  bookQaConnection = null,
+  packagePlaybackState = null,
+  activeAudioPackage = null,
   textLibraryCatalog,
   textLibrarySnapshot,
   activeTextDocumentId,
@@ -232,16 +235,23 @@ export function BookQaNavigationContent({
         </div>
       </div>
 
-      {/* 2. Global Quick Audio */}
+      {/* 2. Global / Package Quick Audio */}
       <div className="p-3 border-b border-slate-200/80 dark:border-slate-700/80 flex-shrink-0">
         <BookQaQuickAudio
           compact={compact}
+          connection={bookQaConnection}
+          packagePlaybackState={packagePlaybackState}
+          activeAudioPackage={activeAudioPackage}
           playbackPreferences={playbackPreferences}
           generationPreferences={generationPreferences}
           activeDocumentTree={activeTextDocumentTree}
           onApplyGlobalAudio={onApplyGlobalAudio}
           onOpenWorkspaceAudio={() => {
             onOpenAudioStudio?.('workspace');
+            onAfterNavigate?.();
+          }}
+          onOpenGenerate={genReq => {
+            onOpenAudioStudio?.('library', null, genReq);
             onAfterNavigate?.();
           }}
         />
@@ -276,7 +286,7 @@ export function BookQaNavigationContent({
         >
           <span className="inline-flex items-center gap-2 min-w-0">
             <Library className="w-4 h-4 shrink-0 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
-            <span className="truncate">Audio Library</span>
+            <span className="truncate">Packages &amp; Library</span>
           </span>
           <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />
         </button>

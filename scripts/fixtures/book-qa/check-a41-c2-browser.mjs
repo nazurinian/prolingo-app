@@ -1,0 +1,489 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const origin = process.env.PROLINGO_QA_ORIGIN || 'http://127.0.0.1:5173';
+const library = `prolingo_text_library_d3b_qa_a41_c2_${Date.now()}`;
+const targetUrl = `${origin}/?qa=book-qa&db=${library}`;
+
+const profile = await mkdtemp(join(tmpdir(), 'prolingo-a41-c2-'));
+const browser = spawn(
+  process.env.P15_BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  [
+    '--headless=new', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0',
+    '--autoplay-policy=no-user-gesture-required', '--window-size=1440,900',
+    '--user-data-dir=' + profile, 'about:blank'
+  ],
+  { windowsHide: true, stdio: 'ignore' }
+);
+
+let socket;
+const poll = async (read, label, ms = 25000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const result = await read();
+    if (result) return result;
+    await delay(80);
+  }
+  throw new Error('Timed out: ' + label);
+};
+
+try {
+  const port = await poll(async () => {
+    try { return (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split(/\s+/u)[0]; }
+    catch { return null; }
+  }, 'Edge DevTools');
+
+  const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then(r => r.json());
+  socket = new WebSocket(targets.find(t => t.type === 'page').webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.addEventListener('open', resolve, { once: true });
+    socket.addEventListener('error', reject, { once: true });
+  });
+
+  let seq = 0;
+  const pending = new Map();
+  socket.addEventListener('message', ({ data }) => {
+    const reply = JSON.parse(data);
+    const done = pending.get(reply.id);
+    if (done) { pending.delete(reply.id); done(reply); }
+  });
+
+  const call = async (method, params = {}) => {
+    const id = ++seq;
+    const reply = await new Promise(resolve => {
+      pending.set(id, resolve);
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+    if (reply.error) throw new Error(reply.error.message);
+    return reply.result;
+  };
+
+  const evaluate = async expression => {
+    const reply = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (reply.exceptionDetails) {
+      throw new Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text);
+    }
+    return reply.result.value;
+  };
+  const wait = (expr, label, ms = 25000) => poll(() => evaluate(expr), label, ms);
+
+  const mp3Base64 = (await readFile(new URL('../a1b-1a/tone-440.mp3', import.meta.url))).toString('base64');
+
+  await call('Page.enable');
+  await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await call('Page.addScriptToEvaluateOnNewDocument', {
+    source: `
+      window.fixtureProps = (selector, prop) => {
+        const node = document.querySelector(selector);
+        if (!node) return undefined;
+        let fiber = node[Object.keys(node).find(key => key.startsWith('__reactFiber$'))];
+        if (fiber?.alternate) {
+          let root = fiber;
+          while (root.return) root = root.return;
+          if (root.stateNode?.current !== root) fiber = fiber.alternate;
+        }
+        while (fiber && !Object.hasOwn(fiber.memoizedProps ?? {}, prop)) fiber = fiber.return;
+        return fiber?.memoizedProps?.[prop];
+      };
+      window.fixtureBook = () => fixtureProps('[data-book-qa-indicator]', 'bookQaConnection');
+      window.fixtureToneBytes = Uint8Array.fromBase64(${JSON.stringify(mp3Base64)});
+      window.fixtureInventory = [
+        { voiceURI: 'fixture:sonia', name: 'Microsoft Sonia Online (Natural) - English (United Kingdom)', lang: 'en-GB' },
+        { voiceURI: 'fixture:gadis', name: 'Microsoft Gadis Online (Natural) - Indonesian (Indonesia)', lang: 'id-ID' }
+      ];
+      window.fixtureSpeech = [];
+      window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+      Object.defineProperty(window, 'speechSynthesis', {
+        configurable: true,
+        value: {
+          speaking: false, paused: false, pending: false,
+          getVoices: () => window.fixtureInventory,
+          addEventListener() {}, removeEventListener() {},
+          speak(u) {
+            window.fixtureSpeech.push({ voice: u.voice?.voiceURI ?? null, rate: u.rate, text: u.text });
+            u.onstart?.();
+            setTimeout(() => u.onend?.(), 30);
+          },
+          cancel() {}, pause() {}, resume() {}
+        }
+      });
+      const origFetch = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        const url = typeof input === 'string' ? input : (input?.url || '');
+        if (url.includes('/api/tts')) {
+          await new Promise(r => setTimeout(r, 25));
+          return new Response(window.fixtureToneBytes.slice(), {
+            status: 200,
+            headers: { 'Content-Type': 'audio/mpeg' }
+          });
+        }
+        return origFetch(input, init);
+      };
+      // Capture exported blobs for C2-05 round-trip import test
+      window.fixtureExportedBlobs = [];
+      const origCreateObjectURL = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = blob => {
+        if (blob instanceof Blob) window.fixtureExportedBlobs.push(blob);
+        return origCreateObjectURL(blob);
+      };
+    `
+  });
+
+  // Connect isolated Book QA v2 demo library
+  await call('Page.navigate', { url: targetUrl });
+  await wait("Boolean(document.querySelector('input[aria-label=\"Opt in to isolated Book QA storage\"]'))", 'Book QA opt-in');
+  await evaluate(`(() => {
+    const input = document.querySelector('input[aria-label="Opt in to isolated Book QA storage"]');
+    if (!input.checked) input.click();
+    return true;
+  })()`);
+  await wait("[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Initialize A2 demo library' && !b.disabled)", 'Initialize A2 button');
+  await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Initialize A2 demo library').click()");
+  await wait("Boolean(window.fixtureBook?.()?.packages && document.querySelector('[data-text-structured-player]'))", 'Connected Book workspace');
+
+  // Helper to set React controlled input/select value cleanly
+  const reactHelper = `
+    window.setControlValue = (el, value) => {
+      const proto = el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+      setter.call(el, value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+  `;
+  await evaluate(reactHelper);
+
+  // =========================================================================
+  // C2-01: Four tabs, Packages default / Recordings secondary, Quick Switchers,
+  //        Listening ABOVE Recording (stacked), wide EN/ID side-by-side
+  // =========================================================================
+  await wait("Boolean(document.querySelector('[data-book-qa-quick-package-switcher]'))", 'Sidebar Quick Package Switcher');
+  await evaluate("document.querySelector('[data-book-qa-open-studio=\"library\"]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-audio-studio=\"true\"]'))", 'Audio Studio open');
+
+  const c201 = await evaluate(`(() => {
+    const tabs = [...document.querySelectorAll('[data-book-qa-studio-tab]')].map(el => el.dataset.bookQaStudioTab);
+    const defaultSubview = document.querySelector('[data-book-qa-audio-library]')?.dataset.bookQaLibrarySubview;
+    const hasStudioSwitcher = Boolean(document.querySelector('[data-book-qa-studio-package-switcher]'));
+    const hasSidebarSwitcher = Boolean(document.querySelector('[data-book-qa-quick-package-switcher]'));
+    return { tabs, defaultSubview, hasStudioSwitcher, hasSidebarSwitcher };
+  })()`);
+  assert.deepEqual(c201.tabs, ['workspace', 'cards', 'library', 'transfer']);
+  assert.equal(c201.defaultSubview, 'packages');
+  assert(c201.hasStudioSwitcher && c201.hasSidebarSwitcher);
+
+  // Switch to Workspace Audio & verify Listening stacked ABOVE Recording + EN/ID side-by-side
+  await evaluate("document.querySelector('[data-book-qa-studio-tab=\"workspace\"]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-global-listening]') && document.querySelector('[data-book-qa-global-recording]'))", 'Workspace listening & recording zones');
+  const stackWide = await evaluate(`(() => {
+    const l = document.querySelector('[data-book-qa-global-listening]').getBoundingClientRect();
+    const r = document.querySelector('[data-book-qa-global-recording]').getBoundingClientRect();
+    const layout = document.querySelector('[data-book-qa-global-listening] [data-book-qa-bilingual-columns]')?.dataset.bookQaBilingualLayout;
+    const overflow = document.documentElement.scrollWidth > window.innerWidth;
+    return { listenBottom: Math.round(l.bottom), recordTop: Math.round(r.top), stacked: l.bottom <= r.top + 2, layout, overflow };
+  })()`);
+  assert(stackWide.stacked, 'Listening must be stacked above Recording, never side-by-side');
+  assert.equal(stackWide.layout, 'side-by-side');
+  assert.equal(stackWide.overflow, false);
+  console.log('PASS C2-01 four tabs, Packages default, Quick Switchers, stacked Listening>Recording, wide EN/ID side-by-side');
+
+  // =========================================================================
+  // C2-03 (Part 1): Create from current + Create empty, NO silent activation,
+  //                 explicit Edit draft/dirty guard/Save, Heading Follow Narrator
+  // =========================================================================
+  await evaluate("document.querySelector('[data-book-qa-studio-tab=\"library\"]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-pkg-create-current]'))", 'Packages panel');
+  await evaluate(`(() => {
+    document.querySelector('[data-book-qa-pkg-create-current]').click();
+    return true;
+  })()`);
+  await wait("Boolean(document.querySelector('[data-book-qa-pkg-name-input]'))", 'Create package form');
+  await evaluate(`(() => {
+    setControlValue(document.querySelector('[data-book-qa-pkg-name-input]'), 'London Primary');
+    document.querySelector('[data-book-qa-pkg-form-submit]').click();
+    return true;
+  })()`);
+  await wait("document.querySelectorAll('[data-book-qa-pkg-item]').length === 1", 'First package created');
+
+  // Verify creation did NOT auto-activate
+  const noAutoAct = await evaluate(`(() => {
+    const b = fixtureBook();
+    const doc = b.session.getSnapshot().documents.find(d => d.id === b.session.getState().view.selection.workspaceId);
+    return b.packages.getPlayback(doc.uid).value.packageId === null;
+  })()`);
+  assert(noAutoAct, 'Creating package must not auto-activate');
+
+  // Explicitly activate London Primary
+  await evaluate("document.querySelector('[data-book-qa-pkg-activate-btn]').click(); true");
+  await wait("document.querySelector('[data-book-qa-studio-package-select]').value !== ''", 'Active package set');
+
+  // Create a second Empty/Incomplete package & verify inspecting it does NOT change active playback
+  await evaluate("document.querySelector('[data-book-qa-pkg-create-empty]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-pkg-name-input]'))", 'Create empty form');
+  await evaluate(`(() => {
+    setControlValue(document.querySelector('[data-book-qa-pkg-name-input]'), 'Empty Draft');
+    document.querySelector('[data-book-qa-pkg-form-submit]').click();
+    return true;
+  })()`);
+  await wait("document.querySelectorAll('[data-book-qa-pkg-item]').length === 2", 'Second empty package created');
+
+  const independentManaged = await evaluate(`(() => {
+    const activeVal = document.querySelector('[data-book-qa-studio-package-select]').value;
+    const managedId = document.querySelector('[data-book-qa-pkg-detail]')?.dataset.bookQaPkgDetail;
+    return { activeVal, managedId, independent: Boolean(activeVal && managedId && activeVal !== managedId) };
+  })()`);
+  assert(independentManaged.independent, 'Inspecting Empty Draft must not change Active Playback Package');
+
+  // Edit Empty Draft -> set Heading EN to Follow Package Narrator (Unassigned warning!) + dirty draft guard
+  await evaluate("document.querySelector('[data-book-qa-pkg-edit-btn]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-pkg-edit-form]'))", 'Edit Package form');
+  await evaluate(`(() => {
+    setControlValue(document.querySelector('[data-book-qa-pkg-heading-mode=\"text\"]'), 'follow-narrator');
+    return true;
+  })()`);
+  await wait("Boolean(document.querySelector('[data-book-qa-pkg-heading-unassigned=\"text\"]'))", 'Unassigned linked Narrator warning');
+  await wait("Boolean(document.querySelector('[data-book-qa-pkg-modified-badge]'))", 'Modified unsaved badge');
+
+  // Attempt switching tab while dirty -> must trigger dirty guard!
+  await evaluate("document.querySelector('[data-book-qa-studio-tab=\"workspace\"]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-pkg-dirty-guard]'))", 'Dirty package guard displayed');
+  // Save & Continue via explicit Save button inside edit form (first click Stay, then Save)
+  await evaluate("document.querySelector('[data-book-qa-pkg-save-btn]').click(); true");
+  await wait("!document.querySelector('[data-book-qa-pkg-edit-form]')", 'Recipe saved');
+
+  // Duplicate Empty Draft -> verify count=3, then Delete the duplicate -> verify count=2
+  await evaluate("document.querySelector('[data-book-qa-pkg-duplicate-btn]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-pkg-name-input]'))", 'Duplicate input');
+  await evaluate("document.querySelector('[data-book-qa-pkg-form-submit]').click(); true");
+  await wait("document.querySelectorAll('[data-book-qa-pkg-item]').length === 3", 'Duplicated package created');
+  await evaluate("document.querySelector('[data-book-qa-pkg-delete-btn]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-pkg-confirm-delete]'))", 'Delete confirm');
+  await evaluate("document.querySelector('[data-book-qa-pkg-confirm-delete]').click(); true");
+  await wait("document.querySelectorAll('[data-book-qa-pkg-item]').length === 2", 'Deleted duplicate');
+
+  // Verify separated Exact vs Playability coverage panels present
+  await wait("Boolean(document.querySelector('[data-book-qa-pkg-exact-coverage]') && document.querySelector('[data-book-qa-pkg-playability]'))", 'Separated coverage & playability');
+  console.log('PASS C2-03 recipe CRUD, independent managed vs active, explicit draft/dirty guard, Heading unassigned warning, separated coverage');
+
+  // =========================================================================
+  // C2-02: All 5 playback modes, locked audition & disabled Follow Browser TTS,
+  //        unlock Custom TTS -> explicit Follow Browser TTS capture, TTS Only lock
+  // =========================================================================
+  await evaluate("document.querySelector('[data-book-qa-studio-tab=\"workspace\"]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-package-workspace]'))", 'Active Package Workspace panel');
+
+  const c202Auto = await evaluate(`(() => {
+    const modes = [...document.querySelectorAll('[data-book-qa-ws-pkg-mode]')].map(b => b.dataset.bookQaWsPkgMode);
+    const locked = document.querySelector('[data-book-qa-pkg-listen-channel="text"]')?.dataset.bookQaBrowserControlsLocked;
+    const followDisabled = document.querySelector('[data-book-qa-follow-tts-btn="text"]')?.disabled;
+    const headingAuth = document.querySelector('[data-book-qa-heading-authority="text"]')?.textContent || '';
+    const l = document.querySelector('[data-book-qa-pkg-listening-zone]').getBoundingClientRect();
+    const r = document.querySelector('[data-book-qa-pkg-recording-zone]').getBoundingClientRect();
+    return { modes, locked, followDisabled, headingAuth, stacked: l.bottom <= r.top + 2 };
+  })()`);
+  assert.deepEqual(c202Auto.modes, ['local-auto', 'local-custom-tts', 'local-alternative', 'local-skip', 'tts-only']);
+  assert.equal(c202Auto.locked, 'true');
+  assert.equal(c202Auto.followDisabled, true);
+  assert(c202Auto.headingAuth.includes('Concrete Heading Profile'), 'Default Heading must be independent Concrete Heading Profile');
+  assert(c202Auto.stacked, 'Package Listening must be stacked above Recording');
+
+  // Unlock Custom Browser TTS -> pick Fixture Sonia -> Follow Browser TTS explicit preview & confirm
+  await evaluate("document.querySelector('[data-book-qa-ws-pkg-mode=\"local-custom-tts\"]').click(); true");
+  await wait("document.querySelector('[data-book-qa-pkg-listen-channel=\"text\"]')?.dataset.bookQaBrowserControlsLocked === 'false'", 'Browser TTS unlocked in Custom TTS');
+  await evaluate(`(() => {
+    const sel = document.querySelector('[data-book-qa-pkg-custom-voice="text"]');
+    const opt = [...sel.options].find(o => o.textContent.includes('Sonia'));
+    setControlValue(sel, opt.value);
+    return true;
+  })()`);
+  await wait("document.querySelector('[data-book-qa-follow-tts-btn=\"text\"]')?.disabled === false", 'Follow Browser TTS enabled after selecting available voice');
+  await evaluate("document.querySelector('[data-book-qa-follow-tts-btn=\"text\"]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-follow-tts-preview=\"text\"]'))", 'Follow Browser TTS explicit capture preview');
+  await evaluate("document.querySelector('[data-book-qa-follow-tts-confirm=\"text\"]').click(); true");
+  await wait("!document.querySelector('[data-book-qa-follow-tts-preview=\"text\"]')", 'Follow Browser TTS confirmed');
+
+  // Switch to Browser TTS Only -> verify header & sidebar package switchers + local speed locked
+  await evaluate("document.querySelector('[data-book-qa-ws-pkg-mode=\"tts-only\"]').click(); true");
+  await wait("document.querySelector('[data-book-qa-studio-package-switcher]')?.dataset.bookQaPackageLocked === 'true'", 'Studio package switcher locked in TTS Only');
+  const ttsLockCheck = await evaluate(`(() => ({
+    studioDisabled: document.querySelector('[data-book-qa-studio-package-select]').disabled,
+    sidebarLocked: document.querySelector('[data-book-qa-quick-package-switcher]')?.dataset.bookQaPackageLocked,
+    localSpeedLocked: document.querySelector('[data-book-qa-pkg-listen-channel="text"]')?.dataset.bookQaLocalSpeedLocked
+  }))()`);
+  assert.equal(ttsLockCheck.studioDisabled, true);
+  assert.equal(ttsLockCheck.sidebarLocked, 'true');
+  assert.equal(ttsLockCheck.localSpeedLocked, 'true');
+
+  // Resume Local via header Resume Local button
+  await evaluate("document.querySelector('[data-book-qa-studio-resume-local]').click(); true");
+  await wait("document.querySelector('[data-book-qa-studio-package-switcher]')?.dataset.bookQaPackageLocked === 'false'", 'Resumed Local playback');
+  console.log('PASS C2-02 all 5 modes, locked audition & Follow TTS guard, explicit capture, Heading authority, TTS Only lock');
+
+  // =========================================================================
+  // C2-04: Shared Generate Audio modal (captured origin, independent batch variants,
+  //        immutable preview, alternative recording disclosure, execution)
+  // =========================================================================
+  await evaluate("document.querySelector('[data-book-qa-studio-tab=\"library\"]').click(); true");
+  // Select London Primary (first package) for generation
+  await evaluate("document.querySelectorAll('[data-book-qa-pkg-item]')[0].click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-pkg-complete-all]'))", 'Complete Missing CTA ready');
+  await evaluate("document.querySelector('[data-book-qa-pkg-complete-all]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-generate-modal=\"true\"]'))", 'Shared Generate modal open');
+
+  const genOrigin = await evaluate("document.querySelector('[data-book-qa-generate-modal]').dataset.bookQaGenerateOrigin");
+  assert.equal(genOrigin, 'packages');
+
+  // Narrow scope to Single Sentence EN only + Add Variant (2 independent jobs!)
+  await evaluate(`(() => {
+    setControlValue(document.querySelector('[data-book-qa-gen-scope]'), 'sentence');
+    setControlValue(document.querySelector('[data-book-qa-gen-channels]'), 'text');
+    document.querySelector('[data-book-qa-gen-add-variant]').click();
+    return true;
+  })()`);
+  await wait("Boolean(document.querySelector('[data-book-qa-gen-job=\"1\"]'))", 'Second independent variant added');
+  await evaluate(`(() => {
+    setControlValue(document.querySelector('[data-book-qa-gen-job-rate="1-text"]'), '-20');
+    document.querySelector('[data-book-qa-gen-preview-btn]').click();
+    return true;
+  })()`);
+  await wait("Boolean(document.querySelector('[data-book-qa-gen-preview-job=\"0\"]') && document.querySelector('[data-book-qa-gen-preview-job=\"1\"]'))", 'Per-job immutable batch preview rendered');
+  const altDisclosed = await evaluate("Boolean(document.querySelector('[data-book-qa-gen-alt-disclosure]'))");
+  assert(altDisclosed, 'Alternative recording variant must disclose exact package gap remains open');
+
+  // Confirm & execute 2-job batch with simulated Edge TTS provider
+  await evaluate("document.querySelector('[data-book-qa-gen-confirm-btn]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-gen-status]'))", 'Batch generation completed');
+  const genStatus = await evaluate("document.querySelector('[data-book-qa-gen-status]').textContent");
+  assert(genStatus.includes('Batch complete') && genStatus.includes('2 jobs'), `Unexpected gen status: ${genStatus}`);
+  await evaluate("document.querySelector('[data-book-qa-generate-close]').click(); true");
+  await wait("!document.querySelector('[data-book-qa-generate-modal]')", 'Generate modal closed');
+
+  // Verify Create from Existing (Adoption) discovers the verified recording just created!
+  await evaluate("document.querySelector('[data-book-qa-pkg-create-existing]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-adopt-confirm]'))", 'Adoption preview with verified recording');
+  await evaluate("document.querySelector('[data-book-qa-adopt-confirm]').click(); true");
+  await wait("document.querySelectorAll('[data-book-qa-pkg-item]').length === 3", 'Adopted recipe created from existing verified audio');
+  console.log('PASS C2-04 shared Generate modal, 2-job independent variants, immutable preview, alt disclosure, batch commit & Adoption');
+
+  // =========================================================================
+  // C2-05: Transfer — Book JSON disclosure, Portable Package Export (Recipes-Only
+  //        & With Audio), Preview & Confirm Import (independent outcomes, no auto-activate)
+  // =========================================================================
+  await evaluate("document.querySelector('[data-book-qa-studio-tab=\"transfer\"]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-transfer-card=\"portable-package\"]'))", 'Portable Package Transfer card');
+  const transferCards = await evaluate(`(() => ({
+    bookJson: Boolean(document.querySelector('[data-book-qa-transfer-card="book-json-notice"]')),
+    portablePackage: Boolean(document.querySelector('[data-book-qa-transfer-card="portable-package"]')),
+    portableAudio: Boolean(document.querySelector('[data-book-qa-transfer-card="portable"]')),
+    listening: Boolean(document.querySelector('[data-book-qa-transfer-card="listening"]'))
+  }))()`);
+  assert(transferCards.bookJson && transferCards.portablePackage && transferCards.portableAudio && transferCards.listening);
+
+  // Export Package + Verified Audio ZIP
+  await evaluate("window.fixtureExportedBlobs = []; document.querySelector('[data-book-qa-pkg-export-btn]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-pkg-export-report]'))", 'Package export report');
+  const exportText = await evaluate("document.querySelector('[data-book-qa-pkg-export-report]').textContent");
+  assert(exportText.includes('prolingo-book-audio-packages.json'), 'Export report must disclose actual companion filename');
+
+  // Feed exported ZIP back into Portable Package Import input -> Preview -> Confirm!
+  await evaluate(`(() => {
+    const blob = window.fixtureExportedBlobs.at(-1);
+    const file = new File([blob], 'london-packages.zip', { type: 'application/zip' });
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    const input = document.querySelector('[data-book-qa-pkg-import-input]');
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  })()`);
+  await wait("document.querySelector('[data-book-qa-pkg-import-preview-btn]')?.disabled === false", 'Import preview button enabled');
+  await evaluate("document.querySelector('[data-book-qa-pkg-import-preview-btn]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-pkg-import-preview]'))", 'Portable Package import preview');
+  await evaluate("document.querySelector('[data-book-qa-pkg-import-confirm-btn]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-pkg-import-outcome]'))", 'Portable Package import outcome');
+  const importOutcome = await evaluate(`(() => ({
+    assets: document.querySelector('[data-book-qa-pkg-import-assets-outcome]')?.textContent || '',
+    recipes: document.querySelector('[data-book-qa-pkg-import-recipes-outcome]')?.textContent || ''
+  }))()`);
+  assert(importOutcome.assets.includes('Asset Outcome') && importOutcome.recipes.includes('Imported:'), 'Must report assets and recipes independently');
+  console.log('PASS C2-05 Transfer Book JSON disclosure, Portable Package export & round-trip validated import with separate outcomes');
+
+  // =========================================================================
+  // C2-06: Responsive checks (Wide 1440, Half-Width 768, Mobile 390) + Dark Theme
+  // =========================================================================
+  await evaluate("document.querySelector('[data-book-qa-studio-tab=\"workspace\"]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-pkg-listening-zone]'))", 'Workspace tab ready for responsive check');
+
+  const checkViewport = async (label, width, height, mobile, dark) => {
+    await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+    await evaluate(`document.documentElement.classList.toggle('dark', ${dark}); true`);
+    await delay(220);
+    const m = await evaluate(`(() => {
+      const dialog = document.querySelector('[data-book-qa-audio-studio="true"]');
+      const dRect = dialog.getBoundingClientRect();
+      const l = document.querySelector('[data-book-qa-pkg-listening-zone]').getBoundingClientRect();
+      const r = document.querySelector('[data-book-qa-pkg-recording-zone]').getBoundingClientRect();
+      const bi = document.querySelector('[data-book-qa-pkg-listening-zone] [data-book-qa-bilingual-columns]');
+      return {
+        label: ${JSON.stringify(label)},
+        width: window.innerWidth,
+        pageOverflow: document.documentElement.scrollWidth > window.innerWidth,
+        dialogOverflow: dialog.scrollWidth > Math.ceil(dRect.width) + 2,
+        stacked: l.bottom <= r.top + 2,
+        bilingualLayout: bi?.dataset.bookQaBilingualLayout || 'unknown',
+        dark: document.documentElement.classList.contains('dark')
+      };
+    })()`);
+    assert.equal(m.pageOverflow, false, `${label}: page overflow detected`);
+    assert.equal(m.dialogOverflow, false, `${label}: dialog horizontal overflow detected`);
+    assert.equal(m.stacked, true, `${label}: Listening must stay above Recording`);
+    if (width <= 768) {
+      assert.equal(m.bilingualLayout, 'compact', `${label}: narrow/mobile must switch EN/ID to compact tabs/swipe`);
+    } else {
+      assert.equal(m.bilingualLayout, 'side-by-side', `${label}: wide desktop must show EN/ID side-by-side`);
+    }
+    return m;
+  };
+
+  const vpWide = await checkViewport('Wide-Light', 1440, 900, false, false);
+  const vpHalf = await checkViewport('Half-Dark', 768, 900, false, true);
+  const vpMobile = await checkViewport('Mobile-Dark', 390, 844, true, true);
+
+  // Verify EN | ID compact tab switching on Mobile
+  await evaluate("document.querySelector('[data-book-qa-pkg-listening-zone] [data-book-qa-bilingual-tab=\"meaning\"]').click(); true");
+  await wait("document.querySelector('[data-book-qa-pkg-listening-zone] [data-book-qa-bilingual-pane=\"meaning\"]') !== null", 'Mobile ID pane switched');
+
+  // Verify deleting active package clears active pointer to null (never silently selects another) & restores no-package A4 flow
+  await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await evaluate("document.documentElement.classList.remove('dark'); document.querySelector('[data-book-qa-studio-tab=\"library\"]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-pkg-item]'))", 'Packages list ready');
+  await evaluate(`(() => {
+    const activeId = document.querySelector('[data-book-qa-studio-package-select]').value;
+    document.querySelector(\`[data-book-qa-pkg-item="\${activeId}"]\`).click();
+    return true;
+  })()`);
+  await wait("Boolean(document.querySelector('[data-book-qa-pkg-delete-btn]'))", 'Active package delete button');
+  await evaluate("document.querySelector('[data-book-qa-pkg-delete-btn]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-pkg-confirm-delete]'))", 'Confirm active delete');
+  await evaluate("document.querySelector('[data-book-qa-pkg-confirm-delete]').click(); true");
+  await wait("document.querySelector('[data-book-qa-studio-package-select]').value === ''", 'Deleting active recipe clears active pointer to null');
+
+  // Verify no-package A4 Global Audio flow restored
+  await evaluate("document.querySelector('[data-book-qa-studio-tab=\"workspace\"]').click(); true");
+  await wait("!document.querySelector('[data-book-qa-package-workspace]') && Boolean(document.querySelector('[data-book-qa-global-defaults]'))", 'No-package A4 Workspace Audio restored');
+
+  // Close Studio & verify Reader shortcuts remain intact
+  await evaluate("document.querySelector('[data-book-qa-studio-close]').click(); true");
+  await wait("!document.querySelector('[data-book-qa-audio-studio=\"true\"]')", 'Studio closed cleanly');
+  const readerOk = await evaluate("Boolean(document.querySelector('[data-text-structured-player]'))");
+  assert(readerOk, 'Reader remains intact after closing Audio Studio');
+
+  console.log('PASS C2-06 responsive wide/half/mobile + light/dark + mobile EN/ID tabs + active delete clears pointer + no-package A4 + Reader intact:', JSON.stringify([vpWide, vpHalf, vpMobile]));
+} finally {
+  socket?.close();
+  browser.kill();
+}

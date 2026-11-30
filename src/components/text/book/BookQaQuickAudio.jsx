@@ -1,26 +1,49 @@
 import React, { useMemo, useState } from 'react';
-import { RotateCcw, SlidersHorizontal, AlertCircle, Link2, Unlink2 } from 'lucide-react';
+import { RotateCcw, SlidersHorizontal, AlertCircle, Link2, Unlink2, Lock, Package, Sparkles } from 'lucide-react';
 import CommitOnReleaseRange from '../../common/CommitOnReleaseRange.jsx';
 import { SHARED_CONTROL_TOKENS } from '../presentation/sharedDesignTokens.js';
 import { isBookGlobalAudioDirty } from '../../../domain/text/bookQaGlobalAudioDomain.js';
+import { readBookAudioPackages, resolveBookPackageLocalRate } from '../../../domain/text/bookQaAudioPackageDomain.js';
 import { TEXT_STRUCTURED_AUDIO_SOURCE_MODES } from '../../../domain/text/textStructuredPlaybackPreferenceDomain.js';
 import {
+  BOOK_PACKAGE_PLAYBACK_MODES,
   BOOK_QA_SOURCE_OPTIONS,
   collectActiveWorkspaceAudioOverrides,
-  formatBookSpeed
+  formatBookSpeed,
+  getPackagePlaybackModeKey,
+  upsertScopedPrefEntry
 } from './bookQaAudioUiUtils.js';
 
 export default function BookQaQuickAudio({
+  connection = null,
+  packagePlaybackState = null,
+  activeAudioPackage = null,
   playbackPreferences,
   generationPreferences,
   activeDocumentTree,
   onApplyGlobalAudio,
   onOpenWorkspaceAudio,
+  onOpenGenerate = null,
   compact = false,
   disabled = false
 }) {
   const [enPreview, setEnPreview] = useState(null);
   const [idPreview, setIdPreview] = useState(null);
+  const [pkgNotice, setPkgNotice] = useState('');
+
+  const packageApi = connection?.packages || null;
+  const workspaceUid = activeDocumentTree?.uid || null;
+  const packages = useMemo(
+    () => (activeDocumentTree && packageApi ? readBookAudioPackages(activeDocumentTree) : []),
+    [activeDocumentTree, packageApi]
+  );
+  const playback = packagePlaybackState?.value || null;
+  const hasActivePackage = Boolean(activeAudioPackage && workspaceUid && packageApi);
+  const isPkgTtsOnly = hasActivePackage && playback?.source === 'tts-only';
+  const activePkgModeKey = hasActivePackage ? getPackagePlaybackModeKey(playback, activeAudioPackage) : null;
+
+  const pkgEnRate = hasActivePackage ? resolveBookPackageLocalRate(playback, null, null, 'text', 'global', null) : 1;
+  const pkgIdRate = hasActivePackage ? resolveBookPackageLocalRate(playback, null, null, 'meaning', 'global', null) : 1;
 
   const sourceMode = playbackPreferences?.audioSourceMode || TEXT_STRUCTURED_AUDIO_SOURCE_MODES.LOCAL_FIRST;
   const enRate = playbackPreferences?.browserTextRate ?? 1;
@@ -46,7 +69,7 @@ export default function BookQaQuickAudio({
     [activeDocumentTree, enRate, idRate, playbackPreferences?.bookRecordedPins]
   );
 
-  const customLocalWithoutPin = sourceMode === TEXT_STRUCTURED_AUDIO_SOURCE_MODES.CUSTOM_LOCAL && !overrides.hasAnyActivePin;
+  const customLocalWithoutPin = !hasActivePackage && sourceMode === TEXT_STRUCTURED_AUDIO_SOURCE_MODES.CUSTOM_LOCAL && !overrides.hasAnyActivePin;
 
   const handleResetQuick = () => {
     if (disabled || !isQuickDirty) return;
@@ -54,164 +77,344 @@ export default function BookQaQuickAudio({
     if (isSpeedDirty) onApplyGlobalAudio?.({ field: 'playbackRate', reset: true });
   };
 
+  const applyPackagePatch = patch => {
+    if (!packageApi || !workspaceUid) return;
+    setPkgNotice('');
+    try {
+      packageApi.updatePlayback(workspaceUid, patch);
+    } catch (error) {
+      setPkgNotice(error?.message || 'Unable to update package playback setting.');
+    }
+  };
+
+  const handlePackageSelect = nextPkgId => {
+    applyPackagePatch({ packageId: nextPkgId || null });
+  };
+
+  const handlePackageModeSelect = modeObj => {
+    if (modeObj.source === 'tts-only') {
+      applyPackagePatch({ source: 'tts-only' });
+    } else {
+      applyPackagePatch({ source: 'local', policy: modeObj.policy });
+    }
+  };
+
+  const handlePackageRateCommit = (channel, nextValue) => {
+    const nextRates = upsertScopedPrefEntry(playback?.rates || [], {
+      scope: 'global',
+      channel,
+      rate: Number(nextValue)
+    });
+    applyPackagePatch({ rates: nextRates });
+  };
+
   return (
     <section
       data-book-qa-quick-audio="true"
-      aria-label="Global Quick Audio"
+      aria-label="Quick Audio"
       className={compact ? 'space-y-2.5' : 'space-y-3'}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="text-[10px] font-black uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-            Quick Audio · Global
+            {hasActivePackage ? 'Quick Audio · Package' : 'Quick Audio · Global'}
           </p>
         </div>
-        <button
-          type="button"
-          disabled={disabled || !isQuickDirty}
-          onClick={handleResetQuick}
-          data-book-qa-quick-reset="true"
-          title={isQuickDirty ? 'Reset Global source and listening speeds to defaults' : 'Global source and speeds are already at defaults'}
-          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${SHARED_CONTROL_TOKENS.focusRing} border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-indigo-300 hover:text-indigo-700 dark:hover:text-indigo-200`}
-        >
-          <RotateCcw className="w-3 h-3" aria-hidden="true" />
-          <span>Reset</span>
-        </button>
-      </div>
-
-      {/* Global Audio Source */}
-      <div className="space-y-1">
-        <span className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-          Audio Source
-        </span>
-        <div
-          role="radiogroup"
-          aria-label="Global Audio Source"
-          className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100/90 dark:bg-slate-800/90 p-0.5 border border-slate-200/80 dark:border-slate-700/80"
-        >
-          {BOOK_QA_SOURCE_OPTIONS.map(option => {
-            const active = sourceMode === option.value;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                disabled={disabled}
-                data-book-qa-source-option={option.value}
-                onClick={() => onApplyGlobalAudio?.({ field: 'source', value: option.value })}
-                className={`min-h-8 rounded-md px-1.5 py-1 text-[10px] font-semibold transition-colors disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${
-                  active
-                    ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-200 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                {option.shortLabel}
-              </button>
-            );
-          })}
-        </div>
-        {customLocalWithoutPin && (
-          <p
-            role="note"
-            data-book-qa-custom-local-notice="true"
-            className="flex items-start gap-1.5 rounded-lg border border-amber-200 dark:border-amber-800/80 bg-amber-50/90 dark:bg-amber-950/30 px-2 py-1.5 text-[10px] leading-snug text-amber-800 dark:text-amber-200"
+        {!hasActivePackage && (
+          <button
+            type="button"
+            disabled={disabled || !isQuickDirty}
+            onClick={handleResetQuick}
+            data-book-qa-quick-reset="true"
+            title={isQuickDirty ? 'Reset Global source and listening speeds to defaults' : 'Global source and speeds are already at defaults'}
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${SHARED_CONTROL_TOKENS.focusRing} border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-indigo-300 hover:text-indigo-700 dark:hover:text-indigo-200`}
           >
-            <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
-            <span>No recorded profile pin is set yet — playback falls back to Browser TTS until a profile is pinned.</span>
-          </p>
+            <RotateCcw className="w-3 h-3" aria-hidden="true" />
+            <span>Reset</span>
+          </button>
         )}
       </div>
 
-      {/* Global Default Listening Speed */}
-      <div className="space-y-2 rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/40 p-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-            Default Speed
-          </span>
-          <span className="inline-flex items-center gap-1 text-[10px] text-slate-400 dark:text-slate-500">
-            {ratesLinked ? <Link2 className="w-3 h-3" aria-hidden="true" /> : <Unlink2 className="w-3 h-3" aria-hidden="true" />}
-            <span>{ratesLinked ? 'Linked' : 'Independent'}</span>
-          </span>
-        </div>
-
-        <label className="block space-y-1">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="font-medium text-slate-600 dark:text-slate-300">English (EN)</span>
-            <span
-              data-book-qa-quick-speed-value="text"
-              className="font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-300 tabular-nums"
-            >
-              {formatBookSpeed(enPreview ?? enRate)}
-            </span>
-          </div>
-          <CommitOnReleaseRange
-            min={0.5}
-            max={2.0}
-            step={0.1}
-            value={enRate}
-            disabled={disabled}
-            aria-label="Global English default listening speed"
-            data-book-qa-quick-speed="text"
-            onPreview={setEnPreview}
-            onCommit={nextValue => onApplyGlobalAudio?.({ field: 'playbackRate', channel: 'text', value: nextValue })}
-            className="w-full accent-indigo-600 cursor-pointer h-2"
-          />
-        </label>
-
-        <label className="block space-y-1">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="font-medium text-slate-600 dark:text-slate-300">Indonesian (ID)</span>
-            <span
-              data-book-qa-quick-speed-value="meaning"
-              className="font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-300 tabular-nums"
-            >
-              {formatBookSpeed(idPreview ?? idRate)}
-            </span>
-          </div>
-          <CommitOnReleaseRange
-            min={0.5}
-            max={2.0}
-            step={0.1}
-            value={idRate}
-            disabled={disabled}
-            aria-label="Global Indonesian default listening speed"
-            data-book-qa-quick-speed="meaning"
-            onPreview={setIdPreview}
-            onCommit={nextValue => onApplyGlobalAudio?.({ field: 'playbackRate', channel: 'meaning', value: nextValue })}
-            className="w-full accent-indigo-600 cursor-pointer h-2"
-          />
-        </label>
-      </div>
-
-      {/* Truthful Active Override Disclosure */}
-      {overrides.hasAnySpeedOverride && (
+      {/* Quick Package Switcher (Sidebar / Popover) */}
+      {packageApi && workspaceUid && (
         <div
-          data-book-qa-override-disclosure="true"
-          className="rounded-lg border border-indigo-200/80 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/30 px-2.5 py-2 text-[10px] leading-snug text-indigo-900 dark:text-indigo-200 space-y-1"
+          data-book-qa-quick-package-switcher="true"
+          data-book-qa-package-locked={isPkgTtsOnly ? 'true' : 'false'}
+          className={`rounded-lg border p-2 space-y-1 ${
+            isPkgTtsOnly
+              ? 'border-dashed border-slate-300 dark:border-slate-600 bg-slate-100/70 dark:bg-slate-900/50'
+              : 'border-indigo-200/80 dark:border-indigo-900/70 bg-indigo-50/40 dark:bg-indigo-950/20'
+          }`}
         >
-          <p className="font-semibold">
-            Workspace overrides active (not governed by Global speed):
-          </p>
-          <p className="text-indigo-800/90 dark:text-indigo-200/90">
-            {overrides.speedOverrides.slice(0, 3).map(item => (
-              item.rate != null ? `${item.label} (${formatBookSpeed(item.rate)})` : item.label
-            )).join(' · ')}
-            {overrides.speedOverrides.length > 3 ? ` +${overrides.speedOverrides.length - 3} more` : ''}
-          </p>
-          {typeof onOpenWorkspaceAudio === 'function' && (
-            <button
-              type="button"
-              onClick={() => onOpenWorkspaceAudio()}
-              className={`inline-flex items-center gap-1 font-bold text-indigo-700 dark:text-indigo-300 underline underline-offset-2 hover:text-indigo-900 dark:hover:text-white ${SHARED_CONTROL_TOKENS.focusRing}`}
-            >
-              <SlidersHorizontal className="w-3 h-3" aria-hidden="true" />
-              <span>View in Workspace Audio</span>
-            </button>
+          <div className="flex items-center justify-between gap-1 text-[10px]">
+            <span className="inline-flex items-center gap-1 font-bold text-indigo-800 dark:text-indigo-200">
+              {isPkgTtsOnly ? <Lock className="w-3 h-3 text-slate-500" aria-hidden="true" /> : <Package className="w-3 h-3" aria-hidden="true" />}
+              <span>Active Package</span>
+            </span>
+            {isPkgTtsOnly && (
+              <span className="rounded bg-slate-200 dark:bg-slate-700 px-1.5 py-0.25 text-[9px] font-bold text-slate-700 dark:text-slate-200">
+                Locked
+              </span>
+            )}
+          </div>
+          <select
+            aria-label="Sidebar Active Playback Package"
+            data-book-qa-quick-package-select="true"
+            disabled={disabled || isPkgTtsOnly}
+            value={activeAudioPackage?.packageId || ''}
+            onChange={e => handlePackageSelect(e.target.value)}
+            className={`w-full min-h-8 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-[11px] font-semibold text-slate-800 dark:text-slate-100 disabled:opacity-60 ${SHARED_CONTROL_TOKENS.focusRing}`}
+          >
+            <option value="">None (Standard A4 Audio)</option>
+            {packages.map(pkg => (
+              <option key={pkg.packageId} value={pkg.packageId}>
+                {pkg.name} (v{pkg.revision})
+              </option>
+            ))}
+          </select>
+          {isPkgTtsOnly && (
+            <p className="text-[10px] leading-snug text-slate-500 dark:text-slate-400">
+              Retained &amp; inactive in Browser TTS Only. Switch playback mode to change package.
+            </p>
           )}
         </div>
+      )}
+
+      {pkgNotice && (
+        <p role="alert" className="text-[10px] font-semibold text-red-700 dark:text-red-300">{pkgNotice}</p>
+      )}
+
+      {/* Package Playback Mode Controls (5 Authoritative Modes) OR No-Package A4 Source */}
+      {hasActivePackage ? (
+        <>
+          <div className="space-y-1">
+            <span className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              Playback Mode
+            </span>
+            <div
+              role="radiogroup"
+              aria-label="Quick Audio Package Playback Mode"
+              className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100/90 dark:bg-slate-800/90 p-0.5 border border-slate-200/80 dark:border-slate-700/80"
+            >
+              {BOOK_PACKAGE_PLAYBACK_MODES.map(mode => {
+                const active = activePkgModeKey === mode.key;
+                return (
+                  <button
+                    key={mode.key}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    disabled={disabled}
+                    data-book-qa-quick-pkg-mode={mode.key}
+                    onClick={() => handlePackageModeSelect(mode)}
+                    className={`min-h-7 rounded-md px-1.5 py-1 text-[10px] font-semibold transition-colors disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${
+                      active
+                        ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-200 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    {mode.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className={`space-y-2 rounded-lg border p-2.5 ${
+            isPkgTtsOnly
+              ? 'border-dashed border-slate-300 dark:border-slate-700 bg-slate-100/60 dark:bg-slate-900/40'
+              : 'border-slate-200/80 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/40'
+          }`}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                {activePkgModeKey === 'local-auto' ? 'Unified Speed' : 'Local Speed'}
+              </span>
+              {isPkgTtsOnly && <span className="text-[9px] font-bold text-slate-500">🔒 Locked</span>}
+            </div>
+            {[
+              { channel: 'text', label: 'English (EN)', rate: pkgEnRate, preview: enPreview, setPreview: setEnPreview },
+              { channel: 'meaning', label: 'Indonesian (ID)', rate: pkgIdRate, preview: idPreview, setPreview: setIdPreview }
+            ].map(row => (
+              <label key={row.channel} className="block space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-medium text-slate-600 dark:text-slate-300">{row.label}</span>
+                  <span className="font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-300 tabular-nums">
+                    {formatBookSpeed(row.preview ?? row.rate)}
+                  </span>
+                </div>
+                <CommitOnReleaseRange
+                  min={0.5}
+                  max={2.0}
+                  step={0.1}
+                  value={row.rate}
+                  disabled={disabled || isPkgTtsOnly}
+                  aria-label={`Quick Audio ${row.label} Package Speed`}
+                  onPreview={row.setPreview}
+                  onCommit={nextValue => handlePackageRateCommit(row.channel, nextValue)}
+                  className="w-full accent-indigo-600 cursor-pointer h-2 disabled:opacity-45"
+                />
+              </label>
+            ))}
+          </div>
+
+          {typeof onOpenGenerate === 'function' && (
+            <button
+              type="button"
+              disabled={disabled}
+              data-book-qa-quick-complete-missing="true"
+              onClick={() => onOpenGenerate({
+                origin: 'quick',
+                packageContext: {
+                  workspaceUid,
+                  packageId: activeAudioPackage.packageId,
+                  revision: activeAudioPackage.revision
+                },
+                packageName: activeAudioPackage.name,
+                initialMode: 'package',
+                initialScopeMode: 'workspace'
+              })}
+              className={`w-full min-h-8 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 px-2.5 text-[11px] font-bold text-emerald-800 dark:text-emerald-200 inline-flex items-center justify-center gap-1.5 ${SHARED_CONTROL_TOKENS.focusRing}`}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Complete Missing…</span>
+            </button>
+          )}
+        </>
+      ) : (
+        <>
+          {/* Preserved No-Package A4 Global Audio Source */}
+          <div className="space-y-1">
+            <span className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              Audio Source
+            </span>
+            <div
+              role="radiogroup"
+              aria-label="Global Audio Source"
+              className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100/90 dark:bg-slate-800/90 p-0.5 border border-slate-200/80 dark:border-slate-700/80"
+            >
+              {BOOK_QA_SOURCE_OPTIONS.map(option => {
+                const active = sourceMode === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    disabled={disabled}
+                    data-book-qa-source-option={option.value}
+                    onClick={() => onApplyGlobalAudio?.({ field: 'source', value: option.value })}
+                    className={`min-h-8 rounded-md px-1.5 py-1 text-[10px] font-semibold transition-colors disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${
+                      active
+                        ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-200 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    {option.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+            {customLocalWithoutPin && (
+              <p
+                role="note"
+                data-book-qa-custom-local-notice="true"
+                className="flex items-start gap-1.5 rounded-lg border border-amber-200 dark:border-amber-800/80 bg-amber-50/90 dark:bg-amber-950/30 px-2 py-1.5 text-[10px] leading-snug text-amber-800 dark:text-amber-200"
+              >
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>No recorded profile pin is set yet — playback falls back to Browser TTS until a profile is pinned.</span>
+              </p>
+            )}
+          </div>
+
+          {/* Global Default Listening Speed */}
+          <div className="space-y-2 rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/40 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Default Speed
+              </span>
+              <span className="inline-flex items-center gap-1 text-[10px] text-slate-400 dark:text-slate-500">
+                {ratesLinked ? <Link2 className="w-3 h-3" aria-hidden="true" /> : <Unlink2 className="w-3 h-3" aria-hidden="true" />}
+                <span>{ratesLinked ? 'Linked' : 'Independent'}</span>
+              </span>
+            </div>
+
+            <label className="block space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-medium text-slate-600 dark:text-slate-300">English (EN)</span>
+                <span
+                  data-book-qa-quick-speed-value="text"
+                  className="font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-300 tabular-nums"
+                >
+                  {formatBookSpeed(enPreview ?? enRate)}
+                </span>
+              </div>
+              <CommitOnReleaseRange
+                min={0.5}
+                max={2.0}
+                step={0.1}
+                value={enRate}
+                disabled={disabled}
+                aria-label="Global English default listening speed"
+                data-book-qa-quick-speed="text"
+                onPreview={setEnPreview}
+                onCommit={nextValue => onApplyGlobalAudio?.({ field: 'playbackRate', channel: 'text', value: nextValue })}
+                className="w-full accent-indigo-600 cursor-pointer h-2"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-medium text-slate-600 dark:text-slate-300">Indonesian (ID)</span>
+                <span
+                  data-book-qa-quick-speed-value="meaning"
+                  className="font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-300 tabular-nums"
+                >
+                  {formatBookSpeed(idPreview ?? idRate)}
+                </span>
+              </div>
+              <CommitOnReleaseRange
+                min={0.5}
+                max={2.0}
+                step={0.1}
+                value={idRate}
+                disabled={disabled}
+                aria-label="Global Indonesian default listening speed"
+                data-book-qa-quick-speed="meaning"
+                onPreview={setIdPreview}
+                onCommit={nextValue => onApplyGlobalAudio?.({ field: 'playbackRate', channel: 'meaning', value: nextValue })}
+                className="w-full accent-indigo-600 cursor-pointer h-2"
+              />
+            </label>
+          </div>
+
+          {overrides.hasAnySpeedOverride && (
+            <div
+              data-book-qa-override-disclosure="true"
+              className="rounded-lg border border-indigo-200/80 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/30 px-2.5 py-2 text-[10px] leading-snug text-indigo-900 dark:text-indigo-200 space-y-1"
+            >
+              <p className="font-semibold">
+                Workspace overrides active (not governed by Global speed):
+              </p>
+              <p className="text-indigo-800/90 dark:text-indigo-200/90">
+                {overrides.speedOverrides.slice(0, 3).map(item => (
+                  item.rate != null ? `${item.label} (${formatBookSpeed(item.rate)})` : item.label
+                )).join(' · ')}
+                {overrides.speedOverrides.length > 3 ? ` +${overrides.speedOverrides.length - 3} more` : ''}
+              </p>
+              {typeof onOpenWorkspaceAudio === 'function' && (
+                <button
+                  type="button"
+                  onClick={() => onOpenWorkspaceAudio()}
+                  className={`inline-flex items-center gap-1 font-bold text-indigo-700 dark:text-indigo-300 underline underline-offset-2 hover:text-indigo-900 dark:hover:text-white ${SHARED_CONTROL_TOKENS.focusRing}`}
+                >
+                  <SlidersHorizontal className="w-3 h-3" aria-hidden="true" />
+                  <span>View in Workspace Audio</span>
+                </button>
+              )}
+            </div>
+          )}
+        </>
       )}
     </section>
   );
 }
-

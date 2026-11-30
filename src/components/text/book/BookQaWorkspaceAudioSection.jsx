@@ -19,6 +19,8 @@ import { getTextStructuredGlobalAudioPlaybackOrder } from '../../../domain/text/
 import { TEXT_STRUCTURED_AUDIO_SOURCE_MODES } from '../../../domain/text/textStructuredPlaybackPreferenceDomain.js';
 import { isEdgeVoiceUnavailable } from '../../../constants/voiceConstants.js';
 import BookQaExactProfilePicker from './BookQaExactProfilePicker.jsx';
+import BookQaBilingualColumns from './BookQaBilingualColumns.jsx';
+import BookQaPackageWorkspacePanel from './BookQaPackageWorkspacePanel.jsx';
 import {
   BOOK_QA_SOURCE_OPTIONS,
   formatBookChannelFullLabel,
@@ -380,6 +382,8 @@ export default function BookQaWorkspaceAudioSection({
   connection,
   workspace,
   sessionState,
+  packagePlaybackState = null,
+  activeAudioPackage = null,
   playbackPreferences,
   generationPreferences,
   onApplyGlobalAudio,
@@ -388,9 +392,13 @@ export default function BookQaWorkspaceAudioSection({
   englishBrowserVoices = [],
   indonesianBrowserVoices = [],
   edgeVoices = [],
+  onOpenGenerate = null,
   onBookQaRefresh,
   bookQaRefreshing = false
 }) {
+  const [globalAdvancedOpen, setGlobalAdvancedOpen] = useState(
+    () => Boolean(playbackPreferences?.bookRecordedPins?.text || playbackPreferences?.bookRecordedPins?.meaning)
+  );
   const [renderAdvancedOpen, setRenderAdvancedOpen] = useState(
     () => Boolean((generationPreferences?.edgeRate ?? 0) !== 0 || (generationPreferences?.edgePitch ?? 0) !== 0)
   );
@@ -716,8 +724,35 @@ export default function BookQaWorkspaceAudioSection({
         />
       )}
 
+      {/* Active Package Playback Studio (Shown when an Active Package is selected) */}
+      {workspace && activeAudioPackage && connection?.packages && (
+        <BookQaPackageWorkspacePanel
+          connection={connection}
+          workspace={workspace}
+          activeAudioPackage={activeAudioPackage}
+          packagePlaybackState={packagePlaybackState}
+          generationPreferences={generationPreferences}
+          onApplyGlobalAudio={onApplyGlobalAudio}
+          onSaveNarratorEdge={(channel, edgeVoice) => { void handleNarratorSave(channel, { edgeVoice }); }}
+          onSaveSpeakerEdge={(speakerId, channel, edgeVoice) => { void handleSpeakerSave(speakerId, channel, { edgeVoice }); }}
+          narratorEdgeByChannel={{
+            text: narratorState?.text?.explicit?.edgeVoice || '',
+            meaning: narratorState?.meaning?.explicit?.edgeVoice || ''
+          }}
+          speakerEdgeById={Object.fromEntries(
+            speakers.map(sp => [sp.id, {
+              text: speakerStates[sp.id]?.text?.explicit?.edgeVoice || '',
+              meaning: speakerStates[sp.id]?.meaning?.explicit?.edgeVoice || ''
+            }])
+          )}
+          edgeVoices={edgeVoices}
+          onOpenGenerate={onOpenGenerate}
+          disabled={controlsDisabled}
+        />
+      )}
+
       {/* ================================================================
-          BAND 1: GLOBAL DEFAULTS (Session-only in Book QA)
+          BAND 1: GLOBAL DEFAULTS (Session-only in Book QA; Stacked Listening above Recording)
          ================================================================ */}
       <section
         data-book-qa-global-defaults="true"
@@ -757,8 +792,8 @@ export default function BookQaWorkspaceAudioSection({
           </button>
         </header>
 
-        <div className="p-4 grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* LISTENING SUB-CARD */}
+        <div className="p-4 space-y-4" data-book-qa-global-stacked="true">
+          {/* LISTENING SUB-CARD (Blue — ALWAYS above Recording) */}
           <div
             data-book-qa-global-listening="true"
             className="rounded-xl border border-indigo-200/80 dark:border-indigo-900/70 bg-indigo-50/25 dark:bg-indigo-950/15 p-3.5 space-y-3.5"
@@ -788,7 +823,7 @@ export default function BookQaWorkspaceAudioSection({
 
             {/* Source */}
             <div className="space-y-1">
-              <span className="block text-[11px] font-semibold text-slate-700 dark:text-slate-200">Audio Source</span>
+              <span className="block text-[11px] font-semibold text-slate-700 dark:text-slate-200">Audio Source (No-Package Default)</span>
               <div
                 role="radiogroup"
                 aria-label="Global Studio Audio Source"
@@ -822,9 +857,9 @@ export default function BookQaWorkspaceAudioSection({
               )}
             </div>
 
-            {/* Global EN / ID Browser Voices & Listening Speed */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {BOOK_BODY_CHANNELS.map(channel => {
+            {/* Global EN / ID Browser Voices & Listening Speed (Panel-Width Responsive) */}
+            {(() => {
+              const renderGlobalListenChannel = channel => {
                 const isMeaning = channel === 'meaning';
                 const pool = isMeaning ? indonesianBrowserVoices : englishBrowserVoices;
                 const configuredName = isMeaning
@@ -839,7 +874,6 @@ export default function BookQaWorkspaceAudioSection({
 
                 return (
                   <div
-                    key={channel}
                     data-book-qa-global-channel={channel}
                     className="rounded-lg border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-900/60 p-2.5 space-y-2.5"
                   >
@@ -890,106 +924,149 @@ export default function BookQaWorkspaceAudioSection({
                       />
                     </label>
 
-                    <div className="space-y-1">
-                      <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                        Exact Recorded Pin
-                      </span>
-                      <div className="flex flex-wrap items-center justify-between gap-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 px-2 py-1.5 text-[10px]">
-                        <span className="truncate flex-1 text-slate-700 dark:text-slate-200">
-                          {pin ? formatRecordedProfileSummary(pin, edgeVoices) : 'None'}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={controlsDisabled || !workspace}
-                          data-book-qa-global-pick-pin={channel}
-                          onClick={() => setPickerRequest({ target: 'global', mode: 'pin', channel })}
-                          className={`rounded bg-indigo-600 hover:bg-indigo-700 text-white px-2 py-1 font-bold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
-                        >
-                          Pick…
-                        </button>
-                        {pin && (
-                          <button
-                            type="button"
-                            disabled={controlsDisabled}
-                            onClick={() => onApplyGlobalAudio?.({ field: 'localProfile', channel, reset: true })}
-                            className={`rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 font-semibold ${SHARED_CONTROL_TOKENS.focusRing}`}
-                          >
-                            Clear
-                          </button>
-                        )}
-                      </div>
-                    </div>
+                    {globalAdvancedOpen && (
+                      <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <div className="space-y-1">
+                          <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                            Exact Recorded Pin
+                          </span>
+                          <div className="flex flex-wrap items-center justify-between gap-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 px-2 py-1.5 text-[10px]">
+                            <span className="truncate flex-1 text-slate-700 dark:text-slate-200">
+                              {pin ? formatRecordedProfileSummary(pin, edgeVoices) : 'None'}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={controlsDisabled || !workspace}
+                              data-book-qa-global-pick-pin={channel}
+                              onClick={() => setPickerRequest({ target: 'global', mode: 'pin', channel })}
+                              className={`rounded bg-indigo-600 hover:bg-indigo-700 text-white px-2 py-1 font-bold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                            >
+                              Pick…
+                            </button>
+                            {pin && (
+                              <button
+                                type="button"
+                                disabled={controlsDisabled}
+                                onClick={() => onApplyGlobalAudio?.({ field: 'localProfile', channel, reset: true })}
+                                className={`rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 font-semibold ${SHARED_CONTROL_TOKENS.focusRing}`}
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                        </div>
 
-                    <div className="space-y-1">
-                      <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                        Recorded Playback Priority
-                      </span>
-                      <PriorityListEditor
-                        profiles={priority}
-                        edgeVoices={edgeVoices}
-                        disabled={controlsDisabled || !workspace}
-                        emptyText="Follows current recording voice"
-                        onMove={(idx, delta) => onApplyGlobalAudio?.({
-                          field: 'playbackPriority',
-                          channel,
-                          value: swapItems(priority, idx, delta)
-                        })}
-                        onRemove={idx => {
-                          const next = priority.filter((_, i) => i !== idx);
-                          if (next.length) onApplyGlobalAudio?.({ field: 'playbackPriority', channel, value: next });
-                          else onApplyGlobalAudio?.({ field: 'playbackPriority', channel, reset: true });
-                        }}
-                        onAdd={() => setPickerRequest({ target: 'global', mode: 'priority', channel })}
-                        onClear={() => onApplyGlobalAudio?.({ field: 'playbackPriority', channel, reset: true })}
-                      />
-                    </div>
+                        <div className="space-y-1">
+                          <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                            Recorded Playback Priority
+                          </span>
+                          <PriorityListEditor
+                            profiles={priority}
+                            edgeVoices={edgeVoices}
+                            disabled={controlsDisabled || !workspace}
+                            emptyText="Follows current recording voice"
+                            onMove={(idx, delta) => onApplyGlobalAudio?.({
+                              field: 'playbackPriority',
+                              channel,
+                              value: swapItems(priority, idx, delta)
+                            })}
+                            onRemove={idx => {
+                              const next = priority.filter((_, i) => i !== idx);
+                              if (next.length) onApplyGlobalAudio?.({ field: 'playbackPriority', channel, value: next });
+                              else onApplyGlobalAudio?.({ field: 'playbackPriority', channel, reset: true });
+                            }}
+                            onAdd={() => setPickerRequest({ target: 'global', mode: 'priority', channel })}
+                            onClear={() => onApplyGlobalAudio?.({ field: 'playbackPriority', channel, reset: true })}
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
-              })}
+              };
+              return (
+                <BookQaBilingualColumns
+                  ariaLabel="Global Listening defaults"
+                  enContent={renderGlobalListenChannel('text')}
+                  idContent={renderGlobalListenChannel('meaning')}
+                />
+              );
+            })()}
+
+            <div>
+              <button
+                type="button"
+                aria-expanded={globalAdvancedOpen}
+                data-book-qa-global-advanced-toggle="true"
+                onClick={() => setGlobalAdvancedOpen(prev => !prev)}
+                className={`inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 ${SHARED_CONTROL_TOKENS.focusRing}`}
+              >
+                {globalAdvancedOpen ? <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" /> : <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />}
+                <span>Advanced · Exact Recorded Pin &amp; Playback Priority</span>
+              </button>
             </div>
           </div>
 
-          {/* RECORDING SUB-CARD */}
+          {/* RECORDING SUB-CARD (Green — ALWAYS below Listening) */}
           <div
             data-book-qa-global-recording="true"
             className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/25 dark:bg-emerald-950/15 p-3.5 space-y-3.5"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <Mic className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" aria-hidden="true" />
                 <h4 className="text-xs font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
                   Recording · Edge Generation Defaults
                 </h4>
               </div>
-              <button
-                type="button"
-                disabled={controlsDisabled || !globalDirty.recording}
-                onClick={() => {
-                  for (const field of ['edgeVoice', 'render']) {
-                    if (isBookGlobalAudioDirty({ playback: playbackPreferences, generation: generationPreferences }, { field })) {
-                      onApplyGlobalAudio?.({ field, reset: true });
+              <div className="flex items-center gap-1.5">
+                {typeof onOpenGenerate === 'function' && workspace && !activeAudioPackage && (
+                  <button
+                    type="button"
+                    disabled={controlsDisabled}
+                    data-book-qa-ws-generate-default="true"
+                    onClick={() => onOpenGenerate({
+                      origin: 'workspace',
+                      packageContext: null,
+                      initialMode: 'current',
+                      initialScopeMode: 'workspace'
+                    })}
+                    className={`rounded-md bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 text-[10px] font-bold inline-flex items-center gap-1 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                  >
+                    <Sparkles className="w-3 h-3" aria-hidden="true" />
+                    <span>Generate Audio…</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={controlsDisabled || !globalDirty.recording}
+                  onClick={() => {
+                    for (const field of ['edgeVoice', 'render']) {
+                      if (isBookGlobalAudioDirty({ playback: playbackPreferences, generation: generationPreferences }, { field })) {
+                        onApplyGlobalAudio?.({ field, reset: true });
+                      }
                     }
-                  }
-                }}
-                className={`rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300 disabled:opacity-40 ${SHARED_CONTROL_TOKENS.focusRing}`}
-              >
-                Reset Recording
-              </button>
+                  }}
+                  className={`rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300 disabled:opacity-40 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                >
+                  Reset Recording
+                </button>
+              </div>
             </div>
 
             <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
               Choose which Edge neural voices synthesize new recordings. Changing a recording target never alters an explicit recorded playback pin.
             </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {BOOK_BODY_CHANNELS.map(channel => {
+            {(() => {
+              const renderGlobalEdgeChannel = channel => {
                 const isMeaning = channel === 'meaning';
                 const currentVoiceId = isMeaning
                   ? (generationPreferences?.edgeMeaningVoiceId || '')
                   : (generationPreferences?.edgeTextVoiceId || '');
                 const unavailable = Boolean(currentVoiceId && isEdgeVoiceUnavailable(currentVoiceId));
                 return (
-                  <label key={channel} className="block space-y-1">
+                  <label className="block space-y-1 rounded-lg border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-900/60 p-2.5">
                     <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
                       {formatBookChannelFullLabel(channel)} Edge Voice
                     </span>
@@ -1009,8 +1086,15 @@ export default function BookQaWorkspaceAudioSection({
                     )}
                   </label>
                 );
-              })}
-            </div>
+              };
+              return (
+                <BookQaBilingualColumns
+                  ariaLabel="Global Recording Edge defaults"
+                  enContent={renderGlobalEdgeChannel('text')}
+                  idContent={renderGlobalEdgeChannel('meaning')}
+                />
+              );
+            })()}
 
             {/* Collapsible Render Rate & Pitch */}
             <div className="rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white/80 dark:bg-slate-900/60 p-3 space-y-2.5">

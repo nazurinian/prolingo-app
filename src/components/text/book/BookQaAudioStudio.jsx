@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  X, SlidersHorizontal, Layers, Library, ArrowLeftRight, RefreshCcw
+  X, SlidersHorizontal, Layers, Library, ArrowLeftRight, RefreshCcw, Package, Lock
 } from 'lucide-react';
 import { getTextWorkspaceBadge } from '../../../domain/text/textWorkspaceTaxonomyDomain.js';
+import { readBookAudioPackages } from '../../../domain/text/bookQaAudioPackageDomain.js';
 import {
   OVERLAY_SOURCES,
   subscribeOtherPresentationOverlayOpen
@@ -12,12 +13,13 @@ import BookQaWorkspaceAudioSection from './BookQaWorkspaceAudioSection.jsx';
 import BookQaCardsAudioSection from './BookQaCardsAudioSection.jsx';
 import BookQaAudioLibrarySection from './BookQaAudioLibrarySection.jsx';
 import BookQaTransferSection from './BookQaTransferSection.jsx';
+import BookQaGenerateModal from './BookQaGenerateModal.jsx';
 import { summarizeActiveWorkspaceSplitCoverage } from './bookQaAudioUiUtils.js';
 
 const STUDIO_TABS = Object.freeze([
   { id: 'workspace', label: 'Workspace Audio', narrowLabel: 'Voices', icon: SlidersHorizontal },
   { id: 'cards', label: 'Cards', narrowLabel: 'Cards', icon: Layers },
-  { id: 'library', label: 'Audio Library', narrowLabel: 'Library', icon: Library },
+  { id: 'library', label: 'Packages & Library', narrowLabel: 'Packages', icon: Library },
   { id: 'transfer', label: 'Transfer', narrowLabel: 'Transfer', icon: ArrowLeftRight }
 ]);
 
@@ -35,6 +37,8 @@ export default function BookQaAudioStudio({
   connection,
   workspace,
   sessionState,
+  packagePlaybackState = null,
+  activeAudioPackage = null,
   playbackPreferences,
   generationPreferences,
   onApplyGlobalAudio,
@@ -55,11 +59,22 @@ export default function BookQaAudioStudio({
   const librarySectionRef = useRef(null);
   const libraryTransitionRef = useRef(null);
   const [cardsDirty, setCardsDirty] = useState(false);
+  const [packagesDirty, setPackagesDirty] = useState(false);
   const [selection, setSelection] = useState(request);
+  const [managedPackageId, setManagedPackageId] = useState(null);
+  const [generateRequest, setGenerateRequest] = useState(() => request?.generateRequest || null);
+  const [headerPkgError, setHeaderPkgError] = useState('');
   const handledRequestRef = useRef(request);
 
   const activeTab = STUDIO_TABS.some(tab => tab.id === selection.section) ? selection.section : 'workspace';
   const effectiveCardsDirty = activeTab === 'cards' && cardsDirty;
+  const effectivePackagesDirty = activeTab === 'library' && packagesDirty;
+  const anyDirty = effectiveCardsDirty || effectivePackagesDirty;
+
+  const packageApi = connection?.packages || null;
+  const packages = useMemo(() => (workspace && packageApi ? readBookAudioPackages(workspace) : []), [workspace, packageApi]);
+  const playback = packagePlaybackState?.value || null;
+  const isPkgTtsOnly = Boolean(activeAudioPackage && playback?.source === 'tts-only');
 
   useLayoutEffect(() => () => {
     libraryTransitionRef.current = null;
@@ -74,13 +89,19 @@ export default function BookQaAudioStudio({
       });
       return;
     }
+    if (activeTab === 'library' && librarySectionRef.current?.isDirty?.()) {
+      librarySectionRef.current.requestTransition('closing Audio Control Center', () => {
+        setPackagesDirty(false);
+        onClose?.();
+      });
+      return;
+    }
     onClose?.();
   }, [activeTab, onClose]);
 
   const requestGuardedSectionChange = useCallback((nextTab, cardTarget = null) => {
     const pendingLibraryTransition = libraryTransitionRef.current;
     if (pendingLibraryTransition) {
-      // Repeated requests share settlement. The latest destination wins.
       pendingLibraryTransition.selection = nextTab === 'library' ? null : { section: nextTab, cardTarget };
       return;
     }
@@ -90,18 +111,28 @@ export default function BookQaAudioStudio({
     }
     const select = () => {
       setCardsDirty(false);
+      setPackagesDirty(false);
       setSelection({ section: nextTab, cardTarget });
     };
-    if (activeTab === 'library' && nextTab === 'transfer' && librarySectionRef.current) {
-      const transition = { selection: { section: nextTab, cardTarget } };
-      libraryTransitionRef.current = transition;
-      void librarySectionRef.current.settleForTransition(() => {
-        if (libraryTransitionRef.current !== transition) return false;
-        libraryTransitionRef.current = null;
-        if (!transition.selection) return false;
-        setSelection(transition.selection);
-        return true;
-      });
+    const proceedFromLibrary = () => {
+      if (activeTab === 'library' && nextTab === 'transfer' && librarySectionRef.current) {
+        const transition = { selection: { section: nextTab, cardTarget } };
+        libraryTransitionRef.current = transition;
+        void librarySectionRef.current.settleForTransition(() => {
+          if (libraryTransitionRef.current !== transition) return false;
+          libraryTransitionRef.current = null;
+          if (!transition.selection) return false;
+          setPackagesDirty(false);
+          setSelection(transition.selection);
+          return true;
+        });
+        return;
+      }
+      select();
+    };
+    if (activeTab === 'library' && librarySectionRef.current?.isDirty?.()) {
+      const targetLabel = STUDIO_TABS.find(t => t.id === nextTab)?.label || nextTab;
+      librarySectionRef.current.requestTransition(`switching to ${targetLabel}`, proceedFromLibrary);
       return;
     }
     if (activeTab === 'cards' && cardsSectionRef.current?.isDirty?.()) {
@@ -109,12 +140,13 @@ export default function BookQaAudioStudio({
       cardsSectionRef.current.requestTransition(`switching to ${targetLabel}`, select);
       return;
     }
-    select();
+    proceedFromLibrary();
   }, [activeTab]);
 
   useLayoutEffect(() => {
     if (handledRequestRef.current === request) return;
     handledRequestRef.current = request;
+    if (request?.generateRequest) setGenerateRequest(request.generateRequest);
     requestGuardedSectionChange(request.section, request.cardTarget);
   }, [request, requestGuardedSectionChange]);
 
@@ -177,31 +209,44 @@ export default function BookQaAudioStudio({
     }
   };
 
+  const handleHeaderPackageSelect = nextPkgId => {
+    if (!packageApi || !workspace) return;
+    setHeaderPkgError('');
+    try {
+      packageApi.updatePlayback(workspace.uid, { packageId: nextPkgId || null });
+    } catch (error) {
+      setHeaderPkgError(error?.message || 'Active Playback Package is locked.');
+    }
+  };
+
   const workspaceBadge = workspace ? getTextWorkspaceBadge(workspace) : null;
 
   return (
+    <>
     <dialog
       ref={dialogRef}
-      closedby={effectiveCardsDirty ? 'none' : 'any'}
+      closedby={anyDirty ? 'none' : 'any'}
       aria-labelledby="book-qa-audio-studio-title"
       data-book-qa-audio-studio="true"
       data-book-qa-audio-studio-section={activeTab}
       data-book-qa-cards-dirty={effectiveCardsDirty ? 'true' : 'false'}
+      data-book-qa-packages-dirty={effectivePackagesDirty ? 'true' : 'false'}
       onCancel={event => {
         event.preventDefault();
         requestGuardedClose();
       }}
       onClose={() => {
         libraryTransitionRef.current = null;
+        if (dialogRef.current) dialogRef.current.returnValue = '';
         if (open) onClose?.();
       }}
       onPointerDown={handleDialogPointerDown}
       onPointerUp={handleDialogPointerUp}
-      className="prolingo-modal-dialog open:flex open:flex-col m-0 sm:m-auto h-[100dvh] w-screen max-h-[100dvh] max-w-none sm:h-[min(90dvh,860px)] sm:w-[min(96vw,1080px)] sm:max-h-[90dvh] sm:rounded-2xl border-0 sm:border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 p-0 shadow-2xl overflow-hidden"
+      className="prolingo-modal-dialog open:flex open:flex-col m-0 sm:m-auto h-[100dvh] w-screen max-h-[100dvh] max-w-none sm:h-[min(92dvh,880px)] sm:w-[min(96vw,1120px)] sm:max-h-[92dvh] sm:rounded-2xl border-0 sm:border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 p-0 shadow-2xl overflow-hidden"
     >
       {/* Top Studio Header */}
       <header className="flex-shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 sm:px-5 pt-3 pb-0 space-y-2.5">
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 space-y-0.5">
             <div className="flex flex-wrap items-center gap-2">
               <h2 id="book-qa-audio-studio-title" className="text-base sm:text-lg font-black text-slate-900 dark:text-white tracking-tight">
@@ -217,6 +262,11 @@ export default function BookQaAudioStudio({
                   Unsaved Card Draft
                 </span>
               )}
+              {effectivePackagesDirty && (
+                <span className="rounded-full bg-amber-100 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200">
+                  Unsaved Package Draft
+                </span>
+              )}
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
               {workspace ? workspace.title : 'No Workspace selected'}
@@ -224,7 +274,55 @@ export default function BookQaAudioStudio({
             </p>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {/* Studio Header Quick Package Switcher (C2-01, C2-02) */}
+            {packageApi && workspace && (
+              <div
+                data-book-qa-studio-package-switcher="true"
+                data-book-qa-package-locked={isPkgTtsOnly ? 'true' : 'false'}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 ${
+                  isPkgTtsOnly
+                    ? 'border-dashed border-slate-300 dark:border-slate-600 bg-slate-100/80 dark:bg-slate-800/80'
+                    : 'border-indigo-200 dark:border-indigo-800 bg-indigo-50/50 dark:bg-indigo-950/30'
+                }`}
+                title={isPkgTtsOnly ? 'Saved Active Playback Package is retained and inactive in Browser TTS Only' : 'Active Playback Package'}
+              >
+                {isPkgTtsOnly
+                  ? <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+                  : <Package className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" aria-hidden="true" />}
+                <label htmlFor="book-qa-studio-pkg-select" className="sr-only">Active Playback Package</label>
+                <select
+                  id="book-qa-studio-pkg-select"
+                  aria-label="Active Playback Package"
+                  data-book-qa-studio-package-select="true"
+                  disabled={Boolean(sessionState?.pending) || isPkgTtsOnly}
+                  value={activeAudioPackage?.packageId || ''}
+                  onChange={e => handleHeaderPackageSelect(e.target.value)}
+                  className="max-w-[165px] bg-transparent text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-none disabled:opacity-60"
+                >
+                  <option value="">No Package (A4)</option>
+                  {packages.map(pkg => (
+                    <option key={pkg.packageId} value={pkg.packageId}>
+                      {pkg.name} (v{pkg.revision})
+                    </option>
+                  ))}
+                </select>
+                {isPkgTtsOnly && (
+                  <button
+                    type="button"
+                    data-book-qa-studio-resume-local="true"
+                    onClick={() => {
+                      setHeaderPkgError('');
+                      try { packageApi.updatePlayback(workspace.uid, { source: 'local' }); } catch (e) { setHeaderPkgError(e?.message || ''); }
+                    }}
+                    className={`rounded bg-white dark:bg-slate-700 border border-slate-300 dark:border-slate-600 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-200 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                  >
+                    Resume Local
+                  </button>
+                )}
+              </div>
+            )}
+
             {typeof onBookQaRefresh === 'function' && (
               <button
                 type="button"
@@ -251,6 +349,10 @@ export default function BookQaAudioStudio({
           </div>
         </div>
 
+        {headerPkgError && (
+          <p role="alert" className="text-[11px] font-semibold text-red-700 dark:text-red-300">{headerPkgError}</p>
+        )}
+
         {/* Four Approved Studio Section Tabs */}
         <div
           role="tablist"
@@ -275,8 +377,8 @@ export default function BookQaAudioStudio({
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span className="hidden min-[380px]:inline">{tab.label}</span>
-                <span className="min-[380px]:hidden">{tab.narrowLabel}</span>
+                <span className="hidden min-[420px]:inline">{tab.label}</span>
+                <span className="min-[420px]:hidden">{tab.narrowLabel}</span>
               </button>
             );
           })}
@@ -290,6 +392,8 @@ export default function BookQaAudioStudio({
             connection={connection}
             workspace={workspace}
             sessionState={sessionState}
+            packagePlaybackState={packagePlaybackState}
+            activeAudioPackage={activeAudioPackage}
             playbackPreferences={playbackPreferences}
             generationPreferences={generationPreferences}
             onApplyGlobalAudio={onApplyGlobalAudio}
@@ -298,27 +402,44 @@ export default function BookQaAudioStudio({
             englishBrowserVoices={englishBrowserVoices}
             indonesianBrowserVoices={indonesianBrowserVoices}
             edgeVoices={edgeVoices}
+            onOpenGenerate={req => setGenerateRequest(req)}
             onBookQaRefresh={onBookQaRefresh}
             bookQaRefreshing={bookQaRefreshing}
           />
         )}
 
         {activeTab === 'cards' && (
-          <BookQaCardsAudioSection
-            ref={cardsSectionRef}
-            connection={connection}
-            workspace={workspace}
-            sessionState={sessionState}
-            playbackPreferences={playbackPreferences}
-            optionsFor={optionsFor}
-            englishBrowserVoices={englishBrowserVoices}
-            indonesianBrowserVoices={indonesianBrowserVoices}
-            edgeVoices={edgeVoices}
-            onBookQaRefresh={onBookQaRefresh}
-            bookQaRefreshing={bookQaRefreshing}
-            onDirtyStateChange={setCardsDirty}
-            initialCardTarget={selection.cardTarget}
-          />
+          <div className="space-y-3">
+            {activeAudioPackage && (
+              <div className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/30 px-3 py-2 text-xs text-indigo-900 dark:text-indigo-200 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Active Package <strong>{activeAudioPackage.name}</strong> governs playback authority. To add or prune package-scoped sparse exceptions, use explicit <strong>Edit Package</strong> in <strong>Packages &amp; Library</strong> (Cards never mutates saved recipes directly).
+                </span>
+                <button
+                  type="button"
+                  onClick={() => requestGuardedSectionChange('library')}
+                  className={`rounded-lg border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-indigo-700 dark:text-indigo-200 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                >
+                  Open Packages
+                </button>
+              </div>
+            )}
+            <BookQaCardsAudioSection
+              ref={cardsSectionRef}
+              connection={connection}
+              workspace={workspace}
+              sessionState={sessionState}
+              playbackPreferences={playbackPreferences}
+              optionsFor={optionsFor}
+              englishBrowserVoices={englishBrowserVoices}
+              indonesianBrowserVoices={indonesianBrowserVoices}
+              edgeVoices={edgeVoices}
+              onBookQaRefresh={onBookQaRefresh}
+              bookQaRefreshing={bookQaRefreshing}
+              onDirtyStateChange={setCardsDirty}
+              initialCardTarget={selection.cardTarget}
+            />
+          </div>
         )}
 
         {activeTab === 'library' && (
@@ -327,9 +448,16 @@ export default function BookQaAudioStudio({
             connection={connection}
             workspace={workspace}
             sessionState={sessionState}
+            packagePlaybackState={packagePlaybackState}
+            activeAudioPackage={activeAudioPackage}
+            managedPackageId={managedPackageId}
+            onSelectManagedPackageId={setManagedPackageId}
             playbackPreferences={playbackPreferences}
             optionsFor={optionsFor}
+            edgeVoices={edgeVoices}
             bookBodyCoverage={bookBodyCoverage}
+            onOpenGenerate={req => setGenerateRequest(req)}
+            onPackagesDirtyChange={setPackagesDirty}
             onBookQaRefresh={onBookQaRefresh}
             bookQaRefreshing={bookQaRefreshing}
           />
@@ -347,5 +475,24 @@ export default function BookQaAudioStudio({
         )}
       </div>
     </dialog>
+
+    {/* ONE Shared Generate Audio Modal (Mounted outside studio dialog so events never bubble) */}
+    {generateRequest && workspace && (
+      <BookQaGenerateModal
+        open
+        request={generateRequest}
+        onClose={() => setGenerateRequest(null)}
+        connection={connection}
+        workspace={workspace}
+        generationPreferences={generationPreferences}
+        optionsFor={optionsFor}
+        edgeVoices={edgeVoices}
+        onBeforeAudioOp={() => librarySectionRef.current?.settleReads?.()}
+        onAfterAudioComplete={() => librarySectionRef.current?.triggerReload?.()}
+        onBookQaRefresh={onBookQaRefresh}
+        bookQaRefreshing={bookQaRefreshing}
+      />
+    )}
+    </>
   );
 }

@@ -1,12 +1,18 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  Archive, Headphones, Upload, Download, CheckCircle2, AlertTriangle, RefreshCcw, XCircle, Loader2, ShieldCheck
+  Archive, Headphones, Upload, Download, CheckCircle2, AlertTriangle, RefreshCcw, XCircle, Loader2, ShieldCheck, Package, FileJson
 } from 'lucide-react';
 import { buildBookAudioArchiveFilename } from '../../../domain/text/textFilenameDomain.js';
+import { readBookAudioPackages } from '../../../domain/text/bookQaAudioPackageDomain.js';
+import { BOOK_PACKAGE_COMPANION_FILENAME } from '../../../domain/text/bookPortablePackageDomain.js';
+import { isBookQaWorkspace } from '../../../domain/text/bookQaCapabilities.js';
 import { triggerBrowserDownload } from '../../../utils/audioUtils.js';
 import { BookQaCoverageTable } from '../BookQaCoverageTable.jsx';
 import { SHARED_CONTROL_TOKENS } from '../presentation/sharedDesignTokens.js';
 import { formatBookQaError } from './bookQaAudioUiUtils.js';
+
+const NOOP_SUBSCRIBE = () => () => {};
+const ZERO_SNAPSHOT = () => 0;
 
 const SELECT_CLASS = `w-full min-h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`;
 
@@ -70,6 +76,227 @@ export default function BookQaTransferSection({
   const [listeningDetails, setListeningDetails] = useState(null);
   const operationRef = useRef(null);
   const lastTimestampRef = useRef(0);
+
+  // Portable Package ZIP state (C1 APIs — C2-05)
+  const canPackageTransfer = Boolean(
+    connection?.packages?.exportPortable
+    && connection?.packages?.previewPortableImport
+    && connection?.packages?.confirmPortableImport
+  );
+  const subscribeSession = useCallback(
+    listener => (connection?.session?.subscribe ? connection.session.subscribe(listener) : NOOP_SUBSCRIBE()),
+    [connection]
+  );
+  const getSessionRevision = useCallback(
+    () => (connection?.session?.getState ? connection.session.getState().revision : 0),
+    [connection]
+  );
+  const sessionRevision = useSyncExternalStore(subscribeSession, getSessionRevision, ZERO_SNAPSHOT);
+
+  const subscribeCoverage = useCallback(
+    listener => (connection?.audio?.subscribeCoverage ? connection.audio.subscribeCoverage(listener) : NOOP_SUBSCRIBE()),
+    [connection]
+  );
+  const getCoverageRevision = useCallback(
+    () => (connection?.audio?.getCoverageRevision ? connection.audio.getCoverageRevision() : 0),
+    [connection]
+  );
+  const coverageRevision = useSyncExternalStore(subscribeCoverage, getCoverageRevision, ZERO_SNAPSHOT);
+
+  const workspacePackages = useMemo(() => (workspace ? readBookAudioPackages(workspace) : []), [workspace]);
+  const [selectedExportPkgIds, setSelectedExportPkgIds] = useState([]);
+  const [pkgExportIncludeAudio, setPkgExportIncludeAudio] = useState(true);
+  const [pkgExportIncludeAlternates, setPkgExportIncludeAlternates] = useState(false);
+  const [pkgExportReport, setPkgExportReport] = useState(null);
+
+  const [pkgImportFile, setPkgImportFile] = useState(null);
+  const [pkgImportPreview, setPkgImportPreview] = useState(null);
+  const [pkgImportSelectedIds, setPkgImportSelectedIds] = useState([]);
+  const [pkgImportAllowPartial, setPkgImportAllowPartial] = useState(false);
+  const [pkgImportAudio, setPkgImportAudio] = useState(true);
+  const [pkgImportOutcome, setPkgImportOutcome] = useState(null);
+  const pkgImportPreviewHandleRef = useRef(null);
+  const pkgImportContextRef = useRef(null);
+
+  // Keep selected export IDs synced when packages change
+  useEffect(() => {
+    setSelectedExportPkgIds(prev => {
+      const valid = prev.filter(id => workspacePackages.some(p => p.packageId === id));
+      return valid.length ? valid : workspacePackages.map(p => p.packageId);
+    });
+  }, [workspacePackages]);
+
+  // Clear package import preview if Workspace changes
+  useEffect(() => {
+    pkgImportPreviewHandleRef.current = null;
+    pkgImportContextRef.current = null;
+    setPkgImportPreview(null);
+    setPkgImportSelectedIds([]);
+    setPkgImportAllowPartial(false);
+  }, [workspace?.uid, connection]);
+
+  const bookWorkspaces = useMemo(() => (
+    (connection?.session?.getSnapshot?.()?.documents || []).filter(isBookQaWorkspace)
+  ), [connection, sessionRevision]);
+
+  const handleExportPackagePortable = async () => {
+    if (!canPackageTransfer || !workspace || operationRef.current) return;
+    const chosen = workspacePackages
+      .filter(p => selectedExportPkgIds.includes(p.packageId))
+      .map(p => ({ packageId: p.packageId, revision: p.revision }));
+    if (!chosen.length) return;
+    const controller = new AbortController();
+    operationRef.current = controller;
+    setBusyMode('pkg-export');
+    setErrorState(null);
+    setStatusMessage(
+      pkgExportIncludeAudio
+        ? 'Preparing Portable Package ZIP (recipes + verified audio)…'
+        : 'Preparing Recipes-Only Portable Package ZIP (0 audio files)…'
+    );
+    try {
+      const { blob, manifest, companion, report } = await connection.packages.exportPortable({
+        scope: { workspaceId: workspace.id, workspaceUid: workspace.uid },
+        packages: chosen,
+        includeAudio: pkgExportIncludeAudio,
+        includeAlternates: pkgExportIncludeAudio ? pkgExportIncludeAlternates : false,
+        preferences,
+        signal: controller.signal
+      });
+      if (controller.signal.aborted) {
+        setStatusMessage('Portable Package export was cancelled.');
+        return;
+      }
+      const filesIncluded = [
+        BOOK_PACKAGE_COMPANION_FILENAME,
+        ...(manifest ? ['manifest.json', 'AUDIO_INDEX.csv', `${report.physical} audio asset${report.physical === 1 ? '' : 's'}`] : [])
+      ];
+      setPkgExportReport({ report, manifest, companion, filesIncluded });
+      setStatusMessage(
+        manifest
+          ? `Exported Portable Package ZIP: ${report.recipes} recipe${report.recipes === 1 ? '' : 's'}, ${report.physical} verified asset${report.physical === 1 ? '' : 's'}.`
+          : `Exported Recipes-Only Package ZIP: ${report.recipes} recipe${report.recipes === 1 ? '' : 's'} (0 audio assets).`
+      );
+      if (blob) {
+        const url = URL.createObjectURL(blob);
+        try {
+          lastTimestampRef.current = Math.max(Date.now(), lastTimestampRef.current + 1);
+          const baseName = buildBookAudioArchiveFilename({
+            title: workspace.title,
+            listening: false,
+            createdAt: lastTimestampRef.current
+          }).replace(/\.zip$/i, '');
+          triggerBrowserDownload(url, `${baseName}-packages.zip`);
+        } finally {
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+        }
+      }
+    } catch (error) {
+      if (error?.code === 'AUDIO_CANCELLED') setStatusMessage('Portable Package export was cancelled.');
+      else setErrorState(formatBookQaError(error));
+    } finally {
+      operationRef.current = null;
+      setBusyMode(null);
+    }
+  };
+
+  const handlePreviewPackageImport = async () => {
+    if (!canPackageTransfer || !workspace || !pkgImportFile || operationRef.current) return;
+    const controller = new AbortController();
+    operationRef.current = controller;
+    setBusyMode('pkg-import-preview');
+    setErrorState(null);
+    setPkgImportOutcome(null);
+    pkgImportPreviewHandleRef.current = null;
+    setPkgImportPreview(null);
+    setStatusMessage('Validating Portable Package companion and remapping owner identities…');
+
+    const dest = { workspaceId: workspace.id, workspaceUid: workspace.uid };
+    const ctxToken = { file: pkgImportFile, workspaceId: dest.workspaceId, workspaceUid: dest.workspaceUid, connection };
+    pkgImportContextRef.current = ctxToken;
+    // §17: Currentness predicate follows file/destination/connection ownership, NOT initial revision equality
+    const isCurrent = () => (
+      pkgImportContextRef.current === ctxToken
+      && connection?.session?.getState?.().view?.selection?.workspaceId === dest.workspaceId
+    );
+    try {
+      const previewResult = await connection.packages.previewPortableImport({
+        file: pkgImportFile,
+        destination: dest,
+        expectedRevision: sessionRevision,
+        expectedCoverageRevision: coverageRevision,
+        isCurrent,
+        signal: controller.signal
+      });
+      if (controller.signal.aborted) return;
+      pkgImportPreviewHandleRef.current = previewResult;
+      setPkgImportPreview(previewResult);
+      setPkgImportSelectedIds((previewResult.recipes || []).map(r => r.sourcePackageId));
+      setPkgImportAllowPartial(false);
+      setPkgImportAudio((previewResult.assets?.declared ?? 0) > 0);
+      setStatusMessage(
+        `Preview ready: ${previewResult.recipes?.length ?? 0} recipe${previewResult.recipes?.length === 1 ? '' : 's'}, ${previewResult.assets?.declared ?? 0} declared audio asset${previewResult.assets?.declared === 1 ? '' : 's'}.`
+      );
+    } catch (error) {
+      if (error?.code === 'AUDIO_CANCELLED') setStatusMessage('Package import preview was cancelled.');
+      else setErrorState(formatBookQaError(error));
+    } finally {
+      operationRef.current = null;
+      setBusyMode(null);
+    }
+  };
+
+  const handleConfirmPackageImport = async () => {
+    const handle = pkgImportPreviewHandleRef.current;
+    if (!canPackageTransfer || !handle || !pkgImportSelectedIds.length || operationRef.current) return;
+    const controller = new AbortController();
+    operationRef.current = controller;
+    setBusyMode('pkg-import-confirm');
+    setErrorState(null);
+    setStatusMessage('Importing verified assets and saving selected package recipes…');
+    try {
+      pkgImportPreviewHandleRef.current = null;
+      const result = await connection.packages.confirmPortableImport(handle, {
+        packageIds: pkgImportSelectedIds,
+        allowPartial: pkgImportAllowPartial,
+        importAudio: pkgImportAudio,
+        signal: controller.signal,
+        onProgress: progress => {
+          if (!controller.signal.aborted) {
+            setStatusMessage(`Asset batch ${progress.batches} complete · ${progress.committed} reference${progress.committed === 1 ? '' : 's'} committed.`);
+          }
+        }
+      });
+      setPkgImportPreview(null);
+      setPkgImportOutcome(result);
+      const stopped = result?.recipes?.stopped || result?.assets?.stopped || null;
+      if (stopped) {
+        const formatted = formatBookQaError(stopped);
+        setErrorState({
+          ...formatted,
+          reloadRequired: Boolean(stopped.reloadRequired || formatted.reloadRequired)
+        });
+        setStatusMessage(`Import stopped during ${stopped.phase || 'transfer'}. Review independent Asset and Recipe outcomes below.`);
+      } else {
+        setStatusMessage(
+          `Package import complete: ${result.recipes?.imported?.length ?? 0} recipe${result.recipes?.imported?.length === 1 ? '' : 's'} imported (not auto-activated)`
+          + `${result.assets ? ` · ${result.assets.logicalCommitted} audio ref${result.assets.logicalCommitted === 1 ? '' : 's'} committed` : ''}.`
+        );
+      }
+    } catch (error) {
+      if (error?.code === 'AUDIO_CANCELLED') setStatusMessage('Package import was cancelled.');
+      else setErrorState(formatBookQaError(error));
+    } finally {
+      operationRef.current = null;
+      setBusyMode(null);
+    }
+  };
+
+  const selectedPreviewRecipes = useMemo(
+    () => (pkgImportPreview?.recipes || []).filter(r => pkgImportSelectedIds.includes(r.sourcePackageId)),
+    [pkgImportPreview, pkgImportSelectedIds]
+  );
+  const selectedHaveUnresolved = selectedPreviewRecipes.some(r => (r.unresolved?.length ?? 0) > 0);
 
   useEffect(() => () => {
     operationRef.current?.abort();
@@ -336,7 +563,315 @@ export default function BookQaTransferSection({
         )}
       </section>
 
-      {/* Two-Card Transfer Architecture */}
+      {/* 1. Book Data JSON Disclosure (Data-Only, Recipes Excluded — C2-05) */}
+      <section
+        aria-label="Book Data JSON transfer boundary"
+        data-book-qa-transfer-card="book-json-notice"
+        className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/50 p-3.5 flex flex-wrap items-start justify-between gap-3"
+      >
+        <div className="flex items-start gap-2.5 min-w-0">
+          <FileJson className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="min-w-0 space-y-0.5">
+            <h4 className="text-xs font-black text-slate-900 dark:text-white">
+              Book Data JSON (Data Only · Audio Packages Excluded)
+            </h4>
+            <p className="text-[11px] text-slate-600 dark:text-slate-300">
+              Standard Book JSON in <strong>Book Data</strong> transfers text, cards, and speakers only and strips saved Audio Package recipes. Use <strong>Portable Package ZIP</strong> below to back up or transfer Audio Packages (with or without audio bytes).
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Portable Package ZIP (Recipes-only or Verified Audio + Recipes — C2-05) */}
+      {canPackageTransfer && workspace && (
+        <section
+          aria-label="Portable Package ZIP export and validated import"
+          data-book-qa-transfer-card="portable-package"
+          className="rounded-2xl border border-indigo-300/90 dark:border-indigo-800 bg-white dark:bg-slate-800/75 p-4 space-y-4"
+        >
+          <header className="space-y-1 border-b border-slate-100 dark:border-slate-700/80 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-sm font-black text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                <Package className="w-4 h-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                <span>Portable Package ZIP</span>
+              </h4>
+              <span className="rounded bg-indigo-100 dark:bg-indigo-950/60 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-200">
+                {BOOK_PACKAGE_COMPANION_FILENAME} · Schema v1
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Export selected Audio Packages as a Recipes-Only ZIP or bundled with verified exact audio (and optional alternatives). Imports issue fresh package IDs, never overwrite or auto-activate, and report asset and recipe outcomes independently.
+            </p>
+          </header>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+            {/* Export Portable Package ZIP */}
+            <div className="space-y-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/40 p-3">
+              <h5 className="text-xs font-black text-slate-900 dark:text-white">
+                Export Selected Packages ({workspace.title})
+              </h5>
+              {workspacePackages.length === 0 ? (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  No saved Audio Packages in this Workspace yet. Create a package in Packages &amp; Library first.
+                </p>
+              ) : (
+                <>
+                  <ul className="space-y-1 max-h-36 overflow-y-auto overscroll-contain">
+                    {workspacePackages.map(pkg => {
+                      const checked = selectedExportPkgIds.includes(pkg.packageId);
+                      return (
+                        <li key={pkg.packageId}>
+                          <label className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs cursor-pointer">
+                            <span className="inline-flex items-center gap-2 min-w-0">
+                              <input
+                                type="checkbox"
+                                data-book-qa-pkg-export-choice={pkg.packageId}
+                                disabled={controlsDisabled}
+                                checked={checked}
+                                onChange={e => setSelectedExportPkgIds(prev => (
+                                  e.target.checked
+                                    ? Array.from(new Set([...prev, pkg.packageId]))
+                                    : prev.filter(id => id !== pkg.packageId)
+                                ))}
+                              />
+                              <span className="font-semibold truncate">{pkg.name}</span>
+                            </span>
+                            <span className="font-mono text-[10px] text-slate-500 shrink-0">v{pkg.revision}</span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+
+                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      data-book-qa-pkg-export-include-audio="true"
+                      disabled={controlsDisabled}
+                      checked={pkgExportIncludeAudio}
+                      onChange={e => setPkgExportIncludeAudio(e.target.checked)}
+                    />
+                    <span>Include verified package audio (uncheck for Recipes-Only ZIP)</span>
+                  </label>
+
+                  <label className={`flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer ${!pkgExportIncludeAudio ? 'opacity-45' : ''}`}>
+                    <input
+                      type="checkbox"
+                      data-book-qa-pkg-export-include-alts="true"
+                      disabled={controlsDisabled || !pkgExportIncludeAudio}
+                      checked={pkgExportIncludeAudio && pkgExportIncludeAlternates}
+                      onChange={e => setPkgExportIncludeAlternates(e.target.checked)}
+                    />
+                    <span>Include optional alternative local recordings</span>
+                  </label>
+
+                  <button
+                    type="button"
+                    disabled={controlsDisabled || selectedExportPkgIds.length === 0}
+                    data-book-qa-pkg-export-btn="true"
+                    onClick={() => { void handleExportPackagePortable(); }}
+                    className={`min-h-9 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                  >
+                    {busyMode === 'pkg-export' ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Download className="w-3.5 h-3.5" aria-hidden="true" />}
+                    <span>{pkgExportIncludeAudio ? 'Export Package + Audio ZIP' : 'Export Recipes-Only ZIP'}</span>
+                  </button>
+
+                  {pkgExportReport && (
+                    <div
+                      data-book-qa-pkg-export-report="true"
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 space-y-1 text-[11px]"
+                    >
+                      <p className="font-bold text-slate-800 dark:text-slate-100">
+                        Recipes: {pkgExportReport.report.recipes} · Audio Assets: {pkgExportReport.report.physical} · Alternates: {pkgExportReport.report.alternate} · Omitted: {pkgExportReport.report.omissions?.length ?? 0}
+                      </p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                        Files in archive: {pkgExportReport.filesIncluded.join(', ')}
+                      </p>
+                      {pkgExportReport.report.omissions?.length > 0 && (
+                        <p className="text-[10px] text-amber-700 dark:text-amber-300">
+                          Omitted slots: {countsBy(pkgExportReport.report.omissions, row => row.status)}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            {/* Import Portable Package ZIP (Preview -> Explicit Partial Approval -> Confirm) */}
+            <div className="space-y-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/40 p-3">
+              <h5 className="text-xs font-black text-slate-900 dark:text-white">
+                Validated Portable Package Import
+              </h5>
+              <label className="block space-y-1">
+                <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                  Explicit Destination Workspace
+                </span>
+                <select
+                  aria-label="Package import destination workspace"
+                  data-book-qa-pkg-import-dest="true"
+                  disabled={controlsDisabled}
+                  value={workspace.id}
+                  onChange={e => {
+                    const nextId = e.target.value;
+                    if (nextId && nextId !== workspace.id) {
+                      connection?.session?.navigate?.({ workspaceId: nextId });
+                    }
+                  }}
+                  className={SELECT_CLASS}
+                >
+                  {bookWorkspaces.map(doc => (
+                    <option key={doc.id} value={doc.id}>
+                      {doc.title}{doc.id === workspace.id ? ' (Selected)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <input
+                type="file"
+                aria-label="Portable Package ZIP file"
+                data-book-qa-pkg-import-input="true"
+                accept=".zip,application/zip"
+                disabled={controlsDisabled}
+                onChange={e => {
+                  const file = e.target.files?.[0] || null;
+                  setPkgImportFile(file);
+                  pkgImportPreviewHandleRef.current = null;
+                  setPkgImportPreview(null);
+                  setPkgImportOutcome(null);
+                }}
+                className="block w-full text-xs text-slate-600 dark:text-slate-300 file:mr-2.5 file:min-h-8 file:rounded-lg file:border file:border-slate-300 dark:file:border-slate-600 file:bg-white dark:file:bg-slate-800 file:px-2.5 file:text-xs file:font-semibold"
+              />
+
+              <button
+                type="button"
+                disabled={controlsDisabled || !pkgImportFile}
+                data-book-qa-pkg-import-preview-btn="true"
+                onClick={() => { void handlePreviewPackageImport(); }}
+                className={`min-h-9 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 px-3 text-xs font-bold text-indigo-800 dark:text-indigo-200 inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
+              >
+                {busyMode === 'pkg-import-preview' ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />}
+                <span>Preview Package Import</span>
+              </button>
+
+              {pkgImportPreview && (
+                <div
+                  data-book-qa-pkg-import-preview="true"
+                  className="rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 p-2.5 space-y-2 text-[11px]"
+                >
+                  <p className="font-bold text-slate-800 dark:text-slate-100">
+                    Declared Audio Assets: {pkgImportPreview.assets?.declared ?? 0} ({pkgImportPreview.assets?.references ?? 0} refs)
+                  </p>
+                  <ul className="space-y-1">
+                    {(pkgImportPreview.recipes || []).map(row => {
+                      const checked = pkgImportSelectedIds.includes(row.sourcePackageId);
+                      return (
+                        <li key={row.sourcePackageId} className="rounded border border-slate-200 dark:border-slate-700 p-2 space-y-1">
+                          <label className="flex items-center justify-between gap-2 cursor-pointer">
+                            <span className="inline-flex items-center gap-1.5 font-bold">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={e => setPkgImportSelectedIds(prev => (
+                                  e.target.checked
+                                    ? Array.from(new Set([...prev, row.sourcePackageId]))
+                                    : prev.filter(id => id !== row.sourcePackageId)
+                                ))}
+                              />
+                              <span>{row.recipe?.name || row.sourcePackageId}</span>
+                            </span>
+                            <span className="font-mono text-[10px] text-slate-500">src v{row.sourceRevision}</span>
+                          </label>
+                          {row.unresolved?.length > 0 && (
+                            <p
+                              data-book-qa-pkg-import-unresolved="true"
+                              className="text-[10px] font-semibold text-amber-700 dark:text-amber-300"
+                            >
+                              Unresolved mappings ({row.unresolved.length}): {countsBy(row.unresolved, u => `${u.kind}:${u.reason}`)}
+                            </p>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+
+                  {selectedHaveUnresolved && (
+                    <label className="flex items-start gap-2 rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50/70 dark:bg-amber-950/30 p-2 text-[11px] font-semibold text-amber-900 dark:text-amber-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        data-book-qa-pkg-import-allow-partial="true"
+                        checked={pkgImportAllowPartial}
+                        onChange={e => setPkgImportAllowPartial(e.target.checked)}
+                      />
+                      <span>Approve partial recipe import (skip unresolved owners/speakers without retargeting by name)</span>
+                    </label>
+                  )}
+
+                  {(pkgImportPreview.assets?.declared ?? 0) > 0 && (
+                    <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        data-book-qa-pkg-import-audio-toggle="true"
+                        checked={pkgImportAudio}
+                        onChange={e => setPkgImportAudio(e.target.checked)}
+                      />
+                      <span>Import verified audio assets through additive P15 path</span>
+                    </label>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={controlsDisabled || !pkgImportSelectedIds.length || (selectedHaveUnresolved && !pkgImportAllowPartial)}
+                    data-book-qa-pkg-import-confirm-btn="true"
+                    onClick={() => { void handleConfirmPackageImport(); }}
+                    className={`min-h-8 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                  >
+                    {busyMode === 'pkg-import-confirm' ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Upload className="w-3.5 h-3.5" aria-hidden="true" />}
+                    <span>Confirm Package Import ({pkgImportSelectedIds.length})</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Independent Asset & Recipe Outcomes + Pending ID Recovery Guidance */}
+              {pkgImportOutcome && (
+                <div
+                  data-book-qa-pkg-import-outcome="true"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 space-y-1.5 text-[11px]"
+                >
+                  <div data-book-qa-pkg-import-assets-outcome="true">
+                    <p className="font-bold text-slate-800 dark:text-slate-100">Asset Outcome:</p>
+                    {pkgImportOutcome.assets ? (
+                      <p className="text-[10px] text-slate-600 dark:text-slate-300">
+                        Committed: {pkgImportOutcome.assets.logicalCommitted} · Already available: {pkgImportOutcome.assets.alreadyAvailable} · Repaired: {pkgImportOutcome.assets.physicalRepaired}
+                        {pkgImportOutcome.assets.stopped ? ` · Stopped (${pkgImportOutcome.assets.stopped.code})` : ''}
+                      </p>
+                    ) : (
+                      <p className="text-[10px] text-slate-500">No audio assets imported (recipes-only or skipped).</p>
+                    )}
+                  </div>
+                  <div data-book-qa-pkg-import-recipes-outcome="true" className="pt-1 border-t border-slate-100 dark:border-slate-800">
+                    <p className="font-bold text-slate-800 dark:text-slate-100">Recipe Outcome:</p>
+                    <p className="text-[10px] text-slate-600 dark:text-slate-300">
+                      Imported: {pkgImportOutcome.recipes?.imported?.length ?? 0} (inactive, fresh IDs) · Unresolved skipped: {pkgImportOutcome.recipes?.unresolved?.length ?? 0}
+                    </p>
+                    {pkgImportOutcome.recipes?.pending && (
+                      <p
+                        data-book-qa-pkg-import-pending="true"
+                        className="mt-1 rounded bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 px-2 py-1 text-[10px] font-semibold text-amber-900 dark:text-amber-200"
+                      >
+                        Pending Recipe ID: <code>{pkgImportOutcome.recipes.pending.packageId}</code>. Refresh the library to reconcile whether this recipe saved before starting a fresh preview — do not replay blindly.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Two-Card Audio-Only Transfer Architecture (Existing Portable ZIP + Listening ZIP) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         {/* Card 1: Portable Audio ZIP (PL_PORTABLE) */}
         <section

@@ -14,6 +14,9 @@ export default function BookQaQuickAudioPopover({
   isMobile,
   onClose,
   returnFocus,
+  connection = null,
+  packagePlaybackState = null,
+  activeAudioPackage = null,
   playbackPreferences,
   generationPreferences,
   activeDocumentTree,
@@ -77,6 +80,9 @@ export default function BookQaQuickAudioPopover({
         </div>
 
         <BookQaQuickAudio
+          connection={connection}
+          packagePlaybackState={packagePlaybackState}
+          activeAudioPackage={activeAudioPackage}
           playbackPreferences={playbackPreferences}
           generationPreferences={generationPreferences}
           activeDocumentTree={activeDocumentTree}
@@ -84,6 +90,10 @@ export default function BookQaQuickAudioPopover({
           onOpenWorkspaceAudio={() => {
             onClose();
             onOpenAudioStudio?.('workspace');
+          }}
+          onOpenGenerate={genReq => {
+            onClose();
+            onOpenAudioStudio?.('library', null, genReq);
           }}
           disabled={disabled}
         />
@@ -109,7 +119,7 @@ export default function BookQaQuickAudioPopover({
             className={`min-h-10 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-indigo-300 px-2.5 text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
           >
             <Library className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate">Audio Library</span>
+            <span className="truncate">Packages &amp; Library</span>
           </button>
         </div>
       </section>

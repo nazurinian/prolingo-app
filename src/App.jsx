@@ -8296,10 +8296,10 @@ const MainApp = ({
     });
   }, []);
 
-  const handleOpenBookQaAudioStudio = useCallback((section = 'workspace', cardTarget = null) => {
+  const handleOpenBookQaAudioStudio = useCallback((section = 'workspace', cardTarget = null, generateRequest = null) => {
     setBookQaQuickAudioOpen(false);
     announcePresentationOverlayOpen(OVERLAY_SOURCES.AUDIO_STUDIO);
-    setBookQaAudioStudioRequest({ section, cardTarget });
+    setBookQaAudioStudioRequest({ section, cardTarget, ...(generateRequest ? { generateRequest } : {}) });
   }, []);
 
   const handleCloseBookQaAudioStudio = useCallback(() => {
@@ -8337,6 +8337,9 @@ const MainApp = ({
   }, [textStructuredPreferences?.browserTextRate, textStructuredPreferences?.browserMeaningRate]);
 
   const bookQaNavProps = bookQaMode ? {
+    bookQaConnection,
+    packagePlaybackState,
+    activeAudioPackage,
     textLibraryCatalog,
     textLibrarySnapshot,
     activeTextDocumentId,
@@ -8790,6 +8793,9 @@ const MainApp = ({
         isMobile={isMobile}
         onClose={() => setBookQaQuickAudioOpen(false)}
         returnFocus={() => document.querySelector(`[data-book-qa-quick-audio-trigger="${isMobile ? 'mobile' : 'desktop'}"]`)}
+        connection={bookQaConnection}
+        packagePlaybackState={packagePlaybackState}
+        activeAudioPackage={activeAudioPackage}
         playbackPreferences={textStructuredPreferences}
         generationPreferences={structuredTextAudioGenerationPreferences}
         activeDocumentTree={textLibraryShellDocumentTree}
@@ -8805,6 +8811,8 @@ const MainApp = ({
         connection={bookQaConnection}
         workspace={activeTextDocumentTree}
         sessionState={bookQaSessionState}
+        packagePlaybackState={packagePlaybackState}
+        activeAudioPackage={activeAudioPackage}
         playbackPreferences={textStructuredPreferences}
         generationPreferences={structuredTextAudioGenerationPreferences}
         onApplyGlobalAudio={handleApplyBookGlobalAudio}

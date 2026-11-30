@@ -1,7 +1,9 @@
+import { useEffect, useState } from 'react';
 import { canonicalJsonStringify } from '../../../domain/text/textCanonicalFingerprintDomain.js';
 import {
   BOOK_BODY_CHANNELS,
   BOOK_BODY_PROFILES,
+  bookAudioLanguage,
   getBookCardScopeProfile,
   getBookWorkspaceScopeProfile,
   getBookScopedPriority,
@@ -10,7 +12,8 @@ import {
   isBookWorkspaceAudioDirty
 } from '../../../domain/text/bookQaAudioOverrideDomain.js';
 import { resolveBookBodyEffectiveAudio } from '../../../domain/text/bookQaBodyAudioDomain.js';
-import { getBookRecordedProfileKey } from '../../../domain/text/bookQaRecordedProfileDomain.js';
+import { getBookRecordedProfileKey, resolveBookRecordedProfile } from '../../../domain/text/bookQaRecordedProfileDomain.js';
+import { isEdgeVoiceUnavailable } from '../../../constants/voiceConstants.js';
 import {
   buildTextStructuredSegmentSpeakerIdentityMetadata,
   getTextStructuredSpeakerRegistry,
@@ -711,3 +714,246 @@ export const readSentenceProfileState = (documentTree, block, segment, { channel
   };
 };
 
+/* ============================================================================
+ * A4.1-C2 Package Playback, Device Voice Inventory & Scoped Preference Helpers
+ * (Pure UI presentation/command-builder helpers; all authority remains in core)
+ * ============================================================================ */
+
+export const BOOK_PACKAGE_PLAYBACK_MODES = Object.freeze([
+  {
+    key: 'local-auto',
+    label: 'Local + Auto',
+    shortLabel: 'Auto',
+    source: 'local',
+    policy: 'auto',
+    description: 'Verified exact recordings first; matched same-voice Browser TTS with aligned rate, otherwise Skip.'
+  },
+  {
+    key: 'local-custom-tts',
+    label: 'Local + Custom TTS',
+    shortLabel: 'Custom TTS',
+    source: 'local',
+    policy: 'custom-tts',
+    description: 'Verified exact recordings first; missing uses your independent scoped Browser TTS voice and rate.'
+  },
+  {
+    key: 'local-alternative',
+    label: 'Local + Alternative Local',
+    shortLabel: 'Alt Local',
+    source: 'local',
+    policy: 'alternative-local',
+    description: 'Verified exact recordings first; ordered permitted local alternatives, otherwise Skip.'
+  },
+  {
+    key: 'local-skip',
+    label: 'Local + Skip',
+    shortLabel: 'Skip',
+    source: 'local',
+    policy: 'skip',
+    description: 'Verified exact recordings only; missing items are skipped cleanly.'
+  },
+  {
+    key: 'tts-only',
+    label: 'Browser TTS Only',
+    shortLabel: 'TTS Only',
+    source: 'tts-only',
+    policy: null,
+    description: 'Ignore package playback (selection & local speed locked/retained); speak all items with Browser TTS.'
+  }
+]);
+
+export const getPackagePlaybackModeKey = (playback, recipe = null) => {
+  if (playback?.source === 'tts-only') return 'tts-only';
+  const effectivePolicy = playback?.policy ?? recipe?.policy ?? 'auto';
+  if (Array.isArray(effectivePolicy)) return 'advanced';
+  if (effectivePolicy === 'custom-tts') return 'local-custom-tts';
+  if (effectivePolicy === 'alternative-local') return 'local-alternative';
+  if (effectivePolicy === 'skip') return 'local-skip';
+  return 'local-auto';
+};
+
+export const formatPackagePolicyLabel = policy => {
+  if (Array.isArray(policy)) {
+    return policy.map(step => formatPackagePolicyLabel(step)).join(' → ');
+  }
+  const map = {
+    auto: 'Auto (Matched TTS)',
+    'custom-tts': 'Custom Browser TTS',
+    'alternative-local': 'Alternative Local',
+    skip: 'Skip Missing'
+  };
+  return map[policy] || String(policy || 'Auto');
+};
+
+/**
+ * Reads actual device SpeechSynthesis voice inventory and loaded state.
+ * Matches readBookPackageBrowserVoice semantics: loaded=false & empty => 'checking'.
+ */
+export const useDeviceBrowserVoiceInventory = () => {
+  const readSnapshot = () => {
+    const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
+    if (!synth || typeof synth.getVoices !== 'function') {
+      return { voices: [], loaded: true, supported: false };
+    }
+    try {
+      const list = synth.getVoices() || [];
+      return { voices: Array.from(list), loaded: list.length > 0, supported: true };
+    } catch {
+      return { voices: [], loaded: true, supported: false };
+    }
+  };
+
+  const [state, setState] = useState(readSnapshot);
+
+  useEffect(() => {
+    const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
+    if (!synth || typeof synth.getVoices !== 'function') return undefined;
+    const sync = (markLoaded = false) => {
+      try {
+        const list = Array.from(synth.getVoices() || []);
+        setState(prev => ({
+          voices: list,
+          loaded: markLoaded || prev.loaded || list.length > 0,
+          supported: true
+        }));
+      } catch {
+        setState({ voices: [], loaded: true, supported: false });
+      }
+    };
+    const handleVoicesChanged = () => sync(true);
+    if (typeof synth.addEventListener === 'function') {
+      synth.addEventListener('voiceschanged', handleVoicesChanged);
+    }
+    sync(false);
+    return () => {
+      if (typeof synth.removeEventListener === 'function') {
+        synth.removeEventListener('voiceschanged', handleVoicesChanged);
+      }
+    };
+  }, []);
+
+  return state;
+};
+
+export const toPlainBrowserIdentity = voice => {
+  if (!voice) return null;
+  const voiceURI = String(voice.voiceURI || '').trim();
+  const name = String(voice.name || '').trim();
+  const lang = String(voice.lang || '').trim();
+  if (!voiceURI || !name || !lang) return null;
+  return { voiceURI, name, lang };
+};
+
+export const browserIdentityKey = identity => (
+  identity ? `${identity.voiceURI}||${identity.name}||${String(identity.lang || '').toLowerCase().replaceAll('_', '-')}` : ''
+);
+
+export const filterBrowserVoicesForChannel = (inventory = [], language = 'en-US') => {
+  const base = String(language || 'en').split(/[-_]/)[0].toLowerCase();
+  return (inventory || []).filter(voice => {
+    const voiceLang = String(voice?.lang || '').split(/[-_]/)[0].toLowerCase();
+    return Boolean(voice?.voiceURI && voice?.name && voice?.lang && voiceLang === base);
+  });
+};
+
+const extractVoicePersonToken = value => {
+  const text = String(value || '').trim();
+  if (!text) return '';
+  const neural = text.match(/(?:^|[-_])([A-Za-z]+)Neural(?:$|\b)/i);
+  if (neural?.[1]) return neural[1].toLowerCase();
+  const microsoft = text.match(/Microsoft\s+([A-Za-z]+)\s+(?:Online|Desktop|Natural)/i);
+  if (microsoft?.[1]) return microsoft[1].toLowerCase();
+  const parenthetical = text.match(/^([A-Za-z]+)\s*\(/);
+  if (parenthetical?.[1]) return parenthetical[1].toLowerCase();
+  return text.toLowerCase().split(/[^a-z]+/).filter(Boolean)[0] || '';
+};
+
+/**
+ * Resolves a concrete, verified Browser-to-Edge voice candidate for explicit user confirmation.
+ * Never returns a silent default when no verified provider match exists.
+ */
+export const matchBrowserVoiceToEdge = (browserVoice, channel = 'text', edgeVoices = []) => {
+  const identity = toPlainBrowserIdentity(browserVoice);
+  if (!identity) return { matched: false, voiceId: null, identity: null, reason: 'No available browser voice selected' };
+  const langPrefix = channel === 'meaning' ? 'id' : 'en';
+  const voiceLangPrefix = identity.lang.split(/[-_]/)[0].toLowerCase();
+  if (voiceLangPrefix !== langPrefix) {
+    return { matched: false, voiceId: null, identity, reason: `Voice locale (${identity.lang}) does not match channel (${langPrefix})` };
+  }
+  const activeEdges = (Array.isArray(edgeVoices) ? edgeVoices : [])
+    .filter(v => v?.id && String(v.id).toLowerCase().startsWith(`${langPrefix}-`) && !isEdgeVoiceUnavailable(v, edgeVoices));
+  const exact = activeEdges.find(v => String(v.id).toLowerCase() === identity.name.toLowerCase() || String(v.id).toLowerCase() === identity.voiceURI.toLowerCase());
+  if (exact) return { matched: true, voiceId: exact.id, identity, reason: null };
+  const token = extractVoicePersonToken(identity.name) || extractVoicePersonToken(identity.voiceURI);
+  const byToken = token
+    ? activeEdges.find(v => {
+      const idLower = String(v.id).toLowerCase();
+      const labelLower = String(v.label || v.name || '').toLowerCase();
+      return idLower.includes(`-${token}neural`) || labelLower === token || labelLower.startsWith(`${token} `);
+    })
+    : null;
+  if (byToken) return { matched: true, voiceId: byToken.id, identity, reason: null };
+  return { matched: false, voiceId: null, identity, reason: 'No verified Edge mapping found; select an Edge voice explicitly.' };
+};
+
+export const buildExactPackageProfile = (document, channel, representation, { voiceId, rate = 0, pitch = 0 } = {}, preferences = {}) => {
+  const trimmed = String(voiceId || '').trim();
+  if (!trimmed) return null;
+  const language = bookAudioLanguage(document, channel);
+  const rep = representation === 'full' ? 'full' : 'split';
+  const resolved = resolveBookRecordedProfile(
+    { engine: 'edge', voiceId: trimmed, rate: Math.trunc(Number(rate) || 0), pitch: Math.trunc(Number(pitch) || 0) },
+    language,
+    rep,
+    preferences
+  );
+  return resolved?.status === 'compatible' ? resolved.profile : null;
+};
+
+const SCOPED_PREF_FIELDS = Object.freeze({
+  global: [],
+  heading: [],
+  narrator: [],
+  speaker: ['speakerId'],
+  card: ['cardId', 'cardUid'],
+  sentence: ['cardId', 'cardUid', 'unitId', 'unitUid', 'segmentId', 'segmentUid']
+});
+
+export const buildScopedPrefKey = entry => {
+  const keys = SCOPED_PREF_FIELDS[entry?.scope] || [];
+  return JSON.stringify([entry?.scope, entry?.channel, ...keys.map(k => entry?.[k] ?? null)]);
+};
+
+export const findScopedPrefEntry = (list = [], matcher) => {
+  const targetKey = buildScopedPrefKey(matcher);
+  return (list || []).find(item => buildScopedPrefKey(item) === targetKey) || null;
+};
+
+export const upsertScopedPrefEntry = (list = [], nextEntry) => {
+  const targetKey = buildScopedPrefKey(nextEntry);
+  const filtered = (list || []).filter(item => buildScopedPrefKey(item) !== targetKey);
+  return [...filtered, nextEntry];
+};
+
+export const removeScopedPrefEntry = (list = [], matcher) => {
+  const targetKey = buildScopedPrefKey(matcher);
+  return (list || []).filter(item => buildScopedPrefKey(item) !== targetKey);
+};
+
+export const auditionBrowserSpeech = ({ text, voice, rate = 1 }) => {
+  const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
+  if (!synth || typeof synth.speak !== 'function' || typeof window.SpeechSynthesisUtterance !== 'function' || !voice) {
+    return false;
+  }
+  try {
+    synth.cancel();
+    const utterance = new window.SpeechSynthesisUtterance(text);
+    utterance.voice = voice;
+    utterance.lang = voice.lang;
+    utterance.rate = Math.min(2, Math.max(0.5, Number(rate) || 1));
+    synth.speak(utterance);
+    return true;
+  } catch {
+    return false;
+  }
+};
