@@ -12,7 +12,8 @@ const browser = spawn(process.env.P15_BROWSER_PATH || 'C:/Program Files (x86)/Mi
   '--user-data-dir=' + profile, 'about:blank'
 ], { windowsHide: true, stdio: 'ignore' });
 const origin = 'http://127.0.0.1:5173';
-const library = 'prolingo_text_library_d3b_qa_a41_a_fixture';
+const sharedGeneration = process.argv.includes('--b');
+const library = sharedGeneration ? 'prolingo_text_library_d3b_qa_a41_b_fixture' : 'prolingo_text_library_d3b_qa_a41_a_fixture';
 const targetUrl = origin + '/?qa=book-qa&db=' + library;
 let socket;
 const poll = async (read, label, ms = 20000) => {
@@ -168,7 +169,11 @@ try {
   };
   await connect('Initialize A2 demo library');
   const bytes = (await readFile(new URL('../a1b-1a/tone-440.mp3', import.meta.url))).toString('base64');
-  if (process.argv.includes('--hf1')) await checkHf1(evaluate, wait, bytes);
+  if (sharedGeneration) {
+    const checks = await evaluate(`(async () => (await import('/scripts/fixtures/book-qa/a41-b-browser-probe.js'))
+      .checkSharedGeneration(fixtureBook(), ${JSON.stringify(bytes)}))()`);
+    for (const label of checks) console.log('PASS B', label);
+  } else if (process.argv.includes('--hf1')) await checkHf1(evaluate, wait, bytes);
   else {
   const receipt = await evaluate(`(async () => {
     const b = fixtureBook();

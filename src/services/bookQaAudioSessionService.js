@@ -11,7 +11,8 @@ import { exportBookPortableAudio, importBookPortableAudio } from './audio/bookPo
 import { exportBookNormalAudio } from './audio/bookNormalAudioService.js';
 import { readBoundBookAudioBytes } from './audio/bookQaBodyAudioService.js';
 import { createBookAudioCoverageVerifier, verifyBookAudioCoverage, verifyBookRecordedProfileCatalog } from './audio/bookQaAudioCoverageService.js';
-import { captureBookGenerateMissing, planBookGenerateMissing } from './audio/bookQaGenerateMissingService.js';
+import { assertBookGenerationPackage, captureBookGenerateMissing, planBookGenerateMissing, planBookPackageAdoption } from './audio/bookQaGenerateMissingService.js';
+import { isBookAudioPackageId } from '../domain/text/bookQaAudioPackageDomain.js';
 import { resolveTextLibraryDocumentTree } from '../domain/text/textLibraryDomain.js';
 import { createBookUnitCompositionCache } from './audio/bookQaUnitCompositionCache.js';
 import { prepareBookFullUnitPlayback, selectBookUnitRuntimeInputs, verifyBookUnitListeningZipEligibility } from './audio/bookQaUnitPlaybackService.js';
@@ -30,7 +31,7 @@ const errorCode = (error, status) => error?.code && typeof error.code === 'strin
 const stopReport = error => ({ code: error.code ?? 'AUDIO_GENERATION_FAILED', message: error.message,
   status: error.status, operationId: error.operationId, reloadRequired: Boolean(error.reloadRequired) || ['STALE_RESULT', 'REFRESH_REQUIRED'].includes(error.code) });
 
-export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getRevision, publish, blockWrites, assertWritable, assertReadable }) => {
+export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getRevision, publish, blockWrites, assertWritable, assertReadable, createPackage }) => {
   const connectionId = crypto.randomUUID();
   const urls = new Map();
   const lifetime = new AbortController();
@@ -38,6 +39,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
   let preparingUnit = false;
   let pending = false, generating = false, disposed = false, touched = false, recovered = false;
   const generationPreviews = new WeakMap();
+  const adoptionPreviews = new WeakMap();
   let confirmedGeneration;
   let coldRead;
   let coverageRevision = 0;
@@ -330,8 +332,9 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
         assertCurrent();
         generationOwner?.assertScope();
         publish(loaded);
-        if (generationOwner) generationOwner.revision++;
+        const accepted = generationOwner?.acceptReceipt({ job, receipt, before, entries });
         return { status: 'committed', operationId: job.id, results: receipt.result,
+          ...(accepted ? { accepted } : {}),
           ...(portable ? { snapshot: getSnapshot(), available, repaired, stored: physical.stored, reused: [...new Set([...reused, ...physical.reused])] } : {}),
           ...(sequence ? { snapshot: getSnapshot(), processed, available, stored: physical.stored, reused: physical.reused, bytes: renderedBytes } : {}) };
       } catch (error) {
@@ -370,7 +373,8 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
         report.alreadyAvailable += batch.available.length;
         report.batches.push({ operationId: batch.operationId ?? null, logical: batch.processed,
           committed: batch.results.length, alreadyAvailable: batch.available.length,
-          stored: batch.stored.length, reused: batch.reused.length, bytes: batch.bytes ?? 0 });
+          stored: batch.stored.length, reused: batch.reused.length, bytes: batch.bytes ?? 0,
+          ...(batch.accepted ? { accepted: batch.accepted } : {}) });
         await generationOwner?.onBatch(report.batches.at(-1));
         if (offset < requests.length) await onProgress?.({ committed: report.committed, alreadyAvailable: report.alreadyAvailable, total: requests.length });
       }
@@ -387,7 +391,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
       fail('AUDIO_PLAN_STALE', 'The generation scope, Text revision, coverage or audio settings changed');
     }
   };
-  const scopedGenerationRead = (capture, assertScope, fn, signal, owner) => guarded(async () => {
+  const scopedGenerationRead = (capture, assertScope, fn, signal, owner, afterRead) => guarded(async () => {
     assertScope();
     const snapshot = getSnapshot();
     const assertDurable = async () => {
@@ -409,44 +413,160 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
       return result;
     } });
     await assertDurable();
-    return result;
+    return afterRead ? afterRead(result) : result;
   }, signal, false, owner);
-  const previewGenerateMissing = async ({ expectedRevision, expectedCoverageRevision, isCurrent, signal, ...request } = {}) => {
+
+  const previewPackageAdoption = async ({ scope, channels, representations, expectedRevision, expectedCoverageRevision, isCurrent, signal } = {}) => {
+    if (!Number.isSafeInteger(expectedRevision) || !Number.isSafeInteger(expectedCoverageRevision) || typeof isCurrent !== 'function') {
+      fail('INVALID_AUDIO_SCOPE', 'Capture both Book revisions and the adoption scope');
+    }
+    const capture = captureBookGenerateMissing({ scope, channels, representations });
+    const combined = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
+    const stamp = { revision: expectedRevision, coverage: expectedCoverageRevision, isCurrent, signal: combined };
+    const suggestions = await scopedGenerationRead(capture, () => assertGenerationStamp(stamp), planBookPackageAdoption, combined);
+    const preview = freezeTextManagementView({ scope: capture.scope, channels: capture.channels, representations: capture.representations,
+      revision: expectedRevision, coverageRevision: expectedCoverageRevision, suggestions });
+    adoptionPreviews.set(preview, { capture, stamp });
+    return preview;
+  };
+
+  const confirmPackageAdoption = async (preview, { packageId, name, selections, signal } = {}) => {
+    const approval = adoptionPreviews.get(preview);
+    if (!approval || typeof createPackage !== 'function' || !isBookAudioPackageId(packageId) || typeof name !== 'string' || !name.trim() || name.trim().length > 128
+      || !Array.isArray(selections) || !selections.length || selections.length > 262) {
+      fail('INVALID_AUDIO_PLAN', 'Confirm explicit verified profiles from this connection for a new named recipe');
+    }
+    const byId = new Map(preview.suggestions.map(suggestion => [suggestion.id, suggestion]));
+    const requested = Array.from(selections, id => byId.get(id));
+    if (requested.some(value => !value) || new Set(requested.map(value => value.slot)).size !== requested.length) {
+      fail('INVALID_AUDIO_PLAN', 'Select at most one verified profile for each role, channel and representation');
+    }
+    adoptionPreviews.delete(preview);
+    const { capture, stamp } = approval;
+    const combined = signal ? AbortSignal.any([signal, stamp.signal]) : stamp.signal;
+    const assertScope = () => assertGenerationStamp({ ...stamp, signal: combined });
+    return scopedGenerationRead(capture, assertScope, planBookPackageAdoption, combined, undefined, current => {
+      const verified = new Map(current.map(suggestion => [suggestion.id, suggestion]));
+      if (requested.some(suggestion => !same(suggestion, verified.get(suggestion.id)))) {
+        fail('AUDIO_PLAN_STALE', 'An approved source recording changed or no longer verifies');
+      }
+      const recipe = { name, policy: 'auto', narrator: {}, heading: {}, speakers: [], exceptions: [] };
+      const speakers = new Map();
+      for (const { role, speakerId, channel, representation, profile } of requested) {
+        if (role === 'speaker' && !speakers.has(speakerId)) speakers.set(speakerId, {});
+        const destination = role === 'speaker' ? speakers.get(speakerId) : recipe[role];
+        (destination[channel] ??= {})[representation] = { profile };
+      }
+      recipe.speakers = [...speakers].map(([speakerId, channels]) => ({ speakerId, channels }));
+      assertScope();
+      return createPackage(capture.scope, { action: 'create', packageId, recipe }, stamp.revision);
+    });
+  };
+  const previewGeneration = async (requests, { expectedRevision, expectedCoverageRevision, isCurrent, signal }, batch) => {
     if (!Number.isSafeInteger(expectedRevision) || !Number.isSafeInteger(expectedCoverageRevision) || typeof isCurrent !== 'function') {
       fail('INVALID_AUDIO_SCOPE', 'Capture both Book revisions and a current scope and settings predicate');
     }
-    const capture = captureBookGenerateMissing(request);
+    if (!Array.isArray(requests) || !requests.length || requests.length > 8) fail('INVALID_AUDIO_PLAN', 'Approve between one and eight generation jobs');
+    const captures = Array.from(requests, request => captureBookGenerateMissing(request ?? {}));
+    const { workspaceId, workspaceUid } = captures[0].scope;
+    if (captures.some(({ scope }) => scope.workspaceId !== workspaceId || scope.workspaceUid !== workspaceUid)) {
+      fail('INVALID_AUDIO_SCOPE', 'All jobs must belong to the same Workspace');
+    }
     const combined = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
-    const stamp = { revision: expectedRevision, coverage: expectedCoverageRevision, isCurrent, signal: combined };
+    const stamp = { revision: expectedRevision, coverage: expectedCoverageRevision, isCurrent, signal: combined, snapshot: getSnapshot() };
     const assertScope = () => assertGenerationStamp(stamp);
-    const plan = await scopedGenerationRead(capture, assertScope, planBookGenerateMissing, combined);
-    const preview = freezeTextManagementView({ scope: capture.scope, channels: capture.channels, representations: capture.representations,
-      revision: expectedRevision, coverageRevision: expectedCoverageRevision, rows: plan.rows, summary: plan.summary });
-    generationPreviews.set(preview, { capture, stamp, plan });
+    assertScope();
+    for (const capture of captures) assertBookGenerationPackage(stamp.snapshot, capture);
+    const plans = await scopedGenerationRead({}, assertScope, async ({ snapshot, ...runtime }) => {
+      const results = [];
+      for (const capture of captures) results.push(await planBookGenerateMissing({ ...capture, ...runtime, snapshot }));
+      return results;
+    }, combined);
+    const jobs = captures.map(({ scope, channels, representations, packageContext, customProfilesByChannel }, index) => ({
+      scope, channels, representations, ...(packageContext ? { packageContext } : {}), ...(customProfilesByChannel ? { customProfilesByChannel } : {}),
+      rows: plans[index].rows, summary: plans[index].summary
+    }));
+    const revisions = { revision: expectedRevision, coverageRevision: expectedCoverageRevision };
+    const preview = freezeTextManagementView(batch ? { ...revisions, jobs } : { ...jobs[0], ...revisions });
+    generationPreviews.set(preview, { captures, stamp, plans, batch });
     return preview;
   };
-  const executeGenerateMissing = async (preview, { signal, onProgress } = {}) => {
+  const previewGenerateMissing = ({ expectedRevision, expectedCoverageRevision, isCurrent, signal, ...request } = {}) =>
+    previewGeneration([request], { expectedRevision, expectedCoverageRevision, isCurrent, signal }, false);
+  const previewGenerationBatch = ({ jobs, ...stamp } = {}) => previewGeneration(jobs, stamp, true);
+
+  const checkReplannedJob = (approved, current, owner) => {
+    if (same(approved, current)) return;
+    const stale = () => fail('AUDIO_PLAN_STALE', 'A later job no longer matches its approved targets or verified batch receipts');
+    if (!owner.accepted.size || approved.rows.length !== current.rows.length) stale();
+    const currentRows = new Map(current.rows.map(row => [row.id, row]));
+    const nextOperations = new Map([...current.edge, ...current.compositions].map(item => [item.row.id, item]));
+    const approvedOperations = new Map([...approved.edge, ...approved.compositions].map(item => [item.row.id, item]));
+    for (const row of approved.rows) {
+      const next = currentRows.get(row.id);
+      if (!next || !same(next.request, row.request) || next.requested !== row.requested
+        || !same(next.dependencies, row.dependencies) || !same(next.prerequisiteFor, row.prerequisiteFor)) stale();
+      const original = approvedOperations.get(row.id), operation = nextOperations.get(row.id);
+      const newAlternates = next.otherVerifiedFingerprints.filter(fp => !row.otherVerifiedFingerprints.includes(fp));
+      if (row.otherVerifiedFingerprints.some(fp => !next.otherVerifiedFingerprints.includes(fp))
+        || newAlternates.some(fp => !owner.physical.has(fp))) stale();
+      // Later jobs may use a verified logical binding or physical reuse made by
+      // this approval. A changed plan may never add work or replace a byte proof.
+      if (next.status === 'ready' && row.status !== 'ready') {
+        const proof = owner.accepted.get(canonicalJsonStringify(next.request));
+        if (!proof || !same(readBookAudioBinding(owner.snapshot, next.request).binary, proof)) stale();
+        continue;
+      }
+      if (original && operation && row.action === 'synthesize' && next.action === 'bind-existing'
+        && same(operation.reuseProof, owner.physical.get(next.fingerprint))) continue;
+      if (row.action !== next.action || row.reason !== next.reason
+        || (row.status !== next.status && !(row.status === 'missing' && next.status === 'other-profile' && newAlternates.length))
+        || (original && !same(original.reuseProof, operation?.reuseProof))) stale();
+    }
+  };
+
+  const executeGeneration = async (preview, { signal, onProgress } = {}, batch) => {
     assertCurrent();
     assertWritable();
     if (pending || generating || confirmedGeneration) fail('AUDIO_BUSY', 'Another audio operation is active on this connection');
     const confirmed = generationPreviews.get(preview);
-    if (!confirmed || (onProgress !== undefined && typeof onProgress !== 'function')) {
+    if (!confirmed || confirmed.batch !== batch || (onProgress !== undefined && typeof onProgress !== 'function')) {
       fail('INVALID_AUDIO_PLAN', 'Confirm an unused generation preview from this connection');
     }
     generationPreviews.delete(preview);
-    const { capture, stamp, plan } = confirmed;
+    const { captures, stamp, plans } = confirmed;
+    const trackReceipts = batch || captures.some(capture => capture.packageContext || capture.customProfilesByChannel);
     const combined = signal ? AbortSignal.any([signal, stamp.signal]) : stamp.signal;
-    const report = { summary: preview.summary, phase: 'confirming', committed: 0, alreadyAvailable: preview.summary.alreadyAvailable,
-      completedCompositions: 0, remainingPlanned: plan.edge.length + plan.compositions.length, batches: [], stopped: null };
+    const reports = [];
+    let report;
     const progress = async phase => {
       report.phase = phase;
-      if (onProgress) await onProgress(structuredClone(report));
+      if (onProgress) await onProgress(structuredClone(batch ? { jobIndex: reports.length - 1, ...report } : report));
     };
     const owner = {
-      ...stamp, signal: combined, reuseProofs: new Map(plan.edge.filter(item => item.reuseProof).map(item => [item.entry.fingerprint, item.reuseProof])),
+      ...stamp, signal: combined, accepted: new Map(), physical: new Map(), reuseProofs: new Map(),
       assertScope() {
-        if (confirmedGeneration !== owner) fail('AUDIO_PLAN_STALE', 'The confirmed generation lost ownership');
+        if (confirmedGeneration !== owner || owner.snapshot !== getSnapshot()) fail('AUDIO_PLAN_STALE', 'The confirmed generation lost its accepted snapshot');
         assertGenerationStamp(owner);
+      },
+      acceptReceipt({ job, receipt, before, entries }) {
+        const next = getSnapshot();
+        if (before !== owner.snapshot || job.revision !== owner.revision || getRevision() !== owner.revision + 1
+          || canonicalJsonStringify(next) !== receipt.snapshotFingerprint || coverageRevision !== owner.coverage) {
+          fail('INVALID_AUDIO_RECEIPT', 'The accepted generation publication changed outside this operation');
+        }
+        const accepted = { operationId: job.id, beforeRevision: owner.revision, afterRevision: getRevision(),
+          beforeCoverageRevision: owner.coverage, afterCoverageRevision: owner.coverage + Number(trackReceipts) };
+        if (trackReceipts) invalidateCoverage();
+        if (getSnapshot() !== next || getRevision() !== accepted.afterRevision || coverageRevision !== accepted.afterCoverageRevision) {
+          fail('INVALID_AUDIO_RECEIPT', 'The accepted generation baseline could not be attributed to this operation');
+        }
+        Object.assign(owner, { snapshot: next, revision: accepted.afterRevision, coverage: accepted.afterCoverageRevision });
+        for (const { binary, trustedComposition, ...entry } of entries) {
+          owner.accepted.set(canonicalJsonStringify(entry), binary);
+          owner.physical.set(entry.fingerprint, binary);
+        }
+        return trackReceipts ? accepted : null;
       },
       async onBatch(batch) {
         report.committed += batch.committed;
@@ -458,10 +578,16 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
       }
     };
     confirmedGeneration = owner;
-    try {
+    const executeJob = async (capture, approved) => {
+      report = { summary: approved.summary, phase: 'confirming', committed: 0, alreadyAvailable: 0, completedCompositions: 0,
+        remainingPlanned: approved.edge.length + approved.compositions.length, batches: [], stopped: null };
+      reports.push(report);
       await progress('confirming');
-      const current = await scopedGenerationRead(capture, owner.assertScope, planBookGenerateMissing, combined, owner);
-      if (!same(plan, current)) fail('AUDIO_PLAN_STALE', 'Generation availability or its exact dependencies changed after preview');
+      const plan = await scopedGenerationRead(capture, owner.assertScope, planBookGenerateMissing, combined, owner);
+      checkReplannedJob(approved, plan, owner);
+      report.alreadyAvailable = plan.summary.alreadyAvailable;
+      report.remainingPlanned = plan.edge.length + plan.compositions.length;
+      owner.reuseProofs = new Map(plan.edge.filter(item => item.reuseProof).map(item => [item.entry.fingerprint, item.reuseProof]));
       const run = async (phase, operations) => {
         if (!operations.length) return true;
         await progress(phase);
@@ -470,7 +596,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
         report.stopped = result.stopped;
         return !result.stopped;
       };
-      if (!await run('edge', plan.edge)) return report;
+      if (!await run('edge', plan.edge)) return;
       if (plan.compositions.length) {
         await progress('verify-prerequisites');
         await scopedGenerationRead(capture, owner.assertScope, async ({ snapshot, read }) => {
@@ -482,17 +608,25 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
             }
           }
         }, combined, owner);
-        if (!await run('compose', plan.compositions)) return report;
+        if (!await run('compose', plan.compositions)) return;
       }
       owner.assertScope();
       await progress('complete');
+    };
+    try {
+      for (const [index, capture] of captures.entries()) {
+        await executeJob(capture, plans[index]);
+        if (report.stopped) break;
+      }
     } catch (error) {
       report.stopped = stopReport(error);
     } finally {
       confirmedGeneration = undefined;
     }
-    return report;
+    return batch ? { jobs: reports, committed: reports.reduce((count, job) => count + job.committed, 0), stopped: report.stopped } : report;
   };
+  const executeGenerateMissing = (preview, options) => executeGeneration(preview, options, false);
+  const executeGenerationBatch = (preview, options) => executeGeneration(preview, options, true);
   const exportAudio = (options, exporter) => {
       assertCurrent();
       assertReadable();
@@ -578,6 +712,10 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
     generateSequence: (items, options) => generateSequence(items, options),
     previewGenerateMissing,
     executeGenerateMissing,
+    previewGenerationBatch,
+    executeGenerationBatch,
+    previewPackageAdoption,
+    confirmPackageAdoption,
     exportNormal: options => exportAudio(options, exportBookNormalAudio),
     verifyCoverage: options => exportAudio(options, verifyBookAudioCoverage),
     cancelPendingUnitComposition: unitCache.cancelPending,

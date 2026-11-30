@@ -82,6 +82,13 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
       loadState: adapter.loadState,
       getSnapshot: session.getSnapshot,
       getRevision: () => session.getState().revision,
+      createPackage(scope, audioPackage, revision) {
+        if (session.getState().revision !== revision || session.getState().view?.selection.workspaceId !== scope.workspaceId) {
+          throw failure('STALE_RESULT', 'The selected Workspace changed before package creation');
+        }
+        return session.dispatch({ type: 'document.update', payload: { id: scope.workspaceId,
+          audioPackage: { ...audioPackage, workspaceUid: scope.workspaceUid } } });
+      },
       publish: replace,
       blockWrites: () => { needsRefresh = true; },
       assertReadable: () => {
@@ -114,6 +121,8 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
       getPlayback: packagePlayback.get,
       updatePlayback: packagePlayback.update,
       reconcilePlayback: packagePlayback.reconcile,
+      previewAdoption: audio.previewPackageAdoption,
+      confirmAdoption: audio.confirmPackageAdoption,
       verifyCoverage({ packageId, recipeRevision, scope, optionsByChannel, isCurrent, ...request }) {
         const document = workspaceByUid(scope?.workspaceUid);
         const recipe = readBookAudioPackages(document).find(value => value.packageId === packageId && value.revision === recipeRevision);
@@ -132,6 +141,7 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
     } } : {}),
     ...(audio ? { audio: { name: audio.name, submit: audio.submit, readRuntime: audio.readRuntime, getPlaybackReadStamp: audio.getPlaybackReadStamp, generate: audio.generate, generateSequence: audio.generateSequence, repair: audio.repair,
       previewGenerateMissing: audio.previewGenerateMissing, executeGenerateMissing: audio.executeGenerateMissing,
+      previewGenerationBatch: audio.previewGenerationBatch, executeGenerationBatch: audio.executeGenerationBatch,
       exportNormal: audio.exportNormal, exportPortable: audio.exportPortable, importPortable: audio.importPortable, verifyCoverage: audio.verifyCoverage,
       verifyProfileCatalog: audio.verifyProfileCatalog, readCoverage: audio.readCoverage,
       prepareFullUnit: audio.prepareFullUnit, verifyFullUnitEligibility: audio.verifyFullUnitEligibility,

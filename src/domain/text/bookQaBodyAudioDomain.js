@@ -194,10 +194,12 @@ const buildConversationFullRequest = (owner, block, channel, options, generation
   for (const segment of audible) {
     const scoped = resolveBookPackageSlot(owner, block, segment, channel, 'split', options);
     if (scoped && !generation && scoped.mode === 'tts-only') return { entry: null, inputs: [], reason: 'source-disabled' };
-    const input = scoped
+    const input = options.generationRender
+      ? splitRequest(owner, block, segment, channel, options.generationRender, {})
+      : scoped
       ? (scoped.exactProfile ? splitRequest(owner, block, segment, channel, scoped.exactProfile, {}) : null)
       : splitPlaybackRequests(owner, block, segment, channel, options)[0];
-    if (!input) return { entry: null, inputs: [], reason: 'no-compatible-playback-profile' };
+    if (!input) return { entry: null, inputs: [], reason: scoped?.blocker ?? 'no-compatible-playback-profile' };
     inputs.push(input);
   }
   const composition = inputs.map(input => ({ renderFingerprint: input.fingerprint, playbackRate: 1 }));
@@ -235,6 +237,7 @@ export const getBookBodyGenerationRequests = (document, block, channel, { segmen
   const owner = projectBookBodyAudioDocument(document, block.blockType);
   const preferences = options.preferences ?? {};
   const target = (item, representation) => {
+    if (options.generationRender) return options.generationRender;
     const scoped = resolveBookPackageSlot(owner, block, item, channel, representation, options);
     return scoped ? (coverage ? scoped.exactProfile : scoped.generationProfile) : edgeProfile(owner, block, item, channel, preferences);
   };
