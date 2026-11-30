@@ -96,13 +96,19 @@ try {
         { voiceURI: 'fixture:gadis', name: 'Microsoft Gadis Online (Natural) - Indonesian (Indonesia)', lang: 'id-ID' }
       ];
       window.fixtureSpeech = [];
+      const voiceEvents = new EventTarget();
+      window.fixtureSetInventory = voices => {
+        window.fixtureInventory = voices;
+        voiceEvents.dispatchEvent(new Event('voiceschanged'));
+      };
       window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
       Object.defineProperty(window, 'speechSynthesis', {
         configurable: true,
         value: {
           speaking: false, paused: false, pending: false,
           getVoices: () => window.fixtureInventory,
-          addEventListener() {}, removeEventListener() {},
+          addEventListener: voiceEvents.addEventListener.bind(voiceEvents),
+          removeEventListener: voiceEvents.removeEventListener.bind(voiceEvents),
           speak(u) {
             window.fixtureSpeech.push({ voice: u.voice?.voiceURI ?? null, rate: u.rate, text: u.text });
             u.onstart?.();
@@ -156,6 +162,11 @@ try {
     };
   `;
   await evaluate(reactHelper);
+
+  if (process.argv.includes('--hf1')) {
+    const { checkC2Hotfix } = await import('./check-a41-c2-hf1.mjs');
+    await checkC2Hotfix({ evaluate, wait });
+  } else {
 
   // =========================================================================
   // C2-01: Four tabs, Packages default / Recordings secondary, Quick Switchers,
@@ -483,6 +494,7 @@ try {
   assert(readerOk, 'Reader remains intact after closing Audio Studio');
 
   console.log('PASS C2-06 responsive wide/half/mobile + light/dark + mobile EN/ID tabs + active delete clears pointer + no-package A4 + Reader intact:', JSON.stringify([vpWide, vpHalf, vpMobile]));
+  }
 } finally {
   socket?.close();
   browser.kill();

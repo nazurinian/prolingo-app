@@ -46,12 +46,13 @@ export const assertNormalAudioZipCapacity = (entryCount, archiveBytes, filename,
   return next;
 };
 
-export const findBookUnitCompositionInputs = async ({ doc, block, unit, channel, currentSplit, readExact, signal }) => {
+export const findBookUnitCompositionInputs = async ({ doc, block, unit, channel, currentSplit, readExact, signal,
+  resolveRate = resolveTextStructuredEffectivePlaybackRate }) => {
   const segments = unit.segments.filter(segment => segment[channel]?.trim());
   if (!segments.length) return { status: 'no-content' };
   if (segments.length > BOOK_AUDIO_MAX_ITEMS) return { status: 'unsupported-unit-composition' };
   const owner = projectBookBodyAudioDocument(doc, block.blockType);
-  if (segments.some(segment => resolveTextStructuredEffectivePlaybackRate({
+  if (segments.some(segment => resolveRate({
     documentTree: owner, block, segment, channel, globalRate: 1, respectConversationSync: block.blockType === 'conversation'
   }) !== 1)) return { status: 'unsupported-unit-rate' };
   const inputs = [];

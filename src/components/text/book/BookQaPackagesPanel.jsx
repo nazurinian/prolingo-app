@@ -102,6 +102,9 @@ export default function BookQaPackagesPanel({
   managedPackageId,
   onSelectManagedPackageId,
   optionsFor,
+  getPackageAuditionOptions,
+  packageDraftRequest,
+  onConsumePackageDraftRequest,
   edgeVoices = [],
   onOpenGenerate,
   onDirtyStateChange,
@@ -167,6 +170,8 @@ export default function BookQaPackagesPanel({
   const [editMode, setEditMode] = useState(false);
   const [draftMeta, setDraftMeta] = useState(null); // { packageId, revision, baseline, draft }
   const [pendingTransition, setPendingTransition] = useState(null); // { reason, proceed }
+  const handledDraftRequest = useRef(null);
+  const draftWorkspace = useRef(workspace?.uid);
 
   const [createMode, setCreateMode] = useState(null); // null | 'current' | 'empty' | 'rename' | 'duplicate' | 'delete'
   const [nameInput, setNameInput] = useState('');
@@ -192,6 +197,7 @@ export default function BookQaPackagesPanel({
   const [excSegmentId, setExcSegmentId] = useState('');
   const [excVoiceId, setExcVoiceId] = useState(DEFAULT_EDGE_EN_VOICE_ID);
   const [excRate, setExcRate] = useState(0);
+  const [excPitch, setExcPitch] = useState(0);
 
   // Coverage filter, selection & tree expansion (collapsed by default on narrow viewports)
   const [coverageFilter, setCoverageFilter] = useState('all'); // 'all' | 'missing' | 'missing-no-tts' | 'repair' | 'unassigned'
@@ -245,6 +251,8 @@ export default function BookQaPackagesPanel({
 
   // Clear edit draft if workspace changes
   useEffect(() => {
+    if (draftWorkspace.current === workspace?.uid) return;
+    draftWorkspace.current = workspace?.uid;
     setEditMode(false);
     setDraftMeta(null);
     setPendingTransition(null);
@@ -275,8 +283,8 @@ export default function BookQaPackagesPanel({
       revision: sessionRevision,
       coverageRevision,
       reloadNonce: covReloadNonce
-    }) + `|pb:${packagePlaybackState?.epoch ?? 0}`;
-  }, [packageApi, workspace, managedRecipe, connection, serializableOptionsByChannel, sessionRevision, coverageRevision, covReloadNonce, packagePlaybackState?.epoch]);
+    }) + `|pb:${canonicalJsonStringify(playback)}`;
+  }, [packageApi, workspace, managedRecipe, connection, serializableOptionsByChannel, sessionRevision, coverageRevision, covReloadNonce, playback]);
 
   const covLatestRef = useRef({});
   useLayoutEffect(() => {
@@ -351,14 +359,14 @@ export default function BookQaPackagesPanel({
     const empty = {
       splitTotal: 0, exactReady: 0, missingOrStale: 0, blockedOrRepair: 0, unassigned: 0,
       fullTotal: 0, fullReady: 0, headingTotal: 0, headingReady: 0,
-      playAltReady: 0, playTtsUsable: 0, playChecking: 0, playUnavailTts: 0, playSkip: 0,
+      playExactReady: 0, playAltReady: 0, playTtsUsable: 0, playChecking: 0, playUnavailTts: 0, playSkip: 0,
       missingNoUsableTtsItems: [],
       missingAllItems: [],
       slotsByKey: new Map()
     };
     if (!visibleCov?.slots || !workspace || !managedRecipe) return empty;
 
-    const managedPlayback = playback?.packageId === managedRecipe.packageId ? playback : null;
+    const managedPlayback = playback?.source === 'tts-only' || playback?.packageId === managedRecipe.packageId ? playback : null;
     const pkgCtx = {
       workspaceUid: workspace.uid,
       packageId: managedRecipe.packageId,
@@ -402,12 +410,13 @@ export default function BookQaPackagesPanel({
         if (exactKind === 'exact') empty.headingReady += 1;
       }
 
-      // Predicted playability for non-exact Split & Heading slots (NEVER marks 'checking' as playable!)
-      let playCategory = exactKind === 'exact' ? 'exact' : 'skip';
+      // Full Cards can fall back to per-Sentence playback. The exact recording count above is independent.
+      let playCategory = isFull ? (managedPlayback?.source !== 'tts-only' && slot.representationStatus === 'ready'
+        ? exactKind === 'exact' ? 'exact' : 'alt' : 'split-fallback') : 'skip';
       let ttsStatus = null;
       const hasAltReady = (slot.permittedAlternates || []).some(a => a.status === 'ready');
 
-      if (exactKind !== 'exact' && (isSplit || isHeading)) {
+      if (isSplit || isHeading) {
         const segInfo = slot.segmentId ? segMap.get(slot.segmentId) : null;
         const cardInfo = slot.cardId ? cardMap.get(slot.cardId) : null;
         const resolved = resolveBookPackageSlot(
@@ -420,31 +429,25 @@ export default function BookQaPackagesPanel({
         );
         const policySteps = resolved?.policy || ['skip'];
         const language = bookAudioLanguage(workspace, slot.channel);
-
-        let decided = false;
-        for (const step of policySteps) {
-          if (step === 'skip') { playCategory = 'skip'; decided = true; break; }
-          if (step === 'alternative-local') {
-            if (hasAltReady) { playCategory = 'alt'; decided = true; break; }
-            continue;
-          }
-          if ((step === 'auto' || step === 'custom-tts') && resolved) {
-            const tts = resolveBookPackageTts(resolved, step, deviceVoices.voices, {
-              loaded: deviceVoices.loaded,
-              name: serializableOptionsByChannel[slot.channel]?.browserVoiceName || null,
-              language,
-              rate: serializableOptionsByChannel[slot.channel]?.globalRate ?? 1
-            });
-            ttsStatus = tts.status;
-            if (tts.status === 'available') { playCategory = 'tts'; decided = true; break; }
-            if (tts.status === 'checking') { playCategory = 'checking'; decided = true; break; }
-            if (step === 'auto') { playCategory = 'unavailable-tts'; }
-          }
-        }
-        if (!decided && playCategory !== 'unavailable-tts') playCategory = 'skip';
+        const audition = getPackageAuditionOptions?.({
+          block: cardInfo?.block, segment: segInfo?.segment, channel: slot.channel, heading: isHeading
+        });
+        const speech = new Map(policySteps.filter(step => step === 'auto' || step === 'custom-tts').map(step => [
+          step, resolveBookPackageTts(resolved, step, deviceVoices.voices, {
+            name: audition?.name ?? null, rate: audition?.rate ?? 1, language, loaded: deviceVoices.loaded
+          }).status
+        ]));
+        const speechStates = [...speech.values()];
+        ttsStatus = speechStates.includes('available') ? 'available' : speechStates.includes('checking') ? 'checking'
+          : speechStates.length ? 'unavailable' : null;
+        const readyExact = resolved?.mode !== 'tts-only' && exactKind === 'exact';
+        const firstUsable = policySteps.find(step => step === 'alternative-local' ? hasAltReady : speech.get(step) === 'available');
+        playCategory = readyExact ? 'exact' : firstUsable === 'alternative-local' ? 'alt' : firstUsable ? 'tts'
+          : ttsStatus === 'checking' ? 'checking' : ttsStatus === 'unavailable' ? 'unavailable-tts' : 'skip';
 
         if (isSplit) {
-          if (playCategory === 'alt') empty.playAltReady += 1;
+          if (playCategory === 'exact') empty.playExactReady += 1;
+          else if (playCategory === 'alt') empty.playAltReady += 1;
           else if (playCategory === 'tts') empty.playTtsUsable += 1;
           else if (playCategory === 'checking') empty.playChecking += 1;
           else if (playCategory === 'unavailable-tts') empty.playUnavailTts += 1;
@@ -469,14 +472,14 @@ export default function BookQaPackagesPanel({
             representations: ['split']
           };
           empty.missingAllItems.push(item);
-          if (playCategory !== 'tts') {
+          if (ttsStatus !== 'available') {
             empty.missingNoUsableTtsItems.push(item);
           }
         }
       }
     }
     return empty;
-  }, [visibleCov, workspace, managedRecipe, playback, authoredCards, serializableOptionsByChannel, deviceVoices]);
+  }, [visibleCov, workspace, managedRecipe, playback, authoredCards, serializableOptionsByChannel, deviceVoices, getPackageAuditionOptions]);
 
   const controlsDisabled = Boolean(mutationBusy || sessionState?.pending || sessionState?.disposed || bookQaRefreshing);
 
@@ -607,19 +610,70 @@ export default function BookQaPackagesPanel({
   };
 
   // Explicit Edit Draft lifecycle
-  const handleEnterEdit = () => {
-    if (!managedRecipe) return;
-    const baseline = stripRecipeEnvelope(managedRecipe);
+  const enterEdit = useCallback((recipe, applyDraft) => {
+    const baseline = stripRecipeEnvelope(recipe);
+    const draft = structuredClone(baseline);
+    applyDraft?.(draft);
     setDraftMeta({
-      packageId: managedRecipe.packageId,
-      revision: managedRecipe.revision,
+      packageId: recipe.packageId,
+      revision: recipe.revision,
       baseline,
-      draft: structuredClone(baseline)
+      draft
     });
     setEditMode(true);
     setMutationError(null);
     setMutationNotice('');
-  };
+  }, []);
+  const handleEnterEdit = () => { if (managedRecipe) enterEdit(managedRecipe); };
+
+  useEffect(() => {
+    if (!packageDraftRequest || handledDraftRequest.current === packageDraftRequest) return;
+    handledDraftRequest.current = packageDraftRequest;
+    onConsumePackageDraftRequest?.(packageDraftRequest);
+    const { workspaceUid, packageId, revision, target, capture } = packageDraftRequest;
+    const recipe = packages.find(item => item.packageId === packageId && item.revision === revision);
+    const card = target && authoredCards.find(item => item.block.id === target.cardId && item.block.uid === target.cardUid);
+    const sentenceValid = !target?.segmentId || card?.units.some(unit => unit.id === target.unitId && unit.uid === target.unitUid
+      && unit.segments.some(segment => segment.id === target.segmentId && segment.uid === target.segmentUid));
+    if (!recipe || workspace?.uid !== workspaceUid || (target && (!card || !sentenceValid))
+      || (capture?.speakerId && !speakers.some(speaker => speaker.id === capture.speakerId))) {
+      setMutationError({ code: 'STALE_AUDIO_PACKAGE', message: 'The package or selected content changed. Open a fresh draft from its current scope.' });
+      return;
+    }
+    onSelectManagedPackageId?.(packageId);
+    if (target) {
+      const existing = recipe.exceptions.find(item => item.cardUid === target.cardUid && item.segmentUid === target.segmentUid
+        && (target.segmentUid || !item.speakerId) && item.channel === 'text' && item.representation === 'split');
+      setExcCardId(card.block.id);
+      setExcRep(target.segmentId ? 'sentence' : 'split');
+      setExcSegmentId(target.segmentId || '');
+      setExcSpeakerId('');
+      setExcChannel('text');
+      setExcVoiceId(existing?.assignment.profile.voiceId ?? DEFAULT_EDGE_EN_VOICE_ID);
+      setExcRate(existing?.assignment.profile.rate ?? 0);
+      setExcPitch(existing?.assignment.profile.pitch ?? 0);
+    }
+    enterEdit(recipe, capture && (draft => {
+      const { role, speakerId, channel, assignments } = capture;
+      let roleDraft = draft[role];
+      if (role === 'speaker') {
+        let speaker = draft.speakers.find(item => item.speakerId === speakerId);
+        if (!speaker) {
+          speaker = { speakerId, channels: {} };
+          draft.speakers.push(speaker);
+        }
+        roleDraft = speaker.channels;
+      }
+      roleDraft[channel] ??= {};
+      for (const [rep, assignment] of Object.entries(assignments)) {
+        const previous = roleDraft[channel][rep];
+        const alternatives = previous?.alternatives?.filter(profile => canonicalJsonStringify(profile) !== canonicalJsonStringify(assignment.profile));
+        roleDraft[channel][rep] = { ...assignment, ...(previous?.policy ? { policy: previous.policy } : {}),
+          ...(alternatives?.length ? { alternatives } : {}) };
+      }
+    }));
+    if (target) requestAnimationFrame(() => document.querySelector('[data-book-qa-package-exception-editor]')?.scrollIntoView({ block: 'nearest' }));
+  }, [packageDraftRequest, packages, workspace?.uid, authoredCards, speakers, onSelectManagedPackageId, onConsumePackageDraftRequest, enterEdit]);
 
   const handleDiscardEdit = () => {
     setEditMode(false);
@@ -1677,12 +1731,12 @@ export default function BookQaPackagesPanel({
                   </ul>
                 )}
                 {authoredCards.length > 0 && (
-                  <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-900/50 p-2.5 grid grid-cols-1 sm:grid-cols-5 gap-2 items-end">
+                  <div data-book-qa-package-exception-editor="true" className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-900/50 p-2.5 grid grid-cols-1 sm:grid-cols-5 gap-2 items-end">
                     <label className="space-y-0.5">
                       <span className="text-[10px] font-semibold text-slate-500">Card</span>
                       <select
                         value={excCardId || authoredCards[0].block.id}
-                        onChange={e => { setExcCardId(e.target.value); setExcSegmentId(''); }}
+                        onChange={e => { setExcCardId(e.target.value); setExcSegmentId(''); setExcSpeakerId(''); setExcRep('split'); }}
                         className={SELECT_CLASS}
                       >
                         {authoredCards.map(c => <option key={c.block.id} value={c.block.id}>{c.title}</option>)}
@@ -1705,10 +1759,12 @@ export default function BookQaPackagesPanel({
                     </label>
                     <label className="space-y-0.5">
                       <span className="text-[10px] font-semibold text-slate-500">Scope</span>
-                      <select value={excRep} onChange={e => setExcRep(e.target.value)} className={SELECT_CLASS}>
+                      <select value={excRep} onChange={e => { setExcRep(e.target.value); setExcSpeakerId(''); }} className={SELECT_CLASS}>
                         <option value="split">Card Split</option>
                         <option value="sentence">Sentence Split</option>
                         <option value="heading">Card Heading</option>
+                        {(authoredCards.find(item => item.block.id === excCardId) ?? authoredCards[0]).block.blockType === 'paragraph'
+                          && <option value="full">Full Paragraph Card</option>}
                       </select>
                     </label>
                     <label className="space-y-0.5">
@@ -1724,7 +1780,7 @@ export default function BookQaPackagesPanel({
                         const card = authoredCards.find(c => c.block.id === (excCardId || authoredCards[0].block.id));
                         if (!card) return;
                         const rep = excRep === 'sentence' ? 'split' : excRep;
-                        const profile = buildExactPackageProfile(workspace, excChannel, rep, { voiceId: excVoiceId, rate: excRate, pitch: 0 });
+                        const profile = buildExactPackageProfile(workspace, excChannel, rep, { voiceId: excVoiceId, rate: excRate, pitch: excPitch });
                         if (!profile) return;
                         const ex = {
                           cardId: card.block.id,
@@ -1734,14 +1790,14 @@ export default function BookQaPackagesPanel({
                           assignment: { profile }
                         };
                         if (excRep === 'sentence') {
-                          const seg = card.segments.find(s => s.id === excSegmentId) || card.segments[0];
+                          const seg = card.segments.find(s => s.id === excSegmentId);
                           const unit = seg && card.units.find(u => u.id === seg.unitId);
                           if (!seg || !unit) return;
                           ex.unitId = unit.id;
                           ex.unitUid = unit.uid;
                           ex.segmentId = seg.id;
                           ex.segmentUid = seg.uid;
-                        } else if (card.block.blockType === 'conversation' && excSpeakerId) {
+                        } else if (rep === 'split' && card.block.blockType === 'conversation' && excSpeakerId) {
                           ex.speakerId = excSpeakerId;
                         }
                         updateDraft(d => {
@@ -1756,6 +1812,30 @@ export default function BookQaPackagesPanel({
                     >
                       + Add Exception
                     </button>
+                    {excRep === 'sentence' && <label className="space-y-0.5 sm:col-span-2">
+                      <span className="text-[10px] font-semibold text-slate-500">Sentence</span>
+                      <select value={excSegmentId} onChange={e => setExcSegmentId(e.target.value)} className={SELECT_CLASS}>
+                        <option value="">Select a Sentence</option>
+                        {(authoredCards.find(item => item.block.id === excCardId) ?? authoredCards[0]).segments.map(segment =>
+                          <option key={segment.uid} value={segment.id}>{segment[excChannel] || segment.text || segment.meaning}</option>)}
+                      </select>
+                    </label>}
+                    {excRep === 'split' && (authoredCards.find(item => item.block.id === excCardId) ?? authoredCards[0]).block.blockType === 'conversation'
+                      && <label className="space-y-0.5">
+                        <span className="text-[10px] font-semibold text-slate-500">Speaker</span>
+                        <select value={excSpeakerId} onChange={e => setExcSpeakerId(e.target.value)} className={SELECT_CLASS}>
+                          <option value="">All Speakers</option>
+                          {speakers.map(speaker => <option key={speaker.id} value={speaker.id}>{speaker.label}</option>)}
+                        </select>
+                      </label>}
+                    <label className="space-y-0.5">
+                      <span className="text-[10px] font-semibold text-slate-500">Render rate (%)</span>
+                      <input type="number" min="-50" max="50" value={excRate} onChange={e => setExcRate(Number(e.target.value))} className={INPUT_CLASS} />
+                    </label>
+                    <label className="space-y-0.5">
+                      <span className="text-[10px] font-semibold text-slate-500">Pitch (Hz)</span>
+                      <input type="number" min="-20" max="20" value={excPitch} onChange={e => setExcPitch(Number(e.target.value))} className={INPUT_CLASS} />
+                    </label>
                   </div>
                 )}
               </div>
@@ -1858,9 +1938,12 @@ export default function BookQaPackagesPanel({
                   className="rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 p-3 space-y-1.5"
                 >
                   <p className="text-[10px] font-black uppercase tracking-wider text-indigo-800 dark:text-indigo-300">
-                    Predicted Playability (Fallback &amp; Device Voices · Adds 0 Exact)
+                    {isTtsOnly || playback?.packageId === managedRecipe.packageId ? 'Predicted Playability' : 'Predicted Playability if Activated'}
                   </p>
                   <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
+                    <span data-book-qa-pkg-play-exact={coverageAnalysis.playExactReady} className="rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 px-2 py-0.5">
+                      Exact Local: {coverageAnalysis.playExactReady}
+                    </span>
                     <span className="rounded-full bg-teal-100 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 px-2 py-0.5">
                       Alt Local: {coverageAnalysis.playAltReady}
                     </span>
@@ -1989,7 +2072,7 @@ export default function BookQaPackagesPanel({
                         if (entry.exactKind === 'exact') cardExact += 1;
                         const pass = coverageFilter === 'all'
                           || (coverageFilter === 'missing' && entry.exactKind === 'missing')
-                          || (coverageFilter === 'missing-no-tts' && entry.exactKind !== 'exact' && entry.playCategory !== 'tts')
+                          || (coverageFilter === 'missing-no-tts' && entry.exactKind !== 'exact' && entry.ttsStatus !== 'available')
                           || (coverageFilter === 'repair' && entry.exactKind === 'repair')
                           || (coverageFilter === 'unassigned' && entry.exactKind === 'unassigned');
                         if (pass) rows.push({ key, seg, ch, entry });
@@ -2057,7 +2140,7 @@ export default function BookQaPackagesPanel({
                                 {rows.map(({ key, seg, ch, entry }) => {
                                   const text = String(seg[ch] || '').trim();
                                   return (
-                                    <li key={key} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-slate-50/80 dark:bg-slate-800/50 px-2 py-1 text-[11px]">
+                                    <li key={key} data-book-qa-package-sentence-slot={key} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-slate-50/80 dark:bg-slate-800/50 px-2 py-1 text-[11px]">
                                       <label className="flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer">
                                         <input
                                           type="checkbox"
@@ -2092,11 +2175,12 @@ export default function BookQaPackagesPanel({
                                         {entry.exactKind === 'exact' ? 'Exact Ready'
                                           : entry.exactKind === 'repair' ? 'Blocked / Repair'
                                             : entry.exactKind === 'unassigned' ? 'Unassigned'
-                                              : entry.playCategory === 'alt' ? 'Missing · Alt Local'
-                                                : entry.playCategory === 'tts' ? 'Missing · Usable TTS'
-                                                  : entry.playCategory === 'checking' ? 'Missing · Checking TTS'
-                                                    : entry.playCategory === 'unavailable-tts' ? 'Missing · TTS Unavail'
-                                                      : 'Missing · Skip'}
+                                              : 'Missing'}
+                                      </span>
+                                      <span data-book-qa-package-play-category={entry.playCategory} data-book-qa-package-tts-status={entry.ttsStatus ?? 'disabled'}
+                                        className="text-[10px] text-slate-600 dark:text-slate-300">
+                                        {{ exact: 'Exact Local', alt: 'Alt Local', tts: 'Usable TTS', checking: 'Checking TTS',
+                                          'unavailable-tts': 'TTS Unavailable', skip: 'Skip' }[entry.playCategory]}
                                       </span>
                                     </li>
                                   );

@@ -104,14 +104,16 @@ export const prepareBookFullUnitPlayback = async ({ cache, signal, ...scope }) =
 // committed proofs. Its 1× rule remains independent of runtime source policy.
 export const verifyBookUnitListeningZipEligibility = async ({ snapshot, doc, block, unit, channel, options, read, signal }) => {
   const current = new Map();
+  const packageContext = getBookPackageContext(doc, options);
   for (const segment of unit.segments) {
-    const [entry] = getBookBodyGenerationRequests(doc, block, channel, { segment, options });
+    const [entry] = getBookBodyGenerationRequests(doc, block, channel, { segment, options, coverage: Boolean(packageContext) });
     if (!entry) continue;
     const binding = readBookAudioBinding(snapshot, entry);
     if (binding.status === 'bound') current.set(segment.uid, { entry, binary: binding.binary, ref: { fingerprint: entry.fingerprint } });
   }
   const entries = new Map([...current.values()].map(row => [row.ref.fingerprint, row.entry]));
   const { status } = await findBookUnitCompositionInputs({ doc, block, unit, channel, signal,
+    ...(packageContext ? { resolveRate: () => 1 } : {}),
     currentSplit: uid => current.get(uid),
     readExact: async fingerprint => {
       const result = await read(entries.get(fingerprint));

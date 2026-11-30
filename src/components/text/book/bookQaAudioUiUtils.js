@@ -466,6 +466,7 @@ export const buildBookCatalogRequestKey = ({
   scope,
   channels = ['text'],
   optionsByChannel = {},
+  unitPackageContext = null,
   revision = null,
   coverageRevision = 0,
   reloadNonce = 0
@@ -479,6 +480,7 @@ export const buildBookCatalogRequestKey = ({
     connectionToken: getConnectionToken(connection),
     dbName: connection.dbName ?? null,
     audioName: connection.audio?.name ?? null,
+    ...(unitPackageContext ? { unitPackageContext } : {}),
     scope: {
       workspaceId: scope.workspaceId,
       workspaceUid: scope.workspaceUid,
@@ -789,36 +791,26 @@ export const formatPackagePolicyLabel = policy => {
  * Reads actual device SpeechSynthesis voice inventory and loaded state.
  * Matches readBookPackageBrowserVoice semantics: loaded=false & empty => 'checking'.
  */
-export const useDeviceBrowserVoiceInventory = () => {
-  const readSnapshot = () => {
-    const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
-    if (!synth || typeof synth.getVoices !== 'function') {
-      return { voices: [], loaded: true, supported: false };
-    }
-    try {
-      const list = synth.getVoices() || [];
-      return { voices: Array.from(list), loaded: list.length > 0, supported: true };
-    } catch {
-      return { voices: [], loaded: true, supported: false };
-    }
-  };
+export const readDeviceBrowserVoiceInventory = (loaded = false) => {
+  const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
+  if (typeof synth?.getVoices !== 'function' || typeof synth.speak !== 'function'
+    || typeof window.SpeechSynthesisUtterance !== 'function') return { voices: [], loaded: true, supported: false };
+  try {
+    const voices = Array.from(synth.getVoices() || []);
+    return { voices, loaded: loaded || voices.length > 0, supported: true };
+  } catch {
+    return { voices: [], loaded: true, supported: false };
+  }
+};
 
-  const [state, setState] = useState(readSnapshot);
+export const useDeviceBrowserVoiceInventory = () => {
+  const [state, setState] = useState(() => readDeviceBrowserVoiceInventory());
 
   useEffect(() => {
     const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
     if (!synth || typeof synth.getVoices !== 'function') return undefined;
     const sync = (markLoaded = false) => {
-      try {
-        const list = Array.from(synth.getVoices() || []);
-        setState(prev => ({
-          voices: list,
-          loaded: markLoaded || prev.loaded || list.length > 0,
-          supported: true
-        }));
-      } catch {
-        setState({ voices: [], loaded: true, supported: false });
-      }
+      setState(prev => readDeviceBrowserVoiceInventory(markLoaded || prev.loaded));
     };
     const handleVoicesChanged = () => sync(true);
     if (typeof synth.addEventListener === 'function') {
@@ -869,7 +861,7 @@ const extractVoicePersonToken = value => {
 };
 
 /**
- * Resolves a concrete, verified Browser-to-Edge voice candidate for explicit user confirmation.
+ * Suggests a concrete Browser-to-Edge voice pairing for explicit user confirmation.
  * Never returns a silent default when no verified provider match exists.
  */
 export const matchBrowserVoiceToEdge = (browserVoice, channel = 'text', edgeVoices = []) => {
@@ -882,18 +874,18 @@ export const matchBrowserVoiceToEdge = (browserVoice, channel = 'text', edgeVoic
   }
   const activeEdges = (Array.isArray(edgeVoices) ? edgeVoices : [])
     .filter(v => v?.id && String(v.id).toLowerCase().startsWith(`${langPrefix}-`) && !isEdgeVoiceUnavailable(v, edgeVoices));
-  const exact = activeEdges.find(v => String(v.id).toLowerCase() === identity.name.toLowerCase() || String(v.id).toLowerCase() === identity.voiceURI.toLowerCase());
-  if (exact) return { matched: true, voiceId: exact.id, identity, reason: null };
+  const exact = activeEdges.filter(v => String(v.id).toLowerCase() === identity.name.toLowerCase() || String(v.id).toLowerCase() === identity.voiceURI.toLowerCase());
+  if (exact.length === 1) return { matched: true, voiceId: exact[0].id, identity, reason: null };
   const token = extractVoicePersonToken(identity.name) || extractVoicePersonToken(identity.voiceURI);
   const byToken = token
-    ? activeEdges.find(v => {
+    ? activeEdges.filter(v => {
       const idLower = String(v.id).toLowerCase();
       const labelLower = String(v.label || v.name || '').toLowerCase();
       return idLower.includes(`-${token}neural`) || labelLower === token || labelLower.startsWith(`${token} `);
     })
-    : null;
-  if (byToken) return { matched: true, voiceId: byToken.id, identity, reason: null };
-  return { matched: false, voiceId: null, identity, reason: 'No verified Edge mapping found; select an Edge voice explicitly.' };
+    : [];
+  if (!exact.length && byToken.length === 1) return { matched: true, voiceId: byToken[0].id, identity, reason: null };
+  return { matched: false, voiceId: null, identity, reason: 'No unique Edge suggestion. Select an Edge voice explicitly.' };
 };
 
 export const buildExactPackageProfile = (document, channel, representation, { voiceId, rate = 0, pitch = 0 } = {}, preferences = {}) => {

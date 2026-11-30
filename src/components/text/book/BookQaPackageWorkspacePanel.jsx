@@ -7,8 +7,9 @@ import CommitOnReleaseRange from '../../common/CommitOnReleaseRange.jsx';
 import { EdgeVoiceOptgroups } from '../../common/GroupedVoiceSelect.jsx';
 import { SHARED_CONTROL_TOKENS } from '../presentation/sharedDesignTokens.js';
 import { BOOK_BODY_CHANNELS, bookAudioLanguage } from '../../../domain/text/bookQaAudioOverrideDomain.js';
+import { isEdgeVoiceUnavailable } from '../../../constants/voiceConstants.js';
 import {
-  resolveBookPackageLocalRate,
+  readBookPackageBrowserVoice, resolveBookPackageLocalRate,
   resolveBookPackageSlot,
   resolveBookPackageTts
 } from '../../../domain/text/bookQaAudioPackageDomain.js';
@@ -21,6 +22,7 @@ import {
   auditionBrowserSpeech,
   BOOK_PACKAGE_PLAYBACK_MODES,
   browserIdentityKey,
+  buildExactPackageProfile,
   filterBrowserVoicesForChannel,
   formatBookChannelFullLabel,
   formatBookChannelLabel,
@@ -33,6 +35,7 @@ import {
   getPackagePlaybackModeKey,
   matchBrowserVoiceToEdge,
   removeScopedPrefEntry,
+  readDeviceBrowserVoiceInventory,
   toPlainBrowserIdentity,
   upsertScopedPrefEntry,
   useDeviceBrowserVoiceInventory
@@ -60,6 +63,7 @@ export default function BookQaPackageWorkspacePanel({
   activeAudioPackage,
   packagePlaybackState,
   generationPreferences,
+  getPackageAuditionOptions,
   onApplyGlobalAudio,
   onSaveNarratorEdge,
   onSaveSpeakerEdge,
@@ -67,6 +71,7 @@ export default function BookQaPackageWorkspacePanel({
   speakerEdgeById,
   edgeVoices = [],
   onOpenGenerate,
+  onOpenPackageDraft,
   disabled = false
 }) {
   const packageApi = connection?.packages || null;
@@ -111,7 +116,7 @@ export default function BookQaPackageWorkspacePanel({
     }
   };
 
-  const resolveScopeSlot = channel => {
+  const resolveScopeAudio = (channel, currentPlayback = playback) => {
     if (!workspace || !activeAudioPackage) return null;
     const isHeading = activeScope.role === 'heading';
     const isSpeaker = activeScope.role === 'speaker';
@@ -126,7 +131,8 @@ export default function BookQaPackageWorkspacePanel({
       }
       : null;
 
-    return resolveBookPackageSlot(
+    if (syntheticBlock) syntheticBlock.segments = syntheticSegment ? [syntheticSegment] : [];
+    const slot = resolveBookPackageSlot(
       workspace,
       syntheticBlock,
       syntheticSegment,
@@ -137,11 +143,12 @@ export default function BookQaPackageWorkspacePanel({
           workspaceUid: workspace.uid,
           packageId: activeAudioPackage.packageId,
           revision: activeAudioPackage.revision,
-          playback
+          playback: currentPlayback
         },
         preferences: { edgeVoices }
       }
     );
+    return { slot, audition: getPackageAuditionOptions?.({ block: syntheticBlock, segment: syntheticSegment, channel, heading: isHeading }) };
   };
 
   const getScopedPolicyEntry = channel => (playback?.policies || []).find(item => (
@@ -202,7 +209,7 @@ export default function BookQaPackageWorkspacePanel({
   };
 
   const renderListeningChannel = channel => {
-    const slot = resolveScopeSlot(channel);
+    const { slot, audition } = resolveScopeAudio(channel) ?? {};
     if (!slot) return null;
     const language = bookAudioLanguage(workspace, channel);
     const channelVoices = filterBrowserVoicesForChannel(deviceVoices.voices, language);
@@ -216,15 +223,15 @@ export default function BookQaPackageWorkspacePanel({
 
     const autoTts = resolveBookPackageTts(slot, 'auto', deviceVoices.voices, {
       loaded: deviceVoices.loaded,
-      name: null,
+      name: audition?.name ?? null,
       language,
-      rate: 1
+      rate: audition?.rate ?? 1
     });
     const customTts = resolveBookPackageTts(slot, 'custom-tts', deviceVoices.voices, {
       loaded: deviceVoices.loaded,
-      name: null,
+      name: audition?.name ?? null,
       language,
-      rate: 1
+      rate: audition?.rate ?? 1
     });
 
     const effectiveStep = controls.policy.find(step => step === 'auto' || step === 'custom-tts') || null;
@@ -232,9 +239,7 @@ export default function BookQaPackageWorkspacePanel({
 
     // Effective compatibility status (RF05: actual availability before claiming playable or matched!)
     let compatBadge = { label: 'Skip Missing', tone: 'slate' };
-    if (slot.blocker === 'unassigned') {
-      compatBadge = { label: 'Unassigned Role', tone: 'amber' };
-    } else if (effectiveStep === 'auto') {
+    if (effectiveStep === 'auto') {
       if (autoTts.status === 'checking') compatBadge = { label: 'Checking voices…', tone: 'slate' };
       else if (autoTts.status === 'unavailable') compatBadge = { label: 'Auto TTS Unavailable', tone: 'amber' };
       else compatBadge = { label: `Matched · ~${autoTts.rate.toFixed(2)}×`, tone: 'emerald' };
@@ -254,7 +259,7 @@ export default function BookQaPackageWorkspacePanel({
 
     const scopedTtsEntry = getScopedTtsEntry(channel);
     const selectedCustomKey = browserIdentityKey(scopedTtsEntry?.voice || slot.customTts?.voice);
-    const effectiveCustomRate = ttsSpeedPreviews[previewKey] ?? (scopedTtsEntry?.rate ?? slot.customTts?.rate ?? 1);
+    const effectiveCustomRate = ttsSpeedPreviews[previewKey] ?? customTts.rate;
     const matchedCustomNativeVoice = customTts.status === 'available' ? customTts.voice : null;
 
     const bakedRate = slot.profile?.rate ?? 0;
@@ -466,7 +471,7 @@ export default function BookQaPackageWorkspacePanel({
                   min={0.5}
                   max={2.0}
                   step={0.1}
-                  value={scopedTtsEntry?.rate ?? slot.customTts?.rate ?? 1}
+                  value={customTts.rate}
                   disabled={disabled}
                   aria-label={`${activeScope.label} ${formatBookChannelLabel(channel)} Browser TTS Speed`}
                   data-book-qa-pkg-custom-rate={channel}
@@ -516,14 +521,17 @@ export default function BookQaPackageWorkspacePanel({
   };
 
   const renderRecordingChannel = channel => {
-    const slot = resolveScopeSlot(channel);
+    const { slot, audition } = resolveScopeAudio(channel) ?? {};
     const controls = slot?.controls;
     const browserLocked = !controls?.browserControls;
     const language = bookAudioLanguage(workspace, channel);
-    const customTts = slot
-      ? resolveBookPackageTts(slot, 'custom-tts', deviceVoices.voices, { loaded: deviceVoices.loaded, name: null, language, rate: 1 })
+    const resolveAudition = (candidate, request, inventory) => candidate
+      ? resolveBookPackageTts(candidate, 'custom-tts', inventory.voices, { loaded: inventory.loaded, language,
+        name: request?.name ?? null, rate: request?.rate ?? 1 })
       : { status: 'unavailable', voice: null };
-    const canFollowTts = !browserLocked && customTts.status === 'available' && Boolean(customTts.voice);
+    const customTts = resolveAudition(slot, audition, deviceVoices);
+    const canFollowTts = !browserLocked && customTts.status === 'available'
+      && readBookPackageBrowserVoice(null, [customTts.voice], { name: customTts.voice.name, language, loaded: true }).status === 'available';
 
     const currentEdgeVoice = activeScope.role === 'heading'
       ? (channel === 'meaning' ? generationPreferences?.edgeMeaningVoiceId : generationPreferences?.edgeTextVoiceId) || ''
@@ -541,9 +549,38 @@ export default function BookQaPackageWorkspacePanel({
       }
     };
 
-    const activePreview = followPreview && followPreview.channel === channel && followPreview.scopeId === activeScope.id
-      ? followPreview.result
-      : null;
+    const activePreview = followPreview?.channel === channel && followPreview.scopeId === activeScope.id ? followPreview : null;
+    const renderIntent = liveRate => {
+      const converted = Math.round((liveRate - 1) * 100);
+      return { converted, rate: Math.min(50, Math.max(-50, converted)), pitch: generationPreferences?.edgePitch ?? 0 };
+    };
+    const confirmCapture = () => {
+      const current = packageApi.getPlayback(workspace.uid).value;
+      const recipe = packageApi.list(workspace.uid).find(item => item.packageId === current.packageId);
+      const currentScope = resolveScopeAudio(channel, current);
+      const latest = resolveAudition(currentScope?.slot, currentScope?.audition, readDeviceBrowserVoiceInventory(true));
+      const edge = edgeVoices.find(voice => voice.id === activePreview.voiceId);
+      const stillSuggested = activePreview.manual || matchBrowserVoiceToEdge(latest.voice, channel, edgeVoices).voiceId === activePreview.voiceId;
+      const edgeLanguage = String(edge?.id || '').split('-')[0].toLowerCase();
+      if (disabled || activePreview.workspaceUid !== workspace.uid || recipe?.packageId !== activePreview.packageId
+        || recipe.revision !== activePreview.revision || !currentScope?.slot?.controls.browserControls
+        || latest.status !== 'available' || browserIdentityKey(toPlainBrowserIdentity(latest.voice)) !== browserIdentityKey(activePreview.identity)
+        || readBookPackageBrowserVoice(null, [latest.voice], { name: latest.voice?.name, language, loaded: true }).status !== 'available'
+        || latest.rate !== activePreview.liveRate || renderIntent(latest.rate).pitch !== activePreview.pitch || !stillSuggested
+        || edgeLanguage !== language.split(/[-_]/)[0].toLowerCase() || isEdgeVoiceUnavailable(edge, edgeVoices)) {
+        setFollowPreview(null);
+        setFeedback({ tone: 'error', message: 'Capture changed. Recheck the unlocked audition voice, speed and Edge target, then preview again.' });
+        return;
+      }
+      const representations = activeScope.role === 'heading' ? ['heading'] : activeScope.role === 'narrator' ? ['split', 'full'] : ['split'];
+      const assignments = Object.fromEntries(representations.map(rep => [rep, {
+        profile: buildExactPackageProfile(workspace, channel, rep, activePreview),
+        browser: { identity: activePreview.identity, method: 'confirmed', providerVoiceId: activePreview.voiceId }
+      }]));
+      onOpenPackageDraft?.({ workspaceUid: workspace.uid, packageId: recipe.packageId, revision: recipe.revision,
+        capture: { role: activeScope.role, speakerId: activeScope.speakerId, channel, assignments } });
+      setFollowPreview(null);
+    };
 
     return (
       <div
@@ -567,7 +604,8 @@ export default function BookQaPackageWorkspacePanel({
             }
             onClick={() => {
               const result = matchBrowserVoiceToEdge(customTts.voice, channel, edgeVoices);
-              setFollowPreview({ channel, scopeId: activeScope.id, result });
+              setFollowPreview({ ...result, ...renderIntent(customTts.rate), liveRate: customTts.rate, channel,
+                scopeId: activeScope.id, workspaceUid: workspace.uid, packageId: activeAudioPackage.packageId, revision: activeAudioPackage.revision });
             }}
             className={`min-h-7 rounded-md border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-2 text-[10px] font-bold text-emerald-800 dark:text-emerald-200 inline-flex items-center gap-1 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
           >
@@ -597,25 +635,31 @@ export default function BookQaPackageWorkspacePanel({
             <p className="font-bold">
               Audition: {activePreview.identity?.name} ({activePreview.identity?.lang})
             </p>
-            {activePreview.matched ? (
+            <p className="break-all">{activePreview.identity?.voiceURI}</p>
+            {activePreview.voiceId ? (
               <p className="text-emerald-800 dark:text-emerald-200">
-                Verified Edge Target: <strong>{formatEdgeVoiceFriendlyName(activePreview.voiceId, edgeVoices)}</strong>
+                Proposed Edge target: <strong>{formatEdgeVoiceFriendlyName(activePreview.voiceId, edgeVoices)}</strong>
               </p>
             ) : (
               <p className="text-amber-800 dark:text-amber-200">
                 {activePreview.reason} (No silent default applied.)
               </p>
             )}
+            <p>Browser speed {formatBookSpeed(activePreview.liveRate)} · Edge render {formatSignedPercent(activePreview.rate)}
+              {activePreview.converted !== activePreview.rate && <> (clamped from {formatSignedPercent(activePreview.converted)})</>}
+              {' · '}Pitch {formatSignedHz(activePreview.pitch)}. Confirm to stage this pairing in Edit Package.
+            </p>
+            <select aria-label="Capture Edge voice" value={activePreview.voiceId || ''} className={SELECT_CLASS}
+              onChange={event => setFollowPreview({ ...activePreview, voiceId: event.target.value || null, manual: true })}>
+              <option value="">Select Edge voice explicitly</option>
+              <EdgeVoiceOptgroups voices={edgeVoices} language={channel === 'meaning' ? 'id' : 'en'} selectedVoiceId={activePreview.voiceId} />
+            </select>
             <div className="flex items-center gap-1.5">
-              {activePreview.matched && (
+              {activePreview.voiceId && (
                 <button
                   type="button"
                   data-book-qa-follow-tts-confirm={channel}
-                  onClick={() => {
-                    handleEdgeChange(activePreview.voiceId);
-                    setFollowPreview(null);
-                    setFeedback({ tone: 'ok', message: `Captured Edge recording target: ${formatEdgeVoiceFriendlyName(activePreview.voiceId, edgeVoices)}` });
-                  }}
+                  onClick={confirmCapture}
                   className={`min-h-7 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 text-[10px] font-bold ${SHARED_CONTROL_TOKENS.focusRing}`}
                 >
                   Confirm Capture

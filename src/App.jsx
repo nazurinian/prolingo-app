@@ -1260,13 +1260,13 @@ const MainApp = ({
       representationMode
     };
   }, [bookQaMode, activeTextDocumentTree, structuredTextAudioSyncProfile, structuredTextConversationSpeakers, selectedTextBrowserVoice, selectedTextIndonesianVoice, textStructuredPreferences.browserTextVoiceName, textStructuredPreferences.browserMeaningVoiceName, voices, indonesianVoices]);
-  const resolveStructuredTextItemPlaybackRate = useCallback((item, channel = 'text') => {
+  const resolveStructuredTextItemPlaybackRate = useCallback((item, channel = 'text', explicitBlock = null) => {
     const normalizedChannel = channel === 'meaning' ? 'meaning' : 'text';
     const syncRate = structuredTextAudioSyncProfile?.rate?.[normalizedChannel] === true
       && structuredTextConversationSpeakers.length > 0;
     const blockId = item?.blockId || item?.textId;
     const segmentId = item?.segmentId || item?.id;
-    const block = (activeTextDocumentTree?.blocks || []).find(candidate => candidate?.id === blockId) || null;
+    const block = explicitBlock || (activeTextDocumentTree?.blocks || []).find(candidate => candidate?.id === blockId) || null;
     const segment = (block?.segments || []).find(candidate => candidate?.id === segmentId) || item || null;
     return resolveTextStructuredEffectivePlaybackRate({
       documentTree: bookQaMode ? projectBookBodyAudioDocument(activeTextDocumentTree, block?.blockType) : activeTextDocumentTree,
@@ -1278,6 +1278,14 @@ const MainApp = ({
       conversationSpeakers: structuredTextConversationSpeakers
     });
   }, [bookQaMode, activeTextDocumentTree, structuredTextAudioSyncProfile, structuredTextConversationSpeakers, textStructuredPreferences]);
+  const getPackageAuditionOptions = useCallback(({ block, segment, channel, heading }) => {
+    const item = segment && { ...segment, blockType: block?.blockType };
+    const requested = resolveStructuredTextChannelVoiceState(heading ? null : item, channel,
+      { block: heading ? null : block, atomic: Boolean(heading) });
+    return { name: requested.requestedVoiceId,
+      rate: heading ? resolveTextStructuredPlaybackRate(textStructuredPreferences, channel)
+        : resolveStructuredTextItemPlaybackRate(segment, channel, block) };
+  }, [resolveStructuredTextChannelVoiceState, resolveStructuredTextItemPlaybackRate, textStructuredPreferences]);
   const structuredTextAudioRuntimeStatusMap = useMemo(() => (
     !bookQaMode && structuredTextModeActive && activeTextDocumentTree
       ? buildTextStructuredRuntimeAudioStatusMap({
@@ -4378,14 +4386,12 @@ const MainApp = ({
         if (await playLocal(requests.slice(exact.length))) return;
         continue;
       }
-      const configured = resolveStructuredTextChannelVoiceState(segment && { ...segment, blockType: block?.blockType }, channel,
-        { block, atomic: Boolean(heading) });
+      const audition = getPackageAuditionOptions({ block, segment, channel, heading: Boolean(heading) });
       const language = channel === 'meaning' ? document.meaningLanguage : document.textLanguage;
-      const rate = heading ? options.globalRate : resolveStructuredTextItemPlaybackRate(segment, channel);
       const resolveTts = () => {
         let inventory;
         try { inventory = synth?.getVoices?.() ?? []; } catch { inventory = []; }
-        return resolveBookPackageTts(slot, step, inventory, { name: configured.requestedVoiceId, language, rate, loaded: inventory.length > 0 });
+        return resolveBookPackageTts(slot, step, inventory, { ...audition, language, loaded: inventory.length > 0 });
       };
       const { voice, rate: effectiveRate } = resolveTts();
       if (!voice || !isBrowserTtsSpeechSupported({ synth })) continue;
@@ -8818,6 +8824,7 @@ const MainApp = ({
         onApplyGlobalAudio={handleApplyBookGlobalAudio}
         optionsFor={bookBodyOptionsForChannel}
         getBrowserVoice={resolveStructuredTextChannelVoiceState}
+        getPackageAuditionOptions={getPackageAuditionOptions}
         englishBrowserVoices={voices}
         indonesianBrowserVoices={indonesianVoices}
         edgeVoices={edgeVoices}

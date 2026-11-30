@@ -44,6 +44,7 @@ export default function BookQaAudioStudio({
   onApplyGlobalAudio,
   optionsFor,
   getBrowserVoice,
+  getPackageAuditionOptions,
   englishBrowserVoices = [],
   indonesianBrowserVoices = [],
   edgeVoices = [],
@@ -99,7 +100,7 @@ export default function BookQaAudioStudio({
     onClose?.();
   }, [activeTab, onClose]);
 
-  const requestGuardedSectionChange = useCallback((nextTab, cardTarget = null) => {
+  const requestGuardedSectionChange = useCallback((nextTab, cardTarget = null, packageDraftRequest = null) => {
     const pendingLibraryTransition = libraryTransitionRef.current;
     if (pendingLibraryTransition) {
       pendingLibraryTransition.selection = nextTab === 'library' ? null : { section: nextTab, cardTarget };
@@ -112,7 +113,7 @@ export default function BookQaAudioStudio({
     const select = () => {
       setCardsDirty(false);
       setPackagesDirty(false);
-      setSelection({ section: nextTab, cardTarget });
+      setSelection({ section: nextTab, cardTarget, packageDraftRequest });
     };
     const proceedFromLibrary = () => {
       if (activeTab === 'library' && nextTab === 'transfer' && librarySectionRef.current) {
@@ -142,6 +143,7 @@ export default function BookQaAudioStudio({
     }
     proceedFromLibrary();
   }, [activeTab]);
+  const openPackageDraft = draft => requestGuardedSectionChange('library', null, draft);
 
   useLayoutEffect(() => {
     if (handledRequestRef.current === request) return;
@@ -211,12 +213,13 @@ export default function BookQaAudioStudio({
 
   const handleHeaderPackageSelect = nextPkgId => {
     if (!packageApi || !workspace) return;
-    setHeaderPkgError('');
-    try {
-      packageApi.updatePlayback(workspace.uid, { packageId: nextPkgId || null });
-    } catch (error) {
-      setHeaderPkgError(error?.message || 'Active Playback Package is locked.');
-    }
+    const apply = () => {
+      setHeaderPkgError('');
+      try { packageApi.updatePlayback(workspace.uid, { packageId: nextPkgId || null }); }
+      catch (error) { setHeaderPkgError(error?.message || 'Active Playback Package is locked.'); }
+    };
+    if (effectiveCardsDirty) cardsSectionRef.current?.requestTransition('changing the Active Playback Package', apply);
+    else apply();
   };
 
   const workspaceBadge = workspace ? getTextWorkspaceBadge(workspace) : null;
@@ -399,6 +402,8 @@ export default function BookQaAudioStudio({
             onApplyGlobalAudio={onApplyGlobalAudio}
             optionsFor={optionsFor}
             getBrowserVoice={getBrowserVoice}
+            getPackageAuditionOptions={getPackageAuditionOptions}
+            onOpenPackageDraft={openPackageDraft}
             englishBrowserVoices={englishBrowserVoices}
             indonesianBrowserVoices={indonesianBrowserVoices}
             edgeVoices={edgeVoices}
@@ -410,20 +415,6 @@ export default function BookQaAudioStudio({
 
         {activeTab === 'cards' && (
           <div className="space-y-3">
-            {activeAudioPackage && (
-              <div className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/30 px-3 py-2 text-xs text-indigo-900 dark:text-indigo-200 flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  Active Package <strong>{activeAudioPackage.name}</strong> governs playback authority. To add or prune package-scoped sparse exceptions, use explicit <strong>Edit Package</strong> in <strong>Packages &amp; Library</strong> (Cards never mutates saved recipes directly).
-                </span>
-                <button
-                  type="button"
-                  onClick={() => requestGuardedSectionChange('library')}
-                  className={`rounded-lg border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-indigo-700 dark:text-indigo-200 ${SHARED_CONTROL_TOKENS.focusRing}`}
-                >
-                  Open Packages
-                </button>
-              </div>
-            )}
             <BookQaCardsAudioSection
               ref={cardsSectionRef}
               connection={connection}
@@ -438,6 +429,9 @@ export default function BookQaAudioStudio({
               bookQaRefreshing={bookQaRefreshing}
               onDirtyStateChange={setCardsDirty}
               initialCardTarget={selection.cardTarget}
+              packageAuthority={activeAudioPackage}
+              onEditPackageException={target => openPackageDraft({ workspaceUid: workspace.uid, packageId: activeAudioPackage.packageId,
+                revision: activeAudioPackage.revision, target })}
             />
           </div>
         )}
@@ -454,6 +448,10 @@ export default function BookQaAudioStudio({
             onSelectManagedPackageId={setManagedPackageId}
             playbackPreferences={playbackPreferences}
             optionsFor={optionsFor}
+            getPackageAuditionOptions={getPackageAuditionOptions}
+            packageDraftRequest={selection.packageDraftRequest}
+            onConsumePackageDraftRequest={request => setSelection(current => current.packageDraftRequest === request
+              ? { ...current, packageDraftRequest: null } : current)}
             edgeVoices={edgeVoices}
             bookBodyCoverage={bookBodyCoverage}
             onOpenGenerate={req => setGenerateRequest(req)}

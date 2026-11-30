@@ -88,6 +88,9 @@ export default function BookQaAudioLibrarySection({
   onSelectManagedPackageId = null,
   playbackPreferences,
   optionsFor,
+  getPackageAuditionOptions,
+  packageDraftRequest,
+  onConsumePackageDraftRequest,
   edgeVoices = [],
   bookBodyCoverage,
   onOpenGenerate = null,
@@ -327,14 +330,22 @@ export default function BookQaAudioLibrarySection({
     };
   }, [workspace, effectiveEligCard, effectiveEligUnit]);
 
-  const eligKey = useMemo(() => buildBookCatalogRequestKey({
+  const unitPackageContext = useMemo(() => {
+    const playback = packagePlaybackState?.value;
+    if (!activeAudioPackage || playback?.packageId !== activeAudioPackage.packageId || activeAudioPackage.workspaceUid !== workspace?.uid) return null;
+    const { source, policy, policies, rates } = playback;
+    return { workspaceUid: workspace.uid, packageId: activeAudioPackage.packageId, revision: activeAudioPackage.revision,
+      playback: { source, policy, policies, rates } };
+  }, [activeAudioPackage, workspace?.uid, packagePlaybackState?.value]);
+  const eligKey = subview === 'recordings' ? buildBookCatalogRequestKey({
     connection,
     scope: eligTarget,
     channels: BOOK_BODY_CHANNELS,
     optionsByChannel: serializableOptionsByChannel,
+    unitPackageContext,
     revision: sessionRevision,
     coverageRevision
-  }), [connection, eligTarget, serializableOptionsByChannel, sessionRevision, coverageRevision]);
+  }) : null;
 
   const eligSelection = useMemo(() => ({ key: eligKey }), [eligKey]);
   useLayoutEffect(() => () => { eligAbortRef.current?.abort(); }, [eligSelection]);
@@ -344,14 +355,19 @@ export default function BookQaAudioLibrarySection({
     eligAbortRef.current?.abort();
     const controller = new AbortController();
     eligAbortRef.current = controller;
+    const playbackStamp = connection.packages?.getPlayback(eligTarget.workspaceUid);
     const isCurrent = () => !controller.signal.aborted
+      && eligAbortRef.current === controller
+      && connection.packages?.getPlayback(eligTarget.workspaceUid) === playbackStamp
       && getSessionRevision() === sessionRevision && getCoverageRevision() === coverageRevision;
     setEligState({ key: eligSelection, loading: true, error: null, result: null });
     try {
       const result = await connection.audio.verifyFullUnitEligibility({
         target: eligTarget,
         channels: BOOK_BODY_CHANNELS,
-        optionsByChannel: serializableOptionsByChannel,
+        optionsByChannel: unitPackageContext ? Object.fromEntries(BOOK_BODY_CHANNELS.map(channel => [channel, {
+          ...serializableOptionsByChannel[channel], packageContext: unitPackageContext
+        }])) : serializableOptionsByChannel,
         expectedRevision: sessionRevision,
         signal: controller.signal,
         isCurrent
@@ -463,6 +479,9 @@ export default function BookQaAudioLibrarySection({
           managedPackageId={managedPackageId}
           onSelectManagedPackageId={onSelectManagedPackageId}
           optionsFor={optionsFor}
+          getPackageAuditionOptions={getPackageAuditionOptions}
+          packageDraftRequest={packageDraftRequest}
+          onConsumePackageDraftRequest={onConsumePackageDraftRequest}
           edgeVoices={edgeVoices}
           onOpenGenerate={onOpenGenerate}
           onDirtyStateChange={onPackagesDirtyChange}

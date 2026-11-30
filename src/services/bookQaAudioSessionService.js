@@ -12,7 +12,7 @@ import { exportBookNormalAudio } from './audio/bookNormalAudioService.js';
 import { readBoundBookAudioBytes } from './audio/bookQaBodyAudioService.js';
 import { createBookAudioCoverageVerifier, verifyBookAudioCoverage, verifyBookRecordedProfileCatalog } from './audio/bookQaAudioCoverageService.js';
 import { assertBookGenerationPackage, captureBookGenerateMissing, planBookGenerateMissing, planBookPackageAdoption } from './audio/bookQaGenerateMissingService.js';
-import { isBookAudioPackageId, updateBookAudioPackageMetadata } from '../domain/text/bookQaAudioPackageDomain.js';
+import { getBookPackageContext, isBookAudioPackageId, updateBookAudioPackageMetadata } from '../domain/text/bookQaAudioPackageDomain.js';
 import { remapBookPackageCompanion, requireBookPackageWorkspace } from '../domain/text/bookPortablePackageDomain.js';
 import { resolveTextLibraryDocumentTree } from '../domain/text/textLibraryDomain.js';
 import { createBookUnitCompositionCache } from './audio/bookQaUnitCompositionCache.js';
@@ -897,6 +897,9 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
       for (const channel of channels) {
         const { preferences = {}, audioSourceMode, globalRate, globalPlaybackOrder, globalRecordedPins, packageContext } = optionsByChannel?.[channel] ?? {};
         const options = structuredClone({ preferences, audioSourceMode, globalRate, globalPlaybackOrder, globalRecordedPins, packageContext });
+        if (packageContext !== undefined && !getBookPackageContext(scope.doc, options)) {
+          fail('STALE_AUDIO_PACKAGE', 'The selected package revision is no longer available for this Unit');
+        }
         const input = { ...scope, channel, options };
         const runtime = await verify(selectBookUnitRuntimeInputs, input);
         const listeningZip = await verify(verifyBookUnitListeningZipEligibility, input);

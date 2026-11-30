@@ -427,7 +427,9 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
   onBookQaRefresh,
   bookQaRefreshing = false,
   onDirtyStateChange = null,
-  initialCardTarget = null
+  initialCardTarget = null,
+  packageAuthority = null,
+  onEditPackageException
 }, ref) {
   const [searchQuery, setSearchQuery] = useState('');
   const [kindFilter, setKindFilter] = useState('all'); // all | paragraph | conversation | overridden
@@ -443,7 +445,7 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
 
   const sessionRevision = sessionState?.revision ?? null;
   const sessionPending = Boolean(sessionState?.pending);
-  const controlsDisabled = mutationPending || sessionPending || bookQaRefreshing || Boolean(sessionState?.disposed);
+  const controlsDisabled = Boolean(packageAuthority) || mutationPending || sessionPending || bookQaRefreshing || Boolean(sessionState?.disposed);
 
   const speakers = useMemo(() => (workspace ? getTextStructuredSpeakerRegistry(workspace) : []), [workspace]);
   const speakerById = useMemo(() => new Map(speakers.map(sp => [sp.id, sp])), [speakers]);
@@ -1081,7 +1083,7 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
                       </span>
                     </div>
 
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate pl-5">
+                    {!packageAuthority && <><p className="text-[10px] text-slate-500 dark:text-slate-400 truncate pl-5">
                       EN: {formatEdgeVoiceFriendlyName(item.enEff?.effective?.generationTarget?.voiceId, edgeVoices)} · {formatBookSpeed(item.enEff?.effective?.listeningSpeed?.rate)}
                     </p>
 
@@ -1104,7 +1106,7 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
                           {item.dirtySentenceCount} Sentence override{item.dirtySentenceCount === 1 ? '' : 's'}
                         </span>
                       )}
-                    </div>
+                    </div></>}
                   </button>
                 );
               })
@@ -1117,6 +1119,30 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
           <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
             No authored Paragraph or Conversation Cards in this Workspace yet.
           </div>
+        ) : packageAuthority ? (
+          <section data-book-qa-card-detail={selectedBlock.id} className="rounded-2xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800/70 p-4 space-y-3">
+            <h3 className="text-xs font-black">{selectedEntry.displayTitle}</h3>
+            <p className="text-xs text-slate-600 dark:text-slate-300">Use the {packageAuthority.name} recipe draft to edit recording exceptions for this Card. Legacy Card audio controls are inactive while a package is selected.</p>
+            <button type="button" data-book-qa-edit-package-card="true" onClick={() => onEditPackageException?.({ cardId: selectedBlock.id, cardUid: selectedBlock.uid })}
+              className="min-h-8 rounded-lg border border-indigo-300 dark:border-indigo-700 px-2.5 text-xs font-bold text-indigo-700 dark:text-indigo-200">
+              Edit Package Card Exception
+            </button>
+            <details>
+              <summary className="text-xs font-semibold cursor-pointer">Sentence exceptions</summary>
+              <ul className="mt-2 space-y-1">
+                {selectedBlock.units.flatMap(unit => unit.segments.map(segment => (
+                  <li key={segment.uid}>
+                    <button type="button" data-book-qa-edit-package-sentence={segment.id}
+                      onClick={() => onEditPackageException?.({ cardId: selectedBlock.id, cardUid: selectedBlock.uid,
+                        unitId: unit.id, unitUid: unit.uid, segmentId: segment.id, segmentUid: segment.uid })}
+                      className="text-left text-xs underline text-indigo-700 dark:text-indigo-200">
+                      {segment.text || segment.meaning}
+                    </button>
+                  </li>
+                )))}
+              </ul>
+            </details>
+          </section>
         ) : (
           <div data-book-qa-card-detail={selectedBlock.id} className="space-y-4 min-w-0">
             {/* Exact Recorded Profile Picker (Mounted On Demand with PA-RF01 & PA-RF02 fixes) */}

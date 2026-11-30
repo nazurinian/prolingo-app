@@ -389,6 +389,8 @@ export default function BookQaWorkspaceAudioSection({
   onApplyGlobalAudio,
   optionsFor,
   getBrowserVoice,
+  getPackageAuditionOptions,
+  onOpenPackageDraft,
   englishBrowserVoices = [],
   indonesianBrowserVoices = [],
   edgeVoices = [],
@@ -732,6 +734,8 @@ export default function BookQaWorkspaceAudioSection({
           activeAudioPackage={activeAudioPackage}
           packagePlaybackState={packagePlaybackState}
           generationPreferences={generationPreferences}
+          getPackageAuditionOptions={getPackageAuditionOptions}
+          onOpenPackageDraft={onOpenPackageDraft}
           onApplyGlobalAudio={onApplyGlobalAudio}
           onSaveNarratorEdge={(channel, edgeVoice) => { void handleNarratorSave(channel, { edgeVoice }); }}
           onSaveSpeakerEdge={(speakerId, channel, edgeVoice) => { void handleSpeakerSave(speakerId, channel, { edgeVoice }); }}
