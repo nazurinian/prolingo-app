@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Swiper, SwiperSlide } from 'swiper/react';
-import { A11y, Keyboard, Mousewheel } from 'swiper/modules';
+import { A11y, Mousewheel } from 'swiper/modules';
 import 'swiper/css';
 import './sharedFocusCarousel.css';
 import {
@@ -20,13 +20,19 @@ import {
   resolvePlaybackSemanticTone
 } from './sharedDesignTokens.js';
 
-const SWIPER_MODULES = [A11y, Keyboard, Mousewheel];
+const SWIPER_MODULES = [A11y, Mousewheel];
 const SWIPER_A11Y_CONFIG = Object.freeze({
   enabled: true,
   containerRoleDescriptionMessage: 'carousel',
   slideRole: 'group',
   scrollOnFocus: false
 });
+
+const INNER_SCROLL = '[data-shared-focus-inner-scroll]';
+const isCurrentSwiper = (ref, swiper) => Boolean(swiper && ref.current === swiper && !swiper.destroyed);
+const canScrollVertically = (node, delta) => node && (delta < 0
+  ? node.scrollTop > 2
+  : delta > 0 && node.scrollTop + node.clientHeight < node.scrollHeight - 2);
 
 const DRAG_THRESHOLD_PX = 6;
 const DRAG_RELEASE_GUARD_MS = 180;
@@ -113,13 +119,11 @@ export const SharedNestedFocusCarousel = ({
   const unitsRef = useRef(units);
   const onSelectUnitRef = useRef(onSelectUnit);
   const reducedMotionRef = useRef(reducedMotion);
-  const isVerticalRef = useRef(isVertical);
-  const programmaticTargetRef = useRef(null);
+  const synchronizingRef = useRef(false);
   const draggingRef = useRef(false);
   const pointerOriginRef = useRef(null);
   const dragReleaseTimerRef = useRef(null);
   const resizeTimerRef = useRef(null);
-  const mountedSyncRef = useRef(false);
   const lastTrackSizeRef = useRef(0);
   const innerTouchStartRef = useRef(null);
 
@@ -128,23 +132,16 @@ export const SharedNestedFocusCarousel = ({
     unitsRef.current = units;
     onSelectUnitRef.current = onSelectUnit;
     reducedMotionRef.current = reducedMotion;
-    isVerticalRef.current = isVertical;
-  }, [selection?.selectedUnitViewKey, units, onSelectUnit, reducedMotion, isVertical]);
+  }, [selection?.selectedUnitViewKey, units, onSelectUnit, reducedMotion]);
 
   useEffect(() => () => {
     window.clearTimeout(dragReleaseTimerRef.current);
     window.clearTimeout(resizeTimerRef.current);
   }, []);
 
-  // Reset mount sync flag when orientation changes so Swiper re-initializes without animation jump.
-  useEffect(() => {
-    mountedSyncRef.current = false;
-    swiperRef.current = null;
-  }, [isVertical]);
-
   const applySlideDepth = useCallback((swiper, immediate = false) => {
     if (!swiper || swiper.destroyed || !swiper.slides?.length) return;
-    const vertical = isVerticalRef.current;
+    const vertical = swiper.isVertical();
     const reduced = reducedMotionRef.current;
     const fallbackActive = typeof swiper.activeIndex === 'number' ? swiper.activeIndex : 0;
 
@@ -197,41 +194,41 @@ export const SharedNestedFocusCarousel = ({
     }
   }, []);
 
-  const syncSwiperLayout = useCallback(() => {
-    const swiper = swiperRef.current;
-    if (!swiper || swiper.destroyed) return;
-    swiper.update();
-    if (!isVerticalRef.current) swiper.updateAutoHeight(0);
-    swiper.updateProgress();
-    applySlideDepth(swiper, true);
+  const syncSwiperPosition = useCallback((swiper, index, duration = 0) => {
+    if (!isCurrentSwiper(swiperRef, swiper)) return;
+    synchronizingRef.current = true;
+    try {
+      swiper.update();
+      swiper.slideTo(index, duration, false);
+      if (!swiper.isVertical()) swiper.updateAutoHeight(duration ? 220 : 0);
+      swiper.updateProgress();
+      applySlideDepth(swiper, !duration);
+    } finally {
+      synchronizingRef.current = false;
+    }
   }, [applySlideDepth]);
 
-  // Sync programmatic Reader selection -> Swiper slide position without feedback loops.
-  useEffect(() => {
+  const syncSwiperLayout = useCallback(swiper => {
+    if (!isCurrentSwiper(swiperRef, swiper)) return;
+    const selected = unitsRef.current.findIndex(unit => unit.viewKey === selectedUnitViewKeyRef.current);
+    syncSwiperPosition(swiper, selected >= 0 ? selected : swiper.activeIndex);
+  }, [syncSwiperPosition]);
+
+  // The keyed Swiper initializes at the Reader selection. Later selections move that same instance.
+  useLayoutEffect(() => {
     const swiper = swiperRef.current;
-    if (!swiper || swiper.destroyed || unitCount === 0) return;
-    const isInitial = !mountedSyncRef.current;
-    mountedSyncRef.current = true;
-    swiper.update();
-    const duration = isInitial || reducedMotion ? 0 : 280;
-    if (swiper.activeIndex !== activeIndex) {
-      programmaticTargetRef.current = activeIndex;
-      swiper.slideTo(activeIndex, duration, false);
-    } else {
-      swiper.slideTo(activeIndex, 0, false);
-    }
-    if (!isVertical) swiper.updateAutoHeight(isInitial || reducedMotion ? 0 : 220);
-    swiper.updateProgress();
-    applySlideDepth(swiper, isInitial || reducedMotion);
-  }, [activeIndex, reducedMotion, unitCount, isVertical, applySlideDepth]);
+    if (!isCurrentSwiper(swiperRef, swiper) || swiper.activeIndex === activeIndex) return;
+    syncSwiperPosition(swiper, activeIndex, reducedMotion ? 0 : 280);
+  }, [activeIndex, reducedMotion, unitCount, isVertical, syncSwiperPosition]);
 
   const activeContextualSegmentId = contextualState?.target?.segmentId || null;
 
   // Recalculate layout cleanly when bilingual layout, Contextual target, Typography, or Workspace Style changes.
   useEffect(() => {
-    if (unitCount === 0) return undefined;
+    const swiper = swiperRef.current;
+    if (!isCurrentSwiper(swiperRef, swiper)) return undefined;
     const frame = typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
-      ? window.requestAnimationFrame(() => syncSwiperLayout())
+      ? window.requestAnimationFrame(() => syncSwiperLayout(swiper))
       : null;
     return () => {
       if (frame !== null && typeof window !== 'undefined') window.cancelAnimationFrame(frame);
@@ -259,15 +256,15 @@ export const SharedNestedFocusCarousel = ({
   // Observe active slide height changes in horizontal mode (font reflow, viewport resize, bilingual switch).
   useEffect(() => {
     if (isVertical || unitCount === 0) return undefined;
+    const swiper = swiperRef.current;
     const node = activeSlideContentRef.current;
-    if (!node || typeof ResizeObserver !== 'function') return undefined;
+    if (!isCurrentSwiper(swiperRef, swiper) || !node || typeof ResizeObserver !== 'function') return undefined;
     let timerId = null;
     const observer = new ResizeObserver(() => {
       if (timerId !== null) return;
       timerId = window.setTimeout(() => {
         timerId = null;
-        const swiper = swiperRef.current;
-        if (!swiper || swiper.destroyed) return;
+        if (!isCurrentSwiper(swiperRef, swiper)) return;
         swiper.updateAutoHeight(0);
         applySlideDepth(swiper, true);
       }, 0);
@@ -279,22 +276,32 @@ export const SharedNestedFocusCarousel = ({
     };
   }, [activeIndex, isVertical, unitCount, applySlideDepth]);
 
+  // Swiper's wheel listener runs at the track. Reserve native vertical scrolling before it
+  // sees the event, even when React delegates its own listeners higher in the tree.
+  const reserveInnerWheel = useCallback(event => {
+    if (!event.ctrlKey && Math.abs(event.deltaY) > Math.abs(event.deltaX)
+      && canScrollVertically(event.target.closest?.(INNER_SCROLL), event.deltaY)) {
+      event.stopImmediatePropagation();
+    }
+  }, []);
+
   const handleSwiperInit = useCallback(swiper => {
     swiperRef.current = swiper;
-    lastTrackSizeRef.current = isVerticalRef.current
-      ? (swiper.el?.clientHeight || 0)
-      : (swiper.el?.clientWidth || 0);
-    swiper.setTransition(0);
-    if (swiper.activeIndex !== activeIndex) {
-      programmaticTargetRef.current = activeIndex;
-      swiper.slideTo(activeIndex, 0, false);
-    }
-    swiper.update();
-    swiper.setTransition(0);
-    if (!isVerticalRef.current) swiper.updateAutoHeight(0);
-    swiper.updateProgress();
-    applySlideDepth(swiper, true);
-  }, [activeIndex, applySlideDepth]);
+    lastTrackSizeRef.current = swiper.isVertical() ? swiper.el.clientHeight : swiper.el.clientWidth;
+    swiper.el.addEventListener('wheel', reserveInnerWheel, { capture: true, passive: true });
+    syncSwiperPosition(swiper, activeIndex);
+  }, [activeIndex, reserveInnerWheel, syncSwiperPosition]);
+
+  const handleSwiperDestroy = useCallback(swiper => {
+    swiper.el?.removeEventListener('wheel', reserveInnerWheel, true);
+    if (swiperRef.current !== swiper) return;
+    swiperRef.current = null;
+    window.clearTimeout(resizeTimerRef.current);
+    window.clearTimeout(dragReleaseTimerRef.current);
+    draggingRef.current = false;
+    pointerOriginRef.current = null;
+    innerTouchStartRef.current = null;
+  }, [reserveInnerWheel]);
 
   const scheduleDragRelease = useCallback(() => {
     window.clearTimeout(dragReleaseTimerRef.current);
@@ -303,26 +310,22 @@ export const SharedNestedFocusCarousel = ({
     }, DRAG_RELEASE_GUARD_MS);
   }, []);
 
-  const handleUserGestureStart = useCallback(() => {
-    programmaticTargetRef.current = null;
-  }, []);
-
-  const handleSliderFirstMove = useCallback(() => {
-    programmaticTargetRef.current = null;
+  const handleSliderFirstMove = useCallback(swiper => {
+    if (!isCurrentSwiper(swiperRef, swiper)) return;
     draggingRef.current = true;
     window.clearTimeout(dragReleaseTimerRef.current);
   }, []);
 
-  const handleTouchEnd = useCallback(() => {
-    if (draggingRef.current) scheduleDragRelease();
+  const handleTouchEnd = useCallback(swiper => {
+    if (isCurrentSwiper(swiperRef, swiper) && draggingRef.current) scheduleDragRelease();
   }, [scheduleDragRelease]);
 
   const handleSetTranslate = useCallback(swiper => {
-    applySlideDepth(swiper, true);
+    if (isCurrentSwiper(swiperRef, swiper)) applySlideDepth(swiper, true);
   }, [applySlideDepth]);
 
   const handleSetTransition = useCallback((swiper, duration) => {
-    if (!swiper || swiper.destroyed || !swiper.slides?.length) return;
+    if (!isCurrentSwiper(swiperRef, swiper) || !swiper.slides?.length) return;
     const ms = reducedMotionRef.current ? 0 : Math.max(0, Number(duration) || 0);
     for (let i = 0; i < swiper.slides.length; i += 1) {
       const inner = swiper.slides[i]?.querySelector('.prolingo-focus-slide-inner');
@@ -331,19 +334,13 @@ export const SharedNestedFocusCarousel = ({
   }, []);
 
   const handleProgress = useCallback(swiper => {
-    applySlideDepth(swiper, false);
+    if (isCurrentSwiper(swiperRef, swiper)) applySlideDepth(swiper, false);
   }, [applySlideDepth]);
 
   const handleSlideChange = useCallback(swiper => {
-    if (!swiper || swiper.destroyed) return;
-    const nextIndex = swiper.activeIndex;
+    if (!isCurrentSwiper(swiperRef, swiper) || synchronizingRef.current) return;
     applySlideDepth(swiper, false);
-    if (programmaticTargetRef.current === nextIndex) {
-      programmaticTargetRef.current = null;
-      return;
-    }
-    programmaticTargetRef.current = null;
-    const nextUnit = unitsRef.current[nextIndex];
+    const nextUnit = unitsRef.current[swiper.activeIndex];
     if (nextUnit && nextUnit.viewKey !== selectedUnitViewKeyRef.current) {
       selectedUnitViewKeyRef.current = nextUnit.viewKey;
       onSelectUnitRef.current?.(nextUnit.viewKey);
@@ -351,35 +348,35 @@ export const SharedNestedFocusCarousel = ({
   }, [applySlideDepth]);
 
   const handleSlideChangeTransitionEnd = useCallback(swiper => {
-    if (!swiper || swiper.destroyed) return;
-    programmaticTargetRef.current = null;
-    if (!isVerticalRef.current) swiper.updateAutoHeight(0);
+    if (!isCurrentSwiper(swiperRef, swiper)) return;
+    if (!swiper.isVertical()) swiper.updateAutoHeight(0);
     applySlideDepth(swiper, true);
   }, [applySlideDepth]);
 
   const handleResize = useCallback(swiper => {
-    if (!swiper || swiper.destroyed) return;
-    const nextSize = isVerticalRef.current
-      ? (swiper.el?.clientHeight || 0)
-      : (swiper.el?.clientWidth || 0);
+    if (!isCurrentSwiper(swiperRef, swiper)) return;
+    const nextSize = swiper.isVertical() ? swiper.el.clientHeight : swiper.el.clientWidth;
     if (!nextSize || Math.abs(nextSize - lastTrackSizeRef.current) <= 1) return;
     lastTrackSizeRef.current = nextSize;
     window.clearTimeout(resizeTimerRef.current);
-    resizeTimerRef.current = window.setTimeout(() => {
-      resizeTimerRef.current = null;
-      if (swiper.destroyed || swiperRef.current !== swiper) return;
-      const found = unitsRef.current.findIndex(u => u.viewKey === selectedUnitViewKeyRef.current);
-      const target = Math.max(0, Math.min(unitsRef.current.length - 1, found >= 0 ? found : swiper.activeIndex));
-      swiper.updateSize();
-      swiper.updateSlides();
-      swiper.setTransition(0);
-      programmaticTargetRef.current = target;
-      swiper.slideTo(target, 0, false);
-      if (!isVerticalRef.current) swiper.updateAutoHeight(0);
-      swiper.updateProgress();
-      applySlideDepth(swiper, true);
-    }, 0);
-  }, [applySlideDepth]);
+    resizeTimerRef.current = window.setTimeout(() => syncSwiperLayout(swiper), 0);
+  }, [syncSwiperLayout]);
+
+  const handleTrackKeyDown = useCallback(event => {
+    const swiper = swiperRef.current;
+    if (!isCurrentSwiper(swiperRef, swiper) || unitsRef.current.length < 2 || event.defaultPrevented
+      || !swiper.el.contains(event.target)
+      || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+      || event.target.closest?.('input, select, textarea, [contenteditable]')) return;
+
+    const vertical = swiper.isVertical();
+    const direction = event.key === (vertical ? 'ArrowDown' : 'ArrowRight') ? 1
+      : event.key === (vertical ? 'ArrowUp' : 'ArrowLeft') ? -1 : 0;
+    if (!direction || (vertical && canScrollVertically(event.target.closest?.(INNER_SCROLL), direction))) return;
+    event.preventDefault();
+    if (direction > 0) swiper.slideNext();
+    else swiper.slidePrev();
+  }, []);
 
   // Shell-level pointer drag detection to guarantee no accidental Tap to Play after drag/swipe.
   const handleShellPointerDown = useCallback(event => {
@@ -405,18 +402,6 @@ export const SharedNestedFocusCarousel = ({
   const handleShellClickCapture = useCallback(event => {
     if (draggingRef.current) {
       event.preventDefault();
-      event.stopPropagation();
-    }
-  }, []);
-
-  // Inner scroll gesture ownership: long Unit content scrolls internally before handing off to Swiper.
-  const handleInnerWheel = useCallback(event => {
-    const el = event.currentTarget;
-    if (!el || el.scrollHeight <= el.clientHeight + 2) return;
-    const deltaY = event.deltaY;
-    if (deltaY > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 2) {
-      event.stopPropagation();
-    } else if (deltaY < 0 && el.scrollTop > 2) {
       event.stopPropagation();
     }
   }, []);
@@ -488,6 +473,7 @@ export const SharedNestedFocusCarousel = ({
       onPointerUp={handleShellPointerUp}
       onPointerCancel={handleShellPointerUp}
       onClickCapture={handleShellClickCapture}
+      onKeyDown={handleTrackKeyDown}
     >
       <Swiper
         key={isVertical ? 'vertical-focus' : 'horizontal-focus'}
@@ -512,7 +498,6 @@ export const SharedNestedFocusCarousel = ({
         preventClicks
         preventClicksPropagation
         watchSlidesProgress
-        keyboard={{ enabled: unitCount > 1, onlyInViewport: true }}
         mousewheel={{
           enabled: unitCount > 1,
           forceToAxis: true,
@@ -524,7 +509,8 @@ export const SharedNestedFocusCarousel = ({
         observeParents
         resizeObserver
         onSwiper={handleSwiperInit}
-        onTouchStart={handleUserGestureStart}
+        onBeforeDestroy={handleSwiperDestroy}
+        tabIndex={unitCount > 1 ? 0 : undefined}
         onSliderFirstMove={handleSliderFirstMove}
         onTouchEnd={handleTouchEnd}
         onSetTranslate={handleSetTranslate}
@@ -618,7 +604,6 @@ export const SharedNestedFocusCarousel = ({
                     <div
                       className="prolingo-focus-inner-scroll pr-1"
                       data-shared-focus-inner-scroll="true"
-                      onWheel={handleInnerWheel}
                       onTouchStart={handleInnerTouchStart}
                       onTouchMove={handleInnerTouchMove}
                     >

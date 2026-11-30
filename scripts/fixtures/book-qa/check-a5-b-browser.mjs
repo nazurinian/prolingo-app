@@ -20,6 +20,7 @@ const browser = spawn(
   { windowsHide: true, stdio: 'ignore' }
 );
 
+const hotfix = process.argv.includes('--hf1');
 let socket;
 let evaluate;
 const poll = async (read, label, ms = 25000) => {
@@ -141,8 +142,14 @@ try {
             this._timer = window.setTimeout(() => {
               this.speaking = false;
               utterance.onend?.({});
-            }, 4000);
+            }, ${hotfix ? 60000 : 4000});
           }
+        };
+        window.__a5bFinishStep = () => {
+          const utterance = synth._utter;
+          if (!utterance || !synth.speaking) throw new Error('No active fixture utterance');
+          synth.cancel();
+          utterance.onend?.({});
         };
         try {
           window.SpeechSynthesisUtterance = class {
@@ -177,6 +184,9 @@ try {
     return true;
   })()`);
 
+  if (hotfix) {
+    await checkFocusLifecycle({ call, wait, drag });
+  } else {
   // =========================================================================
   // PHASE 1: Isolated React + Swiper 14.4.0 Prototype Verification (0/1/2/3/5 Units)
   // =========================================================================
@@ -606,6 +616,7 @@ try {
   console.log('PASS Phase 4: Mobile 390×844 Horizontal & Vertical Focus geometry (zero overflow, centered, <=3 slots)');
 
   console.log('ALL A5-B BROWSER CHECKS PASSED');
+  }
 } catch (err) {
   try {
     const diag = await evaluate(`({ url: location.href, errors: window.__a5bErrors || [], text: document.body?.innerText?.slice(0, 500) || '' })`);
@@ -615,4 +626,296 @@ try {
 } finally {
   try { socket?.close(); } catch {}
   try { browser.kill(); } catch {}
+}
+
+async function checkFocusLifecycle({ call, wait, drag }) {
+  const q = JSON.stringify;
+  const toolbar = '[data-book-reader-main-toolbar]';
+  const player = '[data-global-player]';
+  const click = selector => evaluate(`(() => {
+    const node = document.querySelector(${q(selector)});
+    if (!node || node.disabled) throw Error('Unavailable control: ' + ${q(selector)});
+    node.click();
+    return true;
+  })()`);
+  const transport = label => click(`${player} [aria-label="${label}"]`);
+  const orientation = direction => click(`[data-book-focus-sub-toolbar] [data-shared-focus-orientation-option="${direction}-focus"]`);
+  const card = id => `[data-shared-card-id="${id}"]`;
+  const track = id => `${card(id)} .prolingo-focus-swiper`;
+  const rail = (id, index) => evaluate(`document.querySelectorAll(${q(card(id) + ' [data-shared-focus-rail-item]')})[${index}].click(); true`);
+  const centered = (id, index, direction) => wait(`(() => {
+    const state = hfGeometry(${q(id)});
+    return state && state.index === ${index} && state.selected === ${index}
+      && state.direction === ${q(direction)} && state.offset <= 3 && state;
+  })()`, `${id} at actual ${direction} Swiper index ${index}`, 4500);
+
+  await wait(`Boolean(document.querySelector(${q(toolbar)}))`, 'Shared Reader');
+  await click(`${toolbar} [data-shared-reader-mode-option="focus"]`);
+  await wait("Boolean(document.querySelector('[data-book-focus-sub-toolbar]'))", 'Focus toolbar');
+  const collapsedCards = await evaluate(`[...document.querySelectorAll('[data-shared-card-id]')].filter(node =>
+    node.querySelector('button[aria-label="Expand card"]')).map(node => node.dataset.sharedCardId)`);
+  for (const id of collapsedCards) {
+    await click(`${card(id)} button[aria-label="Expand card"]`);
+    await wait(`Boolean(document.querySelector(${q(track(id))}))`, 'Expanded Focus Card ' + id, 4500);
+  }
+  await orientation('horizontal');
+  await wait("document.querySelectorAll('.prolingo-focus-swiper').length >= 3", 'Book Focus Cards');
+  const [first, second, third] = await evaluate(`(() => {
+    const props = (selector, key) => {
+      const node = document.querySelector(selector);
+      let fiber = node[Object.keys(node).find(name => name.startsWith('__reactFiber$'))];
+      if (fiber?.alternate) {
+        let root = fiber;
+        while (root.return) root = root.return;
+        if (root.stateNode?.current !== root) fiber = fiber.alternate;
+      }
+      while (fiber && !Object.hasOwn(fiber.memoizedProps || {}, key)) fiber = fiber.return;
+      return fiber?.memoizedProps?.[key];
+    };
+    window.hfPlaying = () => props('[data-global-player]', 'readPlayer')().nowPlaying;
+    window.hfReader = () => document.querySelector('[data-text-structured-player]');
+    window.hfList = id => document.querySelector('[data-shared-card-id="' + id + '"] [data-sentence-list-toggle]');
+    window.hfGeometry = id => {
+      const el = document.querySelector('[data-shared-card-id="' + id + '"] .prolingo-focus-swiper');
+      const swiper = el?.swiper;
+      if (!swiper || swiper.destroyed) return null;
+      const selected = [...swiper.slides].findIndex(slide => slide.dataset.sharedPartActive === 'true');
+      const slide = swiper.slides[swiper.activeIndex];
+      const root = el.getBoundingClientRect(), rect = slide.getBoundingClientRect();
+      const offset = swiper.isVertical()
+        ? Math.abs(root.top + root.height / 2 - rect.top - rect.height / 2)
+        : Math.abs(root.left + root.width / 2 - rect.left - rect.width / 2);
+      return { index: swiper.activeIndex, selected, offset: Math.round(offset * 10) / 10, direction: swiper.params.direction };
+    };
+    const { blocks } = props('[data-text-structured-player]', 'documentTree');
+    return blocks.slice(0, 3).map(block => ({ id: block.id, kind: block.blockType,
+      units: block.units.map(unit => ({ id: unit.id, sentences: unit.segments.map(segment => segment.id) })),
+      last: block.segments.at(-1).id }));
+  })()`);
+  assert.deepEqual([first.kind, second.kind, third.kind], ['paragraph', 'conversation', 'paragraph']);
+
+  await centered(first.id, 0, 'horizontal');
+  await click(`${card(first.id)} [data-shared-focus-next]`);
+  const firstNext = await centered(first.id, 1, 'horizontal');
+  await click(`${card(first.id)} [data-shared-focus-prev]`);
+  await centered(first.id, 0, 'horizontal');
+  await rail(first.id, 1);
+  await centered(first.id, 1, 'horizontal');
+  await evaluate(`window.hfOldSwiper = document.querySelector(${q(track(first.id))}).swiper; true`);
+  await orientation('vertical');
+  const remounted = await centered(first.id, 1, 'vertical');
+  assert(await evaluate(`hfOldSwiper.destroyed && document.querySelector(${q(track(first.id))}).swiper !== hfOldSwiper`));
+  await click(`${card(first.id)} [data-shared-focus-prev]`);
+  await centered(first.id, 0, 'vertical');
+  await orientation('horizontal');
+  await centered(first.id, 0, 'horizontal');
+  console.log('PASS HF1 RF01 Next/Previous, rail and orientation remount', JSON.stringify({ firstNext, remounted }));
+
+  const scrollReader = top => evaluate(`hfReader().scrollTo({ top: ${top}, behavior: 'instant' }); true`);
+  const focus = selector => evaluate(`document.querySelector(${q(selector)}).focus({ preventScroll: true }); true`);
+  const press = async (key, windowsVirtualKeyCode) => {
+    for (const type of ['keyDown', 'keyUp']) await call('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode });
+  };
+  const point = (selector, nearTop = false) => evaluate(`(() => {
+    const node = document.querySelector(${q(selector)});
+    const rect = node.getBoundingClientRect();
+    const x = Math.round(rect.left + rect.width / 2);
+    const top = Math.max(rect.top, 130);
+    const bottom = Math.min(rect.bottom, innerHeight - 80);
+    const y = Math.round(${nearTop} ? top + 12 : (top + bottom) / 2);
+    if (!node.contains(document.elementFromPoint(x, y))) throw Error('Input target is obscured: ' + ${q(selector)});
+    return { x, y };
+  })()`);
+  const wheel = async (selector, deltaX, deltaY, nearTop = false) => {
+    const location = await point(selector, nearTop);
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...location });
+    await call('Input.dispatchMouseEvent', { type: 'mouseWheel', ...location, deltaX, deltaY });
+  };
+  await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1700, deviceScaleFactor: 1, mobile: false });
+  await rail(second.id, 0);
+  await scrollReader(0);
+  await wait(`[...${q([first.id, second.id])}].every(id => {
+    const el = document.querySelector('[data-shared-card-id="' + id + '"] .prolingo-focus-swiper');
+    const r = el.getBoundingClientRect();
+    return r.top >= 0 && r.bottom < innerHeight;
+  })`, 'Two carousel tracks simultaneously visible');
+  await focus(track(first.id));
+  await press('ArrowRight', 39);
+  await centered(first.id, 1, 'horizontal');
+  await centered(second.id, 0, 'horizontal');
+  await focus(track(second.id));
+  await press('ArrowRight', 39);
+  await centered(second.id, 1, 'horizontal');
+  await centered(first.id, 1, 'horizontal');
+  await focus(`${toolbar} [data-shared-reader-mode-option="focus"]`);
+  await press('ArrowLeft', 37);
+  await centered(first.id, 1, 'horizontal');
+  await centered(second.id, 1, 'horizontal');
+
+  await wheel(track(first.id), -75, 0);
+  await centered(first.id, 0, 'horizontal');
+  await centered(second.id, 1, 'horizontal');
+  await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await wait('innerHeight === 900 && hfReader().scrollHeight - hfReader().clientHeight >= 170', 'Scrollable Reader at 900 px');
+  await scrollReader(0);
+  await wheel(card(first.id) + ' [data-shared-focus-nav]', 0, 170, true);
+  await wait('hfReader().scrollTop >= 50', 'outer wheel scrolls the Reader', 4500);
+  await centered(first.id, 0, 'horizontal');
+  await centered(second.id, 1, 'horizontal');
+
+  await orientation('vertical');
+  await centered(first.id, 0, 'vertical');
+  await evaluate(`(() => {
+    const node = document.querySelector(${q(track(first.id) + ' [data-shared-focus-inner-scroll]')});
+    const filler = document.createElement('div');
+    filler.id = 'hf-scroll-filler';
+    filler.style.height = '950px';
+    node.append(filler);
+    return true;
+  })()`);
+  const inner = track(first.id) + ' [data-shared-focus-inner-scroll]';
+  await scrollReader(250);
+  await wheel(inner, 0, 150);
+  await wait(`document.querySelector(${q(inner)}).scrollTop >= 50`, 'native wheel scrolls long Unit content');
+  await centered(first.id, 0, 'vertical');
+  await centered(second.id, 1, 'vertical');
+  await evaluate("document.getElementById('hf-scroll-filler').remove(); true");
+
+  await orientation('horizontal');
+  await centered(first.id, 0, 'horizontal');
+  const dragStart = await point(inner);
+  await drag(dragStart.x + 65, dragStart.y, dragStart.x - 210, dragStart.y);
+  await centered(first.id, 1, 'horizontal');
+  await centered(second.id, 1, 'horizontal');
+  assert(await evaluate("document.querySelector('[data-global-player]').dataset.playerPhase === 'idle'"));
+  console.log('PASS HF1 RF02 scoped keyboard and wheel on two visible Cards, Reader and inner scrolling, drag without Tap to Play');
+
+  await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await click('[data-book-open-player-settings]');
+  const dialog = '[role="dialog"][aria-label="Book Player Settings"]';
+  await wait(`Boolean(document.querySelector(${q(dialog)}))`, 'Book Player Settings');
+  await evaluate(`(() => {
+    const root = document.querySelector(${q(dialog)});
+    const select = [...root.querySelectorAll('label')].find(label => label.firstChild.textContent.trim() === 'Global sequence').querySelector('select');
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'text-meaning');
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    [...root.querySelectorAll('button')].find(node => node.textContent.trim() === 'Close').click();
+    return true;
+  })()`);
+  await wait(`!document.querySelector(${q(dialog)})`, 'Book Player Settings closed');
+  await rail(first.id, 0);
+  await centered(first.id, 0, 'horizontal');
+  const firstSentence = first.units[0].sentences[0];
+  const read = (filter, label) => wait(`(() => {
+    const p = hfPlaying();
+    return p.state === 'playing' && (${filter}) && p;
+  })()`, label, 6000);
+  const selectSentence = `${card(first.id)} [data-shared-card-segment="${firstSentence}"][data-shared-card-channel="text"]`;
+  const follow = '[data-book-interaction] label';
+  const setToggle = (label, checked) => evaluate(`(() => {
+    const input = [...document.querySelectorAll(${q(follow)})].find(node => node.textContent.trim() === ${q(label)}).querySelector('input');
+    if (input.checked !== ${checked}) input.click();
+    return true;
+  })()`);
+  const followOn = () => evaluate(`[...document.querySelectorAll(${q(follow)})].find(node => node.textContent.trim() === 'Follow Playback').querySelector('input').checked`);
+  const list = (id, expected) => wait(`hfList(${q(id)})?.getAttribute('aria-expanded') === ${q(String(expected))}`, 'Sentence List state');
+  const toggleList = async (id, expected) => {
+    await click(`${card(id)} [data-sentence-list-toggle]`);
+    await list(id, expected);
+  };
+  await toggleList(third.id, true);
+  await setToggle('Tap to Play', false);
+  await click(selectSentence);
+  await click('[data-book-selection-from]');
+  const initial = await read(`p.segment?.id === ${q(firstSentence)} && p.channel === 'text'`, 'From Here starts EN');
+
+  await setToggle('Follow Playback', false);
+  await click(`${card(first.id)} [data-shared-focus-next]`);
+  await centered(first.id, 1, 'horizontal');
+  await click(`${card(first.id)} [data-shared-focus-return-to-playing]`);
+  const returned = await centered(first.id, 0, 'horizontal');
+  assert.equal(await followOn(), false);
+  await setToggle('Follow Playback', true);
+  await toggleList(first.id, true);
+
+  const checkSuspended = async (label, advance) => {
+    await scrollReader(0);
+    await delay(120);
+    const before = await evaluate(`(() => {
+      const reader = hfReader();
+      const sample = () => ({ reader: reader.scrollTop, window: window.scrollY });
+      const before = sample();
+      const movement = [];
+      const capture = () => movement.push(sample());
+      reader.addEventListener('scroll', capture);
+      window.addEventListener('scroll', capture);
+      window.hfStopScrollTrace = () => {
+        reader.removeEventListener('scroll', capture);
+        window.removeEventListener('scroll', capture);
+        return { movement, after: sample() };
+      };
+      return before;
+    })()`);
+    assert.equal(before.reader, 0);
+    let trace;
+    try {
+      await advance();
+      await delay(450);
+    } finally {
+      trace = await evaluate('hfStopScrollTrace()');
+    }
+    const { movement, after } = trace;
+    assert.deepEqual(movement, [], label);
+    assert.deepEqual(after, before, label);
+    return after;
+  };
+
+  const sameCard = await checkSuspended('Expanded active list suppresses EN → ID auto-scroll', async () => {
+    await evaluate('__a5bFinishStep(); true');
+    await read(`p.segment?.id === ${q(firstSentence)} && p.channel === 'meaning'`, 'ID audio starts');
+  });
+  const next = async () => {
+    const before = await evaluate('hfPlaying().segment?.id ?? hfPlaying().heading?.slot + hfPlaying().card?.id');
+    await transport('Next sentence');
+    const cursor = await read(`(p.segment?.id ?? p.heading?.slot + p.card?.id) !== ${q(before)}`, 'next authored position');
+    assert.equal(cursor.sessionId, initial.sessionId);
+    return cursor;
+  };
+  const advanceTo = async segment => {
+    for (let i = 0; i < 25; i += 1) {
+      if (await evaluate(`hfPlaying().segment?.id === ${q(segment)}`)) return;
+      await next();
+    }
+    assert.fail('Could not reach ' + segment);
+  };
+  await checkSuspended('Expanded active list suppresses Unit-transition auto-scroll', async () => {
+    await advanceTo(first.units[1].sentences[0]);
+    await centered(first.id, 1, 'horizontal');
+  });
+  assert(await followOn());
+  await toggleList(first.id, false);
+  const collapsed = await wait('hfReader().scrollTop >= 40 && hfReader().scrollTop', 'collapse restores active Card follow');
+  await delay(320);
+  await toggleList(first.id, true);
+  await advanceTo(first.last);
+  await scrollReader(0);
+  const toClosed = await next();
+  assert.equal(toClosed.card?.id, second.id);
+  const closedDestination = await wait('hfReader().scrollTop >= 150 && hfReader().scrollTop', 'closed destination follows despite open origin list');
+  await delay(320);
+  await advanceTo(second.last);
+  const openDestination = await checkSuspended('Pre-expanded destination suppresses Reader auto-scroll', async () => {
+    const toExpanded = await next();
+    assert.equal(toExpanded.card?.id, third.id);
+    await list(third.id, true);
+  });
+  await toggleList(third.id, false);
+  const destinationCollapsed = await wait('hfReader().scrollTop >= 150 && hfReader().scrollTop', 'destination collapse restores follow');
+  assert(await followOn());
+  await transport('Stop playback');
+  assert.deepEqual(await evaluate('window.__a5bErrors'), []);
+  console.log('PASS HF1 RF01 Follow and one-shot Return agree with Swiper centering', JSON.stringify({ returned, followIndex: 1 }));
+  console.log('PASS HF1 RF03 actual scroll, local list suspension and destination policy', JSON.stringify({
+    sameCard, collapsed, closedDestination, openDestination, destinationCollapsed, followPreference: true
+  }));
 }
