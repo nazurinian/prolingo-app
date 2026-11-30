@@ -1,6 +1,7 @@
 import { isBookAudioPackageId, isBookBrowserIdentity, isBookPackagePolicy, readBookAudioPackages,
-  resolveBookPackageControls } from '../../domain/text/bookQaAudioPackageDomain.js';
-import { getTextStructuredSpeakerRegistry } from '../../domain/text/textStructuredSpeakerIdentityDomain.js';
+  resolveBookPackageScopeControls } from '../../domain/text/bookQaAudioPackageDomain.js';
+import { getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry } from '../../domain/text/textStructuredSpeakerIdentityDomain.js';
+import { canonicalJsonStringify } from '../../domain/text/textCanonicalFingerprintDomain.js';
 
 const fields = (value, names) => value && Object.getPrototypeOf(value) === Object.prototype
   && Object.keys(value).every(key => names.includes(key));
@@ -9,6 +10,7 @@ const scopeFields = {
   global: [], heading: [], narrator: [], speaker: ['speakerId'], card: ['cardId', 'cardUid'],
   sentence: ['cardId', 'cardUid', 'unitId', 'unitUid', 'segmentId', 'segmentUid']
 };
+const scopeKey = value => JSON.stringify([value.scope, value.channel, ...scopeFields[value.scope].map(key => value[key])]);
 const validScoped = (values, kind) => Array.isArray(values) && values.length <= 256 && values.every(value => {
   if (!Object.hasOwn(scopeFields, value?.scope)) return false;
   const keys = scopeFields[value.scope];
@@ -19,25 +21,50 @@ const validScoped = (values, kind) => Array.isArray(values) && values.length <= 
     && (kind !== 'tts' || value.voice !== undefined || value.rate !== undefined)
     && (kind !== 'policy' || isBookPackagePolicy(value.policy))
     && (value.voice === undefined || isBookBrowserIdentity(value.voice));
-}) && new Set(values.map(value => JSON.stringify([value.scope, value.channel, ...scopeFields[value.scope].map(key => value[key])]))).size === values.length;
+}) && new Set(values.map(scopeKey)).size === values.length;
 const defaultPreferences = Object.freeze({ schemaVersion: 1, packageId: null, source: 'local', rates: [], tts: [], policy: null, policies: [] });
 const valid = value => fields(value, Object.keys(defaultPreferences)) && value.schemaVersion === 1
   && (value.packageId === null || isBookAudioPackageId(value.packageId)) && ['local', 'tts-only'].includes(value.source)
   && (value.policy === null || isBookPackagePolicy(value.policy)) && validScoped(value.rates, 'rate')
   && validScoped(value.tts, 'tts') && validScoped(value.policies, 'policy');
-const usesCustomTts = policy => policy === 'custom-tts' || (Array.isArray(policy) && policy.includes('custom-tts'));
-const hasScopedCustomTts = (recipe, playback) => playback.policies.some(value => usesCustomTts(value.policy))
-  || (!playback.policy && ([recipe.narrator, recipe.heading, ...recipe.speakers.map(speaker => speaker.channels)]
-    .some(channels => Object.values(channels).some(slots => Object.values(slots).some(slot => usesCustomTts(slot.policy))))
-    || recipe.exceptions.some(exception => usesCustomTts(exception.assignment.policy))));
-const validateOwners = (document, entries) => entries.every(value => {
-  if (value.scope === 'speaker') return getTextStructuredSpeakerRegistry(document).some(speaker => speaker.id === value.speakerId);
-  if (!value.cardId) return true;
+const changedEntries = (before, after) => {
+  const remaining = new Map(before.map(value => [scopeKey(value), value]));
+  const changed = [];
+  for (const value of after) {
+    const key = scopeKey(value);
+    const previous = remaining.get(key);
+    remaining.delete(key);
+    if (!previous || canonicalJsonStringify(value) !== canonicalJsonStringify(previous)) changed.push({ value, removed: false });
+  }
+  return [...changed, ...[...remaining.values()].map(value => ({ value, removed: true }))];
+};
+
+const resolveOwner = (document, value) => {
+  if (value.scope === 'speaker' && !getTextStructuredSpeakerRegistry(document).some(speaker => speaker.id === value.speakerId)) return null;
+  if (!value.cardId) return {};
   const block = document.blocks?.find(block => block.id === value.cardId && block.uid === value.cardUid);
-  if (!block || !value.unitId) return Boolean(block);
-  const unit = block.units.find(unit => unit.id === value.unitId && unit.uid === value.unitUid);
-  return Boolean(unit?.segments.some(segment => segment.id === value.segmentId && segment.uid === value.segmentUid));
-});
+  if (!block) return null;
+  if (!value.unitId) return { block };
+  const unit = block.units?.find(unit => unit.id === value.unitId && unit.uid === value.unitUid);
+  const segment = unit?.segments.find(segment => segment.id === value.segmentId && segment.uid === value.segmentUid);
+  return segment ? { block, segment } : null;
+};
+
+const browserControlsEnabled = (recipe, playback, value, { block, segment }) => {
+  const { channel, scope } = value;
+  const enabled = (role, representation, speakerId) => resolveBookPackageScopeControls(recipe, playback,
+    { block, segment, channel, role, representation, speakerId }).browserControls;
+  if (!block) {
+    if (scope === 'narrator') return enabled('narrator', 'split') || enabled('narrator', 'full');
+    return enabled(scope, scope === 'heading' ? 'heading' : 'split', value.speakerId);
+  }
+  if (block.blockType === 'paragraph') return enabled('narrator', 'split') || (!segment && enabled('narrator', 'full'));
+  if (segment) return enabled('speaker', 'split', getTextStructuredSegmentSpeakerId(segment));
+  // A shared Card setting cannot borrow permission from just one of its Speakers.
+  const speakerIds = new Set(block.segments.filter(segment => segment[channel]?.trim()).map(getTextStructuredSegmentSpeakerId));
+  if (!speakerIds.size) speakerIds.add(null);
+  return [...speakerIds].every(speakerId => enabled('speaker', 'split', speakerId));
+};
 
 export const createBookQaPackagePlaybackPreferences = ({ library, getWorkspace, getWorkspaceTree = getWorkspace, storage = () => globalThis.localStorage }) => {
   const entries = new Map();
@@ -91,19 +118,24 @@ export const createBookQaPackagePlaybackPreferences = ({ library, getWorkspace, 
       if (!doc || !fields(patch, ['packageId', 'source', 'rates', 'tts', 'policy', 'policies'])) throw new Error('Invalid Book playback settings or Workspace');
       const next = { ...previous, ...patch };
       if (!valid(next)) throw new Error('Invalid Book playback settings');
-      if (Object.hasOwn(patch, 'packageId') && (previous.source === 'tts-only' || next.source === 'tts-only')) {
+      if (next.packageId !== previous.packageId && (previous.source === 'tts-only' || next.source === 'tts-only')) {
         throw new Error('Active Playback Package is locked during Browser TTS Only');
       }
       const recipe = readBookAudioPackages(doc).find(value => value.packageId === next.packageId);
       if (next.packageId && !recipe) throw new Error('Package is unavailable');
-      const controls = recipe ? resolveBookPackageControls(recipe, next) : null;
-      if (controls && (('rates' in patch && !controls.localSpeed)
-        || ('tts' in patch && !controls.browserControls && !hasScopedCustomTts(recipe, next)))) {
-        throw new Error('Playback control is locked by the selected audio source and missing policy');
-      }
-      if (('rates' in patch || 'tts' in patch || 'policies' in patch) && !validateOwners(getWorkspaceTree(uid),
-        [...(patch.rates ?? []), ...(patch.tts ?? []), ...(patch.policies ?? [])])) {
-        throw new Error('Book playback settings are outside the current Workspace scope');
+      const changed = ['rates', 'tts', 'policies'].flatMap(kind => previous[kind] === next[kind] ? []
+        : changedEntries(previous[kind], next[kind]).map(entry => ({ ...entry, kind })));
+      const tree = changed.length ? getWorkspaceTree(uid) : null;
+      for (const { value, removed, kind } of changed) {
+        const owner = resolveOwner(tree, value);
+        if (!owner) {
+          if (removed) continue;
+          throw new Error('Book playback settings are outside the current Workspace scope');
+        }
+        if (recipe && ((kind === 'rates' && next.source === 'tts-only')
+          || (kind === 'tts' && !browserControlsEnabled(recipe, next, value, owner)))) {
+          throw new Error('Playback control is locked by the selected audio source and missing policy');
+        }
       }
       return JSON.stringify(next) === JSON.stringify(previous) ? get(uid) : store(uid, structuredClone(next));
     },

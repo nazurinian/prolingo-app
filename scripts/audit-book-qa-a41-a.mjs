@@ -8,7 +8,8 @@ import { applyTextDataManagementCommand } from '../src/domain/text/textDataManag
 import { BOOK_AUDIO_PACKAGES, readBookAudioPackages, readBookPackageBrowserVoice, resolveBookPackageSlot } from '../src/domain/text/bookQaAudioPackageDomain.js';
 import { captureBookBodyPackageProfiles, getBookBodyGenerationRequests, getBookConversationFullRequest,
   getBookSplitPlaybackRequests, resolveBookFullCardMediaRate } from '../src/domain/text/bookQaBodyAudioDomain.js';
-import { captureBookHeadingPackageProfiles, planBookAtomicPlayback } from '../src/domain/text/bookQaHeadingAudioDomain.js';
+import { captureBookHeadingPackageProfiles, planBookAtomicGeneration, planBookAtomicPlayback } from '../src/domain/text/bookQaHeadingAudioDomain.js';
+import { getTextStructuredSegmentSpeakerId } from '../src/domain/text/textStructuredSpeakerIdentityDomain.js';
 import { applyBookQaAudioOperation } from '../src/domain/text/bookQaAudioDomain.js';
 import { prepareBookFullPlayback } from '../src/services/audio/bookQaBodyAudioService.js';
 import { selectBookUnitRuntimeInputs } from '../src/services/audio/bookQaUnitPlaybackService.js';
@@ -174,4 +175,93 @@ test('A05 native Full Card identity is independent of live speed and Unit unifor
   const unequal = await selectBookUnitRuntimeInputs({ snapshot, doc: saved, block: saved.blocks[0], unit, channel: 'text',
     options: selected({ rates }), assertCurrent() {} });
   assert.equal(unequal.status, 'unequal-speed');
+});
+
+test('HF1 RF01 Full Unit preserves exact priority and defers alternatives behind TTS', async () => {
+  const recipe = draft();
+  const assignment = recipe.narrator.text.split;
+  assignment.alternatives = [{ ...assignment.profile, rate: 10 }];
+  const snapshot = created(recipe), saved = tree(snapshot), paragraph = saved.blocks[0];
+  const unit = paragraph.units.find(row => row.segments.length >= 2);
+  const localFirst = selected({ policy: ['alternative-local', 'auto', 'skip'] });
+  const inputs = unit.segments.map(segment => getBookSplitPlaybackRequests(saved, paragraph, segment, 'text', localFirst));
+  const blob = new Blob([await readFile(new URL('./fixtures/a1b-1a/tone-440.mp3', import.meta.url))], { type: 'audio/mpeg' });
+  const binary = { format: 'mp3', sampleRate: 24000, bytes: blob.size,
+    digest: createHash('sha256').update(Buffer.from(await blob.arrayBuffer())).digest('hex') };
+  const bind = entries => applyBookQaAudioOperation(snapshot, entries.map(entry => ({ ...entry, binary })), 40).snapshot;
+  const partial = bind([...inputs.slice(0, -1).map(entries => entries[0]), inputs.at(-1)[1]]);
+  const exact = bind(inputs.flat());
+  const select = (snapshot, options, reads = []) => selectBookUnitRuntimeInputs({ snapshot, doc: saved, block: paragraph, unit,
+    channel: 'text', options, assertCurrent() {}, read: async request => { reads.push(request.fingerprint); return { status: 'ready', blob }; } });
+  for (const speech of ['auto', 'custom-tts']) {
+    const speechFirst = selected({ policy: [speech, 'alternative-local', 'skip'] });
+    const reads = [];
+    const deferred = await select(partial, speechFirst, reads);
+    assert.deepEqual(deferred, { status: 'unavailable-recording', segmentId: unit.segments.at(-1).id, reason: 'higher-priority-tts' });
+    assert(!reads.includes(inputs.at(-1)[1].fingerprint));
+    const allExact = await select(exact, speechFirst);
+    assert.equal(allExact.status, 'eligible');
+    assert.deepEqual(allExact.inputs.map(input => input.fingerprint), inputs.map(entries => entries[0].fingerprint));
+  }
+  const alternateFirst = await select(partial, localFirst);
+  assert.equal(alternateFirst.status, 'eligible');
+  assert.equal(alternateFirst.inputs.at(-1).fingerprint, inputs.at(-1)[1].fingerprint);
+});
+
+test('HF1 RF02 persisted per-channel Heading link uses only saved Narrator and native Heading identity', () => {
+  const recipe = draft();
+  recipe.narrator.text.full = { profile: { ...recipe.narrator.text.full.profile, voiceId: 'en-GB-RyanNeural', rate: 12, pitch: 4 } };
+  delete recipe.narrator.text.split;
+  recipe.heading.text.heading = { mode: 'follow-narrator', policy: 'skip' };
+  const raw = tree(structuredClone(created(recipe)));
+  const saved = { ...raw, metadata: { ...raw.metadata, bookMainTitleV1: { mode: 'workspace-name' } } };
+  const current = selected();
+  assert.deepEqual(readBookAudioPackages(saved)[0].heading.text.heading, recipe.heading.text.heading);
+  const heading = resolveBookPackageSlot(saved, null, null, 'text', 'heading', current);
+  assert.deepEqual(heading.policy, ['skip']);
+  assert.deepEqual(heading.exactProfile, { ...recipe.narrator.text.full.profile,
+    schemaVersion: recipe.heading.meaning.heading.profile.schemaVersion, derivationVersion: null });
+  assert.equal(resolveBookPackageSlot(saved, null, null, 'meaning', 'heading', current).profile.voiceId, preferences.edgeMeaningVoiceId);
+  const request = planBookAtomicGeneration(saved, null, 'mainTitle', 'text', { ...preferences, edgeRate: 40 }, current);
+  assert.equal(request.descriptor.rate, 12);
+  assert.equal(request.descriptor.voiceId, 'en-GB-RyanNeural');
+  assert.deepEqual(planBookAtomicPlayback(saved, null, 'mainTitle', 'text', current), [request]);
+  const missing = structuredClone(recipe);
+  delete missing.narrator.text;
+  const updated = apply('update', { expectedRecipeRevision: 1, recipe: missing }, created(recipe));
+  const newer = tree(updated);
+  const unresolved = resolveBookPackageSlot(newer, null, null, 'text', 'heading',
+    { ...current, packageContext: { ...current.packageContext, revision: 2 } });
+  assert.equal(unresolved.blocker, 'unassigned');
+  assert.deepEqual(unresolved.local, []);
+  assert.throws(() => created({ ...recipe, heading: { text: { heading: { ...recipe.heading.text.heading, workspaceUid: 'other' } } } }),
+    { code: 'INVALID_AUDIO_PACKAGE' });
+});
+
+test('HF1 RF03 scoped locks reject additions, edits and removals while retaining inactive settings', () => {
+  const saved = tree(created()), conversation = saved.blocks.find(block => block.id === scene.id);
+  const [speakerA, speakerB] = [...new Set(conversation.segments.map(getTextStructuredSegmentSpeakerId))];
+  const settings = createBookQaPackagePlaybackPreferences({ library: 'qa-hf1', getWorkspace: () => saved, storage: () => null });
+  const narrator = { scope: 'narrator', channel: 'text', rate: 1.3 };
+  const speaker = { scope: 'speaker', speakerId: speakerA, channel: 'text', rate: 1.2 };
+  const rates = [{ scope: 'global', channel: 'text', rate: 1.4 }];
+  const set = patch => settings.update(doc.uid, patch).value;
+  set({ packageId: id, source: 'local', rates, policy: 'custom-tts', tts: [narrator] });
+  const policies = [{ scope: 'speaker', speakerId: speakerA, channel: 'text', policy: 'custom-tts' }];
+  set({ policy: null, policies, tts: [narrator] });
+  assert.deepEqual(set({ tts: [narrator, speaker] }).tts, [narrator, speaker]);
+  const locked = value => assert.throws(() => set({ tts: [narrator, speaker, value] }), /locked/u);
+  locked({ scope: 'heading', channel: 'text', rate: 1.1 });
+  locked({ scope: 'global', channel: 'text', rate: 1.1 });
+  locked({ ...speaker, speakerId: speakerB });
+  locked({ ...speaker, channel: 'meaning' });
+  locked({ scope: 'card', cardId: conversation.id, cardUid: conversation.uid, channel: 'text', rate: 1.1 });
+  assert.throws(() => set({ tts: [speaker] }), /locked/u);
+  assert.throws(() => set({ tts: [{ ...narrator, rate: 1.5 }, speaker] }), /locked/u);
+  assert.deepEqual(set({ source: 'tts-only', packageId: id, tts: [narrator, speaker], rates }).rates, rates);
+  assert.deepEqual(set({ source: 'local' }).tts, [narrator, speaker]);
+  const sentence = conversation.segments.find(segment => getTextStructuredSegmentSpeakerId(segment) === speakerA);
+  const unit = conversation.units.find(unit => unit.id === sentence.unitId);
+  assert.equal(set({ tts: [narrator, speaker, { scope: 'sentence', cardId: conversation.id, cardUid: conversation.uid,
+    unitId: unit.id, unitUid: unit.uid, segmentId: sentence.id, segmentUid: sentence.uid, channel: 'text', rate: 1.1 }] }).tts.length, 3);
 });

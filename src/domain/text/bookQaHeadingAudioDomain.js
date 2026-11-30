@@ -45,8 +45,11 @@ const globalRender = (preferences, channel) => ({
   rate: preferences.edgeRate, pitch: preferences.edgePitch
 });
 
+const resolveHeadingPackage = (document, block, slot, channel, options) =>
+  resolveBookPackageSlot(document, slot === 'mainTitle' ? null : block, null, channel, 'heading', options);
+
 export const planBookAtomicGeneration = (document, block, slot, channel, preferences, options = null, coverage = false) => {
-  const scoped = resolveBookPackageSlot(document, block, null, channel, 'heading', options);
+  const scoped = resolveHeadingPackage(document, block, slot, channel, options);
   return buildBookAtomicAudioRequest(document, block, slot, channel,
     scoped ? (coverage ? scoped.exactProfile : scoped.generationProfile) : globalRender(preferences, channel));
 };
@@ -61,7 +64,7 @@ export const captureBookHeadingPackageProfiles = (document, optionsByChannel, ap
   }));
 
 export const planBookAtomicPlayback = (document, block, slot, channel, options) => {
-  const scoped = resolveBookPackageSlot(document, block, null, channel, 'heading', options);
+  const scoped = resolveHeadingPackage(document, block, slot, channel, options);
   if (scoped) return scoped.local.filter(entry => entry.status === 'compatible')
     .map(entry => buildBookAtomicAudioRequest(document, block, slot, channel, entry.profile)).filter(Boolean);
   if (options.audioSourceMode === 'tts-only') return [];

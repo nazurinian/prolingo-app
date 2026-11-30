@@ -4,6 +4,7 @@ import { getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry } f
 import { canonicalJsonStringify } from './textCanonicalFingerprintDomain.js';
 import { isEdgeVoiceUnavailable } from '../../constants/voiceConstants.js';
 import { resolveTextParagraphCardRole } from './textParagraphRoleDomain.js';
+import { TEXT_AUDIO_RENDER_FINGERPRINT_VERSION } from './textStructuredAudioRenderFingerprintDomain.js';
 
 export const BOOK_AUDIO_PACKAGES = 'bookAudioPackagesV1';
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
@@ -48,8 +49,11 @@ const validAssignment = (assignment, language, representation) => {
       && browser.method === 'confirmed' && browser.providerVoiceId === profile.voiceId));
 };
 
+const followsNarrator = value => value?.mode === 'follow-narrator';
 const validRole = (value, document, role) => plain(value, BOOK_PACKAGE_CHANNELS) && Object.entries(value).every(([channel, bySlot]) =>
-  plain(bySlot, slots[role]) && Object.entries(bySlot).every(([slot, value]) => validAssignment(value, bookAudioLanguage(document, channel), slot)));
+  plain(bySlot, slots[role]) && Object.entries(bySlot).every(([slot, value]) => slot === 'heading' && followsNarrator(value)
+    ? plain(value, ['mode', 'policy']) && (value.policy === undefined || isBookPackagePolicy(value.policy))
+    : validAssignment(value, bookAudioLanguage(document, channel), slot)));
 const ownerFields = ['cardId', 'cardUid', 'unitId', 'unitUid', 'segmentId', 'segmentUid'];
 const hasSegment = value => value.segmentId !== undefined;
 const exceptionKey = value => JSON.stringify([...ownerFields.map(key => value[key] ?? null), value.speakerId ?? null, value.channel, value.representation]);
@@ -181,12 +185,7 @@ export const resolveBookPackageTts = (slot, step, inventory, { loaded, name, lan
   return { ...selected, rate: effectiveRate, differences, matched: differences.length === 0 };
 };
 
-export const resolveBookPackageSlot = (document, block, segment, channel, representation, options) => {
-  const context = getBookPackageContext(document, options);
-  if (!context) return null;
-  const { recipe, playback } = context;
-  const speakerId = getTextStructuredSegmentSpeakerId(segment);
-  const role = representation === 'heading' ? 'heading' : block.blockType === 'paragraph' ? 'narrator' : 'speaker';
+const resolvePackageAssignment = (recipe, block, segment, channel, representation, role, speakerId) => {
   const unit = segment && block.units?.find(value => value.id === segment.unitId);
   const scoped = recipe.exceptions.filter(value => value.cardId === block?.id && value.cardUid === block?.uid
     && value.channel === channel && value.representation === representation);
@@ -195,22 +194,52 @@ export const resolveBookPackageSlot = (document, block, segment, channel, repres
     || scoped.find(value => value.speakerId && value.speakerId === speakerId)
     || scoped.find(value => !hasSegment(value) && !value.speakerId);
   const savedRole = role === 'speaker' ? recipe.speakers.find(value => value.speakerId === speakerId)?.channels : recipe[role];
-  const assignment = role === 'speaker' && !savedRole ? null : exception?.assignment ?? savedRole?.[channel]?.[representation];
+  return { assignment: role === 'speaker' && !savedRole ? null : exception?.assignment ?? savedRole?.[channel]?.[representation], exception };
+};
+
+const resolveScopedControls = (recipe, playback, block, segment, channel, role, speakerId, assignment) =>
+  resolveBookPackageControls(recipe, playback,
+    resolveScopedSetting(playback?.policies, block, segment, channel, role, speakerId, 'policy'), assignment?.policy);
+
+export const resolveBookPackageScopeControls = (recipe, playback, { block, segment, channel, representation, role, speakerId }) =>
+  resolveScopedControls(recipe, playback, block, segment, channel, role, speakerId,
+    resolvePackageAssignment(recipe, block, segment, channel, representation, role, speakerId).assignment);
+
+const resolveLinkedHeading = (recipe, channel, language) => {
+  const narrator = recipe.narrator[channel];
+  if (narrator?.split) return narrator.split;
+  if (!narrator?.full) return null;
+  const toHeading = profile => resolveBookRecordedProfile(profile, language, 'full', {}, { exact: true }).status === 'compatible'
+    ? { ...profile, schemaVersion: TEXT_AUDIO_RENDER_FINGERPRINT_VERSION, derivationVersion: null }
+    : profile;
+  return { ...narrator.full, profile: toHeading(narrator.full.profile),
+    alternatives: narrator.full.alternatives?.map(toHeading) };
+};
+
+export const resolveBookPackageSlot = (document, block, segment, channel, representation, options) => {
+  const context = getBookPackageContext(document, options);
+  if (!context) return null;
+  const { recipe, playback } = context;
+  const speakerId = getTextStructuredSegmentSpeakerId(segment);
+  const role = representation === 'heading' ? 'heading' : block.blockType === 'paragraph' ? 'narrator' : 'speaker';
+  const { assignment: saved, exception } = resolvePackageAssignment(recipe, block, segment, channel, representation, role, speakerId);
+  const language = bookAudioLanguage(document, channel);
+  const linked = role === 'heading' && followsNarrator(saved);
+  const assignment = linked ? resolveLinkedHeading(recipe, channel, language) : saved;
   const profile = assignment?.profile ?? null;
   const candidates = profile ? [profile, ...(assignment.alternatives ?? [])] : [];
-  const language = bookAudioLanguage(document, channel);
   const compatible = value => resolveBookRecordedProfile(value, language, representation === 'full' ? 'full' : 'split', {}, { exact: true });
   const catalog = options.preferences?.edgeVoices;
   const generationBlocked = profile && (compatible(profile).status !== 'compatible'
     || isEdgeVoiceUnavailable(profile.voiceId, catalog)
     || (Array.isArray(catalog) && catalog.length > 0 && !catalog.some(voice => voice.id === profile.voiceId)));
   const mode = playback?.source ?? 'local';
-  const scopedPolicy = resolveScopedSetting(playback?.policies, block, segment, channel, role, speakerId, 'policy');
-  const controls = resolveBookPackageControls(recipe, playback, scopedPolicy, assignment?.policy);
+  const controls = resolveScopedControls(recipe, playback, block, segment, channel, role, speakerId, saved);
   const { policy } = controls;
   const rate = resolveBookPackageLocalRate(playback, block, segment, channel, role, speakerId);
   return {
-    origin: exception ? (hasSegment(exception) ? 'package-sentence' : exception.speakerId ? 'package-card-speaker' : 'package-card') : 'package-' + role,
+    origin: linked ? 'package-heading-follow-narrator'
+      : exception ? (hasSegment(exception) ? 'package-sentence' : exception.speakerId ? 'package-card-speaker' : 'package-card') : 'package-' + role,
     profile, exactProfile: profile && compatible(profile).status === 'compatible' ? profile : null,
     generationProfile: generationBlocked ? null : profile,
     blocker: !profile ? 'unassigned' : generationBlocked ? 'unreproducible-profile' : null,

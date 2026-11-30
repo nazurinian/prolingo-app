@@ -25,22 +25,27 @@ export const selectBookUnitRuntimeInputs = async ({ snapshot, doc, block, unit, 
   if (context ? context.playback?.source === 'tts-only' : options.audioSourceMode === 'tts-only') return { status: 'source-disabled' };
   if (segments.length > limit.inputs) return { status: 'resource-limit' };
   const owner = projectBookBodyAudioDocument(doc, block.blockType);
-  const rates = new Set(segments.map(segment => context ? resolveBookPackageSlot(doc, block, segment, channel, 'split', options).rate
+  const packageSlots = context ? segments.map(segment => resolveBookPackageSlot(doc, block, segment, channel, 'split', options)) : null;
+  const rates = new Set(segments.map((segment, index) => packageSlots ? packageSlots[index].rate
     : resolveRate({ documentTree: owner, block, segment, channel,
     globalRate: options.globalRate, respectConversationSync: block.blockType === 'conversation' })));
   if (rates.size !== 1) return { status: 'unequal-speed' };
 
   const inputs = [], profiles = new Map();
   let encodedBytes = 0, duration = 0;
-  for (const segment of segments) {
+  for (const [index, segment] of segments.entries()) {
     const requests = getBookSplitPlaybackRequests(doc, block, segment, channel, options);
     if (!requests.length) {
       const selection = resolveBookBodyRecordedPreferences(doc, block, segment, channel, options);
       return { status: selection.selected.length ? 'incompatible-recording' : 'unavailable-recording',
         segmentId: segment.id, reason: selection.selected[0]?.status ?? 'no-pin' };
     }
+    const slot = packageSlots?.[index];
+    const exactCount = slot?.local[0]?.status === 'compatible' ? 1 : 0;
+    const mustDeferAlternatives = slot && requests.length > exactCount && slot.policy[0] !== 'alternative-local';
+    const eligibleRequests = mustDeferAlternatives ? requests.slice(0, exactCount) : requests;
     let selected = null, bindingFailure, byteFailure;
-    for (const entry of requests) {
+    for (const entry of eligibleRequests) {
       assertCurrent();
       const binding = readBookAudioBinding(snapshot, entry);
       if (binding.status !== 'bound') { bindingFailure ??= binding.status; continue; }
@@ -51,7 +56,8 @@ export const selectBookUnitRuntimeInputs = async ({ snapshot, doc, block, unit, 
       selected = { entry, binary: binding.binary, blob: result.blob };
       break;
     }
-    if (!selected) return { status: 'unavailable-recording', segmentId: segment.id, reason: byteFailure ?? bindingFailure };
+    if (!selected) return { status: 'unavailable-recording', segmentId: segment.id,
+      reason: mustDeferAlternatives ? 'higher-priority-tts' : byteFailure ?? bindingFailure };
     encodedBytes += selected.binary.bytes;
     // Inspect the already verified frames before decoding so long inputs never
     // enter the runtime WAV decoder. Browser output has its own duration fence.

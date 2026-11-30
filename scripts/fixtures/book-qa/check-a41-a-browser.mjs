@@ -24,6 +24,76 @@ const poll = async (read, label, ms = 20000) => {
   }
   throw new Error('Timed out: ' + label);
 };
+
+async function checkHf1(evaluate, wait, bytes) {
+  const fixture = await evaluate(`(async () => {
+    const connection = fixtureBook();
+    const body = await import('/src/domain/text/bookQaBodyAudioDomain.js');
+    const heading = await import('/src/domain/text/bookQaHeadingAudioDomain.js');
+    const { getTextStructuredSegmentSpeakerId } = await import('/src/domain/text/textStructuredSpeakerIdentityDomain.js');
+    const { resolveTextLibraryDocumentTree } = await import('/src/domain/text/textLibraryDomain.js');
+    const doc = resolveTextLibraryDocumentTree(connection.session.getSnapshot(), connection.session.getState().view.selection.workspaceId);
+    const card = doc.blocks.find(block => block.blockType === 'paragraph' && block.units.some(unit => unit.segments.filter(segment => segment.text?.trim()).length >= 2));
+    const unit = card.units.find(unit => unit.segments.filter(segment => segment.text?.trim()).length >= 2);
+    const options = { preferences: { edgeTextVoiceId: 'en-GB-SoniaNeural', edgeMeaningVoiceId: 'id-ID-GadisNeural', edgeRate: -20 } };
+    const channels = { text: options, meaning: options };
+    const voice = fixtureInventory[0];
+    const approved = ({ channel, profile }) => channel === 'text' ? {
+      identity: voice, method: 'confirmed', providerVoiceId: profile.voiceId
+    } : undefined;
+    const recipe = { name: 'HF1', policy: ['auto', 'alternative-local', 'skip'], ...body.captureBookBodyPackageProfiles(doc, channels, approved),
+      heading: heading.captureBookHeadingPackageProfiles(doc, channels) };
+    recipe.exceptions = [];
+    recipe.heading.text.heading = { mode: 'follow-narrator' };
+    const primary = recipe.narrator.text.split;
+    primary.alternatives = [{ ...primary.profile, rate: 10 }];
+    const packageId = crypto.randomUUID();
+    const receipt = await connection.session.dispatch({ type: 'document.update', payload: { id: doc.id, audioPackage: {
+      action: 'create', workspaceUid: doc.uid, packageId, recipe
+    } } }, { expectedRevision: connection.session.getState().revision });
+    if (!receipt.ok) throw new Error(receipt.error.message);
+    const saved = resolveTextLibraryDocumentTree(connection.session.getSnapshot(), doc.id);
+    const packageContext = { packageId, workspaceUid: doc.uid, revision: 1 };
+    const slots = unit.segments.filter(segment => segment.text?.trim());
+    const entries = slots.map((segment, index) => body.getBookSplitPlaybackRequests(saved, card, segment, 'text', { ...options, packageContext })[index === 0 ? 0 : 1]);
+    const blob = new Blob([Uint8Array.fromBase64(${JSON.stringify(bytes)})], { type: 'audio/mpeg' });
+    await connection.audio.submit(entries.map(entry => ({ ...entry, blob })));
+    const title = heading.planBookAtomicPlayback(saved, null, 'mainTitle', 'text', { ...options, packageContext })[0];
+    const scene = doc.blocks.find(block => block.blockType === 'conversation');
+    const speakerId = scene.segments.map(getTextStructuredSegmentSpeakerId).find(Boolean);
+    const speaker = { scope: 'speaker', speakerId, channel: 'text' };
+    const setPlayback = patch => connection.packages.updatePlayback(doc.uid, patch).value;
+    const scoped = setPlayback({ packageId, policies: [{ ...speaker, policy: 'custom-tts' }], tts: [{ ...speaker, rate: 1.3 }] });
+    let headingLocked = false;
+    try { setPlayback({ tts: [...scoped.tts, { scope: 'heading', channel: 'text', rate: 1.1 }] }); }
+    catch (error) { headingLocked = /locked/u.test(error.message); }
+    const prepare = connection.audio.prepareFullUnit;
+    connection.audio.prepareFullUnit = async (...args) => {
+      const result = await prepare(...args);
+      window.fixtureHf1UnitReason = result.reason;
+      return result;
+    };
+    return { scope: { blockId: card.id, unitId: unit.id }, uid: doc.uid, missingText: slots[1].text, titleRate: title.descriptor.rate,
+      titleVoice: title.descriptor.voiceId, speakerRate: scoped.tts[0].rate, headingLocked };
+  })()`);
+  assert.equal(fixture.titleRate, -20);
+  assert.equal(fixture.titleVoice, 'en-GB-SoniaNeural');
+  console.log('PASS HF1 RF02 native typed save resolves a linked Main Title from the package Narrator');
+  assert.equal(fixture.speakerRate, 1.3);
+  assert(fixture.headingLocked);
+  console.log('PASS HF1 RF03 connection allows Custom TTS for one Speaker and keeps Heading locked');
+  await evaluate("fixtureReader('onPlaybackRepresentationModeChange')('full'); true");
+  await wait("fixtureReader('playbackRepresentationMode') === 'full'", 'Full playback selected');
+  await evaluate(`fixtureReader('onPlayUnit')(${JSON.stringify(fixture.scope)}); true`);
+  await wait("window.fixtureHf1UnitReason === 'higher-priority-tts'", 'Full Unit deferred to Split');
+  await wait(`fixtureSpeech.some(item => item.text.trim() === ${JSON.stringify(fixture.missingText.trim())})`, 'missing Sentence spoken through Split');
+  await wait("fixturePlayer().transport.phase === 'idle'", 'Split playback finished');
+  await evaluate(`fixtureBook().packages.updatePlayback(${JSON.stringify(fixture.uid)}, { policy: 'alternative-local' }); true`);
+  await evaluate(`fixtureReader('onPlayUnit')(${JSON.stringify(fixture.scope)}); true`);
+  await wait("fixturePlayer().nowPlaying.source === 'unit-composition'", 'authorized local alternatives compose');
+  console.log('PASS HF1 RF01 Learn uses Split with TTS first and composes a Full Unit when alternatives come first');
+}
+
 try {
   const port = await poll(async () => {
     try { return (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split(/\s+/u)[0]; }
@@ -98,6 +168,8 @@ try {
   };
   await connect('Initialize A2 demo library');
   const bytes = (await readFile(new URL('../a1b-1a/tone-440.mp3', import.meta.url))).toString('base64');
+  if (process.argv.includes('--hf1')) await checkHf1(evaluate, wait, bytes);
+  else {
   const receipt = await evaluate(`(async () => {
     const b = fixtureBook();
     const body = await import('/src/domain/text/bookQaBodyAudioDomain.js');
@@ -323,6 +395,7 @@ try {
   await delay(100);
   assert.equal(await evaluate('fixturePlayer().nowPlaying.precision'), 'none');
   console.log('PASS A05 exact Full Card at 1.2× and stale in-flight preparation discarded after package switch and save');
+  }
 } finally {
   socket?.close();
   browser.kill();
