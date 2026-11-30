@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   CheckCircle2, AlertTriangle, RefreshCcw, Sparkles, Play, Wrench,
   Layers, ChevronDown, ChevronRight, XCircle, Loader2, Eye, Volume2
@@ -182,6 +182,7 @@ const formatRowStatusLabel = status => {
 };
 
 export default function BookQaAudioLibrarySection({
+  ref,
   connection,
   workspace,
   sessionState,
@@ -308,6 +309,8 @@ export default function BookQaAudioLibrarySection({
   const catalogAbortRef = useRef(null);
   const catalogPromiseRef = useRef(null);
   const catalogResolvedKeyRef = useRef(null);
+  const catalogTransitionRef = useRef(null);
+  const [catalogPaused, setCatalogPaused] = useState(false);
 
   const settleCatalogRead = useCallback(async () => {
     if (catalogAbortRef.current) {
@@ -320,13 +323,26 @@ export default function BookQaAudioLibrarySection({
     }
   }, []);
 
+  useImperativeHandle(ref, () => ({
+    async settleForTransition(complete) {
+      const transition = {};
+      catalogTransitionRef.current = transition;
+      setCatalogPaused(true);
+      await settleCatalogRead();
+      if (catalogTransitionRef.current !== transition || complete()) return;
+      catalogTransitionRef.current = null;
+      setCatalogPaused(false);
+    }
+  }), [settleCatalogRead]);
+
   const [previewBusy, setPreviewBusy] = useState(false);
   const [executeBusy, setExecuteBusy] = useState(false);
   const [repairBusyRowId, setRepairBusyRowId] = useState(null);
   const audioOpActive = previewBusy || executeBusy || Boolean(repairBusyRowId);
 
   useEffect(() => {
-    if (!catalogRequestKey || audioOpActive || catalogResolvedKeyRef.current === catalogRequestKey) return undefined;
+    if (!catalogRequestKey || audioOpActive || catalogPaused || catalogTransitionRef.current
+      || catalogResolvedKeyRef.current === catalogRequestKey) return undefined;
     const latest = catalogLatestRef.current;
     if (!latest.connection?.audio?.verifyProfileCatalog || !latest.scope) return undefined;
     const reqId = ++catalogReqSeqRef.current;
@@ -334,6 +350,7 @@ export default function BookQaAudioLibrarySection({
     catalogAbortRef.current = controller;
     const isStillCurrent = () => (
       !controller.signal.aborted
+      && !catalogTransitionRef.current
       && catalogReqSeqRef.current === reqId
       && catalogLatestRef.current.key === catalogRequestKey
       && latest.connection.session?.getState?.().revision === latest.revision
@@ -341,12 +358,18 @@ export default function BookQaAudioLibrarySection({
     );
 
     setCatalogState({ key: catalogRequestKey, loading: true, error: null, result: null });
-    const reqPromise = latest.connection.audio.verifyProfileCatalog({
-      scope: latest.scope,
-      optionsByChannel: latest.optionsByChannel,
-      expectedRevision: latest.revision,
-      signal: controller.signal,
-      isCurrent: isStillCurrent
+    // A cancelled request can still hold the audio lock. Keep its settlement
+    // in the chain so a newer request cannot hide it from a transition.
+    const previousRequest = catalogPromiseRef.current;
+    const reqPromise = Promise.resolve(previousRequest).then(() => {
+      if (!isStillCurrent()) return null;
+      return latest.connection.audio.verifyProfileCatalog({
+        scope: latest.scope,
+        optionsByChannel: latest.optionsByChannel,
+        expectedRevision: latest.revision,
+        signal: controller.signal,
+        isCurrent: isStillCurrent
+      });
     }).then(result => {
       if (!isStillCurrent()) return;
       if (result?.revision !== latest.revision || result?.coverageRevision !== latest.coverageRevision) return;
@@ -362,7 +385,7 @@ export default function BookQaAudioLibrarySection({
     catalogPromiseRef.current = reqPromise;
 
     return () => { controller.abort(); };
-  }, [catalogRequestKey, audioOpActive]);
+  }, [catalogRequestKey, audioOpActive, catalogPaused]);
 
   const visibleCatalog = catalogState.key === catalogRequestKey ? catalogState.result : null;
   const catalogLoading = Boolean(catalogRequestKey && !audioOpActive && catalogState.loading);
@@ -605,7 +628,7 @@ export default function BookQaAudioLibrarySection({
   }, [previewMeta, previewMatchesPane, repairBusyRowId, discardObsoletePreview]);
 
   const handlePreviewGenerateMissing = async () => {
-    if (!connection?.audio?.previewGenerateMissing || !workspace || audioOpActive || previewAbortRef.current) return;
+    if (!connection?.audio?.previewGenerateMissing || !workspace || audioOpActive || previewAbortRef.current || catalogTransitionRef.current) return;
     if (!effectiveReps.length) {
       setGenError({ code: 'INVALID_AUDIO_SCOPE', reloadRequired: false, message: 'Select at least one representation to preview.' });
       return;
@@ -633,7 +656,7 @@ export default function BookQaAudioLibrarySection({
 
     try {
       await settleCatalogRead();
-      if (!isPreviewCurrent()) return;
+      if (catalogTransitionRef.current || !isPreviewCurrent()) return;
       const preview = await connection.audio.previewGenerateMissing({
         scope: built.scope,
         channels: effectiveChannels,
@@ -668,7 +691,8 @@ export default function BookQaAudioLibrarySection({
 
   const handleExecuteGenerateMissing = async () => {
     const handle = previewHandleRef.current;
-    if (!connection?.audio?.executeGenerateMissing || !handle || !previewMeta || audioOpActive || genAbortRef.current) return;
+    if (!connection?.audio?.executeGenerateMissing || !handle || !previewMeta || audioOpActive || genAbortRef.current
+      || catalogTransitionRef.current) return;
     const canConfirm = () => mountedRef.current && previewMeta.paneKey === generationPaneKeyRef.current
       && previewMeta.revision === getSessionRevision() && previewMeta.coverageRevision === getCoverageRevision()
       && previewHandleRef.current === handle;
@@ -686,7 +710,7 @@ export default function BookQaAudioLibrarySection({
 
     try {
       await settleCatalogRead();
-      if (controller.signal.aborted) {
+      if (controller.signal.aborted || catalogTransitionRef.current) {
         setGenProgress(null);
         return;
       }
@@ -745,12 +769,13 @@ export default function BookQaAudioLibrarySection({
 
   // 5. Contextual Exact-Byte Repair (`connection.audio.repair(row.request, blob)`)
   const handleRepairRowFile = async (row, file) => {
-    if (!connection?.audio?.repair || !row?.request || !file || repairBusyRowId || executeBusy) return;
+    if (!connection?.audio?.repair || !row?.request || !file || repairBusyRowId || executeBusy || catalogTransitionRef.current) return;
     setRepairBusyRowId(row.id);
     setRepairFeedback(null);
     setGenError(null);
     await settleCatalogRead();
     try {
+      if (catalogTransitionRef.current) return;
       const res = await connection.audio.repair(row.request, file);
       setRepairFeedback({
         ok: true,
@@ -786,7 +811,7 @@ export default function BookQaAudioLibrarySection({
     return REPRESENTATION_META[row.representation]?.short || row.representation;
   };
 
-  const controlsDisabled = Boolean(sessionState?.pending || sessionState?.readOnly || sessionState?.disposed);
+  const controlsDisabled = Boolean(catalogPaused || sessionState?.pending || sessionState?.readOnly || sessionState?.disposed);
 
   if (!workspace) {
     return (
@@ -895,7 +920,7 @@ export default function BookQaAudioLibrarySection({
             )}
             <button
               type="button"
-              disabled={catalogLoading}
+              disabled={catalogLoading || catalogPaused}
               onClick={() => setCatalogReloadNonce(n => n + 1)}
               className={`min-h-8 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 text-xs font-semibold inline-flex items-center gap-1 ${SHARED_CONTROL_TOKENS.focusRing}`}
             >

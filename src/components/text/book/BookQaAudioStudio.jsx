@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   X, SlidersHorizontal, Layers, Library, ArrowLeftRight, RefreshCcw
 } from 'lucide-react';
@@ -52,6 +52,8 @@ export default function BookQaAudioStudio({
   const openerRef = useRef(null);
   const pointerDownBackdropRef = useRef(false);
   const cardsSectionRef = useRef(null);
+  const librarySectionRef = useRef(null);
+  const libraryTransitionRef = useRef(null);
   const [cardsDirty, setCardsDirty] = useState(false);
   const [selection, setSelection] = useState(request);
   const handledRequestRef = useRef(request);
@@ -59,7 +61,12 @@ export default function BookQaAudioStudio({
   const activeTab = STUDIO_TABS.some(tab => tab.id === selection.section) ? selection.section : 'workspace';
   const effectiveCardsDirty = activeTab === 'cards' && cardsDirty;
 
+  useLayoutEffect(() => () => {
+    libraryTransitionRef.current = null;
+  }, [open, connection, workspace?.uid]);
+
   const requestGuardedClose = useCallback(() => {
+    libraryTransitionRef.current = null;
     if (activeTab === 'cards' && cardsSectionRef.current?.isDirty?.()) {
       cardsSectionRef.current.requestTransition('closing Audio Control Center', () => {
         setCardsDirty(false);
@@ -71,6 +78,12 @@ export default function BookQaAudioStudio({
   }, [activeTab, onClose]);
 
   const requestGuardedSectionChange = useCallback((nextTab, cardTarget = null) => {
+    const pendingLibraryTransition = libraryTransitionRef.current;
+    if (pendingLibraryTransition) {
+      // Repeated requests share settlement. The latest destination wins.
+      pendingLibraryTransition.selection = nextTab === 'library' ? null : { section: nextTab, cardTarget };
+      return;
+    }
     if (nextTab === activeTab) {
       if (activeTab === 'cards' && cardTarget) cardsSectionRef.current?.selectCard(cardTarget);
       return;
@@ -79,6 +92,18 @@ export default function BookQaAudioStudio({
       setCardsDirty(false);
       setSelection({ section: nextTab, cardTarget });
     };
+    if (activeTab === 'library' && nextTab === 'transfer' && librarySectionRef.current) {
+      const transition = { selection: { section: nextTab, cardTarget } };
+      libraryTransitionRef.current = transition;
+      void librarySectionRef.current.settleForTransition(() => {
+        if (libraryTransitionRef.current !== transition) return false;
+        libraryTransitionRef.current = null;
+        if (!transition.selection) return false;
+        setSelection(transition.selection);
+        return true;
+      });
+      return;
+    }
     if (activeTab === 'cards' && cardsSectionRef.current?.isDirty?.()) {
       const targetLabel = STUDIO_TABS.find(t => t.id === nextTab)?.label || nextTab;
       cardsSectionRef.current.requestTransition(`switching to ${targetLabel}`, select);
@@ -87,7 +112,7 @@ export default function BookQaAudioStudio({
     select();
   }, [activeTab]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (handledRequestRef.current === request) return;
     handledRequestRef.current = request;
     requestGuardedSectionChange(request.section, request.cardTarget);
@@ -167,6 +192,7 @@ export default function BookQaAudioStudio({
         requestGuardedClose();
       }}
       onClose={() => {
+        libraryTransitionRef.current = null;
         if (open) onClose?.();
       }}
       onPointerDown={handleDialogPointerDown}
@@ -297,6 +323,7 @@ export default function BookQaAudioStudio({
 
         {activeTab === 'library' && (
           <BookQaAudioLibrarySection
+            ref={librarySectionRef}
             connection={connection}
             workspace={workspace}
             sessionState={sessionState}
