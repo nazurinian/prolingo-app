@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   RotateCcw, ChevronDown, ChevronRight, ArrowUp, ArrowDown, Trash2,
-  Plus, SlidersHorizontal, Mic, Headphones, Users, AlertTriangle, RefreshCcw, CheckCircle2, Sparkles
+  Plus, SlidersHorizontal, Mic, Headphones, Users, AlertTriangle, RefreshCcw, Sparkles
 } from 'lucide-react';
 import CommitOnReleaseRange from '../../common/CommitOnReleaseRange.jsx';
 import { BrowserTtsVoiceOptgroups, EdgeVoiceOptgroups } from '../../common/GroupedVoiceSelect.jsx';
@@ -19,6 +19,7 @@ import { getTextStructuredGlobalAudioPlaybackOrder } from '../../../domain/text/
 import { TEXT_STRUCTURED_AUDIO_SOURCE_MODES } from '../../../domain/text/textStructuredPlaybackPreferenceDomain.js';
 import { isEdgeVoiceUnavailable } from '../../../constants/voiceConstants.js';
 import BookQaExactProfilePicker from './BookQaExactProfilePicker.jsx';
+import BookQaSaveStatus from './BookQaSaveStatus.jsx';
 import BookQaBilingualColumns from './BookQaBilingualColumns.jsx';
 import BookQaPackageWorkspacePanel from './BookQaPackageWorkspacePanel.jsx';
 import {
@@ -144,6 +145,7 @@ function ScopedChannelEditor({
   syncNoticeVoice = false,
   syncNoticeRate = false,
   disabled = false,
+  inputDisabled = false,
   onSaveField,
   onResetChannel,
   onOpenPicker
@@ -206,7 +208,8 @@ function ScopedChannelEditor({
           </div>
           <select
             aria-label={`${scopeTitle} ${formatBookChannelLabel(channel)} Browser TTS Voice`}
-            disabled={disabled}
+            disabled={inputDisabled}
+            aria-disabled={disabled || undefined}
             value={configuredBrowserVoice}
             onChange={event => onSaveField?.(channel, { browserVoice: event.target.value || null })}
             className={SELECT_CLASS}
@@ -261,10 +264,11 @@ function ScopedChannelEditor({
             max={2.0}
             step={0.1}
             value={effectiveSpeed}
-            disabled={disabled}
+            disabled={inputDisabled}
+            aria-disabled={disabled || undefined}
             aria-label={`${scopeTitle} ${formatBookChannelLabel(channel)} Listening Speed`}
             onPreview={setSpeedPreview}
-            onCommit={nextRate => onSaveField?.(channel, { playbackRate: nextRate })}
+            onCommit={async nextRate => (await onSaveField?.(channel, { playbackRate: nextRate })) || null}
             className="w-full accent-indigo-600 cursor-pointer h-2"
           />
           {syncNoticeRate && (
@@ -357,7 +361,8 @@ function ScopedChannelEditor({
           </div>
           <select
             aria-label={`${scopeTitle} ${formatBookChannelLabel(channel)} Edge Generation Voice`}
-            disabled={disabled}
+            disabled={inputDisabled}
+            aria-disabled={disabled || undefined}
             value={configuredEdgeVoice}
             onChange={event => onSaveField?.(channel, { edgeVoice: event.target.value || null })}
             className={SELECT_CLASS}
@@ -419,7 +424,8 @@ export default function BookQaWorkspaceAudioSection({
   const [mutationNotice, setMutationNotice] = useState('');
 
   const sessionPending = Boolean(sessionState?.pending);
-  const controlsDisabled = mutationPending || sessionPending || bookQaRefreshing || Boolean(sessionState?.disposed);
+  const inputsUnavailable = bookQaRefreshing || Boolean(sessionState?.disposed);
+  const controlsDisabled = mutationPending || sessionPending || inputsUnavailable;
 
   const canHaveNarrator = Boolean(workspace && ['paragraph', 'mixed'].includes(workspace.documentType));
   const canHaveSpeakers = Boolean(workspace && ['conversation', 'mixed'].includes(workspace.documentType));
@@ -475,7 +481,7 @@ export default function BookQaWorkspaceAudioSection({
   }, [canHaveSpeakers, workspace, speakers, optionsFor]);
 
   const dispatchDocumentUpdate = async (payload, successMessage) => {
-    if (!connection?.session || !workspace || controlsDisabled) return false;
+    if (!connection?.session || !workspace || controlsDisabled || connection.session.getState().pending) return false;
     const expectedRevision = connection.session.getState().revision;
     setMutationPending(true);
     setMutationError(null);
@@ -690,25 +696,12 @@ export default function BookQaWorkspaceAudioSection({
         </div>
       )}
 
-      {mutationNotice && !mutationError && (
-        <div
-          role="status"
-          data-book-qa-workspace-audio-status="true"
-          className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/30 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-2"
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>{mutationNotice}</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => setMutationNotice('')}
-            className="text-[11px] font-semibold underline"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+      <BookQaSaveStatus
+        pending={mutationPending}
+        notice={mutationError ? '' : mutationNotice}
+        onDismiss={() => setMutationNotice('')}
+        data-book-qa-workspace-audio-status={mutationNotice && !mutationError ? 'true' : undefined}
+      />
 
       {/* Active Exact Recorded Profile Picker (Mounted On Demand) */}
       {pickerRequest && activePickerProps && (
@@ -1299,6 +1292,7 @@ export default function BookQaWorkspaceAudioSection({
                       indonesianBrowserVoices={indonesianBrowserVoices}
                       edgeVoices={edgeVoices}
                       disabled={controlsDisabled}
+                      inputDisabled={inputsUnavailable}
                       onSaveField={handleNarratorSave}
                       onResetChannel={ch => { void handleNarratorReset(ch); }}
                       onOpenPicker={(mode, ch, opener) => setPickerRequest({ opener, target: 'narrator', mode, channel: ch })}
@@ -1446,6 +1440,7 @@ export default function BookQaWorkspaceAudioSection({
                                 syncNoticeVoice={!isMasterSpeaker && Boolean(syncProfile.voice?.[channel])}
                                 syncNoticeRate={!isMasterSpeaker && Boolean(syncProfile.rate?.[channel])}
                                 disabled={controlsDisabled}
+                                inputDisabled={inputsUnavailable}
                                 onSaveField={(ch, values) => handleSpeakerSave(speaker.id, ch, values)}
                                 onResetChannel={ch => { void handleSpeakerReset(speaker.id, ch); }}
                                 onOpenPicker={(mode, ch, opener) => setPickerRequest({ opener, target: 'speaker', mode, channel: ch, speakerId: speaker.id })}

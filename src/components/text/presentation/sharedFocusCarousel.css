@@ -95,6 +95,13 @@
   -webkit-overflow-scrolling: touch;
 }
 
+@media (max-width: 767px) {
+  .prolingo-focus-swiper-horizontal .prolingo-focus-inner-scroll {
+    /* Keep the horizontal carousel gesture. Let vertical scrolling chain to the Reader. */
+    overscroll-behavior-y: auto;
+  }
+}
+
 .prolingo-focus-swiper-vertical .prolingo-focus-inner-scroll {
   flex: 1 1 auto;
   min-height: 0;

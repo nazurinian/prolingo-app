@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  Package, Plus, Sparkles, Edit3, Copy, Trash2, CheckCircle2, AlertTriangle,
+  Package, Plus, Sparkles, Edit3, Copy, Trash2, AlertTriangle,
   RefreshCcw, Loader2, Save, Undo2, Lock, Unlock, Play, ChevronDown, ChevronRight, Layers
 } from 'lucide-react';
 import { EdgeVoiceOptgroups } from '../../common/GroupedVoiceSelect.jsx';
@@ -16,6 +16,7 @@ import { captureBookHeadingPackageProfiles } from '../../../domain/text/bookQaHe
 import { getTextStructuredSpeakerRegistry } from '../../../domain/text/textStructuredSpeakerIdentityDomain.js';
 import { canonicalJsonStringify } from '../../../domain/text/textCanonicalFingerprintDomain.js';
 import { DEFAULT_EDGE_EN_VOICE_ID, DEFAULT_EDGE_ID_VOICE_ID } from '../../../constants/voiceConstants.js';
+import BookQaSaveStatus from './BookQaSaveStatus.jsx';
 import BookQaBilingualColumns from './BookQaBilingualColumns.jsx';
 import {
   browserIdentityKey,
@@ -213,7 +214,6 @@ export default function BookQaPackagesPanel({
   const covAbortRef = useRef(null);
   const covReqSeqRef = useRef(0);
   const covPromiseRef = useRef(null);
-  const covResolvedKeyRef = useRef(null);
 
   const isDirty = useMemo(() => {
     if (!editMode || !draftMeta) return false;
@@ -226,7 +226,8 @@ export default function BookQaPackagesPanel({
   }, [isDirty, onDirtyStateChange]);
 
   const settleCoverageRead = useCallback(async () => {
-    if (covAbortRef.current) {
+    const interrupted = Boolean(covAbortRef.current);
+    if (interrupted) {
       covAbortRef.current.abort();
       setCovState(prev => (prev.loading ? { ...prev, loading: false } : prev));
     }
@@ -234,6 +235,7 @@ export default function BookQaPackagesPanel({
     if (inflight) {
       try { await inflight; } catch { /* ignore */ }
     }
+    return interrupted;
   }, []);
 
   useImperativeHandle(ref, () => ({
@@ -301,7 +303,7 @@ export default function BookQaPackagesPanel({
   }, [covRequestKey, packageApi, connection, workspace, managedRecipe, serializableOptionsByChannel, sessionRevision, coverageRevision]);
 
   useEffect(() => {
-    if (!covRequestKey || covResolvedKeyRef.current === covRequestKey) return undefined;
+    if (!covRequestKey) return undefined;
     const latest = covLatestRef.current;
     if (!latest.packageApi?.verifyCoverage || !latest.workspace || !latest.managedRecipe) return undefined;
     const reqId = ++covReqSeqRef.current;
@@ -336,7 +338,6 @@ export default function BookQaPackagesPanel({
     }).then(result => {
       if (!isStillCurrent() || !result) return;
       if (result.revision !== latest.revision || result.coverageRevision !== latest.coverageRevision) return;
-      covResolvedKeyRef.current = covRequestKey;
       setCovState({ key: covRequestKey, loading: false, error: null, result });
     }).catch(error => {
       if (!isStillCurrent() || error?.code === 'AUDIO_CANCELLED') return;
@@ -351,8 +352,9 @@ export default function BookQaPackagesPanel({
   }, [covRequestKey]);
 
   const visibleCov = covState.key === covRequestKey ? covState.result : null;
-  const covLoading = Boolean(covRequestKey && covState.loading);
+  const covLoading = Boolean(covRequestKey && (covState.key !== covRequestKey || covState.loading));
   const covError = covState.key === covRequestKey ? covState.error : null;
+  const coverageCount = value => visibleCov ? value : '—';
 
   // Derive separated Exact Recording Coverage vs Predicted Playability from verified native slots + actual device voices
   const coverageAnalysis = useMemo(() => {
@@ -489,8 +491,9 @@ export default function BookQaPackagesPanel({
     setMutationBusy(true);
     setMutationError(null);
     setMutationNotice('');
+    let retryCoverage = false;
     try {
-      await settleCoverageRead();
+      retryCoverage = await settleCoverageRead();
       const res = await connection.session.dispatch(
         {
           type: 'document.update',
@@ -506,12 +509,13 @@ export default function BookQaPackagesPanel({
         return { ok: false, error: res?.error };
       }
       if (successMsg) setMutationNotice(successMsg);
-      setCovReloadNonce(n => n + 1);
+      retryCoverage = true;
       return { ok: true, res };
     } catch (error) {
       setMutationError(formatBookQaError(error));
       return { ok: false, error };
     } finally {
+      if (retryCoverage) setCovReloadNonce(n => n + 1);
       setMutationBusy(false);
     }
   };
@@ -1172,21 +1176,12 @@ export default function BookQaPackagesPanel({
         </div>
       )}
 
-      {mutationNotice && !mutationError && (
-        <div
-          role="status"
-          data-book-qa-pkg-status="true"
-          className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/30 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-2"
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>{mutationNotice}</span>
-          </span>
-          <button type="button" onClick={() => setMutationNotice('')} className="text-[11px] font-semibold underline">
-            Dismiss
-          </button>
-        </div>
-      )}
+      <BookQaSaveStatus
+        pending={mutationBusy}
+        notice={mutationError ? '' : mutationNotice}
+        onDismiss={() => setMutationNotice('')}
+        data-book-qa-pkg-status={mutationNotice && !mutationError ? 'true' : undefined}
+      />
 
       {/* Top Action Bar & Create Flows */}
       <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/75 p-4 space-y-3">
@@ -1866,7 +1861,7 @@ export default function BookQaPackagesPanel({
                   className={`min-h-8 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 text-[11px] font-bold inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
                 >
                   <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Complete Missing ({coverageAnalysis.missingOrStale + coverageAnalysis.blockedOrRepair})</span>
+                  <span>Complete Missing ({coverageCount(coverageAnalysis.missingOrStale + coverageAnalysis.blockedOrRepair)})</span>
                 </button>
                 {coverageAnalysis.missingNoUsableTtsItems.length > 0 && (
                   <button
@@ -1891,13 +1886,7 @@ export default function BookQaPackagesPanel({
               </p>
             )}
 
-            {covLoading ? (
-              <p className="text-xs text-slate-500 inline-flex items-center gap-1.5 py-2">
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-500" aria-hidden="true" />
-                <span>Verifying exact native bindings and package coverage…</span>
-              </p>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3" aria-busy={covLoading}>
                 <div
                   data-book-qa-pkg-exact-coverage="true"
                   className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 p-3 space-y-1.5"
@@ -1907,10 +1896,10 @@ export default function BookQaPackagesPanel({
                   </p>
                   <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
                     <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-200 px-2 py-0.5">
-                      Split Exact: {coverageAnalysis.exactReady}/{coverageAnalysis.splitTotal}
+                      Split Exact: {coverageCount(coverageAnalysis.exactReady)}/{coverageCount(coverageAnalysis.splitTotal)}
                     </span>
                     <span className="rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 px-2 py-0.5">
-                      Missing/Stale: {coverageAnalysis.missingOrStale}
+                      Missing/Stale: {coverageCount(coverageAnalysis.missingOrStale)}
                     </span>
                     {coverageAnalysis.blockedOrRepair > 0 && (
                       <span className="rounded-full bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-200 px-2 py-0.5">
@@ -1923,7 +1912,7 @@ export default function BookQaPackagesPanel({
                       </span>
                     )}
                     <span className="rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-2 py-0.5">
-                      Full Cards: {coverageAnalysis.fullReady}/{coverageAnalysis.fullTotal}
+                      Full Cards: {coverageCount(coverageAnalysis.fullReady)}/{coverageCount(coverageAnalysis.fullTotal)}
                     </span>
                     {coverageAnalysis.headingTotal > 0 && (
                       <span className="rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-2 py-0.5">
@@ -1941,14 +1930,14 @@ export default function BookQaPackagesPanel({
                     {isTtsOnly || playback?.packageId === managedRecipe.packageId ? 'Predicted Playability' : 'Predicted Playability if Activated'}
                   </p>
                   <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
-                    <span data-book-qa-pkg-play-exact={coverageAnalysis.playExactReady} className="rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 px-2 py-0.5">
-                      Exact Local: {coverageAnalysis.playExactReady}
+                    <span data-book-qa-pkg-play-exact={visibleCov ? coverageAnalysis.playExactReady : undefined} className="rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 px-2 py-0.5">
+                      Exact Local: {coverageCount(coverageAnalysis.playExactReady)}
                     </span>
                     <span className="rounded-full bg-teal-100 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 px-2 py-0.5">
-                      Alt Local: {coverageAnalysis.playAltReady}
+                      Alt Local: {coverageCount(coverageAnalysis.playAltReady)}
                     </span>
                     <span className="rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 px-2 py-0.5">
-                      Usable TTS: {coverageAnalysis.playTtsUsable}
+                      Usable TTS: {coverageCount(coverageAnalysis.playTtsUsable)}
                     </span>
                     {coverageAnalysis.playChecking > 0 && (
                       <span className="rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 px-2 py-0.5">
@@ -1961,7 +1950,7 @@ export default function BookQaPackagesPanel({
                       </span>
                     )}
                     <span className="rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 px-2 py-0.5">
-                      Skip: {coverageAnalysis.playSkip}
+                      Skip: {coverageCount(coverageAnalysis.playSkip)}
                     </span>
                   </div>
                   <p className="text-[10px] text-slate-500 dark:text-slate-400">
@@ -1969,7 +1958,9 @@ export default function BookQaPackagesPanel({
                   </p>
                 </div>
               </div>
-            )}
+            <p role="status" className="min-h-4 text-[11px] text-slate-500 dark:text-slate-400">
+              {covLoading && 'Verifying exact native bindings and package coverage…'}
+            </p>
 
             {/* Compact Cast Summary */}
             <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900/40 p-3 space-y-2">
@@ -2012,6 +2003,7 @@ export default function BookQaPackagesPanel({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
+                    disabled={!visibleCov}
                     onClick={() => {
                       const next = new Set();
                       for (const [k, entry] of coverageAnalysis.slotsByKey.entries()) {
@@ -2021,7 +2013,7 @@ export default function BookQaPackagesPanel({
                       }
                       setSelectedSlotKeys(next);
                     }}
-                    className={`min-h-7 rounded-lg border border-slate-200 dark:border-slate-700 px-2 text-[10px] font-semibold ${SHARED_CONTROL_TOKENS.focusRing}`}
+                    className={`min-h-7 rounded-lg border border-slate-200 dark:border-slate-700 px-2 text-[10px] font-semibold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
                   >
                     Select Missing
                   </button>
@@ -2029,6 +2021,7 @@ export default function BookQaPackagesPanel({
                     <>
                       <button
                         type="button"
+                        disabled={!visibleCov}
                         data-book-qa-pkg-gen-selected="true"
                         onClick={() => {
                           const items = buildSelectedUnionItems();
@@ -2039,7 +2032,7 @@ export default function BookQaPackagesPanel({
                             });
                           }
                         }}
-                        className={`min-h-7 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 text-[10px] font-bold ${SHARED_CONTROL_TOKENS.focusRing}`}
+                        className={`min-h-7 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 text-[10px] font-bold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
                       >
                         Generate Selected ({selectedSlotKeys.size})
                       </button>

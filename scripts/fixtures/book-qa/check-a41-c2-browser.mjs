@@ -13,7 +13,7 @@ const profile = await mkdtemp(join(tmpdir(), 'prolingo-a41-c2-'));
 const browser = spawn(
   process.env.P15_BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   [
-    '--headless=new', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0',
+    '--headless=new', '--disable-gpu', '--disable-extensions', '--no-first-run', '--remote-debugging-port=0',
     '--autoplay-policy=no-user-gesture-required', '--window-size=1440,900',
     '--user-data-dir=' + profile, 'about:blank'
   ],
@@ -38,7 +38,7 @@ try {
   }, 'Edge DevTools');
 
   const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then(r => r.json());
-  socket = new WebSocket(targets.find(t => t.type === 'page').webSocketDebuggerUrl);
+  socket = new WebSocket(targets.find(t => t.type === 'page' && t.url === 'about:blank').webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
     socket.addEventListener('open', resolve, { once: true });
     socket.addEventListener('error', reject, { once: true });
@@ -167,7 +167,10 @@ try {
   `;
   await evaluate(reactHelper);
 
-  if (process.argv.includes('--a6-hf1')) {
+  if (process.argv.includes('--a6-hf2')) {
+    const { checkA6Hotfix } = await import('./check-a6-hf2.mjs');
+    await checkA6Hotfix({ evaluate, wait, call, baseline: process.argv.includes('--baseline') });
+  } else if (process.argv.includes('--a6-hf1')) {
     const { checkAudioEditors } = await import('./check-a6-hf1.mjs');
     await checkAudioEditors({ evaluate, wait, call });
   } else if (a6) {

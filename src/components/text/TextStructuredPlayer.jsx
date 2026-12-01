@@ -1187,11 +1187,12 @@ export const TextStructuredPlayer = ({
     || documentTree.documentType === (key === 'paragraph' ? 'paragraph' : 'conversation')
   )) : [];
   const headingVisibilityControls = bookHeadingVisibility && onBookHeadingVisibilityChange && (
-    <fieldset className="flex flex-wrap gap-x-4 rounded border border-slate-300 px-2 dark:border-slate-700" data-book-heading-visibility>
-      <legend>Title and Heading visibility</legend>
+    <fieldset className={`flex min-w-0 flex-wrap gap-1.5 px-2 pb-2 text-sm text-slate-700 dark:text-slate-200 ${SHARED_SURFACE_TOKENS.panelInset}`} data-book-heading-visibility>
+      <legend className="px-1 font-semibold">Title and Heading visibility</legend>
       {headingLabels.map(([key, label]) => (
-        <label key={key} className="inline-flex min-h-9 items-center gap-1">
-          <input type="checkbox" checked={bookHeadingVisibility[key]}
+        <label key={key} className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-transparent px-2 has-disabled:cursor-default has-disabled:opacity-50 ${bookHeadingVisibility[key]
+          ? SHARED_CONTROL_TOKENS.segmentActiveNeutral : SHARED_CONTROL_TOKENS.segmentInactive}`}>
+          <input type="checkbox" checked={bookHeadingVisibility[key]} className={`accent-indigo-600 dark:accent-indigo-400 [color-scheme:light] dark:[color-scheme:dark] ${SHARED_CONTROL_TOKENS.focusRing}`}
             onChange={event => onBookHeadingVisibilityChange(documentTree.uid, key, event.target.checked)} />
           Show {label}
         </label>
@@ -1232,7 +1233,7 @@ export const TextStructuredPlayer = ({
       onTouchStart={markSharedUserNavigation}
       onPointerDown={markSharedUserNavigation}
       onKeyDown={useSharedCardReader ? handleSharedKeyDownNavigation : undefined}
-      className="h-full overflow-y-auto overscroll-contain pb-32 md:pb-4 scroll-smooth custom-scrollbar"
+      className="pb-32 scroll-smooth custom-scrollbar md:h-full md:overflow-y-auto md:overscroll-contain md:pb-4"
       data-text-structured-player="true"
       data-text-segment-auto-follow="true"
       data-text-auto-follow-user-grace-ms="1800"

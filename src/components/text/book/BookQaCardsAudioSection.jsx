@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useImperativeHandle, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   Search, X, FileText, MessageSquare, RotateCcw, Check, AlertTriangle,
-  RefreshCcw, CheckCircle2, Headphones, Mic, ChevronDown, ChevronRight,
+  RefreshCcw, Headphones, Mic, ChevronDown, ChevronRight,
   ArrowUp, ArrowDown, Trash2, Plus, Save, Undo2, Layers
 } from 'lucide-react';
 import CommitOnReleaseRange from '../../common/CommitOnReleaseRange.jsx';
@@ -18,6 +18,7 @@ import { projectBookHeadings } from '../../../domain/text/textBookHeadingDomain.
 import { getTextStructuredSpeakerRegistry } from '../../../domain/text/textStructuredSpeakerIdentityDomain.js';
 import { canonicalJsonStringify } from '../../../domain/text/textCanonicalFingerprintDomain.js';
 import { isEdgeVoiceUnavailable } from '../../../constants/voiceConstants.js';
+import BookQaSaveStatus from './BookQaSaveStatus.jsx';
 import BookQaBilingualColumns from './BookQaBilingualColumns.jsx';
 import BookQaExactProfilePicker from './BookQaExactProfilePicker.jsx';
 import {
@@ -135,6 +136,7 @@ function DraftChannelEditor({
   indonesianBrowserVoices,
   edgeVoices,
   disabled,
+  inputDisabled,
   onPatchDraft,
   onOpenPicker
 }) {
@@ -188,7 +190,8 @@ function DraftChannelEditor({
           </div>
           <select
             aria-label={`${scopeTitle} ${formatBookChannelLabel(channel)} Browser TTS Voice`}
-            disabled={disabled}
+            disabled={inputDisabled}
+            aria-disabled={disabled || undefined}
             value={configuredBrowser}
             onChange={event => onPatchDraft(channel, { browserVoice: event.target.value || null })}
             className={SELECT_CLASS}
@@ -245,7 +248,8 @@ function DraftChannelEditor({
             max={2.0}
             step={0.1}
             value={effectiveSpeed}
-            disabled={disabled}
+            disabled={inputDisabled}
+            aria-disabled={disabled || undefined}
             aria-label={`${scopeTitle} ${formatBookChannelLabel(channel)} Listening Speed`}
             data-book-qa-card-speed-range={channel}
             onPreview={setSpeedPreview}
@@ -395,7 +399,8 @@ function DraftChannelEditor({
           </div>
           <select
             aria-label={`${scopeTitle} ${formatBookChannelLabel(channel)} Edge Generation Voice`}
-            disabled={disabled}
+            disabled={inputDisabled}
+            aria-disabled={disabled || undefined}
             value={configuredEdge}
             onChange={event => onPatchDraft(channel, { edgeVoice: event.target.value || null })}
             className={SELECT_CLASS}
@@ -443,10 +448,12 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
   const [mutationPending, setMutationPending] = useState(false);
   const [mutationError, setMutationError] = useState(null);
   const [mutationNotice, setMutationNotice] = useState('');
+  const cardHeadingRef = useRef(null);
 
   const sessionRevision = sessionState?.revision ?? null;
   const sessionPending = Boolean(sessionState?.pending);
-  const controlsDisabled = Boolean(packageAuthority) || mutationPending || sessionPending || bookQaRefreshing || Boolean(sessionState?.disposed);
+  const inputsUnavailable = Boolean(packageAuthority) || bookQaRefreshing || Boolean(sessionState?.disposed);
+  const controlsDisabled = inputsUnavailable || mutationPending || sessionPending;
 
   const speakers = useMemo(() => (workspace ? getTextStructuredSpeakerRegistry(workspace) : []), [workspace]);
   const speakerById = useMemo(() => new Map(speakers.map(sp => [sp.id, sp])), [speakers]);
@@ -535,7 +542,7 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
   const activeSpeaker = effectiveCardScope === 'card' ? null : (speakerById.get(effectiveCardScope) || null);
 
   const patchCardDraft = (channel, patch) => {
-    if (!currentBaseline || !currentDraft || !hasValidDraftOwners) return;
+    if (controlsDisabled || connection?.session?.getState().pending || !currentBaseline || !currentDraft || !hasValidDraftOwners) return null;
     setSelectedCardTarget(currentBaseline);
     setMutationError(null);
     setMutationNotice('');
@@ -559,7 +566,7 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
     setMutationNotice('Discarded unsaved Card audio draft.');
   }, []);
 
-  const handleApplyDraft = useCallback(async () => {
+  const handleApplyDraft = useCallback(async (applyButton = null) => {
     if (!connection?.session || !currentDraft || !pendingChanges.length || controlsDisabled || !hasValidDraftOwners) return false;
     setMutationPending(true);
     setMutationError(null);
@@ -579,6 +586,9 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
       if (!response?.ok) {
         setMutationError(formatBookQaError(response?.error || { message: 'Card Apply was rejected.' }));
         return false;
+      }
+      if (applyButton && document.activeElement === applyButton) {
+        cardHeadingRef.current?.focus({ preventScroll: true });
       }
       setDraftState(null);
       setPickerRequest(null);
@@ -906,7 +916,7 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
       )}
 
       {/* Stale Draft Revision Warning */}
-      {draftIsStale && (
+      {draftIsStale && !mutationPending && (
         <div
           role="alert"
           data-book-qa-card-draft-stale="true"
@@ -966,21 +976,12 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
         </div>
       )}
 
-      {mutationNotice && !mutationError && (
-        <div
-          role="status"
-          data-book-qa-cards-status="true"
-          className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/30 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-2"
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>{mutationNotice}</span>
-          </span>
-          <button type="button" onClick={() => setMutationNotice('')} className="text-[11px] font-semibold underline">
-            Dismiss
-          </button>
-        </div>
-      )}
+      <BookQaSaveStatus
+        pending={mutationPending}
+        notice={mutationError ? '' : mutationNotice}
+        onDismiss={() => setMutationNotice('')}
+        data-book-qa-cards-status={mutationNotice && !mutationError ? 'true' : undefined}
+      />
 
       {/* Master-Detail Split */}
       <div className="grid grid-cols-1 lg:grid-cols-[290px_minmax(0,1fr)] gap-4 items-start">
@@ -1171,7 +1172,7 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
               <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-900/50 px-4 py-3">
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-sm font-black text-slate-900 dark:text-white truncate">
+                    <h3 ref={cardHeadingRef} tabIndex={-1} className="text-sm font-black text-slate-900 dark:text-white truncate">
                       {selectedEntry.index + 1}. {selectedEntry.displayTitle}
                     </h3>
                     <span className="rounded bg-indigo-100 dark:bg-indigo-950/60 px-2 py-0.5 text-[10px] font-bold uppercase text-indigo-700 dark:text-indigo-200">
@@ -1202,9 +1203,10 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
                   </button>
                   <button
                     type="button"
-                    disabled={controlsDisabled || !isDirty || draftIsStale}
+                    disabled={inputsUnavailable || (!mutationPending && (sessionPending || !isDirty || draftIsStale))}
+                    aria-disabled={mutationPending || undefined}
                     data-book-qa-card-apply="true"
-                    onClick={() => { void handleApplyDraft(); }}
+                    onClick={event => { void handleApplyDraft(event.currentTarget); }}
                     className={`min-h-9 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-40 ${SHARED_CONTROL_TOKENS.focusRing}`}
                   >
                     <Save className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1300,6 +1302,7 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
                       indonesianBrowserVoices={indonesianBrowserVoices}
                       edgeVoices={edgeVoices}
                       disabled={controlsDisabled}
+                      inputDisabled={inputsUnavailable}
                       onPatchDraft={patchCardDraft}
                       onOpenPicker={(mode, ch, opener) => setPickerRequest({ opener, mode, channel: ch })}
                     />
