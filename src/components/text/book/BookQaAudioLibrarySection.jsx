@@ -776,10 +776,15 @@ export default function BookQaAudioLibrarySection({
                           </div>
                           <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-1" data-book-qa-unit-zip-status={row.listeningZip?.status || 'unknown'}>
                             <div className="flex flex-wrap items-center justify-between gap-1">
-                              <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Listening ZIP Unit WAV:</span>
+                              <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                                {unitPackageContext ? 'Active package · Unit WAV check' : 'Listening ZIP Unit WAV'}
+                              </span>
                               <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${badgeToneClass(zipInfo.tone)}`}>{zipInfo.badge}</span>
                             </div>
                             {zipInfo.detail && <p className="text-[11px] text-slate-500 dark:text-slate-400">{zipInfo.detail}</p>}
+                            {unitPackageContext && <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Transfer assembles Unit WAVs from current workspace recording profiles. The active package does not select export inputs.
+                            </p>}
                           </div>
                         </div>
                       );

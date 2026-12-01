@@ -69,8 +69,8 @@ export const presentGlobalPlayer = ({ nowPlaying = {}, transport }) => {
   const book = Boolean(nowPlaying.playbackPolicy);
   const bookMedia = describeBookMedia(nowPlaying);
   const source = book ? bookMedia.source : sources[nowPlaying.source] ?? nowPlaying.source;
-  const betweenSteps = Boolean(nowPlaying.waitingForAudio && nowPlaying.state === 'waiting' && source);
-  const labeledSource = nowPlaying.waitingForAudio && source ? `Last source: ${source}` : source;
+  const betweenSteps = Boolean(nowPlaying.continuousPresentation && nowPlaying.state === 'waiting' && source);
+  const labeledSource = (betweenSteps || nowPlaying.waitingForAudio) && source ? `Last source: ${source}` : source;
   const scope = book && nowPlaying.scope === 'segment' ? 'Sentence' : nowPlaying.scope === 'from-here' ? `From here · Through ${scopes[nowPlaying.boundary] ?? 'unknown boundary'}` : scopes[nowPlaying.scope];
   const saved = representation[nowPlaying.savedRepresentation];
   const requested = representation[nowPlaying.requestedRepresentation];

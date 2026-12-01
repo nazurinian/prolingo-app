@@ -67,13 +67,10 @@ export const SharedSegmentStudyBox = ({
 }) => {
   const [classicContinueScope, setClassicContinueScope] = useState('card');
   const [localSelectedChannel, setLocalSelectedChannel] = useState(null);
-  const [fullLockOverridden, setFullLockOverridden] = useState(false);
+  const [classicReplacementSession, setClassicReplacementSession] = useState(null);
   const book = useContext(BookReaderInteractionContext);
   const continueScope = book?.boundary ?? classicContinueScope;
   const setContinueScope = book?.setBoundary ?? setClassicContinueScope;
-  useEffect(() => {
-    if (!selection?.isCardPrecisionPlaying) setFullLockOverridden(false);
-  }, [selection?.isCardPrecisionPlaying]);
   const unitRailRef = useRef(null);
   const units = lookup?.units || card?.units || [];
   const entries = lookup?.entries || [];
@@ -219,8 +216,8 @@ export const SharedSegmentStudyBox = ({
     && cursor.segmentId === segment.id
   );
   const isSelectedPaused = isSelectedAudible && cursor.state === 'paused';
-  const isSelectedPlayingText = isSelectedAudible && !isSelectedPaused && cursor.channel === 'text';
-  const isSelectedPlayingMeaning = isSelectedAudible && !isSelectedPaused && cursor.channel === 'meaning';
+  const isSelectedPlayingText = isSelectedAudible && !isSelectedPaused && !cursor.waitingForAudio && cursor.channel === 'text';
+  const isSelectedPlayingMeaning = isSelectedAudible && !isSelectedPaused && !cursor.waitingForAudio && cursor.channel === 'meaning';
   const ownsSegmentControl = channel => matchesStructuredPlaybackControl(cursor, { scope: 'segment', segmentId: segment?.id, channel });
   const stopsEn = ownsSegmentControl('text');
   const stopsId = ownsSegmentControl('meaning');
@@ -244,7 +241,8 @@ export const SharedSegmentStudyBox = ({
   const playable = segment
     ? (playableSegmentIds?.has ? playableSegmentIds.has(segment.id) : (hasText || hasMeaning))
     : false;
-  const fullOwnershipLocked = Boolean(selection?.isCardPrecisionPlaying && !fullLockOverridden);
+  const fullOwnershipLocked = book ? book.fullAudioLocked
+    : Boolean(selection?.isCardPrecisionPlaying && classicReplacementSession !== cursor.sessionId);
   const playSegmentDisabled = fullOwnershipLocked || disabled || !segment || !playable || (!hasText && !hasMeaning);
 
   const supportsChannelPlay = typeof onPlaySegmentChannel === 'function';
@@ -339,8 +337,8 @@ export const SharedSegmentStudyBox = ({
     const isSiblingActive = hasContent && isSelectedAudible && !isChannelPlaying && !isChannelPaused && Boolean(cursor.channel && cursor.channel !== channel);
     const isChannelSelected = Boolean(
       hasContent && (
-        (book?.selection?.segmentId === segment?.id && book?.selection?.channel === channel)
-        || (!book?.selection && localSelectedChannel === channel)
+        book ? (book.selected?.segmentId === segment?.id && book.selected?.channel === channel)
+          : localSelectedChannel === channel
       )
     );
     const langTag = isMeaningChannel ? meaningLang : textLang;
@@ -368,9 +366,10 @@ export const SharedSegmentStudyBox = ({
     return (
       <div
         key={channel}
-        onClick={() => {
-          if (!hasContent) return;
-          setLocalSelectedChannel(channel);
+        onClick={event => {
+          if (!hasContent || disabled || fullOwnershipLocked || event.target.closest('[role="button"]')) return;
+          if (book) book.activate(segment.id, channel);
+          else setLocalSelectedChannel(channel);
         }}
         className={`${isPrimaryRole ? 'space-y-1' : 'pt-2.5 border-t border-slate-100 dark:border-slate-800/90 space-y-1'} ${activeSurface} ${selectedEdgeClass} transition-colors motion-reduce:transition-none`}
         data-shared-segment-channel-block={channel}
@@ -760,7 +759,7 @@ export const SharedSegmentStudyBox = ({
             <button
               type="button"
               data-study-box-replace-full="true"
-              onClick={() => setFullLockOverridden(true)}
+              onClick={() => book ? book.allowFullReplacement() : setClassicReplacementSession(cursor.sessionId)}
               className={`min-h-8 px-2.5 py-1 rounded-lg border border-amber-400/90 dark:border-amber-600 bg-white dark:bg-slate-900 text-[11px] font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-100/80 dark:hover:bg-amber-950/60 transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
             >
               Replace Full Audio

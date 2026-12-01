@@ -67,7 +67,7 @@ const resolvePolicy = (command, preferences, interaction) => {
   const profile = profiles[command.scope];
   if (!profile) return null;
   const oneShot = command.channel !== undefined || command.atomicOnly;
-  const override = command.channel === 'text' ? 'text-only' : command.channel === 'meaning' ? 'meaning-only' : command.cardChannel;
+  const override = command.channel === 'text' ? 'text-only' : command.channel === 'meaning' ? 'meaning-only' : command.cardChannel ?? command.documentChannel;
   return {
     sequence: command.atomicOnly && sequences.has(command.playbackChannelMode) ? command.playbackChannelMode
       : sequences.has(override) ? override : (profile.sequence === 'inherit-global' ? global : profile.sequence),
@@ -82,13 +82,15 @@ export const resolveBookPlaybackIntent = ({ documentTree, preferences, interacti
   if (!documentTree?.uid || (command.workspaceId != null && command.workspaceId !== documentTree.id)
     || (command.workspaceUid != null && command.workspaceUid !== documentTree.uid)
     || (command.channel !== undefined && (scope !== 'segment' || !['text', 'meaning'].includes(command.channel)))
+    || (command.documentChannel != null && (scope !== 'document' || !['text-only', 'meaning-only'].includes(command.documentChannel)))
     || (atomicOnly && !['card', 'document'].includes(scope))) return null;
   const policy = resolvePolicy(command, preferences, interaction);
   if (!policy) return null;
   const target = {
     scope, boundary: scope === 'from-here' ? command.boundary ?? interaction.boundary : null,
     blockId: command.blockId ?? null, unitId: command.unitId ?? null, virtualUnit: command.virtualUnit === true,
-    segmentId: command.startSegmentId ?? null, channel: command.channel ?? null, cardChannel: command.cardChannel ?? null
+    segmentId: command.startSegmentId ?? null, channel: command.channel ?? null, cardChannel: command.cardChannel ?? null,
+    ...(command.documentChannel ? { documentChannel: command.documentChannel } : {})
   };
   const resolved = resolveStructuredTextPlaybackScopeList({
     documentTree, workspaceId: command.workspaceId, workspaceUid: command.workspaceUid, scope,

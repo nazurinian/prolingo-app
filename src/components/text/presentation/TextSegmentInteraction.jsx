@@ -14,6 +14,7 @@ export const TextSegmentInteraction = ({
 }) => {
   const interaction = useTextSegmentActivation(id => onActivate?.(id));
   const selected = interaction.isSelected(segmentId, channel);
+  const selectOnly = dataAttributes['data-shared-segment-select-only'] === 'true';
   const fullHighlightTone = paused
     ? SHARED_SEMANTIC_COLORS.paused.segmentFull
     : channel === 'meaning'
@@ -42,7 +43,7 @@ export const TextSegmentInteraction = ({
       if (event.key !== 'Enter' && event.key !== ' ') return;
       event.preventDefault();
     }
-    interaction.activate(segmentId, channel);
+    interaction.activate(segmentId, channel, selectOnly);
   };
   return <span
     {...dataAttributes}

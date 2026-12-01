@@ -211,5 +211,5 @@ export const matchesStructuredPlaybackControl = (playback, target) => {
   }
   if (command.scope === 'card') return command.blockId === target.blockId && command.cardChannel === (target.cardChannel ?? null);
   if (command.scope === 'from-here') return command.segmentId === target.segmentId && command.boundary === target.boundary;
-  return command.scope === 'document';
+  return command.scope === 'document' && (command.documentChannel ?? null) === (target.documentChannel ?? null);
 };

@@ -6,8 +6,8 @@ export function useTextSegmentActivation(onActivate) {
   const book = useContext(BookReaderInteractionContext);
   return {
     book,
-    activate(segmentId, channel) {
-      if (book) book.activate(segmentId, channel);
+    activate(segmentId, channel, selectOnly = false) {
+      if (book) book.activate(segmentId, channel, { selectOnly });
       else onActivate?.(segmentId, channel);
     },
     isSelected: (segmentId, channel) => book?.pending?.segmentId === segmentId && book.pending.channel === channel,

@@ -130,7 +130,7 @@ export default function SharedNotebookUnitsBody({
             ? { textAlign: 'left', textAlignLast: 'start' }
             : { textAlignLast: style.textAlign })
         }}
-        onClick={flags.segmentDisabled ? undefined : () => interaction.activate(segment.id, channel)}
+        onClick={flags.segmentDisabled ? undefined : () => interaction.activate(segment.id, channel, flags.dataAttributes['data-shared-segment-select-only'] === 'true')}
       >{text}</span>
     );
   };
@@ -149,7 +149,7 @@ export default function SharedNotebookUnitsBody({
                 data-notebook-action={segment.id + ':' + channel}
                 aria-label={interaction.label(channel, flags.accessibleLabel) + ': ' + text}
                 aria-pressed={interaction.book ? interaction.isSelected(segment.id, channel) : undefined}
-                onClick={() => interaction.activate(segment.id, channel)}>{text}</button>;
+                onClick={() => interaction.activate(segment.id, channel, flags.dataAttributes['data-shared-segment-select-only'] === 'true')}>{text}</button>;
         }))}
     </div>
   );

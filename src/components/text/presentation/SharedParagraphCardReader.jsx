@@ -124,7 +124,7 @@ export const SharedBookPageView = ({
   const workspaceHasMeaning = cards.some(item => resolveCardChannelAvailability(item).hasMeaning);
   const stopsWorkspaceDoc = docChannel => matchesStructuredPlaybackControl(cursor, {
     scope: 'document',
-    cardChannel: docChannel
+    documentChannel: docChannel
   });
   const docTone = resolvePlaybackSemanticTone({ state: cursor.state, channel: cursor.channel });
   const canOpenCardAudioManager = typeof onOpenCardAudioSettings === 'function' && cards.length > 0;
@@ -315,6 +315,8 @@ export const SharedBookPageView = ({
             const playbackTone = resolvePlaybackSemanticTone({ state: cursor.state, channel: cursor.channel });
             const channelBadge = cursor.channel === 'meaning' ? 'ID' : cursor.channel === 'text' ? 'EN' : 'Audio';
             const cardPlayable = hasText || hasMeaning;
+            const hasSelectedSentence = bookInteraction?.selected?.blockId === card.id
+              && lookup.entryBySegmentId.has(bookInteraction.selected.segmentId);
             const speakingAccent = isSpeakingCard
               ? playbackTone.bookActive
               : isFocusCard
@@ -342,7 +344,7 @@ export const SharedBookPageView = ({
                 } ${speakingAccent} ${isClearMode ? 'space-y-1.5 sm:space-y-2.5' : 'space-y-2 sm:space-y-3.5'} transition-colors motion-reduce:transition-none`}
               >
                 {isClearMode ? (
-                  (headingLabel || isSpeakingCard || (bookInteraction?.selection?.blockId === card.id)) && (
+                  (headingLabel || isSpeakingCard || hasSelectedSentence) && (
                     <div className="flex flex-wrap items-baseline justify-between gap-2 text-left" data-shared-clear-card-header={card.id}>
                       <div className="min-w-0 flex-1 space-y-0.5">
                         {headingLabel && (
@@ -382,10 +384,20 @@ export const SharedBookPageView = ({
                             <BookMediaStatus cursor={cursor} cardBlockType={card.blockType} />
                           </span>
                         )}
-                        {bookInteraction && !disabled && (isSpeakingCard || bookInteraction.selection?.blockId === card.id) && (
+                        {hasSelectedSentence && !disabled && (
                           <button
                             type="button"
                             data-shared-clear-from-here={card.id}
+                            onClick={() => bookInteraction.fromSelection(card.id)}
+                            className={`min-h-7 px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 text-[10px] font-semibold ${SHARED_CONTROL_TOKENS.focusRing}`}
+                          >
+                            From selected Sentence
+                          </button>
+                        )}
+                        {bookInteraction && !disabled && cardPlayable && (isSpeakingCard || hasSelectedSentence) && (
+                          <button
+                            type="button"
+                            data-shared-clear-card-from-here={card.id}
                             onClick={() => bookInteraction.unitFrom({
                               blockId: card.id,
                               workspaceId: workspace?.id,
@@ -393,7 +405,7 @@ export const SharedBookPageView = ({
                             })}
                             className={`min-h-7 px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-800/90 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:border-indigo-300 hover:text-indigo-700 dark:hover:text-indigo-200 transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
                           >
-                            From Here
+                            From this Card
                           </button>
                         )}
                       </div>

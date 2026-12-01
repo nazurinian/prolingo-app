@@ -1014,6 +1014,9 @@ export default function BookQaTransferSection({
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Exports human-readable authored folders for phones, cars, and external music players. Derived Full Section / Turn WAV tracks strictly follow the <strong>1.0×</strong> Listening export contract.
             </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400" data-book-qa-listening-authority>
+              Unit WAVs use current workspace recording profiles, even with an active package. An exact profile selection exports individual recordings only.
+            </p>
           </header>
 
           <div className="space-y-2.5">

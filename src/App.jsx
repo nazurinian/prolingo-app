@@ -410,6 +410,7 @@ const MainApp = ({
   // Table and other documents keep their independent navigation state.
   const structuredTextResumeCursorRef = useRef({ documentId: null, workspaceUid: null, segmentId: null, orderedList: null });
   const bookReadyRef = useRef(null);
+  const [bookReplacementGrant, setBookReplacementGrant] = useState(null);
   const [bookSelection, setBookSelection] = useState(null);
   const [bookInteraction, setBookInteraction] = useState(() => normalizeBookInteraction());
   const [bookTimingExtras, setBookTimingExtras] = useState({});
@@ -4757,6 +4758,13 @@ const MainApp = ({
     });
   };
 
+  const readStudyBoxFullOwner = (playing = readNowPlaying()) => {
+    const owner = readOwnedPlaybackSession(nowPlayingRefs);
+    return bookQaMode && sharedTextReaderActive && textMainReaderPreference.readerMode === 'segment'
+      && owner?.book && playing.workspace?.uid === activeTextDocumentTree?.uid && playing.precision === 'card'
+      ? `${owner.sessionId}:${playing.card.id}` : null;
+  };
+
   const startStructuredTextPlayback = ({
     startSegmentId = null,
     cursorSegmentId = null,
@@ -4767,6 +4775,7 @@ const MainApp = ({
     workspaceUid,
     channel,
     cardChannel = null,
+    documentChannel = null,
     toggle = false,
     boundary,
     scope = TEXT_STRUCTURED_PLAYBACK_SCOPES.FROM_HERE,
@@ -4781,10 +4790,13 @@ const MainApp = ({
   } = {}) => {
     if (mode !== 'text' || activeTextEditorModel !== 'structured-v1' || !activeTextDocumentTree) return false;
     const owned = readNowPlaying();
+    const fullOwner = readStudyBoxFullOwner(owned);
+    if (fullOwner && fullOwner !== bookReplacementGrant
+      && [TEXT_STRUCTURED_PLAYBACK_SCOPES.SEGMENT, TEXT_STRUCTURED_PLAYBACK_SCOPES.FROM_HERE].includes(scope)) return false;
     if (toggle && owned.workspace?.id === activeTextDocumentTree.id && owned.workspace.uid === activeTextDocumentTree.uid
       && (workspaceId === undefined || workspaceId === owned.workspace.id)
       && (workspaceUid === undefined || workspaceUid === owned.workspace.uid)
-      && matchesStructuredPlaybackControl(owned, { scope, boundary, blockId, unitId, virtualUnit, segmentId: startSegmentId, channel, cardChannel })) {
+      && matchesStructuredPlaybackControl(owned, { scope, boundary, blockId, unitId, virtualUnit, segmentId: startSegmentId, channel, cardChannel, documentChannel })) {
       forceStopAll();
       return true;
     }
@@ -4793,7 +4805,7 @@ const MainApp = ({
     const bookPlan = bookQaMode ? retained?.plan ?? resolveBookPlaybackIntent({
       documentTree: activeTextDocumentTree, preferences: bookPreferences, interaction: bookInteraction,
       command: { workspaceId, workspaceUid, startSegmentId, blockId, unitId, virtualUnit,
-        scope, boundary, channel, cardChannel, playbackChannelMode, atomicOnly }
+        scope, boundary, channel, cardChannel, documentChannel, playbackChannelMode, atomicOnly }
     }) : null;
     if (bookQaMode && !bookPlan) return false;
     const isManualUnitScope = [TEXT_STRUCTURED_PLAYBACK_SCOPES.SEGMENT, TEXT_STRUCTURED_PLAYBACK_SCOPES.UNIT, TEXT_STRUCTURED_PLAYBACK_SCOPES.CARD].includes(scope)
@@ -4817,6 +4829,7 @@ const MainApp = ({
       workspaceUid,
       channel,
       cardChannel,
+      documentChannel,
       scope,
       boundary,
       safePlayTransition,
@@ -4891,6 +4904,7 @@ const MainApp = ({
       readBookContentStamp: () => readBookContentStamp(activeTextDocumentTree.id),
       onBookLaunch: continuing => {
         if (!continuing) {
+          setBookReplacementGrant(null);
           bookReadyRef.current = null;
           setBookSelection(previous => previous === selectionAtLaunch && previous?.pending ? { ...previous, pending: false } : previous);
           setStructuredTextPlaybackSourceStatus(null);
@@ -4958,11 +4972,16 @@ const MainApp = ({
   const handleStructuredTextPlayContinue = (segmentId, { scope: boundary } = {}) => boundary
     ? playStructuredFromHere(segmentId, { boundary, repeatMode: 'once', toggle: true }) : false;
 
-  const handleStructuredTextPlayDocument = (options = null) => startStructuredTextPlayback({
-    scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.DOCUMENT,
-    playbackChannelMode: typeof options?.playbackChannelMode === 'string' ? options.playbackChannelMode : undefined,
-    toggle: true
-  });
+  const handleStructuredTextPlayDocument = (options = null) => {
+    const requested = options?.playbackChannelMode;
+    const documentChannel = ['text-only', 'meaning-only'].includes(requested) ? requested : null;
+    return startStructuredTextPlayback({
+      scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.DOCUMENT,
+      documentChannel,
+      playbackChannelMode: documentChannel ?? undefined,
+      toggle: true
+    });
+  };
 
   const playBookHeading = (blockId, playbackChannelMode) => startStructuredTextPlayback({
     blockId, playbackChannelMode, atomicOnly: true, repeatMode: 'once',
@@ -4980,12 +4999,13 @@ const MainApp = ({
     if (ready?.plan.workspaceUid !== activeTextDocumentTree?.uid || ready?.stamp !== readBookContentStamp(activeTextDocumentId)) return null;
     return textStructuredPreferences.resumeMode === TEXT_STRUCTURED_RESUME_MODES.RESTART ? { ...ready, cursor: null } : ready;
   };
-  const activateBookText = (segmentId, channel) => {
+  const activateBookText = (segmentId, channel, { selectOnly = false } = {}) => {
     const item = structuredTextActivePlaybackList.find(row => row.id === segmentId);
     const stamp = readBookContentStamp(activeTextDocumentId);
-    if (!item || !stamp || !['text', 'meaning'].includes(channel)) return;
-    const selection = { workspaceUid: activeTextDocumentTree.uid, stamp, segmentId, channel };
-    const action = resolveBookTextClick(bookInteraction);
+    if (!item || !stamp || !['text', 'meaning'].includes(channel) || !item[channel]?.trim()) return;
+    const selection = { workspaceUid: activeTextDocumentTree.uid, stamp, segmentId, channel, blockId: item.blockId };
+    const fullOwner = readStudyBoxFullOwner();
+    const action = selectOnly || (fullOwner && fullOwner !== bookReplacementGrant) ? 'select' : resolveBookTextClick(bookInteraction);
     setBookSelection({ ...selection, pending: action === 'select' });
     if (action === 'select') return;
     if (action === 'channel') handleStructuredTextPlaySegment(segmentId, channel);
@@ -8492,6 +8512,7 @@ const MainApp = ({
     ...(textLibraryCatalog?.collections || []).flatMap(collection => (collection.documents || []).map(document => ({ ...document, collectionTitle: collection.title })))
   ] : [];
 
+  const studyBoxFullOwner = bookQaMode ? readStudyBoxFullOwner() : null;
   const renderPlaylistContent = () => {
     if (mode === 'text' && textDatabaseStatus !== 'ready') {
       return <TextHydrationGate status={textDatabaseStatus} error={textDatabaseError} />;
@@ -8516,9 +8537,13 @@ const MainApp = ({
           unitFrom: playBookFromHeader,
           setBoundary: boundary => setBookInteraction(previous => normalizeBookInteraction({ ...previous, boundary })),
           pending: getExplicitBookTarget(), selected: getSelectedBookTarget(),
-          fromSelection: () => {
+          fullAudioLocked: Boolean(studyBoxFullOwner && studyBoxFullOwner !== bookReplacementGrant),
+          allowFullReplacement: () => {
+            if (studyBoxFullOwner && studyBoxFullOwner === readStudyBoxFullOwner()) setBookReplacementGrant(studyBoxFullOwner);
+          },
+          fromSelection: (blockId = null) => {
             const selection = getSelectedBookTarget();
-            if (selection) playStructuredFromHere(selection.segmentId);
+            if (selection && (blockId === null || selection.blockId === blockId)) playStructuredFromHere(selection.segmentId);
           } } : null}
         bookHasActivePackage={Boolean(activeAudioPackage)}
         onOpenControlsWorkspace={() => setTextPlayerWorkspaceOpen(true)}

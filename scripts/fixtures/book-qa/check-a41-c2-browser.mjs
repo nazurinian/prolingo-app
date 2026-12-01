@@ -112,7 +112,8 @@ try {
           speak(u) {
             window.fixtureSpeech.push({ voice: u.voice?.voiceURI ?? null, rate: u.rate, text: u.text });
             u.onstart?.();
-            setTimeout(() => u.onend?.(), window.fixtureSpeechDuration ?? 30);
+            const timer = setTimeout(() => u.onend?.(), window.fixtureSpeechDuration ?? 30);
+            window.fixtureEndStep = () => { clearTimeout(timer); u.onend?.(); };
           },
           cancel() {}, pause() {}, resume() {}
         }
@@ -163,7 +164,10 @@ try {
   `;
   await evaluate(reactHelper);
 
-  if (process.argv.includes('--a5-a') || process.argv.includes('--a5-a-responsive')) {
+  if (process.argv.includes('--a5-d')) {
+    const { checkA5Integration } = await import('./check-a5-d.mjs');
+    await checkA5Integration({ evaluate, wait, call });
+  } else if (process.argv.includes('--a5-a') || process.argv.includes('--a5-a-responsive')) {
     const { checkA5Player } = await import('./check-a5-a.mjs');
     await checkA5Player({ evaluate, wait, call, responsiveOnly: process.argv.includes('--a5-a-responsive') });
   } else if (process.argv.includes('--hf1')) {

@@ -1073,11 +1073,11 @@ export const TextStructuredPlayer = ({
   ]);
   const readerBookInteraction = bookInteraction && {
     ...bookInteraction,
-    activate(segmentId, channel) {
+    activate(segmentId, channel, options) {
       const cardId = sharedPresentation?.locationBySegmentId?.[segmentId]?.cardId;
       const card = sharedPresentation?.cards?.find(row => row.id === cardId);
       if (card) handleSelectSharedContextualSegment(card, segmentId);
-      bookInteraction.activate(segmentId, channel);
+      bookInteraction.activate(segmentId, channel, options);
     }
   };
 
@@ -1211,8 +1211,8 @@ export const TextStructuredPlayer = ({
             </label>)}
           <button type="button" disabled={!bookTarget && !bookMainTitlePlaying} data-book-return-to-playing className="min-h-9 rounded border px-2 disabled:opacity-45"
             onClick={returnToBookPlayback}>Return to Playing</button>
-          <button type="button" disabled={!bookInteraction.selected} data-book-selection-from
-            className="min-h-9 rounded border px-2 disabled:opacity-45" onClick={bookInteraction.fromSelection}>From selected Sentence</button>
+          <button type="button" disabled={!bookInteraction.selected || bookInteraction.fullAudioLocked} data-book-selection-from
+            className="min-h-9 rounded border px-2 disabled:opacity-45" onClick={() => bookInteraction.fromSelection()}>From selected Sentence</button>
           <button type="button" data-book-open-player-settings className="min-h-9 rounded border px-2"
             onClick={event => {
               bookSettingsOpenerRef.current = event.currentTarget;

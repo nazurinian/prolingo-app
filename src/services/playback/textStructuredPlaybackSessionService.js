@@ -303,6 +303,7 @@ export const executeStructuredTextPlaybackSessionService = args => {
   boundary = TEXT_STRUCTURED_PLAYBACK_SCOPES.DOCUMENT,
   channel,
   cardChannel = null,
+  documentChannel = null,
   playbackChannelMode: requestedChannelMode,
   playbackOrderMode = TEXT_STRUCTURED_ORDER_MODES.SEQUENTIAL,
   playbackRepresentationMode = TEXT_STRUCTURED_PLAYBACK_REPRESENTATION_MODES.SPLIT,
@@ -391,7 +392,7 @@ export const executeStructuredTextPlaybackSessionService = args => {
     : resolveStructuredTextPlaybackOrder({ list: scopedList, orderMode: playbackOrderMode, anchorId: cursorId, random });
   const commandTarget = Object.freeze({
     scope, boundary: scope === TEXT_STRUCTURED_PLAYBACK_SCOPES.FROM_HERE ? boundary : null,
-    blockId, unitId, virtualUnit, segmentId: startSegmentId, channel: channel ?? null, cardChannel
+    blockId, unitId, virtualUnit, segmentId: startSegmentId, channel: channel ?? null, cardChannel, ...(documentChannel ? { documentChannel } : {})
   });
   const makeSession = (orderedList, startId, pass) => {
     const first = orderedList.find(item => item.id === startId) ?? orderedList[0];
