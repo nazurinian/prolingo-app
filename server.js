@@ -86,7 +86,7 @@ app.post('/api/tts', async (req, res) => {
         details: classified.details
       });
     } else if (!res.writableEnded) {
-      res.end();
+      res.destroy(error);
     }
   };
 
