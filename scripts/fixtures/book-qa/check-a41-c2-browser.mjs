@@ -167,7 +167,10 @@ try {
   `;
   await evaluate(reactHelper);
 
-  if (a6) {
+  if (process.argv.includes('--a6-hf1')) {
+    const { checkAudioEditors } = await import('./check-a6-hf1.mjs');
+    await checkAudioEditors({ evaluate, wait, call });
+  } else if (a6) {
     const { checkA6 } = await import('./check-a6.mjs');
     await checkA6({ evaluate, wait, call });
   } else if (process.argv.includes('--a5-d')) {

@@ -116,7 +116,7 @@ function PriorityListEditor({
           className={`min-h-8 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 px-2.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-200 hover:bg-indigo-100/80 inline-flex items-center gap-1 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
         >
           <Plus className="w-3 h-3" aria-hidden="true" />
-          <span>Add Verified Profile</span>
+          <span>Add to Playback Priority</span>
         </button>
         {profiles.length > 0 && (
           <button
@@ -297,10 +297,10 @@ function ScopedChannelEditor({
                 type="button"
                 disabled={disabled}
                 data-book-qa-choose-pin={channel}
-                onClick={() => onOpenPicker?.('pin', channel)}
+                onClick={event => onOpenPicker?.('pin', channel, event.currentTarget)}
                 className={`min-h-8 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 text-[10px] font-bold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
               >
-                Choose Verified…
+                Choose Recorded Profile
               </button>
               {(hasExplicitPin || hasLegacyPin) && (
                 <button
@@ -336,7 +336,7 @@ function ScopedChannelEditor({
               const next = explicitPriority.filter((_, i) => i !== idx);
               onSaveField?.(channel, { playbackPriority: next.length ? next : null });
             }}
-            onAdd={() => onOpenPicker?.('priority', channel)}
+            onAdd={event => onOpenPicker?.('priority', channel, event.currentTarget)}
             onClear={() => onSaveField?.(channel, { playbackPriority: null })}
           />
         </div>
@@ -722,6 +722,7 @@ export default function BookQaWorkspaceAudioSection({
           onSelectProfile={handlePickerSelect}
           onClearPin={handlePickerClearPin}
           onRefreshLibrary={onBookQaRefresh}
+          opener={pickerRequest.opener}
           onClose={() => setPickerRequest(null)}
         />
       )}
@@ -942,10 +943,10 @@ export default function BookQaWorkspaceAudioSection({
                               type="button"
                               disabled={controlsDisabled || !workspace}
                               data-book-qa-global-pick-pin={channel}
-                              onClick={() => setPickerRequest({ target: 'global', mode: 'pin', channel })}
+                              onClick={event => setPickerRequest({ opener: event.currentTarget, target: 'global', mode: 'pin', channel })}
                               className={`rounded bg-indigo-600 hover:bg-indigo-700 text-white px-2 py-1 font-bold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
                             >
-                              Pick…
+                              Choose Recorded Profile
                             </button>
                             {pin && (
                               <button
@@ -979,7 +980,7 @@ export default function BookQaWorkspaceAudioSection({
                               if (next.length) onApplyGlobalAudio?.({ field: 'playbackPriority', channel, value: next });
                               else onApplyGlobalAudio?.({ field: 'playbackPriority', channel, reset: true });
                             }}
-                            onAdd={() => setPickerRequest({ target: 'global', mode: 'priority', channel })}
+                            onAdd={event => setPickerRequest({ opener: event.currentTarget, target: 'global', mode: 'priority', channel })}
                             onClear={() => onApplyGlobalAudio?.({ field: 'playbackPriority', channel, reset: true })}
                           />
                         </div>
@@ -1283,7 +1284,10 @@ export default function BookQaWorkspaceAudioSection({
 
               {/* Inline Narrator Detail Editor */}
               {narratorOpen && (
-                <div className="px-4 pb-4 grid grid-cols-1 lg:grid-cols-2 gap-3 border-t border-slate-100 dark:border-slate-800 pt-3">
+                <BookQaBilingualColumns
+                  ariaLabel="Workspace Narrator channels"
+                  className="px-4 pb-4 border-t border-slate-100 dark:border-slate-800 pt-3"
+                >
                   {BOOK_BODY_CHANNELS.map(channel => (
                     <ScopedChannelEditor
                       key={channel}
@@ -1297,10 +1301,10 @@ export default function BookQaWorkspaceAudioSection({
                       disabled={controlsDisabled}
                       onSaveField={handleNarratorSave}
                       onResetChannel={ch => { void handleNarratorReset(ch); }}
-                      onOpenPicker={(mode, ch) => setPickerRequest({ target: 'narrator', mode, channel: ch })}
+                      onOpenPicker={(mode, ch, opener) => setPickerRequest({ opener, target: 'narrator', mode, channel: ch })}
                     />
                   ))}
-                </div>
+                </BookQaBilingualColumns>
               )}
             </section>
           )}
@@ -1424,9 +1428,10 @@ export default function BookQaWorkspaceAudioSection({
 
                         {/* Expanded Speaker Editor */}
                         {isExpanded && (
-                          <div
+                          <BookQaBilingualColumns
                             data-book-qa-speaker-editor={speaker.id}
-                            className="border-t border-slate-200/80 dark:border-slate-700 p-3 grid grid-cols-1 lg:grid-cols-2 gap-3"
+                            ariaLabel={`${speaker.label} channels`}
+                            className="border-t border-slate-200/80 dark:border-slate-700 p-3"
                           >
                             {BOOK_BODY_CHANNELS.map(channel => (
                               <ScopedChannelEditor
@@ -1443,10 +1448,10 @@ export default function BookQaWorkspaceAudioSection({
                                 disabled={controlsDisabled}
                                 onSaveField={(ch, values) => handleSpeakerSave(speaker.id, ch, values)}
                                 onResetChannel={ch => { void handleSpeakerReset(speaker.id, ch); }}
-                                onOpenPicker={(mode, ch) => setPickerRequest({ target: 'speaker', mode, channel: ch, speakerId: speaker.id })}
+                                onOpenPicker={(mode, ch, opener) => setPickerRequest({ opener, target: 'speaker', mode, channel: ch, speakerId: speaker.id })}
                               />
                             ))}
-                          </div>
+                          </BookQaBilingualColumns>
                         )}
                       </div>
                     );

@@ -1,0 +1,26 @@
+.book-qa-bilingual-track {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+[data-book-qa-bilingual-layout="compact"] > .book-qa-bilingual-track {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: 100%;
+  gap: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.book-qa-bilingual-track > [data-book-qa-bilingual-pane] {
+  min-width: 0;
+  scroll-snap-align: start;
+}
+
+.book-qa-bilingual-track input[type="range"] {
+  touch-action: pan-y;
+}

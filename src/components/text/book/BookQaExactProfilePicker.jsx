@@ -40,11 +40,25 @@ export default function BookQaExactProfilePicker({
   onSelectProfile,
   onClearPin = null,
   onRefreshLibrary = null,
-  onClose
+  onClose,
+  opener
 }) {
   const [requestState, setRequestState] = useState({ key: null, status: 'idle', catalog: null, error: null });
   const [expandedTechKeys, setExpandedTechKeys] = useState({});
   const [reloadNonce, setReloadNonce] = useState(0);
+  const dialogRef = useRef(null);
+  const closeButtonRef = useRef(null);
+  const backdropPressRef = useRef(false);
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!open || !dialog) return undefined;
+    dialog.showModal();
+    closeButtonRef.current?.focus({ preventScroll: true });
+    return () => {
+      dialog.close();
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [open, opener]);
   const activeRequestRef = useRef(0);
   const controllerRef = useRef(null);
 
@@ -115,14 +129,15 @@ export default function BookQaExactProfilePicker({
       && connection.audio.getCoverageRevision() === expectedCoverageRevision
     );
 
-    void connection.audio.verifyProfileCatalog({
+    // Let the first mount's cleanup settle before taking the audio lock.
+    void Promise.resolve().then(() => isCurrent() ? connection.audio.verifyProfileCatalog({
       expectedRevision,
       isCurrent,
       signal: controller.signal,
       scope: capturedScope,
       optionsByChannel: { [capturedChannel]: extractSerializableAudioChannelOptions(capturedOptions) }
-    }).then(result => {
-      if (!isCurrent()) return;
+    }) : null).then(result => {
+      if (!result || !isCurrent()) return;
       if (result?.revision !== expectedRevision || result?.coverageRevision !== expectedCoverageRevision) return;
       controllerRef.current = null;
       setRequestState({ key: capturedKey, status: 'ready', catalog: result, error: null });
@@ -218,12 +233,16 @@ export default function BookQaExactProfilePicker({
 
   const toggleTech = key => setExpandedTechKeys(prev => ({ ...prev, [key]: !prev[key] }));
 
-  return (
+  const dismiss = () => {
+    cancelInFlight();
+    onClose?.();
+  };
+
+  const content = (
     <section
       data-book-qa-profile-picker="true"
       data-book-qa-profile-picker-mode={mode}
       data-book-qa-profile-picker-source={activeSourceMode}
-      aria-label={`Exact Recorded Profile Picker for ${scopeLabel}`}
       className="rounded-2xl border-2 border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 shadow-lg p-3.5 sm:p-4 space-y-3.5"
     >
       <div className="flex items-start justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
@@ -245,16 +264,18 @@ export default function BookQaExactProfilePicker({
         </div>
         <button
           type="button"
-          onClick={() => {
-            cancelInFlight();
-            onClose?.();
-          }}
+          ref={closeButtonRef}
+          onClick={dismiss}
           aria-label="Close Exact Recorded Profile Picker"
           className={`h-9 w-9 shrink-0 rounded-lg border border-slate-200 dark:border-slate-700 inline-flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 ${SHARED_CONTROL_TOKENS.focusRing}`}
         >
           <X className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
+
+      <p className="text-xs text-slate-600 dark:text-slate-300">
+        Exact Pin selects one specific recording profile. Ordered Priority ranks recordings for playback when the source policy permits alternatives.
+      </p>
 
       {/* PA-RF01: Saved Preferences at This Scope (distinct from active playback resolution) */}
       <div
@@ -431,7 +452,11 @@ export default function BookQaExactProfilePicker({
             {status === 'loading' ? (
               <button
                 type="button"
-                onClick={cancelInFlight}
+                onClick={() => {
+                  cancelInFlight();
+                  setRequestState({ key: requestKey, status: 'cancelled', catalog: null,
+                    error: { message: 'Verification cancelled. Re-verify to check this scope again.' } });
+                }}
                 data-book-qa-picker-cancel="true"
                 className={`min-h-8 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-2.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200 ${SHARED_CONTROL_TOKENS.focusRing}`}
               >
@@ -636,5 +661,34 @@ export default function BookQaExactProfilePicker({
         </div>
       )}
     </section>
+  );
+
+  return (
+    <dialog
+      ref={dialogRef}
+      closedby="closerequest"
+      aria-label={`Exact Recorded Profile Picker for ${scopeLabel}`}
+      className="prolingo-modal-dialog m-auto w-[calc(100%-1rem)] max-w-3xl max-h-[calc(100dvh-1rem)] rounded-2xl bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100 overflow-y-auto overscroll-contain p-0"
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        dismiss();
+      }}
+      onCancel={event => {
+        event.preventDefault();
+        event.stopPropagation();
+        dismiss();
+      }}
+      onPointerDown={event => {
+        backdropPressRef.current = event.target === event.currentTarget;
+      }}
+      onClick={event => {
+        if (backdropPressRef.current && event.target === event.currentTarget) dismiss();
+        backdropPressRef.current = false;
+      }}
+    >
+      {content}
+    </dialog>
   );
 }

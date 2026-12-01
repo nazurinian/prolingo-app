@@ -235,10 +235,12 @@ export default function BookQaAudioStudio({
       data-book-qa-cards-dirty={effectiveCardsDirty ? 'true' : 'false'}
       data-book-qa-packages-dirty={effectivePackagesDirty ? 'true' : 'false'}
       onCancel={event => {
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         requestGuardedClose();
       }}
-      onClose={() => {
+      onClose={event => {
+        if (event.target !== event.currentTarget) return;
         libraryTransitionRef.current = null;
         if (dialogRef.current) dialogRef.current.returnValue = '';
         if (open) onClose?.();
@@ -389,7 +391,7 @@ export default function BookQaAudioStudio({
       </header>
 
       {/* Scrollable Studio Section Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain custom-scrollbar p-3 sm:p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]">
+      <div data-book-qa-studio-scroll className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain custom-scrollbar p-3 sm:p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]">
         {activeTab === 'workspace' && (
           <BookQaWorkspaceAudioSection
             connection={connection}

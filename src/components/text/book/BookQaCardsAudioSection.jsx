@@ -18,6 +18,7 @@ import { projectBookHeadings } from '../../../domain/text/textBookHeadingDomain.
 import { getTextStructuredSpeakerRegistry } from '../../../domain/text/textStructuredSpeakerIdentityDomain.js';
 import { canonicalJsonStringify } from '../../../domain/text/textCanonicalFingerprintDomain.js';
 import { isEdgeVoiceUnavailable } from '../../../constants/voiceConstants.js';
+import BookQaBilingualColumns from './BookQaBilingualColumns.jsx';
 import BookQaExactProfilePicker from './BookQaExactProfilePicker.jsx';
 import {
   formatBookChannelFullLabel,
@@ -276,10 +277,10 @@ function DraftChannelEditor({
                 type="button"
                 disabled={disabled}
                 data-book-qa-card-pick-pin={channel}
-                onClick={() => onOpenPicker('pin', channel)}
+                onClick={event => onOpenPicker('pin', channel, event.currentTarget)}
                 className={`min-h-8 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 text-[10px] font-bold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
               >
-                Choose Verified…
+                Choose Recorded Profile
               </button>
               {(hasExplicitPin || hasLegacyPin) && (
                 <button
@@ -359,11 +360,11 @@ function DraftChannelEditor({
               type="button"
               disabled={disabled}
               data-book-qa-card-add-priority={channel}
-              onClick={() => onOpenPicker('priority', channel)}
+              onClick={event => onOpenPicker('priority', channel, event.currentTarget)}
               className={`min-h-8 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 px-2.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-200 hover:bg-indigo-100/80 inline-flex items-center gap-1 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
             >
               <Plus className="w-3 h-3" aria-hidden="true" />
-              <span>Add Verified Profile</span>
+              <span>Add to Playback Priority</span>
             </button>
             {priorityList.length > 0 && (
               <button
@@ -1157,6 +1158,7 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
                 onSelectProfile={handlePickerSelect}
                 onClearPin={() => patchCardDraft(pickerRequest.channel, { localProfile: null })}
                 onRefreshLibrary={onBookQaRefresh}
+                opener={pickerRequest.opener}
                 onClose={() => setPickerRequest(null)}
               />
             )}
@@ -1285,7 +1287,7 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+                <BookQaBilingualColumns ariaLabel="Card Audio channels" minSideBySideWidth={620}>
                   {BOOK_BODY_CHANNELS.map(channel => (
                     <DraftChannelEditor
                       key={`${selectedBlock.id}-${effectiveCardScope}-${channel}`}
@@ -1299,10 +1301,10 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
                       edgeVoices={edgeVoices}
                       disabled={controlsDisabled}
                       onPatchDraft={patchCardDraft}
-                      onOpenPicker={(mode, ch) => setPickerRequest({ mode, channel: ch })}
+                      onOpenPicker={(mode, ch, opener) => setPickerRequest({ opener, mode, channel: ch })}
                     />
                   ))}
-                </div>
+                </BookQaBilingualColumns>
               </div>
             </section>
 
@@ -1405,9 +1407,11 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
                               </div>
 
                               {expanded && (
-                                <div
+                                <BookQaBilingualColumns
                                   data-book-qa-sentence-editor={segment.id}
-                                  className="border-t border-slate-200/80 dark:border-slate-700 p-3 grid grid-cols-1 md:grid-cols-2 gap-3"
+                                  ariaLabel="Sentence override channels"
+                                  minSideBySideWidth={620}
+                                  className="border-t border-slate-200/80 dark:border-slate-700 p-3"
                                 >
                                   {[
                                     { ch: 'text', st: enState, pool: englishBrowserVoices, hasContent: Boolean(String(segment.text || '').trim()) },
@@ -1480,7 +1484,7 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
                                       </div>
                                     );
                                   })}
-                                </div>
+                                </BookQaBilingualColumns>
                               )}
                             </div>
                           );
