@@ -73,6 +73,8 @@ try {
 
   const mp3Base64 = (await readFile(new URL('../a1b-1a/tone-440.mp3', import.meta.url))).toString('base64');
 
+  const a6 = process.argv.includes('--a6');
+  const a6Hooks = a6 ? (await import('./check-a6.mjs')).installA6Hooks.toString() : null;
   await call('Page.enable');
   await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await call('Page.addScriptToEvaluateOnNewDocument', {
@@ -118,6 +120,7 @@ try {
           cancel() {}, pause() {}, resume() {}
         }
       });
+      ${a6Hooks ? '(' + a6Hooks + ')();' : ''}
       const origFetch = window.fetch.bind(window);
       window.fetch = async (input, init) => {
         const url = typeof input === 'string' ? input : (input?.url || '');
@@ -164,7 +167,10 @@ try {
   `;
   await evaluate(reactHelper);
 
-  if (process.argv.includes('--a5-d')) {
+  if (a6) {
+    const { checkA6 } = await import('./check-a6.mjs');
+    await checkA6({ evaluate, wait, call });
+  } else if (process.argv.includes('--a5-d')) {
     const { checkA5Integration } = await import('./check-a5-d.mjs');
     await checkA5Integration({ evaluate, wait, call });
   } else if (process.argv.includes('--a5-a') || process.argv.includes('--a5-a-responsive')) {

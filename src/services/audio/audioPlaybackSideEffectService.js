@@ -122,13 +122,18 @@ export const executeBrowserTtsPlaybackService = ({
                   }
                   // Invalidate the cancelled native utterance before unsuspending:
                   // its delayed event can arrive before the replacement starts.
-                  utteranceGeneration += 1;
+                  const generation = ++utteranceGeneration;
                   replayState.suspended = false;
+                  // Startup already owns the first utterance if Pause happened before speak().
+                  if (!ownedUtterance) return true;
+                  // Continuous playback retains the last identity while the replay is waiting to start.
+                  if (continuous) onNowPlaying?.(null);
                   // Pause already cancelled the old Android utterance. Give the
                   // engine one task turn before queueing the replacement so the
                   // cancellation cannot consume the new utterance as well.
                   setTimeout(() => {
-                      if (!settled && isCurrent() && !pauseStateRef?.current) {
+                      if (!settled && isCurrent() && generation === utteranceGeneration
+                          && !replayState.suspended && !pauseStateRef?.current) {
                           speakFreshUtterance();
                       }
                   }, 25);

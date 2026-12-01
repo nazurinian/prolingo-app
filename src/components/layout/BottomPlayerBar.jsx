@@ -33,7 +33,7 @@ import {
 } from '../text/presentation/sharedOverlayCoordinator.js';
 import { usePresentationOverlayFocus } from '../text/presentation/usePresentationOverlayFocus.js';
 
-const mediaEvents = ['timeupdate', 'durationchange', 'loadedmetadata', 'ratechange'];
+const mediaEvents = ['timeupdate', 'durationchange', 'loadedmetadata', 'ratechange', 'progress', 'seeking', 'seeked', 'emptied'];
 
 const repeatLabels = { once: 'Once', sequence: 'Sequence', repeat_2x: 'Repeat twice', loop_one: 'Loop one', random: 'Random' };
 const repeatIcons = { sequence: List, loop_one: Repeat1, random: Shuffle };
@@ -145,7 +145,7 @@ const resolvePlayerAccentClasses = ({ phase, channel }) => {
   };
 };
 
-const PlayerTimeline = ({ timeline, progressFill, reserveSlot, phase, source }) => {
+const PlayerTimeline = ({ timeline, progressFill, reserveSlot, phase, source, seek }) => {
   if (!timeline && !reserveSlot) return null;
   const { elapsedSeconds, durationSeconds } = timeline ?? {};
   const hasElapsed = elapsedSeconds != null;
@@ -167,7 +167,19 @@ const PlayerTimeline = ({ timeline, progressFill, reserveSlot, phase, source }) 
           {hasElapsed ? `${formatTime(elapsedSeconds)} / ${formatTime(durationSeconds)}` : `Duration ${formatTime(durationSeconds)}`}
         </span> : <span>{phase === 'waiting' ? 'Waiting for audio' : (source === 'TTS' || source === 'Browser TTS') ? 'Timing unavailable for Browser TTS' : 'No active media timing'}</span>}
       </div>
-      {hasElapsed && (
+      {hasElapsed && timeline.seekable && seek ? (
+        <input
+          type="range"
+          min={0}
+          max={durationSeconds}
+          step="any"
+          value={elapsedSeconds}
+          aria-label="Seek recording"
+          aria-valuetext={`${formatTime(elapsedSeconds)} of ${formatTime(durationSeconds)}`}
+          onChange={event => seek(event.currentTarget.valueAsNumber)}
+          className="block min-h-8 w-full accent-indigo-600 dark:accent-indigo-400"
+        />
+      ) : hasElapsed && (
         <div className="relative h-2 w-full overflow-hidden rounded-full bg-slate-200/90 dark:bg-slate-700/85">
           <progress
             className="sr-only"
@@ -611,7 +623,9 @@ export default function BottomPlayerBar({
 
               {/* 2. Actual Media Timeline (D4 — strictly real owned media only) */}
               <PlayerTimeline timeline={player.timeline} progressFill={accent.progressFill} reserveSlot={player.timelineSlot}
-                phase={player.phase} source={player.sourceLabel} />
+                phase={player.phase} source={player.sourceLabel} seek={bookQaMode && snapshot.seek ? seconds => {
+                  if (snapshot.seek(seconds)) refresh();
+                } : undefined} />
 
               {/* 3. Playback Information */}
               {player.playbackInfo.length > 0 && (

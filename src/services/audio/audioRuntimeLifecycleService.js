@@ -2,25 +2,21 @@ import { encodeWAV } from '../../utils/audioUtils';
 import { resolveBrowserTtsVoiceState } from '../../domain/audio/browserTtsVoiceDecisionDomain';
 
 export const executeSilentAudioAnchorEffect = ({ silentWavUrlRef, silentAudioRef }) => {
-      // Create 30 seconds of silence WAV
-      const silentWavBlob = new Blob([encodeWAV(new Int16Array(48000 * 30))], { type: 'audio/wav' });
-      const url = URL.createObjectURL(silentWavBlob);
-      silentWavUrlRef.current = url;
+  const sampleRate = 24000;
+  const silentWavBlob = new Blob([encodeWAV(new Int16Array(sampleRate * 30), sampleRate)], { type: 'audio/wav' });
+  const url = URL.createObjectURL(silentWavBlob);
+  const audio = new Audio(url);
+  audio.loop = true;
+  audio.volume = 0.01;
+  silentAudioRef.current = audio;
+  silentWavUrlRef.current = url;
 
-      const audio = new Audio(url);
-      audio.loop = true;
-      audio.volume = 0.01; // Tiny volume to ensure system treats as active audio
-      silentAudioRef.current = audio;
-      
-      return () => {
-          if (silentAudioRef.current) {
-              silentAudioRef.current.pause();
-              silentAudioRef.current = null;
-          }
-          if (silentWavUrlRef.current) {
-              URL.revokeObjectURL(silentWavUrlRef.current);
-          }
-      };
+  return () => {
+    audio.pause();
+    if (silentAudioRef.current === audio) silentAudioRef.current = null;
+    if (silentWavUrlRef.current === url) silentWavUrlRef.current = null;
+    URL.revokeObjectURL(url);
+  };
 };
 
 export const executeBrowserTtsVoiceLifecycleEffect = ({

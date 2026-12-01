@@ -130,6 +130,20 @@ const readItem = (item, part, domain, playedText) => item ? Object.freeze({
   playedText: value(playedText)
 }) : null;
 
+const readSeekableRanges = (media, duration) => {
+  const ranges = media.seekable;
+  const bounded = [];
+  for (let index = 0; index < (ranges?.length ?? 0); index++) {
+    const lower = ranges.start(index);
+    const upper = ranges.end(index);
+    if (!Number.isFinite(lower) || !Number.isFinite(upper)) continue;
+    const start = Math.max(0, lower);
+    const end = Math.min(duration, upper);
+    if (start < end) bounded.push({ start, end });
+  }
+  return bounded;
+};
+
 export const readNowPlayingMediaTimeline = media => {
   if (!media || !Number.isFinite(media.duration) || media.duration <= 0) return null;
   const elapsed = media.currentTime;
@@ -143,6 +157,25 @@ export const readNowPlayingMediaTimeline = media => {
 /** Only the observed source can publish media progress. The keepalive is never bound here. */
 export const readOwnedNowPlayingMedia = refs =>
   ownedContext(refs, refs.playbackSessionRef.current)?.[RUNTIME]?.runtime?.media ?? null;
+
+export const seekOwnedNowPlayingMedia = (refs, media, requested, { fast = false } = {}) => {
+  if (!media || readOwnedNowPlayingMedia(refs) !== media || !Number.isFinite(requested)) return false;
+  const duration = media.duration;
+  if (!Number.isFinite(duration) || duration <= 0) return false;
+  let closest = null;
+  for (const { start, end } of readSeekableRanges(media, duration)) {
+    const position = Math.max(start, Math.min(end, requested));
+    if (closest === null || Math.abs(position - requested) < Math.abs(closest - requested)) closest = position;
+  }
+  if (closest === null) return false;
+  try {
+    if (fast && typeof media.fastSeek === 'function') media.fastSeek(closest);
+    else media.currentTime = closest;
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /**
  * Read at consumption time. Attachment/browse state is not an input, and

@@ -7,6 +7,7 @@ export const executeStructuredTextRuntimeAudioPlaybackService = async ({
   waitWhilePaused,
   playbackRate = 1,
   onNowPlaying = null,
+  onInterrupted = null,
   continuous = false,
   canStart = null,
   sourceEvidence = null,
@@ -24,11 +25,13 @@ export const executeStructuredTextRuntimeAudioPlaybackService = async ({
     currentAudioObjRef.current = audio;
     audio.playbackRate = Number(playbackRate) || 1;
     let settled = false;
+    let started = false;
 
     const cleanup = () => {
       if (currentAudioObjRef.current === audio) currentAudioObjRef.current = null;
       audio.onended = null;
       audio.onerror = null;
+      audio.onpause = null;
       if (onNowPlaying) {
         audio.onplaying = null;
         audio.onwaiting = null;
@@ -46,8 +49,13 @@ export const executeStructuredTextRuntimeAudioPlaybackService = async ({
 
     const settleFromExternal = () => finish('stopped');
     playbackResolveRef.current = settleFromExternal;
-    if (onNowPlaying) audio.onplaying = () => {
-      if (!settled && isCurrent()) onNowPlaying({ ...sourceEvidence, media: audio });
+    if (onNowPlaying || onInterrupted) audio.onplaying = () => {
+      if (settled || !isCurrent()) return;
+      started = true;
+      onNowPlaying?.({ ...sourceEvidence, media: audio });
+    };
+    if (onInterrupted) audio.onpause = () => {
+      if (started && !settled && isCurrent() && audio.paused && !audio.ended) onInterrupted();
     };
     if (continuous && onNowPlaying) audio.onwaiting = () => {
       if (!settled && isCurrent()) onNowPlaying(null);

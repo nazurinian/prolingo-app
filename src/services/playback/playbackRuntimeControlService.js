@@ -68,13 +68,18 @@ export const executePausePlayback = ({
 };
 
 export const executeResumePlayback = ({
-  isPlaying, pauseStateRef, currentAudioObjRef, synth, silentAudioRef, setIsPaused, addLog, ttsReplayRef
+  isPlaying, pauseStateRef, currentAudioObjRef, synth, silentAudioRef, setIsPaused, addLog, ttsReplayRef,
+  onLocalResumeRejected
 }) => {
       if (!isPlaying || !pauseStateRef.current) return;
       pauseStateRef.current = false;
 
       const activeLocalAudio = currentAudioObjRef.current;
-      if (activeLocalAudio?.paused) activeLocalAudio.play().catch(() => {});
+      if (activeLocalAudio?.paused) activeLocalAudio.play().catch(() => {
+          if (currentAudioObjRef.current === activeLocalAudio && activeLocalAudio.paused && !pauseStateRef.current) {
+              onLocalResumeRejected?.();
+          }
+      });
 
       let restartedTtsPart = false;
       const replayState = ttsReplayRef?.current;

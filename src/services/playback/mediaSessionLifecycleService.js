@@ -1,5 +1,5 @@
-import { describeAuthoredPlayback } from '../../domain/playback/globalPlayerPresentationDomain.js';
-import { readNowPlayingMediaTimeline, readOwnedNowPlaying, readOwnedNowPlayingMedia } from '../../domain/playback/nowPlayingDomain.js';
+import { describeAuthoredPlayback, describeBookMedia } from '../../domain/playback/globalPlayerPresentationDomain.js';
+import { readNowPlayingMediaTimeline, readOwnedNowPlaying, readOwnedNowPlayingMedia, seekOwnedNowPlayingMedia } from '../../domain/playback/nowPlayingDomain.js';
 import { capitalizeDisplayText } from '../../utils/displayTextUtils.js';
 import { navigateOwnedPlayback, readOwnedPlaybackSession } from './playbackRuntimeControlService.js';
 import { BOOK_HEADING_LABELS } from '../../domain/text/bookQaHeadingAudioDomain.js';
@@ -16,19 +16,24 @@ const positionEvents = ['loadedmetadata', 'durationchange', 'timeupdate', 'ratec
 export const formatMediaSessionMetadata = (nowPlaying, readCollectionTitle = () => null) => {
   const { domain, precision, workspace, card, item, heading } = nowPlaying;
   const channel = channels[nowPlaying.channel];
+  const book = Boolean(nowPlaying.playbackPolicy);
+  const collection = (workspace?.collectionId && readCollectionTitle(workspace.collectionId)) || 'ProLingo';
+  const media = book ? describeBookMedia(nowPlaying) : null;
+  const album = join(collection, media?.source, media?.voice);
   if (domain === 'structured-text' && heading) return {
     title: join(BOOK_HEADING_LABELS[heading.key], heading.content),
     artist: join(workspace?.title, card?.title, channel),
-    album: (workspace?.collectionId && readCollectionTitle(workspace.collectionId)) || 'ProLingo'
+    album
   };
   if (domain === 'structured-text' && card && ['segment', 'unit', 'card'].includes(precision)) {
     const { cardCode, cardPosition, shortUnitCode, speaker, segmentCode } = describeAuthoredPlayback(nowPlaying);
     const cardLabel = cardCode || cardPosition || card.title;
+    const role = speaker || (book && card.kind === 'paragraph' ? 'Narrator' : null);
     return {
       title: precision === 'card' ? join(cardLabel, 'Full')
-        : join(cardLabel, speaker, shortUnitCode, precision === 'unit' ? 'Full' : segmentCode),
-      artist: join(workspace?.title, channel),
-      album: (workspace?.collectionId && readCollectionTitle(workspace.collectionId)) || 'ProLingo'
+        : join(cardLabel, role, shortUnitCode, precision === 'unit' ? 'Full' : segmentCode),
+      artist: join(workspace?.title, book && card.title, precision === 'card' && role, channel),
+      album
     };
   }
   if (!item) return null;
@@ -54,21 +59,6 @@ export const formatMediaSessionMetadata = (nowPlaying, readCollectionTitle = () 
 
 const safe = operation => {
   try { operation(); } catch { /* Media Session support varies by browser and action. */ }
-};
-
-const seekPosition = (media, duration, requested) => {
-  const ranges = media.seekable;
-  let closest = null;
-  for (let index = 0; index < ranges.length; index++) {
-    const start = ranges.start(index);
-    const end = ranges.end(index);
-    const lower = Math.max(0, start);
-    const upper = Math.min(duration, end);
-    if (!Number.isFinite(start) || !Number.isFinite(end) || lower > upper) continue;
-    const position = Math.max(lower, Math.min(upper, requested));
-    if (closest === null || Math.abs(position - requested) < Math.abs(closest - requested)) closest = position;
-  }
-  return closest;
 };
 
 /** Host lifecycle binding. The only retained values are the published UI state and its listeners. */
@@ -142,44 +132,40 @@ export const executeMediaSessionLifecycleService = ({
     publishPosition(null);
     if (!media || sessionId == null) return;
 
-    let seekingEnabled = false;
+    let seekCapability = null;
     let observing = true;
     const isCurrent = () => observing && !disposed && readOwnedPlaybackSession(refs)?.sessionId === sessionId
       && readOwnedNowPlayingMedia(refs) === media;
     const seek = (action, details) => {
-      if (!seekingEnabled || !isCurrent()) return;
+      if (!isCurrent()) return;
       const timeline = readNowPlayingMediaTimeline(media);
       if (!timeline?.seekable || timeline.elapsedSeconds == null) return;
       const offset = details?.seekOffset ?? 10;
       if (action !== 'seekto' && (!Number.isFinite(offset) || offset <= 0)) return;
       const requested = action === 'seekto' ? details?.seekTime
         : timeline.elapsedSeconds + (action === 'seekforward' ? offset : -offset);
-      if (!Number.isFinite(requested)) return;
-      safe(() => {
-        const position = seekPosition(media, timeline.durationSeconds, requested);
-        if (position == null) return;
-        if (details?.fastSeek && typeof media.fastSeek === 'function') media.fastSeek(position);
-        else media.currentTime = position;
-        sync();
-      });
+      if (seekOwnedNowPlayingMedia(refs, media, requested, { fast: details?.fastSeek })) sync();
     };
     const sync = () => {
       if (!isCurrent()) return;
       const timeline = readNowPlayingMediaTimeline(media);
       const rate = media.playbackRate;
-      const canSeek = Boolean(timeline?.seekable && timeline.elapsedSeconds != null && Number.isFinite(rate) && rate > 0
-        && seekPosition(media, timeline.durationSeconds, timeline.elapsedSeconds) != null);
+      const canSeek = Boolean(timeline?.seekable && timeline.elapsedSeconds != null && Number.isFinite(rate) && rate > 0);
       publishPosition(canSeek ? { duration: timeline.durationSeconds, position: timeline.elapsedSeconds, playbackRate: rate } : null);
-      if (canSeek === seekingEnabled) return;
-      seekingEnabled = canSeek;
-      seekActions.forEach(action => setAction(action, canSeek ? details => seek(action, details) : null));
+      if (canSeek === Boolean(seekCapability)) return;
+      const capability = canSeek ? {} : null;
+      seekCapability = capability;
+      seekActions.forEach(action => setAction(action, capability ? details => {
+        if (seekCapability === capability) seek(action, details);
+      } : null));
     };
     mediaBinding = {
       media, sessionId, sync,
       dispose() {
         observing = false;
         positionEvents.forEach(event => media.removeEventListener?.(event, sync));
-        if (seekingEnabled) seekActions.forEach(action => setAction(action, null));
+        if (seekCapability) seekActions.forEach(action => setAction(action, null));
+        seekCapability = null;
       }
     };
     positionEvents.forEach(event => media.addEventListener?.(event, sync));

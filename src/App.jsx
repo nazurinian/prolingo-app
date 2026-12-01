@@ -106,7 +106,7 @@ import { clearTableAudioZipRuntimeCache, getTableAudioZipVariantObjectUrl, readT
 import { executeAudioSourcePlaybackService, executeBrowserTtsPlaybackService, isBrowserTtsSpeechSupported } from './services/audio/audioPlaybackSideEffectService';
 import { executeBrowserTtsVoiceLifecycleEffect, executeSilentAudioAnchorEffect } from './services/audio/audioRuntimeLifecycleService';
 import { executeGlobalPlaybackSessionService } from './services/playback/globalPlaybackSessionService';
-import { bindNowPlayingRuntime, matchesStructuredPlaybackControl, readBookReadyIdentity, readOwnedNowPlaying, readOwnedNowPlayingMedia } from './domain/playback/nowPlayingDomain.js';
+import { bindNowPlayingRuntime, matchesStructuredPlaybackControl, readBookReadyIdentity, readOwnedNowPlaying, readOwnedNowPlayingMedia, seekOwnedNowPlayingMedia } from './domain/playback/nowPlayingDomain.js';
 import { resolveGlobalPlayerTransport } from './domain/playback/globalPlayerPresentationDomain.js';
 import { NowPlayingContext } from './components/playback/NowPlayingContext.js';
 import { OVERLAY_SOURCES, announcePresentationOverlayOpen } from './components/text/presentation/sharedOverlayCoordinator.js';
@@ -2090,7 +2090,8 @@ const MainApp = ({
       transport.canPrevious = false;
       transport.canNext = false;
     }
-    return { nowPlaying, transport, media: readOwnedNowPlayingMedia(nowPlayingRefs) };
+    const media = readOwnedNowPlayingMedia(nowPlayingRefs);
+    return { nowPlaying, transport, media, seek: seconds => seekOwnedNowPlayingMedia(nowPlayingRefs, media, seconds) };
   };
   const visiblePlaybackView = useRef({ mode, tableViewMode, activeTextDocumentId });
   useLayoutEffect(() => {
@@ -2202,11 +2203,19 @@ const MainApp = ({
   });
 
   const [bookResumeRevision, setBookResumeRevision] = useState(0);
+  const localResumeAttempt = useRef(0);
   const resumePlayback = () => {
     const owner = readOwnedPlaybackSession(nowPlayingRefs);
     const wasPaused = pauseStateRef.current;
+    if (!owner || !wasPaused) return;
+    const attempt = ++localResumeAttempt.current;
     executeResumePlayback({
-      isPlaying: Boolean(owner), isPaused, pauseStateRef, currentAudioObjRef, synth, silentAudioRef, setIsPaused: publishPauseState, addLog, ttsReplayRef
+      isPlaying: true, pauseStateRef, currentAudioObjRef, synth, silentAudioRef, setIsPaused: publishPauseState, addLog, ttsReplayRef,
+      onLocalResumeRejected: owner.book ? () => {
+        if (attempt !== localResumeAttempt.current || readOwnedPlaybackSession(nowPlayingRefs) !== owner) return;
+        pausePlayback();
+        addLog('Warn', 'Recording could not resume. Playback remains paused.');
+      } : null
     });
     if (owner?.book && wasPaused && !pauseStateRef.current) setBookResumeRevision(value => value + 1);
   };
@@ -4207,6 +4216,11 @@ const MainApp = ({
     return publish && (runtime => publish(runtime && fallbackReason ? { ...runtime, fallbackReason } : runtime));
   };
 
+  const playStructuredRecording = options => executeStructuredTextRuntimeAudioPlaybackService({
+    ...options,
+    onInterrupted: bookQaMode ? () => pausePlayback() : null
+  });
+
   const playBookFullUnitStep = async (step, { signal, isCurrent, prepareFollowing }) => {
     const playbackSessionId = playbackSessionRef.current;
     const prepared = await bookQaConnection.audio.prepareFullUnit({
@@ -4222,7 +4236,7 @@ const MainApp = ({
     const lease = canStart() && prepared.acquire();
     if (!lease) return { status: 'discarded' };
     try {
-      const result = await executeStructuredTextRuntimeAudioPlaybackService({
+      const result = await playStructuredRecording({
         url: lease.url, currentAudioObjRef, playbackResolveRef, stopSignalRef, playbackSessionRef,
         waitWhilePaused, playbackRate: prepared.rate, continuous: true, canStart,
         onNowPlaying: bindStructuredRuntime({ cardId: step.cardId, unitId: step.unitId, channel: step.channel,
@@ -4364,7 +4378,7 @@ const MainApp = ({
         if (!stamp) return false;
         const recorded = await findBookBodyRuntime(bookQaConnection.audio, stamp, [request]);
         if (!recorded || !current()) continue;
-        const result = await executeStructuredTextRuntimeAudioPlaybackService({
+        const result = await playStructuredRecording({
           url: recorded.runtime.url, currentAudioObjRef, playbackResolveRef, stopSignalRef, playbackSessionRef, waitWhilePaused,
           playbackRate: slot.rate, continuous: true,
           canStart: () => current() && canStartVerifiedBookAudio(getBookPlaybackReadStamp(), request, recorded.runtime),
@@ -4427,7 +4441,7 @@ const MainApp = ({
     if (!current()) return;
     if (recorded) {
       const { voiceId, engine } = recorded.request.descriptor;
-      const result = await executeStructuredTextRuntimeAudioPlaybackService({
+      const result = await playStructuredRecording({
         url: recorded.runtime.url, currentAudioObjRef, playbackResolveRef, stopSignalRef, playbackSessionRef, waitWhilePaused,
         playbackRate: options.globalRate,
         continuous: true,
@@ -4499,7 +4513,7 @@ const MainApp = ({
           filename: runtime?.filename || runtimeFull?.artifact?.filename || null,
           updatedAt: Date.now()
         });
-        const result = await executeStructuredTextRuntimeAudioPlaybackService({
+        const result = await playStructuredRecording({
           url: runtimeUrl,
           currentAudioObjRef,
           playbackResolveRef,
@@ -4712,7 +4726,7 @@ const MainApp = ({
             syncedToFirstSpeaker: Boolean(voiceState.syncedToFirstSpeaker),
             updatedAt: Date.now()
           });
-          const result = await executeStructuredTextRuntimeAudioPlaybackService({
+          const result = await playStructuredRecording({
             url: runtimeUrl,
             currentAudioObjRef,
             playbackResolveRef,

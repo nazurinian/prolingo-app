@@ -98,6 +98,7 @@ export const stopPlaybackStep = ({ currentAudioObjRef, currentUtteranceRef, synt
       activeAudio.onerror = null;
       activeAudio.onplaying = null;
       activeAudio.onwaiting = null;
+      activeAudio.onpause = null;
     }
     synth.cancel();
     settlePlaybackPromise();
