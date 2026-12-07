@@ -1,6 +1,7 @@
 import { BOOK_AUDIO_MAX_BYTES, BOOK_AUDIO_MAX_ITEMS, bookAudioError } from '../../domain/text/bookQaAudioDomain.js';
 import { canonicalJsonStringify } from '../../domain/text/textCanonicalFingerprintDomain.js';
-import { collectBookPortableReferences, listBookPortableRequirements, listBookPortableTargets } from '../../domain/text/bookPortableAudioDomain.js';
+import { collectBookPortableReferences, listBookPackagePortableRequirements, listBookPortableRequirements, listBookPortableTargets } from '../../domain/text/bookPortableAudioDomain.js';
+import { getBookPackageContext } from '../../domain/text/bookQaAudioPackageDomain.js';
 import { portableReferenceKey } from '../../domain/text/bookPortableAudioManifestDomain.js';
 import { compactTextVoiceFilenameLabel, portableZipPathKey, sanitizeTextFilenameToken } from '../../domain/text/textFilenameDomain.js';
 import { projectBookBodyAudioDocument } from '../../domain/text/bookQaBodyAudioDomain.js';
@@ -72,17 +73,37 @@ export const findBookUnitCompositionInputs = async ({ doc, block, unit, channel,
 
 export const exportBookNormalAudio = async ({ snapshot, workspaceId = null, preferences, read, signal,
   channels = ['text', 'meaning'], representations = ['main-title', 'heading', 'full', 'split'], includeAlternate = false,
-  profileKey = null, onProgress }) => {
+  profileKey = null, packageContext = null, onProgress }) => {
   const targets = listBookPortableTargets(snapshot, workspaceId);
-  const requirements = listBookPortableRequirements(targets, preferences);
+  const collectionOrder = new Map(snapshot.collections.map(collection => [collection.id, collection.order]));
+  const docs = [...new Map(targets.map(target => [target.doc.uid, target.doc])).values()].sort((left, right) =>
+    (collectionOrder.get(left.collectionId) ?? 0) - (collectionOrder.get(right.collectionId) ?? 0)
+    || (left.order ?? 0) - (right.order ?? 0) || left.uid.localeCompare(right.uid));
+  let resolvedPkg = null;
+  if (packageContext !== null && packageContext !== undefined) {
+    if (workspaceId == null || docs.length !== 1 || profileKey !== null) {
+      throw bookAudioError('INVALID_AUDIO_SCOPE', 'Package Listening export requires a single Book Workspace without an exact single-profile filter.');
+    }
+    resolvedPkg = getBookPackageContext(docs[0], { packageContext });
+    if (!resolvedPkg) {
+      throw bookAudioError('STALE_AUDIO_PACKAGE', 'The selected Audio Package revision is no longer available for Listening export.');
+    }
+  }
+  const authority = resolvedPkg
+    ? { mode: 'package', packageId: resolvedPkg.recipe.packageId, revision: resolvedPkg.recipe.revision, packageName: resolvedPkg.recipe.name }
+    : { mode: 'workspace-default' };
+  const requirements = resolvedPkg
+    ? listBookPackagePortableRequirements(targets, resolvedPkg.recipe, preferences, includeAlternate)
+    : listBookPortableRequirements(targets, preferences);
   const rows = collectBookPortableReferences(snapshot, targets, preferences);
   const rowsByKey = new Map(rows.map(row => [portableReferenceKey(row.ref), row]));
-  const splitRefs = new Map(requirements.filter(item => item.ref.representation === 'split')
+  const splitRefs = new Map(requirements.filter(item => item.ref.representation === 'split' && !item.alternate && item.ref.fingerprint)
     .map(({ ref }) => [`${ref.ownerUid}|${ref.channel}`, ref]));
   const currentSplit = (uid, channel) => {
     const ref = splitRefs.get(`${uid}|${channel}`);
     const row = ref && rowsByKey.get(portableReferenceKey(ref));
-    return row?.state === 'current' ? row : null;
+    if (!row) return null;
+    return resolvedPkg ? (['current', 'other-profile'].includes(row.state) ? row : null) : (row.state === 'current' ? row : null);
   };
   const entries = [], omissions = [], reads = new Map(), paths = new Set();
   let composed = 0;
@@ -113,10 +134,6 @@ export const exportBookNormalAudio = async ({ snapshot, workspaceId = null, pref
     const ready = result.status === 'ready' && canonicalJsonStringify(result.binary) === canonicalJsonStringify(binary);
     return { key, result, status: ready ? 'ready' : result.status === 'ready' ? 'conflict' : result.status };
   };
-  const collectionOrder = new Map(snapshot.collections.map(collection => [collection.id, collection.order]));
-  const docs = [...new Map(targets.map(target => [target.doc.uid, target.doc])).values()].sort((left, right) =>
-    (collectionOrder.get(left.collectionId) ?? 0) - (collectionOrder.get(right.collectionId) ?? 0)
-    || (left.order ?? 0) - (right.order ?? 0) || left.uid.localeCompare(right.uid));
   const targetByOwner = new Map(targets.map(target => [JSON.stringify([target.representation, target.owner.uid]), target]));
   const selected = ref => channels.includes(ref.channel) && representations.includes(ref.representation === 'main-title' ? 'main-title'
     : ref.representation.endsWith('heading') ? 'heading' : ref.representation.startsWith('full-') ? 'full' : 'split');
@@ -168,7 +185,20 @@ export const exportBookNormalAudio = async ({ snapshot, workspaceId = null, pref
   };
   const alternates = rows.filter(row => row.state === 'other-profile' && selected(row.ref))
     .sort((left, right) => left.ref.fingerprint.localeCompare(right.ref.fingerprint));
-  if (profileKey !== null) {
+  if (resolvedPkg) {
+    const exportedKeys = new Set();
+    for (const requirement of requirements.filter(item => selected(item.ref))) {
+      const refKey = requirement.ref.fingerprint ? portableReferenceKey(requirement.ref) : null;
+      if (refKey && exportedKeys.has(refKey)) continue;
+      const row = refKey ? rowsByKey.get(refKey) : null;
+      if (row && ['current', 'other-profile'].includes(row.state)) {
+        exportedKeys.add(refKey);
+        await add(row);
+      } else if (!requirement.alternate) {
+        omissions.push({ ref: requirement.ref, status: requirement.status ?? row?.state ?? 'missing' });
+      }
+    }
+  } else if (profileKey !== null) {
     for (const row of [...rows.filter(row => row.state === 'current' && selected(row.ref)), ...alternates]) {
       if (bookListeningProfileKey(row.entry.descriptor) === profileKey) await add(row);
     }
@@ -187,7 +217,10 @@ export const exportBookNormalAudio = async ({ snapshot, workspaceId = null, pref
     targets.some(target => target.block?.id === item.id && target.representation.startsWith('full-')))) {
     for (const [unitIndex, unit] of block.units.entries()) for (const channel of channels) {
       cancelled(signal);
-      const { status, inputs } = await findBookUnitCompositionInputs({ doc, block, unit, channel, currentSplit, readExact, signal });
+      const { status, inputs } = await findBookUnitCompositionInputs({
+        doc, block, unit, channel, currentSplit, readExact, signal,
+        ...(resolvedPkg ? { resolveRate: () => 1 } : {})
+      });
       if (status === 'no-content') continue;
       if (status !== 'eligible') { omissions.push({ status, unitUid: unit.uid, channel }); continue; }
       const index = doc.blocks.findIndex(item => item.id === block.id);
@@ -223,5 +256,5 @@ export const exportBookNormalAudio = async ({ snapshot, workspaceId = null, pref
     throw error;
   }) : null;
   cancelled(signal);
-  return { blob, report: { logical: entries.length, persisted: entries.length - composed, composed, omissions } };
+  return { blob, report: { logical: entries.length, persisted: entries.length - composed, composed, omissions, authority } };
 };

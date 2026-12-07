@@ -783,7 +783,7 @@ export default function BookQaAudioLibrarySection({
                             </div>
                             {zipInfo.detail && <p className="text-[11px] text-slate-500 dark:text-slate-400">{zipInfo.detail}</p>}
                             {unitPackageContext && <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                              Transfer assembles Unit WAVs from current workspace recording profiles. The active package does not select export inputs.
+                              Export &amp; Backup assembles 1× Unit WAVs from this active Audio Package when selected (or from Standard Workspace defaults).
                             </p>}
                           </div>
                         </div>

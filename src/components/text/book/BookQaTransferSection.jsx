@@ -57,18 +57,27 @@ export default function BookQaTransferSection({
   connection,
   workspace,
   sessionState,
+  activeAudioPackage = null,
   preferences,
   onBookQaRefresh,
   bookQaRefreshing = false
 }) {
+  const workspacePackages = useMemo(() => (workspace ? readBookAudioPackages(workspace) : []), [workspace]);
   const [scope, setScope] = useState(workspace ? 'workspace' : 'library');
+  const [backupMode, setBackupMode] = useState(() => (workspace && workspacePackages.length > 0 ? 'package' : 'audio'));
   const [portableAlternates, setPortableAlternates] = useState(true);
+
+  // Listening ZIP authority (D5: defaults to Active Audio Package when present!)
+  const [listeningAuthorityChoice, setListeningAuthorityChoice] = useState(() => (
+    activeAudioPackage ? `pkg:${activeAudioPackage.packageId}` : 'standard'
+  ));
+  const [listeningPkgAlternates, setListeningPkgAlternates] = useState(false);
   const [listeningProfile, setListeningProfile] = useState('current');
   const [channel, setChannel] = useState('both');
   const [representations, setRepresentations] = useState(['main-title', 'heading', 'full', 'unit', 'split']);
   const [files, setFiles] = useState([]);
   const [preview, setPreview] = useState(null);
-  const [busyMode, setBusyMode] = useState(null); // null | 'preview' | 'export' | 'normal' | 'import'
+  const [busyMode, setBusyMode] = useState(null);
   const [statusMessage, setStatusMessage] = useState('');
   const [errorState, setErrorState] = useState(null);
   const [portableDetails, setPortableDetails] = useState(null);
@@ -77,7 +86,6 @@ export default function BookQaTransferSection({
   const operationRef = useRef(null);
   const lastTimestampRef = useRef(0);
 
-  // Portable Package ZIP state (C1 APIs — C2-05)
   const canPackageTransfer = Boolean(
     connection?.packages?.exportPortable
     && connection?.packages?.previewPortableImport
@@ -103,7 +111,6 @@ export default function BookQaTransferSection({
   );
   const coverageRevision = useSyncExternalStore(subscribeCoverage, getCoverageRevision, ZERO_SNAPSHOT);
 
-  const workspacePackages = useMemo(() => (workspace ? readBookAudioPackages(workspace) : []), [workspace]);
   const [selectedExportPkgIds, setSelectedExportPkgIds] = useState([]);
   const [pkgExportIncludeAudio, setPkgExportIncludeAudio] = useState(true);
   const [pkgExportIncludeAlternates, setPkgExportIncludeAlternates] = useState(false);
@@ -118,7 +125,7 @@ export default function BookQaTransferSection({
   const pkgImportPreviewHandleRef = useRef(null);
   const pkgImportContextRef = useRef(null);
 
-  // Keep selected export IDs synced when packages change
+  // Sync default backup mode and listening authority when active package or workspace changes
   useEffect(() => {
     setSelectedExportPkgIds(prev => {
       const valid = prev.filter(id => workspacePackages.some(p => p.packageId === id));
@@ -126,7 +133,16 @@ export default function BookQaTransferSection({
     });
   }, [workspacePackages]);
 
-  // Clear package import preview if Workspace changes
+  useEffect(() => {
+    if (activeAudioPackage && workspace) {
+      setListeningAuthorityChoice(`pkg:${activeAudioPackage.packageId}`);
+    } else {
+      setListeningAuthorityChoice(prev => (
+        prev.startsWith('pkg:') && workspacePackages.some(p => p.packageId === prev.slice(4)) ? prev : 'standard'
+      ));
+    }
+  }, [activeAudioPackage?.packageId, workspace?.uid, workspacePackages]);
+
   useEffect(() => {
     pkgImportPreviewHandleRef.current = null;
     pkgImportContextRef.current = null;
@@ -138,6 +154,38 @@ export default function BookQaTransferSection({
   const bookWorkspaces = useMemo(() => (
     (connection?.session?.getSnapshot?.()?.documents || []).filter(isBookQaWorkspace)
   ), [connection, sessionRevision]);
+
+  const effectiveScope = workspace ? scope : 'library';
+  const workspaceId = effectiveScope === 'workspace' ? workspace?.id ?? null : null;
+  const scopeLabel = workspaceId ? `Workspace · ${workspace.title}` : 'Connected Library';
+  const channels = useMemo(() => (channel === 'both' ? ['text', 'meaning'] : [channel]), [channel]);
+
+  const effectiveBackupMode = canPackageTransfer && workspace && effectiveScope === 'workspace' ? backupMode : 'audio';
+
+  const selectedListeningPackage = useMemo(() => {
+    if (effectiveScope !== 'workspace' || !workspace || !listeningAuthorityChoice.startsWith('pkg:')) return null;
+    const targetId = listeningAuthorityChoice.slice(4);
+    return workspacePackages.find(p => p.packageId === targetId) || null;
+  }, [effectiveScope, workspace, listeningAuthorityChoice, workspacePackages]);
+
+  const currentSnapshot = connection?.session?.getSnapshot ? connection.session.getSnapshot() : null;
+  const verified = preview && preview.workspaceId === workspaceId && preview.snapshot === currentSnapshot && preview.preferences === preferences
+    ? preview
+    : null;
+
+  const profiles = useMemo(() => (
+    (verified?.report?.profiles ?? []).filter(profile => (
+      profile.channels.some(value => channels.includes(value))
+      && profile.representations.some(value => representations.includes(listeningRepresentation(value)))
+    ))
+  ), [verified, channels, representations]);
+
+  const exactProfile = !selectedListeningPackage
+    ? (profiles.find(profile => profile.key === listeningProfile) || null)
+    : null;
+  const unavailableProfile = !selectedListeningPackage && !['current', 'alternate'].includes(listeningProfile) && !exactProfile;
+  const busy = Boolean(busyMode);
+  const controlsDisabled = Boolean(busy || sessionState?.pending || sessionState?.disposed);
 
   const handleExportPackagePortable = async () => {
     if (!canPackageTransfer || !workspace || operationRef.current) return;
@@ -151,8 +199,8 @@ export default function BookQaTransferSection({
     setErrorState(null);
     setStatusMessage(
       pkgExportIncludeAudio
-        ? 'Preparing Portable Package ZIP (recipes + verified audio)…'
-        : 'Preparing Recipes-Only Portable Package ZIP (0 audio files)…'
+        ? 'Preparing Portable Package Backup ZIP (Audio Packages + verified recordings)…'
+        : 'Preparing Packages-Only Backup ZIP (0 audio files)…'
     );
     try {
       const { blob, manifest, companion, report } = await connection.packages.exportPortable({
@@ -164,7 +212,7 @@ export default function BookQaTransferSection({
         signal: controller.signal
       });
       if (controller.signal.aborted) {
-        setStatusMessage('Portable Package export was cancelled.');
+        setStatusMessage('Portable Package backup was cancelled.');
         return;
       }
       const filesIncluded = [
@@ -174,8 +222,8 @@ export default function BookQaTransferSection({
       setPkgExportReport({ report, manifest, companion, filesIncluded });
       setStatusMessage(
         manifest
-          ? `Exported Portable Package ZIP: ${report.recipes} recipe${report.recipes === 1 ? '' : 's'}, ${report.physical} verified asset${report.physical === 1 ? '' : 's'}.`
-          : `Exported Recipes-Only Package ZIP: ${report.recipes} recipe${report.recipes === 1 ? '' : 's'} (0 audio assets).`
+          ? `Exported Portable Package ZIP: ${report.recipes} package${report.recipes === 1 ? '' : 's'}, ${report.physical} verified asset${report.physical === 1 ? '' : 's'}.`
+          : `Exported Packages-Only ZIP: ${report.recipes} package${report.recipes === 1 ? '' : 's'} (0 audio assets).`
       );
       if (blob) {
         const url = URL.createObjectURL(blob);
@@ -192,7 +240,7 @@ export default function BookQaTransferSection({
         }
       }
     } catch (error) {
-      if (error?.code === 'AUDIO_CANCELLED') setStatusMessage('Portable Package export was cancelled.');
+      if (error?.code === 'AUDIO_CANCELLED') setStatusMessage('Portable Package backup was cancelled.');
       else setErrorState(formatBookQaError(error));
     } finally {
       operationRef.current = null;
@@ -209,12 +257,11 @@ export default function BookQaTransferSection({
     setPkgImportOutcome(null);
     pkgImportPreviewHandleRef.current = null;
     setPkgImportPreview(null);
-    setStatusMessage('Validating Portable Package companion and remapping owner identities…');
+    setStatusMessage('Validating Portable Package backup and remapping owner identities…');
 
     const dest = { workspaceId: workspace.id, workspaceUid: workspace.uid };
     const ctxToken = { file: pkgImportFile, workspaceId: dest.workspaceId, workspaceUid: dest.workspaceUid, connection };
     pkgImportContextRef.current = ctxToken;
-    // §17: Currentness predicate follows file/destination/connection ownership, NOT initial revision equality
     const isCurrent = () => (
       pkgImportContextRef.current === ctxToken
       && connection?.session?.getState?.().view?.selection?.workspaceId === dest.workspaceId
@@ -235,7 +282,7 @@ export default function BookQaTransferSection({
       setPkgImportAllowPartial(false);
       setPkgImportAudio((previewResult.assets?.declared ?? 0) > 0);
       setStatusMessage(
-        `Preview ready: ${previewResult.recipes?.length ?? 0} recipe${previewResult.recipes?.length === 1 ? '' : 's'}, ${previewResult.assets?.declared ?? 0} declared audio asset${previewResult.assets?.declared === 1 ? '' : 's'}.`
+        `Preview ready: ${previewResult.recipes?.length ?? 0} package${previewResult.recipes?.length === 1 ? '' : 's'}, ${previewResult.assets?.declared ?? 0} declared audio asset${previewResult.assets?.declared === 1 ? '' : 's'}.`
       );
     } catch (error) {
       if (error?.code === 'AUDIO_CANCELLED') setStatusMessage('Package import preview was cancelled.');
@@ -253,7 +300,7 @@ export default function BookQaTransferSection({
     operationRef.current = controller;
     setBusyMode('pkg-import-confirm');
     setErrorState(null);
-    setStatusMessage('Importing verified assets and saving selected package recipes…');
+    setStatusMessage('Importing verified audio assets and saving selected Audio Packages…');
     try {
       pkgImportPreviewHandleRef.current = null;
       const result = await connection.packages.confirmPortableImport(handle, {
@@ -276,10 +323,10 @@ export default function BookQaTransferSection({
           ...formatted,
           reloadRequired: Boolean(stopped.reloadRequired || formatted.reloadRequired)
         });
-        setStatusMessage(`Import stopped during ${stopped.phase || 'transfer'}. Review independent Asset and Recipe outcomes below.`);
+        setStatusMessage(`Import stopped during ${stopped.phase || 'transfer'}. Review independent Asset and Package outcomes below.`);
       } else {
         setStatusMessage(
-          `Package import complete: ${result.recipes?.imported?.length ?? 0} recipe${result.recipes?.imported?.length === 1 ? '' : 's'} imported (not auto-activated)`
+          `Package import complete: ${result.recipes?.imported?.length ?? 0} package${result.recipes?.imported?.length === 1 ? '' : 's'} imported (not auto-activated)`
           + `${result.assets ? ` · ${result.assets.logicalCommitted} audio ref${result.assets.logicalCommitted === 1 ? '' : 's'} committed` : ''}.`
         );
       }
@@ -302,28 +349,6 @@ export default function BookQaTransferSection({
     operationRef.current?.abort();
   }, [connection]);
 
-  const effectiveScope = workspace ? scope : 'library';
-  const workspaceId = effectiveScope === 'workspace' ? workspace?.id ?? null : null;
-  const scopeLabel = workspaceId ? `Workspace · ${workspace.title}` : 'Connected Library';
-  const channels = useMemo(() => (channel === 'both' ? ['text', 'meaning'] : [channel]), [channel]);
-
-  const currentSnapshot = connection?.session?.getSnapshot ? connection.session.getSnapshot() : null;
-  const verified = preview && preview.workspaceId === workspaceId && preview.snapshot === currentSnapshot && preview.preferences === preferences
-    ? preview
-    : null;
-
-  const profiles = useMemo(() => (
-    (verified?.report?.profiles ?? []).filter(profile => (
-      profile.channels.some(value => channels.includes(value))
-      && profile.representations.some(value => representations.includes(listeningRepresentation(value)))
-    ))
-  ), [verified, channels, representations]);
-
-  const exactProfile = profiles.find(profile => profile.key === listeningProfile) || null;
-  const unavailableProfile = !['current', 'alternate'].includes(listeningProfile) && !exactProfile;
-  const busy = Boolean(busyMode);
-  const controlsDisabled = Boolean(busy || sessionState?.pending || sessionState?.disposed);
-
   const runOperation = async direction => {
     if (!connection?.audio || operationRef.current || (direction === 'normal' && unavailableProfile)) return;
     if (direction === 'import' && !files.length) return;
@@ -337,7 +362,9 @@ export default function BookQaTransferSection({
         : direction === 'preview'
           ? 'Verifying scoped coverage and recording profiles…'
           : direction === 'normal'
-            ? 'Preparing Listening Audio ZIP (1× contract)…'
+            ? (selectedListeningPackage
+              ? `Preparing Listening Audio ZIP from Audio Package "${selectedListeningPackage.name}"…`
+              : 'Preparing Listening Audio ZIP (1× contract)…')
             : 'Preparing Portable Audio ZIP (manifest v3)…'
     );
     const baseOptions = { workspaceId, preferences, signal: controller.signal };
@@ -376,10 +403,18 @@ export default function BookQaTransferSection({
           }
         }
       } else if (direction === 'normal') {
+        const pkgCtx = selectedListeningPackage
+          ? {
+            workspaceUid: workspace.uid,
+            packageId: selectedListeningPackage.packageId,
+            revision: selectedListeningPackage.revision
+          }
+          : null;
         const { blob, report } = await connection.audio.exportNormal({
           ...baseOptions,
-          includeAlternate: listeningProfile === 'alternate',
-          profileKey: exactProfile?.key ?? null,
+          packageContext: pkgCtx,
+          includeAlternate: pkgCtx ? listeningPkgAlternates : listeningProfile === 'alternate',
+          profileKey: pkgCtx ? null : (exactProfile?.key ?? null),
           channels,
           representations,
           onProgress: progress => {
@@ -393,10 +428,13 @@ export default function BookQaTransferSection({
           return;
         }
         setListeningDetails(report);
+        const authLabel = report?.authority?.mode === 'package'
+          ? `Audio Package "${report.authority.packageName}" (v${report.authority.revision})`
+          : 'Standard Workspace Defaults';
         setStatusMessage(
           blob
-            ? `Exported Listening Audio ZIP: ${report.logical} occurrence${report.logical === 1 ? '' : 's'} (${report.persisted} persisted, ${report.composed} 1× Unit WAV${report.composed === 1 ? '' : 's'}).`
-            : 'No eligible listening audio available to export for the selected filters.'
+            ? `Exported Listening Audio ZIP (${authLabel}): ${report.logical} occurrence${report.logical === 1 ? '' : 's'} (${report.persisted} persisted, ${report.composed} 1× Unit WAV${report.composed === 1 ? '' : 's'}).`
+            : `No eligible listening audio available to export for ${authLabel}.`
         );
         if (blob) {
           const url = URL.createObjectURL(blob);
@@ -450,22 +488,22 @@ export default function BookQaTransferSection({
   if (!connection?.audio) {
     return (
       <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-        Connect to an isolated Book QA library to export or import audio archives.
+        Connect to an isolated Book QA library to export or restore audio archives.
       </div>
     );
   }
 
   return (
     <div data-book-qa-transfer-section="true" className="space-y-4">
-      {/* Shared Scope & Coverage Check Header */}
+      {/* Shared Scope & Status Bar */}
       <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/75 p-4 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h3 className="text-sm font-black text-slate-900 dark:text-white">
-              Audio Transfer · Portable Recovery &amp; Listening Export
+              Export &amp; Backup
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Choose whether to back up/restore exact library audio (Portable ZIP) or export ordered listening tracks for external players (Listening ZIP).
+              Back up Audio Packages and recordings for another ProLingo device, or export organized listening folders for phones, cars, and music players.
             </p>
           </div>
           {busy && (
@@ -476,14 +514,14 @@ export default function BookQaTransferSection({
               className={`min-h-8 rounded-lg border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 px-3 text-xs font-bold text-red-700 dark:text-red-200 inline-flex items-center gap-1.5 ${SHARED_CONTROL_TOKENS.focusRing}`}
             >
               <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Cancel Transfer</span>
+              <span>Cancel</span>
             </button>
           )}
         </div>
 
         <div className="flex flex-wrap items-end gap-2.5">
           <label className="min-w-[200px] flex-1 max-w-xs space-y-1">
-            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Transfer Scope</span>
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Scope</span>
             <select
               aria-label="Transfer scope"
               data-book-qa-transfer-scope="true"
@@ -514,7 +552,6 @@ export default function BookQaTransferSection({
           </button>
         </div>
 
-        {/* Status & Error Banners */}
         {errorState && (
           <div
             role="alert"
@@ -563,56 +600,77 @@ export default function BookQaTransferSection({
         )}
       </section>
 
-      {/* 1. Book Data JSON Disclosure (Data-Only, Recipes Excluded — C2-05) */}
+      {/* ====================================================================
+          INTENT CARD 1: BACK UP & SHARE FOR PROLINGO (Portable ZIP)
+         ==================================================================== */}
       <section
-        aria-label="Book Data JSON transfer boundary"
-        data-book-qa-transfer-card="book-json-notice"
-        className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/50 p-3.5 flex flex-wrap items-start justify-between gap-3"
+        aria-label="Back Up and Share for ProLingo"
+        data-book-qa-transfer-card={effectiveBackupMode === 'package' ? 'portable-package' : 'portable'}
+        data-book-qa-transfer-intent="backup"
+        className="rounded-2xl border border-indigo-200/90 dark:border-indigo-900/70 bg-white dark:bg-slate-800/75 p-4 space-y-4"
       >
-        <div className="flex items-start gap-2.5 min-w-0">
-          <FileJson className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
-          <div className="min-w-0 space-y-0.5">
-            <h4 className="text-xs font-black text-slate-900 dark:text-white">
-              Book Data JSON (Data Only · Audio Packages Excluded)
+        <header className="space-y-2 border-b border-slate-100 dark:border-slate-700/80 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-sm font-black text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+              {effectiveBackupMode === 'package'
+                ? <Package className="w-4 h-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                : <Archive className="w-4 h-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />}
+              <span>1. Back Up &amp; Share for ProLingo (Portable ZIP)</span>
             </h4>
-            <p className="text-[11px] text-slate-600 dark:text-slate-300">
-              Standard Book JSON in <strong>Book Data</strong> transfers text, cards, and speakers only and strips saved Audio Package recipes. Use <strong>Portable Package ZIP</strong> below to back up or transfer Audio Packages (with or without audio bytes).
-            </p>
+            {canPackageTransfer && workspace && effectiveScope === 'workspace' && (
+              <div
+                role="tablist"
+                aria-label="Portable backup contents"
+                className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-900/70 p-0.5 border border-slate-200 dark:border-slate-700"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveBackupMode === 'package'}
+                  data-book-qa-backup-mode="package"
+                  onClick={() => setBackupMode('package')}
+                  className={`min-h-7 rounded-md px-2.5 text-[11px] font-bold transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
+                    effectiveBackupMode === 'package'
+                      ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-200 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  Audio Packages + Audio
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveBackupMode === 'audio'}
+                  data-book-qa-backup-mode="audio"
+                  onClick={() => setBackupMode('audio')}
+                  className={`min-h-7 rounded-md px-2.5 text-[11px] font-bold transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
+                    effectiveBackupMode === 'audio'
+                      ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-200 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  Audio Files Only
+                </button>
+              </div>
+            )}
           </div>
-        </div>
-      </section>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {effectiveBackupMode === 'package'
+              ? 'Save selected Audio Packages (with or without verified recordings) and restore them safely on another device without overwriting existing packages.'
+              : 'Full additive audio backup preserving exact SHA-256 recording identities across profiles without re-synthesizing.'}
+          </p>
+        </header>
 
-      {/* 2. Portable Package ZIP (Recipes-only or Verified Audio + Recipes — C2-05) */}
-      {canPackageTransfer && workspace && (
-        <section
-          aria-label="Portable Package ZIP export and validated import"
-          data-book-qa-transfer-card="portable-package"
-          className="rounded-2xl border border-indigo-300/90 dark:border-indigo-800 bg-white dark:bg-slate-800/75 p-4 space-y-4"
-        >
-          <header className="space-y-1 border-b border-slate-100 dark:border-slate-700/80 pb-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="text-sm font-black text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-                <Package className="w-4 h-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
-                <span>Portable Package ZIP</span>
-              </h4>
-              <span className="rounded bg-indigo-100 dark:bg-indigo-950/60 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-200">
-                {BOOK_PACKAGE_COMPANION_FILENAME} · Schema v1
-              </span>
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Export selected Audio Packages as a Recipes-Only ZIP or bundled with verified exact audio (and optional alternatives). Imports issue fresh package IDs, never overwrite or auto-activate, and report asset and recipe outcomes independently.
-            </p>
-          </header>
-
+        {effectiveBackupMode === 'package' && canPackageTransfer && workspace ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-            {/* Export Portable Package ZIP */}
+            {/* Package Export */}
             <div className="space-y-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/40 p-3">
               <h5 className="text-xs font-black text-slate-900 dark:text-white">
-                Export Selected Packages ({workspace.title})
+                Export Backup ({workspace.title})
               </h5>
               {workspacePackages.length === 0 ? (
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  No saved Audio Packages in this Workspace yet. Create a package in Packages &amp; Library first.
+                  No saved Audio Packages in this Workspace yet. Create one in <strong>Packages &amp; Library</strong>, or switch to <strong>Audio Files Only</strong> above.
                 </p>
               ) : (
                 <>
@@ -651,7 +709,7 @@ export default function BookQaTransferSection({
                       checked={pkgExportIncludeAudio}
                       onChange={e => setPkgExportIncludeAudio(e.target.checked)}
                     />
-                    <span>Include verified package audio (uncheck for Recipes-Only ZIP)</span>
+                    <span>Include verified package recordings (uncheck for Packages-Only ZIP)</span>
                   </label>
 
                   <label className={`flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer ${!pkgExportIncludeAudio ? 'opacity-45' : ''}`}>
@@ -673,7 +731,7 @@ export default function BookQaTransferSection({
                     className={`min-h-9 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
                   >
                     {busyMode === 'pkg-export' ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Download className="w-3.5 h-3.5" aria-hidden="true" />}
-                    <span>{pkgExportIncludeAudio ? 'Export Package + Audio ZIP' : 'Export Recipes-Only ZIP'}</span>
+                    <span>{pkgExportIncludeAudio ? 'Export Package + Audio ZIP' : 'Export Packages-Only ZIP'}</span>
                   </button>
 
                   {pkgExportReport && (
@@ -682,7 +740,7 @@ export default function BookQaTransferSection({
                       className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 space-y-1 text-[11px]"
                     >
                       <p className="font-bold text-slate-800 dark:text-slate-100">
-                        Recipes: {pkgExportReport.report.recipes} · Audio Assets: {pkgExportReport.report.physical} · Alternates: {pkgExportReport.report.alternate} · Omitted: {pkgExportReport.report.omissions?.length ?? 0}
+                        Packages: {pkgExportReport.report.recipes} · Audio Assets: {pkgExportReport.report.physical} · Alternates: {pkgExportReport.report.alternate} · Omitted: {pkgExportReport.report.omissions?.length ?? 0}
                       </p>
                       <p className="text-[10px] text-slate-500 dark:text-slate-400">
                         Files in archive: {pkgExportReport.filesIncluded.join(', ')}
@@ -698,14 +756,14 @@ export default function BookQaTransferSection({
               )}
             </div>
 
-            {/* Import Portable Package ZIP (Preview -> Explicit Partial Approval -> Confirm) */}
+            {/* Package Import */}
             <div className="space-y-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/40 p-3">
               <h5 className="text-xs font-black text-slate-900 dark:text-white">
-                Validated Portable Package Import
+                Restore / Import Package ZIP
               </h5>
               <label className="block space-y-1">
                 <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                  Explicit Destination Workspace
+                  Destination Workspace
                 </span>
                 <select
                   aria-label="Package import destination workspace"
@@ -804,7 +862,7 @@ export default function BookQaTransferSection({
                         checked={pkgImportAllowPartial}
                         onChange={e => setPkgImportAllowPartial(e.target.checked)}
                       />
-                      <span>Approve partial recipe import (skip unresolved owners/speakers without retargeting by name)</span>
+                      <span>Approve partial package import (skip unresolved owners/speakers without guessing by name)</span>
                     </label>
                   )}
 
@@ -816,7 +874,7 @@ export default function BookQaTransferSection({
                         checked={pkgImportAudio}
                         onChange={e => setPkgImportAudio(e.target.checked)}
                       />
-                      <span>Import verified audio assets through additive P15 path</span>
+                      <span>Import verified audio assets additively</span>
                     </label>
                   )}
 
@@ -833,7 +891,6 @@ export default function BookQaTransferSection({
                 </div>
               )}
 
-              {/* Independent Asset & Recipe Outcomes + Pending ID Recovery Guidance */}
               {pkgImportOutcome && (
                 <div
                   data-book-qa-pkg-import-outcome="true"
@@ -847,11 +904,11 @@ export default function BookQaTransferSection({
                         {pkgImportOutcome.assets.stopped ? ` · Stopped (${pkgImportOutcome.assets.stopped.code})` : ''}
                       </p>
                     ) : (
-                      <p className="text-[10px] text-slate-500">No audio assets imported (recipes-only or skipped).</p>
+                      <p className="text-[10px] text-slate-500">No audio assets imported (packages-only or skipped).</p>
                     )}
                   </div>
                   <div data-book-qa-pkg-import-recipes-outcome="true" className="pt-1 border-t border-slate-100 dark:border-slate-800">
-                    <p className="font-bold text-slate-800 dark:text-slate-100">Recipe Outcome:</p>
+                    <p className="font-bold text-slate-800 dark:text-slate-100">Package Outcome:</p>
                     <p className="text-[10px] text-slate-600 dark:text-slate-300">
                       Imported: {pkgImportOutcome.recipes?.imported?.length ?? 0} (inactive, fresh IDs) · Unresolved skipped: {pkgImportOutcome.recipes?.unresolved?.length ?? 0}
                     </p>
@@ -860,7 +917,7 @@ export default function BookQaTransferSection({
                         data-book-qa-pkg-import-pending="true"
                         className="mt-1 rounded bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 px-2 py-1 text-[10px] font-semibold text-amber-900 dark:text-amber-200"
                       >
-                        Pending Recipe ID: <code>{pkgImportOutcome.recipes.pending.packageId}</code>. Refresh the library to reconcile whether this recipe saved before starting a fresh preview — do not replay blindly.
+                        Pending Package ID: <code>{pkgImportOutcome.recipes.pending.packageId}</code>. Refresh the library to reconcile whether this package saved before retrying.
                       </p>
                     )}
                   </div>
@@ -868,267 +925,317 @@ export default function BookQaTransferSection({
               )}
             </div>
           </div>
-        </section>
-      )}
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+            {/* Audio-Only Portable Export */}
+            <div className="space-y-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/40 p-3">
+              <h5 className="text-xs font-black text-slate-900 dark:text-white">
+                Export Portable Audio ZIP ({scopeLabel})
+              </h5>
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  data-book-qa-portable-alternates="true"
+                  disabled={controlsDisabled}
+                  checked={portableAlternates}
+                  onChange={e => setPortableAlternates(e.target.checked)}
+                />
+                <span>Include alternate recorded profiles</span>
+              </label>
 
-      {/* Two-Card Audio-Only Transfer Architecture (Existing Portable ZIP + Listening ZIP) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-        {/* Card 1: Portable Audio ZIP (PL_PORTABLE) */}
-        <section
-          aria-label="Portable Audio ZIP backup and additive import"
-          data-book-qa-transfer-card="portable"
-          className="rounded-2xl border border-indigo-200/80 dark:border-indigo-900/70 bg-white dark:bg-slate-800/75 p-4 space-y-3.5"
-        >
-          <header className="space-y-1 border-b border-slate-100 dark:border-slate-700/80 pb-3">
-            <div className="flex items-center justify-between gap-2">
-              <h4 className="text-sm font-black text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-                <Archive className="w-4 h-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
-                <span>Portable Audio ZIP</span>
-              </h4>
-              <span className="rounded bg-indigo-100 dark:bg-indigo-950/60 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-200">
-                PL_PORTABLE · Manifest v3
-              </span>
+              <button
+                type="button"
+                disabled={controlsDisabled}
+                data-book-qa-portable-export-btn="true"
+                onClick={() => runOperation('export')}
+                className={`min-h-9 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
+              >
+                {busyMode === 'export' ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Download className="w-3.5 h-3.5" aria-hidden="true" />}
+                <span>Export Portable Audio</span>
+              </button>
+
+              {portableDetails && (
+                <div
+                  data-book-qa-portable-export-report="true"
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 space-y-1 text-[11px] text-slate-700 dark:text-slate-200"
+                >
+                  <p className="font-semibold">
+                    Assets: {portableDetails.physical} · References: {portableDetails.logical} · Alternates: {portableDetails.alternate} · Omitted: {portableDetails.omissions?.length ?? 0}
+                  </p>
+                  {portableDetails.omissions?.length > 0 && (
+                    <p className="text-slate-500 dark:text-slate-400">
+                      Omission reasons: {countsBy(portableDetails.omissions, row => row.status)}
+                    </p>
+                  )}
+                  {portableDetails.coverage?.length > 0 && (
+                    <ul className="pt-1 space-y-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                      {portableDetails.coverage.map(({ representation, channel: ch, expected, available, exported, alternateExported }) => (
+                        <li key={`${representation}|${ch}`}>
+                          {PORTABLE_LABELS[representation] || representation} ({ch === 'text' ? 'EN' : 'ID'}): {available}/{expected} ready · {exported} exported
+                          {alternateExported > 0 ? ` · ${alternateExported} alternate` : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Full library recovery archive preserving exact SHA-256 recording identities, multiple voice profiles, and additive re-import without overwriting existing recordings.
-            </p>
-          </header>
 
-          {/* Portable Export */}
-          <div className="space-y-2.5">
-            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+            {/* Audio-Only Additive Import */}
+            <div className="space-y-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/40 p-3">
+              <h5 className="text-xs font-black text-slate-900 dark:text-white">
+                Additive Audio Import
+              </h5>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Select a Portable Audio ZIP (or canonical audio files) to verify, repair missing bytes, and merge additively.
+              </p>
               <input
-                type="checkbox"
-                data-book-qa-portable-alternates="true"
+                type="file"
+                aria-label="Portable ZIP packages or canonical audio files"
+                data-book-qa-portable-import-input="true"
+                accept=".zip,.mp3,.wav,application/zip"
+                multiple
                 disabled={controlsDisabled}
-                checked={portableAlternates}
-                onChange={e => setPortableAlternates(e.target.checked)}
+                onChange={e => setFiles([...(e.target.files || [])])}
+                className="block w-full text-xs text-slate-600 dark:text-slate-300 file:mr-2.5 file:min-h-8 file:rounded-lg file:border file:border-slate-300 dark:file:border-slate-600 file:bg-white dark:file:bg-slate-800 file:px-2.5 file:text-xs file:font-semibold"
               />
-              <span>Include alternate recorded profiles in Portable export</span>
-            </label>
-
-            <button
-              type="button"
-              disabled={controlsDisabled}
-              data-book-qa-portable-export-btn="true"
-              onClick={() => runOperation('export')}
-              className={`min-h-9 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
-            >
-              {busyMode === 'export' ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Download className="w-3.5 h-3.5" aria-hidden="true" />}
-              <span>Export Portable Audio</span>
-            </button>
-
-            {portableDetails && (
-              <div
-                data-book-qa-portable-export-report="true"
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 p-2.5 space-y-1 text-[11px] text-slate-700 dark:text-slate-200"
+              <button
+                type="button"
+                disabled={controlsDisabled || !files.length}
+                data-book-qa-portable-import-btn="true"
+                onClick={() => runOperation('import')}
+                className={`min-h-9 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 px-3.5 text-xs font-bold text-indigo-800 dark:text-indigo-200 inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
               >
-                <p className="font-semibold">
-                  Assets: {portableDetails.physical} · References: {portableDetails.logical} · Alternates: {portableDetails.alternate} · Omitted: {portableDetails.omissions?.length ?? 0}
-                </p>
-                {portableDetails.omissions?.length > 0 && (
-                  <p className="text-slate-500 dark:text-slate-400">
-                    Omission reasons: {countsBy(portableDetails.omissions, row => row.status)}
+                {busyMode === 'import' ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Upload className="w-3.5 h-3.5" aria-hidden="true" />}
+                <span>Import Selected Files ({files.length})</span>
+              </button>
+
+              {importDetails && (
+                <div
+                  data-book-qa-portable-import-report="true"
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 space-y-1 text-[11px] text-slate-700 dark:text-slate-200"
+                >
+                  <p className="font-semibold">
+                    Committed: {importDetails.logicalCommitted} · Already available: {importDetails.alreadyAvailable} · Repaired: {importDetails.physicalRepaired}
                   </p>
-                )}
-                {portableDetails.coverage?.length > 0 && (
-                  <ul className="pt-1 space-y-0.5 text-[10px] text-slate-500 dark:text-slate-400">
-                    {portableDetails.coverage.map(({ representation, channel: ch, expected, available, exported, alternateExported }) => (
-                      <li key={`${representation}|${ch}`}>
-                        {PORTABLE_LABELS[representation] || representation} ({ch === 'text' ? 'EN' : 'ID'}): {available}/{expected} ready · {exported} exported
-                        {alternateExported > 0 ? ` · ${alternateExported} alternate` : ''}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Portable Additive Import */}
-          <div className="pt-3 border-t border-slate-200/80 dark:border-slate-700/80 space-y-2.5">
-            <h5 className="text-xs font-bold text-slate-800 dark:text-slate-100">
-              Additive Portable Import
-            </h5>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Select a Portable Audio ZIP (or canonical audio files) to verify, repair missing bytes, and merge additively. Re-importing already available recordings is idempotent.
-            </p>
-            <input
-              type="file"
-              aria-label="Portable ZIP packages or canonical audio files"
-              data-book-qa-portable-import-input="true"
-              accept=".zip,.mp3,.wav,application/zip"
-              multiple
-              disabled={controlsDisabled}
-              onChange={e => setFiles([...(e.target.files || [])])}
-              className="block w-full text-xs text-slate-600 dark:text-slate-300 file:mr-2.5 file:min-h-8 file:rounded-lg file:border file:border-slate-300 dark:file:border-slate-600 file:bg-slate-50 dark:file:bg-slate-800 file:px-2.5 file:text-xs file:font-semibold"
-            />
-            <button
-              type="button"
-              disabled={controlsDisabled || !files.length}
-              data-book-qa-portable-import-btn="true"
-              onClick={() => runOperation('import')}
-              className={`min-h-9 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 px-3.5 text-xs font-bold text-indigo-800 dark:text-indigo-200 inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
-            >
-              {busyMode === 'import' ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Upload className="w-3.5 h-3.5" aria-hidden="true" />}
-              <span>Import Selected Files ({files.length})</span>
-            </button>
-
-            {importDetails && (
-              <div
-                data-book-qa-portable-import-report="true"
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 p-2.5 space-y-1 text-[11px] text-slate-700 dark:text-slate-200"
-              >
-                <p className="font-semibold">
-                  Committed: {importDetails.logicalCommitted} · Already available: {importDetails.alreadyAvailable} · Repaired: {importDetails.physicalRepaired}
-                </p>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                  Assets discovered: {importDetails.physicalDiscovered} · Validated: {importDetails.physicalValidated} · Stored: {importDetails.physicalStored} · Reused: {importDetails.physicalReused} · Other profiles: {importDetails.otherProfile}
-                </p>
-                {importDetails.issues?.length > 0 && (
-                  <p className="text-[10px] text-amber-700 dark:text-amber-300">
-                    Issues: {countsBy(importDetails.issues, row => row.status)}
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                    Assets discovered: {importDetails.physicalDiscovered} · Validated: {importDetails.physicalValidated} · Stored: {importDetails.physicalStored} · Reused: {importDetails.physicalReused} · Other profiles: {importDetails.otherProfile}
                   </p>
-                )}
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* Card 2: Listening Audio ZIP (PL_LISTENING) */}
-        <section
-          aria-label="Listening Audio ZIP export for external players"
-          data-book-qa-transfer-card="listening"
-          className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/75 p-4 space-y-3.5"
-        >
-          <header className="space-y-1 border-b border-slate-100 dark:border-slate-700/80 pb-3">
-            <div className="flex items-center justify-between gap-2">
-              <h4 className="text-sm font-black text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-                <Headphones className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                <span>Listening Audio ZIP</span>
-              </h4>
-              <span className="rounded bg-emerald-100 dark:bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:text-emerald-200">
-                PL_LISTENING · 1× WAV Contract
-              </span>
+                  {importDetails.issues?.length > 0 && (
+                    <p className="text-[10px] text-amber-700 dark:text-amber-300">
+                      Issues: {countsBy(importDetails.issues, row => row.status)}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Exports human-readable authored folders for phones, cars, and external music players. Derived Full Section / Turn WAV tracks strictly follow the <strong>1.0×</strong> Listening export contract.
-            </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400" data-book-qa-listening-authority>
-              Unit WAVs use current workspace recording profiles, even with an active package. An exact profile selection exports individual recordings only.
-            </p>
-          </header>
-
-          <div className="space-y-2.5">
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Listening Profiles</span>
-              <select
-                aria-label="Listening profiles"
-                data-book-qa-listening-profile="true"
-                disabled={controlsDisabled}
-                value={listeningProfile}
-                onChange={e => setListeningProfile(e.target.value)}
-                className={SELECT_CLASS}
-              >
-                <option value="current">Current Profiles Only</option>
-                <option value="alternate">Include compatible alternate profiles</option>
-                {unavailableProfile && (
-                  <option value={listeningProfile}>Selected exact profile unavailable in this view</option>
-                )}
-                {profiles.length > 0 && (
-                  <optgroup label="Exact verified Edge profiles">
-                    {profiles.map(profile => (
-                      <option key={profile.key} value={profile.key}>
-                        {formatTransferProfileLabel(profile.descriptor)}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Channels</span>
-              <select
-                aria-label="Listening channels"
-                data-book-qa-listening-channels="true"
-                disabled={controlsDisabled}
-                value={channel}
-                onChange={e => setChannel(e.target.value)}
-                className={SELECT_CLASS}
-              >
-                <option value="both">EN + ID (Bilingual)</option>
-                <option value="text">EN only</option>
-                <option value="meaning">ID only</option>
-              </select>
-            </label>
-
-            <fieldset className="space-y-1.5">
-              <legend className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Include Representations</legend>
-              <div className="flex flex-wrap gap-1.5">
-                {LISTENING_REPRESENTATIONS.map(rep => {
-                  const checked = representations.includes(rep.id);
-                  const unitDisabled = rep.id === 'unit' && Boolean(exactProfile);
-                  return (
-                    <label
-                      key={rep.id}
-                      className={`min-h-8 rounded-lg border px-2 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer select-none ${
-                        checked
-                          ? 'border-emerald-300 bg-emerald-50/70 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200'
-                          : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                      } ${unitDisabled ? 'opacity-45' : ''}`}
-                    >
-                      <input
-                        type="checkbox"
-                        data-book-qa-listening-rep={rep.id}
-                        disabled={controlsDisabled || unitDisabled}
-                        checked={checked}
-                        onChange={e => setRepresentations(prev => (
-                          e.target.checked
-                            ? Array.from(new Set([...prev, rep.id]))
-                            : prev.filter(item => item !== rep.id)
-                        ))}
-                      />
-                      <span>{rep.label}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
-
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              {exactProfile
-                ? 'Exact profile selection exports matching Edge recordings only.'
-                : 'Full Section and Turn WAV tracks are composed at 1× from current Split recordings. Non-1× speeds remain supported in runtime playback.'}
-            </p>
-
-            <button
-              type="button"
-              disabled={controlsDisabled || unavailableProfile || !representations.length}
-              data-book-qa-listening-export-btn="true"
-              onClick={() => runOperation('normal')}
-              className={`min-h-9 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
-            >
-              {busyMode === 'normal' ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Download className="w-3.5 h-3.5" aria-hidden="true" />}
-              <span>Export Listening Audio</span>
-            </button>
-
-            {listeningDetails && (
-              <div
-                data-book-qa-listening-export-report="true"
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 p-2.5 space-y-1 text-[11px] text-slate-700 dark:text-slate-200"
-              >
-                <p className="font-semibold">
-                  Persisted occurrences: {listeningDetails.persisted} · Export-only 1× Unit WAVs: {listeningDetails.composed}
-                </p>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                  Listening omissions: {countsBy(listeningDetails.omissions, row => row.status) || 'none'}
-                </p>
-              </div>
-            )}
           </div>
-        </section>
-      </div>
+        )}
+      </section>
+
+      {/* ====================================================================
+          INTENT CARD 2: EXPORT FOR PHONE, CAR & MUSIC PLAYERS (Listening ZIP — D5 Package-Aware!)
+         ==================================================================== */}
+      <section
+        aria-label="Export for Phone, Car and Music Players"
+        data-book-qa-transfer-card="listening"
+        data-book-qa-transfer-intent="listening"
+        className="rounded-2xl border border-emerald-200/90 dark:border-emerald-900/70 bg-white dark:bg-slate-800/75 p-4 space-y-3.5"
+      >
+        <header className="space-y-1 border-b border-slate-100 dark:border-slate-700/80 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-sm font-black text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+              <Headphones className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              <span>2. Export for Phone, Car &amp; Music Players (Listening ZIP)</span>
+            </h4>
+            <span className="rounded bg-emerald-100 dark:bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:text-emerald-200">
+              1× WAV Contract
+            </span>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Creates human-readable folders organized by Card, Section, and Turn for external music players.
+          </p>
+          <p className="text-xs font-medium text-emerald-800 dark:text-emerald-300" data-book-qa-listening-authority="true">
+            {selectedListeningPackage
+              ? `Using Audio Package "${selectedListeningPackage.name}" (v${selectedListeningPackage.revision}) for individual clips and 1× Full Section / Turn WAVs.`
+              : 'Using Standard Mode recording defaults (or an exact verified profile below) for this export.'}
+          </p>
+        </header>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {/* Voice Source / Authority Selector (D5) */}
+          <label className="block space-y-1">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Voice Source</span>
+            <select
+              aria-label="Listening ZIP voice source"
+              data-book-qa-listening-authority-select="true"
+              disabled={controlsDisabled}
+              value={selectedListeningPackage ? `pkg:${selectedListeningPackage.packageId}` : 'standard'}
+              onChange={e => {
+                setListeningAuthorityChoice(e.target.value);
+                setListeningDetails(null);
+              }}
+              className={SELECT_CLASS}
+            >
+              {effectiveScope === 'workspace' && workspacePackages.length > 0 && (
+                <optgroup label="Audio Packages (Selected Workspace)">
+                  {workspacePackages.map(pkg => (
+                    <option key={pkg.packageId} value={`pkg:${pkg.packageId}`}>
+                      Audio Package: {pkg.name} (v{pkg.revision}){pkg.packageId === activeAudioPackage?.packageId ? ' · Active' : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <option value="standard">
+                {effectiveScope === 'workspace' ? 'Standard Mode (Workspace Defaults)' : 'Standard Mode (All Connected Workspaces)'}
+              </option>
+            </select>
+          </label>
+
+          {/* Channels */}
+          <label className="block space-y-1">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Channels</span>
+            <select
+              aria-label="Listening channels"
+              data-book-qa-listening-channels="true"
+              disabled={controlsDisabled}
+              value={channel}
+              onChange={e => setChannel(e.target.value)}
+              className={SELECT_CLASS}
+            >
+              <option value="both">EN + ID (Bilingual)</option>
+              <option value="text">EN only</option>
+              <option value="meaning">ID only</option>
+            </select>
+          </label>
+        </div>
+
+        {/* Profile / Alternates Option (Adapts cleanly to Package vs Standard Mode) */}
+        {selectedListeningPackage ? (
+          <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+            <input
+              type="checkbox"
+              data-book-qa-listening-include-alts="true"
+              disabled={controlsDisabled}
+              checked={listeningPkgAlternates}
+              onChange={e => setListeningPkgAlternates(e.target.checked)}
+            />
+            <span>Also include this Audio Package’s ordered Alternative Local Recordings</span>
+          </label>
+        ) : (
+          <label className="block space-y-1 max-w-md">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Standard Profile Selection</span>
+            <select
+              aria-label="Listening profiles"
+              data-book-qa-listening-profile="true"
+              disabled={controlsDisabled}
+              value={listeningProfile}
+              onChange={e => setListeningProfile(e.target.value)}
+              className={SELECT_CLASS}
+            >
+              <option value="current">Current Profiles Only</option>
+              <option value="alternate">Include compatible alternate profiles</option>
+              {unavailableProfile && (
+                <option value={listeningProfile}>Selected exact profile unavailable in this view</option>
+              )}
+              {profiles.length > 0 && (
+                <optgroup label="Exact verified Edge profiles">
+                  {profiles.map(profile => (
+                    <option key={profile.key} value={profile.key}>
+                      {formatTransferProfileLabel(profile.descriptor)}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </label>
+        )}
+
+        <fieldset className="space-y-1.5">
+          <legend className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Include Representations</legend>
+          <div className="flex flex-wrap gap-1.5">
+            {LISTENING_REPRESENTATIONS.map(rep => {
+              const checked = representations.includes(rep.id);
+              const unitDisabled = rep.id === 'unit' && Boolean(exactProfile);
+              return (
+                <label
+                  key={rep.id}
+                  className={`min-h-8 rounded-lg border px-2 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer select-none ${
+                    checked
+                      ? 'border-emerald-300 bg-emerald-50/70 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200'
+                      : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  } ${unitDisabled ? 'opacity-45' : ''}`}
+                >
+                  <input
+                    type="checkbox"
+                    data-book-qa-listening-rep={rep.id}
+                    disabled={controlsDisabled || unitDisabled}
+                    checked={checked}
+                    onChange={e => setRepresentations(prev => (
+                      e.target.checked
+                        ? Array.from(new Set([...prev, rep.id]))
+                        : prev.filter(item => item !== rep.id)
+                    ))}
+                  />
+                  <span>{rep.label}</span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <button
+            type="button"
+            disabled={controlsDisabled || unavailableProfile || !representations.length}
+            data-book-qa-listening-export-btn="true"
+            onClick={() => runOperation('normal')}
+            className={`min-h-9 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-4 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
+          >
+            {busyMode === 'normal' ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Download className="w-3.5 h-3.5" aria-hidden="true" />}
+            <span>
+              {selectedListeningPackage
+                ? `Export Listening ZIP (${selectedListeningPackage.name})`
+                : 'Export Listening Audio'}
+            </span>
+          </button>
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            {exactProfile
+              ? 'Exact profile selection exports individual recordings only.'
+              : 'Full Section / Turn WAV tracks are composed at 1× from verified Split recordings.'}
+          </span>
+        </div>
+
+        {listeningDetails && (
+          <div
+            data-book-qa-listening-export-report="true"
+            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 p-3 space-y-1 text-[11px] text-slate-700 dark:text-slate-200"
+          >
+            <p className="font-bold text-emerald-800 dark:text-emerald-300" data-book-qa-listening-report-authority={listeningDetails.authority?.mode || 'workspace-default'}>
+              Source: {listeningDetails.authority?.mode === 'package'
+                ? `Audio Package "${listeningDetails.authority.packageName}" (v${listeningDetails.authority.revision})`
+                : 'Standard Workspace Defaults'}
+            </p>
+            <p className="font-semibold">
+              Persisted occurrences: {listeningDetails.persisted} · Export-only 1× Unit WAVs: {listeningDetails.composed}
+            </p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400">
+              Listening omissions: {countsBy(listeningDetails.omissions, row => row.status) || 'none'}
+            </p>
+          </div>
+        )}
+      </section>
+
+      {/* Subtle Footer Note: Text-Only Book Data JSON */}
+      <p
+        data-book-qa-transfer-card="book-json-notice"
+        className="flex items-center gap-1.5 px-1 text-[11px] text-slate-500 dark:text-slate-400"
+      >
+        <FileJson className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+        <span>
+          Need text-only backup (cards &amp; speakers without audio or Audio Packages)? Export Book JSON from <strong>Book Data</strong>.
+        </span>
+      </p>
     </div>
   );
 }

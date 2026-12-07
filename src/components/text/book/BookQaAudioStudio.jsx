@@ -458,6 +458,7 @@ export default function BookQaAudioStudio({
             connection={connection}
             workspace={workspace}
             sessionState={sessionState}
+            activeAudioPackage={activeAudioPackage}
             preferences={structuredTextDownloadResolutionPreferences}
             onBookQaRefresh={onBookQaRefresh}
             bookQaRefreshing={bookQaRefreshing}

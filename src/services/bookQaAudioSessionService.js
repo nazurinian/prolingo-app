@@ -865,7 +865,16 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
     executeGenerationBatch,
     previewPackageAdoption,
     confirmPackageAdoption,
-    exportNormal: options => exportAudio(options, exportBookNormalAudio),
+    exportNormal: (options = {}) => {
+      const packageContext = options?.packageContext
+        ? structuredClone({
+          workspaceUid: options.packageContext.workspaceUid,
+          packageId: options.packageContext.packageId,
+          revision: options.packageContext.revision
+        })
+        : null;
+      return exportAudio({ ...options, packageContext }, exportBookNormalAudio);
+    },
     verifyCoverage: options => exportAudio(options, verifyBookAudioCoverage),
     cancelPendingUnitComposition: unitCache.cancelPending,
     async prepareFullUnit({ target, channel, options, signal, isCurrent } = {}) {
