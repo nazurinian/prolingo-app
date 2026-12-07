@@ -13,7 +13,8 @@ const check = (voices, loaded = true) => matchEdgeVoiceToBrowser(sonia, 'text', 
 test('Auto-Match requires an exact provider identity or one corresponding online voice in the same locale', () => {
   const exact = { voiceURI: sonia, name: 'Provider Sonia', lang: 'en_GB' };
   assert.equal(check([exact, online, local]).identity.voiceURI, sonia);
-  assert.equal(check([online, online, local]).identity.voiceURI, online.voiceURI);
+  assert.equal(check([online, local]).identity.voiceURI, online.voiceURI);
+  assert.equal(check([online, online, local]).matched, false);
   assert.equal(check([{ ...exact, lang: 'en-US' }]).matched, false);
   assert.equal(check([{ ...online, lang: 'en-US' }]).matched, false);
   assert.equal(check([{ ...online, localService: true }, local]).matched, false);

@@ -885,11 +885,8 @@ export const matchEdgeVoiceToBrowser = (edgeVoiceId, channel = 'text', deviceInv
   const voices = Array.isArray(deviceInventory) ? deviceInventory : (deviceInventory?.voices || []);
   const loaded = Array.isArray(deviceInventory) ? voices.length > 0 : Boolean(deviceInventory?.loaded);
   if (!loaded) return unmatched('Checking installed browser voices?', true);
-  const byIdentity = new Map();
-  for (const voice of filterBrowserVoicesForChannel(voices, language)) {
-    if (normalizeLocaleTag(voice.lang) === locale) byIdentity.set(browserIdentityKey(voice), voice);
-  }
-  const pool = [...byIdentity.values()];
+  // Runtime requires a single native voice for a saved identity.
+  const pool = filterBrowserVoicesForChannel(voices, language).filter(voice => normalizeLocaleTag(voice.lang) === locale);
   const exact = pool.filter(voice => hasProviderId(voice, id));
   const token = providerToken(id);
   const candidates = exact.length || !token ? exact : pool.filter(voice => onlineBrowserToken(voice) === token);
