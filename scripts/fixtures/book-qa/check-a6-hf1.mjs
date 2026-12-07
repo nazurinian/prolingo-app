@@ -138,7 +138,7 @@ export async function checkAudioEditors({ evaluate, wait, call }) {
   await wait(`document.querySelector(${q(speaker)}).dataset.bookQaBilingualLayout === 'side-by-side'`, 'desktop editor restored');
   await evaluate("document.documentElement.classList.remove('dark'); document.querySelector('[data-book-qa-speaker-editor]').scrollIntoView({block:'center',behavior:'instant'}); true");
   await screenshot('desktop-bilingual-speaker-light');
-  await click('[data-book-qa-studio-tab="cards"]');
+  await click('[data-book-qa-inline-standard-cards-toggle]');
   await click(`[data-book-qa-card-row="${info.paragraph}"]`);
   const card = '[aria-label="Card Audio channels"]';
   await openPicker(pin(card), 'pin', '');

@@ -147,6 +147,7 @@ export default function BookQaPackageWorkspacePanel({
         block,
         index,
         title: block.title || block.heading || `${block.blockType === 'conversation' ? 'Conversation' : 'Paragraph'} Card ${index + 1}`,
+        units: Array.isArray(block.units) ? block.units : [],
         segments: block.segments || []
       }));
   }, [workspace]);
@@ -1052,6 +1053,8 @@ export default function BookQaPackageWorkspacePanel({
     if (!selectedExcCard || !excVoiceId || !workspace) return;
     const targetCard = selectedExcCard;
     const seg = excSegmentId ? targetCard.segments.find(s => s.id === excSegmentId) : null;
+    const unit = seg ? targetCard.units.find(u => u.id === seg.unitId) : null;
+    if (seg && !unit) return;
     const effectiveRep = seg ? 'split' : (targetCard.block.blockType === 'conversation' ? 'split' : excRep);
     const profile = buildExactPackageProfile(workspace, excChannel, effectiveRep, {
       voiceId: excVoiceId,
@@ -1062,7 +1065,7 @@ export default function BookQaPackageWorkspacePanel({
     const nextExc = {
       cardId: targetCard.block.id,
       cardUid: targetCard.block.uid,
-      ...(seg ? { segmentId: seg.id, segmentUid: seg.uid } : {}),
+      ...(seg && unit ? { unitId: unit.id, unitUid: unit.uid, segmentId: seg.id, segmentUid: seg.uid } : {}),
       ...(!seg && excSpeakerId ? { speakerId: excSpeakerId } : {}),
       channel: excChannel,
       representation: effectiveRep,

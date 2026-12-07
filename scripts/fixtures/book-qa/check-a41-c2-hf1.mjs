@@ -134,47 +134,43 @@ export async function checkC2Hotfix({ evaluate, wait }) {
   assert.equal(await evaluate("document.querySelector('[data-book-qa-audio-studio]').dataset.bookQaAudioStudioSection"), 'workspace');
   await click(follow);
   await click(confirm);
-  try { await wait(exists('[data-book-qa-pkg-modified-badge]'), 'confirmed draft in Packages', 4000); }
-  catch (error) {
-    const state = await evaluate(`({ section: document.querySelector('[data-book-qa-audio-studio]')?.dataset.bookQaAudioStudioSection,
-      edit: ${exists('[data-book-qa-pkg-edit-form]')}, alerts: [...document.querySelectorAll('[role="alert"]')].map(node => node.textContent) })`);
-    throw new Error(error.message + ' ' + JSON.stringify(state));
-  }
+  await wait(exists('[data-book-qa-inline-pkg-draft-bar]'), 'confirmed inline draft in Cast & Playback', 4000);
+  assert.equal(await evaluate("document.querySelector('[data-book-qa-audio-studio]').dataset.bookQaAudioStudioSection"), 'workspace');
   const savedRecipe = `fixtureBook().packages.list(fixtureHf1.workspaceUid).find(recipe => recipe.packageId === fixtureHf1.packageId)`;
   assert.equal(await evaluate(`${savedRecipe}.revision`), 1);
-  await click('[data-book-qa-pkg-save-btn]');
-  await wait(`${savedRecipe}.revision === 2`, 'explicitly saved Follow draft');
+  await click('[data-book-qa-inline-pkg-save]');
+  await wait(`${savedRecipe}.revision === 2`, 'explicitly saved inline Follow draft');
   const saved = await evaluate(`${savedRecipe}.narrator.text`);
   for (const rep of ['split', 'full']) {
     assert.equal(saved[rep].profile.rate, 50);
     assert.equal(saved[rep].browser.identity.voiceURI, 'fixture:sonia');
     assert.equal(saved[rep].browser.providerVoiceId, saved[rep].profile.voiceId);
   }
-  console.log('PASS HF1 RF03 real confirmation fences locks and inventory; explicit save persists evidence and clamped render rates');
+  console.log('PASS HF1 RF03 real confirmation fences locks and inventory; explicit inline save persists evidence and clamped render rates');
 
+  await tab('library');
   await click(`[data-book-qa-pkg-item="${initial.other}"]`);
   await wait(exists(`[data-book-qa-pkg-detail="${initial.other}"]`), 'independent managed recipe');
-  await tab('cards');
-  await wait(exists(`[data-book-qa-card-row="${initial.cardId}"]`), 'Card list');
-  await click(`[data-book-qa-card-row="${initial.cardId}"]`);
-  await wait(exists('[data-book-qa-edit-package-card]'), 'package Card route');
+  await tab('workspace');
+  // Single Audio Authority: legacy Standard Card editors are hidden while an Audio Package is active
   assert.equal(await evaluate(exists('[data-book-qa-card-channel-editor]')), false);
-  await click('[data-book-qa-card-detail] summary');
-  await click(`[data-book-qa-edit-package-sentence="${initial.segmentId}"]`);
-  await wait(exists('[data-book-qa-package-exception-editor]'), 'scope editor');
-  assert(await evaluate(exists(`[data-book-qa-pkg-detail="${initial.packageId}"]`)));
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-book-qa-package-exception-editor] select')].slice(0, 3).map(select => select.value)"),
-    [initial.cardId, 'text', 'sentence']);
-  await click('[data-book-qa-pkg-add-exception]');
-  await wait(exists('[data-book-qa-pkg-modified-badge]'), 'exception staged');
+  await click('[data-book-qa-inline-pkg-exceptions-toggle]');
+  await wait(exists('[data-book-qa-inline-exc-form]'), 'inline Card & Sentence Exceptions form');
+  await evaluate(`(() => {
+    setControlValue(document.querySelector('[data-book-qa-inline-exc-card]'), ${q(initial.cardId)});
+    setControlValue(document.querySelector('[data-book-qa-inline-exc-scope]'), ${q(`seg:${initial.segmentId}`)});
+    return true;
+  })()`);
+  await click('[data-book-qa-inline-exc-add]');
+  await wait(exists('[data-book-qa-inline-pkg-draft-bar]'), 'inline exception staged');
   assert.equal(await evaluate(`${savedRecipe}.revision`), 2);
-  await click('[data-book-qa-pkg-save-btn]');
-  await wait(`${savedRecipe}.revision === 3`, 'explicit exception save');
+  await click('[data-book-qa-inline-pkg-save]');
+  await wait(`${savedRecipe}.revision === 3`, 'explicit inline exception save');
   assert(await evaluate(`${savedRecipe}.exceptions.some(exception => exception.segmentUid === ${q(initial.segmentUid)} && exception.unitUid === ${q(initial.unitUid)})`));
   await patch({ packageId: null });
   await click('[data-book-qa-studio-close]');
   await wait(`!${exists('[data-book-qa-audio-studio]')}`, 'close Studio');
   await evaluate(`fixtureProps('[data-text-structured-player]', 'onOpenBookQaCardAudio')(${q(initial.cardId)}); true`);
   await wait(exists('[data-book-qa-card-channel-editor]'), 'legacy Card editor restored without package');
-  console.log('PASS HF1 RF04 package authority hides legacy controls and routes native Sentence scope to the active recipe draft');
+  console.log('PASS HF1 RF04 package authority hides legacy controls and routes native Sentence scope cleanly');
 }

@@ -133,15 +133,25 @@ export default function BookQaTransferSection({
     });
   }, [workspacePackages]);
 
+  const lastListeningContextRef = useRef({ workspaceUid: workspace?.uid ?? null, activePackageId: activeAudioPackage?.packageId ?? null });
+
+  // Sync default listening authority ONLY when workspace or active package actually changes (never clobber explicit user choice on snapshot updates!)
   useEffect(() => {
-    if (activeAudioPackage && workspace) {
-      setListeningAuthorityChoice(`pkg:${activeAudioPackage.packageId}`);
-    } else {
-      setListeningAuthorityChoice(prev => (
-        prev.startsWith('pkg:') && workspacePackages.some(p => p.packageId === prev.slice(4)) ? prev : 'standard'
-      ));
+    const prev = lastListeningContextRef.current;
+    const nextWsUid = workspace?.uid ?? null;
+    const nextPkgId = activeAudioPackage?.packageId ?? null;
+    if (prev.workspaceUid !== nextWsUid || prev.activePackageId !== nextPkgId) {
+      lastListeningContextRef.current = { workspaceUid: nextWsUid, activePackageId: nextPkgId };
+      setListeningAuthorityChoice(nextPkgId && nextWsUid ? `pkg:${nextPkgId}` : 'standard');
     }
-  }, [activeAudioPackage?.packageId, workspace?.uid, workspacePackages]);
+  }, [activeAudioPackage?.packageId, workspace?.uid]);
+
+  // If the explicitly selected package was deleted, fall back cleanly to standard
+  useEffect(() => {
+    setListeningAuthorityChoice(prev => (
+      prev.startsWith('pkg:') && !workspacePackages.some(p => p.packageId === prev.slice(4)) ? 'standard' : prev
+    ));
+  }, [workspacePackages]);
 
   useEffect(() => {
     pkgImportPreviewHandleRef.current = null;

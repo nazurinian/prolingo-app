@@ -291,7 +291,7 @@ export async function checkA6Hotfix({ evaluate, wait, call, baseline }) {
     assert(persisted, 'scope edits reached the native persisted snapshot');
     await viewport(1440);
   }
-  await click('[data-book-qa-studio-tab="cards"]');
+  await click('[data-book-qa-inline-standard-cards-toggle]');
   const card = '[aria-label="Card Audio channels"]';
   await watchChange(card + ' [data-book-qa-bilingual-pane="meaning"] select');
   await watchChange('[data-book-qa-card-apply]', '[data-book-qa-cards-status]', { apply: true });

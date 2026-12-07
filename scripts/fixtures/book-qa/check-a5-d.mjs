@@ -235,20 +235,13 @@ export async function checkA5Integration({ evaluate, wait, call }) {
   await click('[data-book-qa-check-unit-eligibility]');
   const packageZipStatus = '[data-book-qa-unit-eligibility-channel="text"] [data-book-qa-unit-zip-status="eligible"]';
   await wait(`Boolean(document.querySelector(${q(packageZipStatus)}))`, 'package-specific Unit WAV check eligible');
-  assert(await evaluate(`document.querySelector(${q(packageZipStatus)}).textContent.includes('The active package does not select export inputs')`));
+  assert(await evaluate(`document.querySelector(${q(packageZipStatus)}).textContent.includes('active Audio Package')`));
   await studioTab('transfer');
   await enabled('[data-book-qa-listening-authority]');
   await evaluate("setControlValue(document.querySelector('[data-book-qa-listening-channels]'), 'text'); true");
   for (const rep of ['main-title', 'heading', 'full', 'split']) await click(`[data-book-qa-listening-rep="${rep}"]`);
   const exported = () => evaluate("fixtureExportedBlobs.filter(blob => blob.type === 'application/zip').length");
-  const initialZipCount = await exported();
-  await click('[data-book-qa-listening-export-btn]');
-  await wait("document.querySelector('[data-book-qa-transfer-status]')?.textContent.includes('No eligible listening audio')", 'package-only inputs do not authorize legacy export');
-  assert.equal(await exported(), initialZipCount);
-  await evaluate('fixtureSeedCurrent()');
-  await click('[data-book-qa-listening-export-btn]');
-  await wait("document.querySelector('[data-book-qa-transfer-status]')?.textContent.includes('1 1× Unit WAV')", 'legacy current inputs export an actual Unit WAV');
-  const zip = await evaluate(`(async () => {
+  const inspectLastZip = () => evaluate(`(async () => {
     const { parseTextStructuredAudioZipCentralDirectory, readTextStructuredAudioZipRuntimeBlob } = await import('/src/services/audio/textStructuredAudioZipArchiveService.js');
     const { validateBookAudioBytes } = await import('/src/services/audio/bookQaAudioBytes.js');
     const archiveFile = fixtureExportedBlobs.filter(blob => blob.type === 'application/zip').at(-1);
@@ -257,12 +250,32 @@ export async function checkA5Integration({ evaluate, wait, call }) {
     const bytes = await readTextStructuredAudioZipRuntimeBlob({ archiveFile, zipEntry, mimeType: 'audio/wav' });
     return { count: entries.length, filename: zipEntry.filename, sampleRate: (await validateBookAudioBytes(bytes, 'wav')).sampleRate };
   })()`);
+  // 1. D5 Package-Aware Listening ZIP (default Voice Source = Active Audio Package)
+  const initialZipCount = await exported();
+  await click('[data-book-qa-listening-export-btn]');
+  await wait("document.querySelector('[data-book-qa-transfer-status]')?.textContent.includes('1 1× Unit WAV')", 'active package exports its own 1× Unit WAV');
+  assert.equal(await exported(), initialZipCount + 1);
+  const pkgZip = await inspectLastZip();
+  assert.equal(pkgZip.count, 1);
+  assert.match(pkgZip.filename, /Full_Section\//);
+  assert(pkgZip.filename.includes(`_R${packageInfo.packageRenderRate}Pct`));
+  assert.equal(pkgZip.sampleRate, 48000);
+  // 2. Explicit Standard Mode (backward-compatible workspace-default authority) still rejects package-only inputs until seeded
+  await evaluate("setControlValue(document.querySelector('[data-book-qa-listening-authority-select]'), 'standard'); true");
+  const beforeStdCount = await exported();
+  await click('[data-book-qa-listening-export-btn]');
+  await wait("document.querySelector('[data-book-qa-transfer-status]')?.textContent.includes('No eligible listening audio')", 'package-only inputs do not authorize legacy Standard export');
+  assert.equal(await exported(), beforeStdCount);
+  await evaluate('fixtureSeedCurrent()');
+  await click('[data-book-qa-listening-export-btn]');
+  await wait("document.querySelector('[data-book-qa-listening-report-authority]')?.dataset.bookQaListeningReportAuthority === 'workspace-default' && document.querySelector('[data-book-qa-transfer-status]')?.textContent.includes('1 1× Unit WAV')", 'legacy current inputs export an actual Standard Unit WAV');
+  const zip = await inspectLastZip();
   assert.equal(zip.count, 1);
   assert.match(zip.filename, /Full_Section\//);
   assert(!zip.filename.includes(`_R${packageInfo.packageRenderRate}Pct`));
   assert.equal(zip.sampleRate, 48000);
   await click('[data-book-qa-studio-close]');
-  console.log('PASS A5-D package Unit check and actual Listening ZIP select different inputs', JSON.stringify(zip));
+  console.log('PASS A5-D package-aware Listening ZIP and explicit Standard Mode export select their respective inputs', JSON.stringify({ pkgZip, zip }));
 
   await configure([['Requested audio representation', 'split'], ['Channel sequence', 'text-meaning', 'From Here'],
     ['Channel Delay', '1200'], ['Play after Stop', 'continue']]);

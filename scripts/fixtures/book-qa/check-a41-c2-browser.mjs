@@ -208,7 +208,7 @@ try {
     const hasSidebarSwitcher = Boolean(document.querySelector('[data-book-qa-quick-package-switcher]'));
     return { tabs, defaultSubview, hasStudioSwitcher, hasSidebarSwitcher };
   })()`);
-  assert.deepEqual(c201.tabs, ['workspace', 'cards', 'library', 'transfer']);
+  assert.deepEqual(c201.tabs, ['workspace', 'library', 'transfer']);
   assert.equal(c201.defaultSubview, 'packages');
   assert(c201.hasStudioSwitcher && c201.hasSidebarSwitcher);
 
@@ -225,7 +225,7 @@ try {
   assert(stackWide.stacked, 'Listening must be stacked above Recording, never side-by-side');
   assert.equal(stackWide.layout, 'side-by-side');
   assert.equal(stackWide.overflow, false);
-  console.log('PASS C2-01 four tabs, Packages default, Quick Switchers, stacked Listening>Recording, wide EN/ID side-by-side');
+  console.log('PASS C2-01 three calm tabs, Packages default, Quick Switchers, stacked Listening>Recording, wide EN/ID side-by-side');
 
   // =========================================================================
   // C2-03 (Part 1): Create from current + Create empty, NO silent activation,
@@ -274,9 +274,11 @@ try {
   })()`);
   assert(independentManaged.independent, 'Inspecting Empty Draft must not change Active Playback Package');
 
-  // Edit Empty Draft -> set Heading EN to Follow Package Narrator (Unassigned warning!) + dirty draft guard
+  // Edit Empty Draft -> switch to Headings role tab -> set Heading EN to Follow Package Narrator (Unassigned warning!) + dirty draft guard
   await evaluate("document.querySelector('[data-book-qa-pkg-edit-btn]').click(); true");
   await wait("Boolean(document.querySelector('[data-book-qa-pkg-edit-form]'))", 'Edit Package form');
+  await evaluate("document.querySelector('[data-book-qa-pkg-edit-role-tab=\"headings\"]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-pkg-heading-mode=\"text\"]'))", 'Heading mode select');
   await evaluate(`(() => {
     setControlValue(document.querySelector('[data-book-qa-pkg-heading-mode=\"text\"]'), 'follow-narrator');
     return true;
@@ -306,29 +308,33 @@ try {
   console.log('PASS C2-03 recipe CRUD, independent managed vs active, explicit draft/dirty guard, Heading unassigned warning, separated coverage');
 
   // =========================================================================
-  // C2-02: All 5 playback modes, locked audition & disabled Follow Browser TTS,
-  //        unlock Custom TTS -> explicit Follow Browser TTS capture, TTS Only lock
+  // C2-02: Single Authority 2-part controls, locked audition & disabled Follow Browser TTS,
+  //        unlock Custom TTS -> explicit inline Follow Browser TTS capture, TTS Only lock
   // =========================================================================
   await evaluate("document.querySelector('[data-book-qa-studio-tab=\"workspace\"]').click(); true");
   await wait("Boolean(document.querySelector('[data-book-qa-package-workspace]'))", 'Active Package Workspace panel');
+  await evaluate("document.querySelector('[data-book-qa-ws-scope-tab=\"heading\"]').click(); true");
+  await wait("Boolean(document.querySelector('[data-book-qa-heading-authority=\"text\"]'))", 'Heading authority display');
 
   const c202Auto = await evaluate(`(() => {
-    const modes = [...document.querySelectorAll('[data-book-qa-ws-pkg-mode]')].map(b => b.dataset.bookQaWsPkgMode);
+    const sources = [...document.querySelectorAll('[data-book-qa-ws-pkg-source]')].map(b => b.dataset.bookQaWsPkgSource);
+    const missingOpts = [...document.querySelectorAll('[data-book-qa-ws-pkg-missing-select] option')].map(o => o.value);
     const locked = document.querySelector('[data-book-qa-pkg-listen-channel="text"]')?.dataset.bookQaBrowserControlsLocked;
     const followDisabled = document.querySelector('[data-book-qa-follow-tts-btn="text"]')?.disabled;
     const headingAuth = document.querySelector('[data-book-qa-heading-authority="text"]')?.textContent || '';
     const l = document.querySelector('[data-book-qa-pkg-listening-zone]').getBoundingClientRect();
     const r = document.querySelector('[data-book-qa-pkg-recording-zone]').getBoundingClientRect();
-    return { modes, locked, followDisabled, headingAuth, stacked: l.bottom <= r.top + 2 };
+    return { sources, missingOpts, locked, followDisabled, headingAuth, stacked: l.bottom <= r.top + 2 };
   })()`);
-  assert.deepEqual(c202Auto.modes, ['local-auto', 'local-custom-tts', 'local-alternative', 'local-skip', 'tts-only']);
+  assert.deepEqual(c202Auto.sources, ['local', 'tts-only']);
+  assert(c202Auto.missingOpts.includes('auto') && c202Auto.missingOpts.includes('custom-tts') && c202Auto.missingOpts.includes('alternative-local') && c202Auto.missingOpts.includes('skip'));
   assert.equal(c202Auto.locked, 'true');
   assert.equal(c202Auto.followDisabled, true);
   assert(c202Auto.headingAuth.includes('Concrete Heading Profile'), 'Default Heading must be independent Concrete Heading Profile');
   assert(c202Auto.stacked, 'Package Listening must be stacked above Recording');
 
-  // Unlock Custom Browser TTS -> pick Fixture Sonia -> Follow Browser TTS explicit preview & confirm
-  await evaluate("document.querySelector('[data-book-qa-ws-pkg-mode=\"local-custom-tts\"]').click(); true");
+  // Unlock Custom Browser TTS -> pick Fixture Sonia at 1.2x -> Follow Browser TTS explicit preview & inline confirm
+  await evaluate("setControlValue(document.querySelector('[data-book-qa-ws-pkg-missing-select]'), 'custom-tts'); true");
   await wait("document.querySelector('[data-book-qa-pkg-listen-channel=\"text\"]')?.dataset.bookQaBrowserControlsLocked === 'false'", 'Browser TTS unlocked in Custom TTS');
   await evaluate(`(() => {
     const sel = document.querySelector('[data-book-qa-pkg-custom-voice="text"]');
@@ -337,10 +343,18 @@ try {
     return true;
   })()`);
   await wait("document.querySelector('[data-book-qa-follow-tts-btn=\"text\"]')?.disabled === false", 'Follow Browser TTS enabled after selecting available voice');
+  await evaluate(`(() => {
+    const rate = document.querySelector('[data-book-qa-pkg-custom-rate="text"]');
+    setControlValue(rate, '1.2');
+    return true;
+  })()`);
+  await wait("document.querySelector('[data-book-qa-pkg-custom-rate=\"text\"]')?.value === '1.2'", 'Custom Browser TTS speed updated to 1.2x');
   await evaluate("document.querySelector('[data-book-qa-follow-tts-btn=\"text\"]').click(); true");
   await wait("Boolean(document.querySelector('[data-book-qa-follow-tts-preview=\"text\"]'))", 'Follow Browser TTS explicit capture preview');
   await evaluate("document.querySelector('[data-book-qa-follow-tts-confirm=\"text\"]').click(); true");
-  await wait("!document.querySelector('[data-book-qa-follow-tts-preview=\"text\"]')", 'Follow Browser TTS confirmed');
+  await wait("!document.querySelector('[data-book-qa-follow-tts-preview=\"text\"]') && Boolean(document.querySelector('[data-book-qa-inline-pkg-draft-bar]'))", 'Follow Browser TTS confirmed inline');
+  await evaluate("document.querySelector('[data-book-qa-inline-pkg-discard]').click(); true");
+  await wait("!document.querySelector('[data-book-qa-inline-pkg-draft-bar]')", 'Inline draft discarded cleanly');
 
   // Switch to Browser TTS Only -> verify header & sidebar package switchers + local speed locked
   await evaluate("document.querySelector('[data-book-qa-ws-pkg-mode=\"tts-only\"]').click(); true");
@@ -414,10 +428,10 @@ try {
   const transferCards = await evaluate(`(() => ({
     bookJson: Boolean(document.querySelector('[data-book-qa-transfer-card="book-json-notice"]')),
     portablePackage: Boolean(document.querySelector('[data-book-qa-transfer-card="portable-package"]')),
-    portableAudio: Boolean(document.querySelector('[data-book-qa-transfer-card="portable"]')),
+    audioOnlySwitch: Boolean(document.querySelector('[data-book-qa-backup-mode="audio"]')),
     listening: Boolean(document.querySelector('[data-book-qa-transfer-card="listening"]'))
   }))()`);
-  assert(transferCards.bookJson && transferCards.portablePackage && transferCards.portableAudio && transferCards.listening);
+  assert(transferCards.bookJson && transferCards.portablePackage && transferCards.audioOnlySwitch && transferCards.listening);
 
   // Export Package + Verified Audio ZIP
   await evaluate("window.fixtureExportedBlobs = []; document.querySelector('[data-book-qa-pkg-export-btn]').click(); true");
