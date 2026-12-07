@@ -888,6 +888,114 @@ export const matchBrowserVoiceToEdge = (browserVoice, channel = 'text', edgeVoic
   return { matched: false, voiceId: null, identity, reason: 'No unique Edge suggestion. Select an Edge voice explicitly.' };
 };
 
+const normalizeLocaleTag = value => String(value || '').trim().toLowerCase().replaceAll('_', '-');
+
+/**
+ * Strictly matches an Edge voice ID (e.g. en-GB-SoniaNeural) to an actually installed
+ * Browser SpeechSynthesisVoice on this device. Never guesses on ambiguous candidates
+ * or falls back silently to an OS default voice.
+ */
+export const matchEdgeVoiceToBrowser = (edgeVoiceId, channel = 'text', deviceInventory = null) => {
+  const trimmed = String(edgeVoiceId || '').trim();
+  if (!trimmed) return { matched: false, checking: false, identity: null, reason: 'No Edge voice assigned' };
+  const voices = Array.isArray(deviceInventory) ? deviceInventory : (deviceInventory?.voices || []);
+  const loaded = Array.isArray(deviceInventory) ? voices.length > 0 : Boolean(deviceInventory?.loaded);
+  if (!loaded) {
+    return { matched: false, checking: true, identity: null, reason: 'Checking installed browser voices…' };
+  }
+  const edgeParts = trimmed.split('-');
+  const langPrefix = (edgeParts[0] || (channel === 'meaning' ? 'id' : 'en')).toLowerCase();
+  const edgeLocale = edgeParts.length >= 2 ? normalizeLocaleTag(`${edgeParts[0]}-${edgeParts[1]}`) : langPrefix;
+  const pool = filterBrowserVoicesForChannel(voices, langPrefix);
+  if (!pool.length) {
+    return { matched: false, checking: false, identity: null, reason: `No installed ${langPrefix.toUpperCase()} browser voices found on this device.` };
+  }
+
+  const lowerId = trimmed.toLowerCase();
+  const exact = pool.filter(v => String(v.voiceURI || '').toLowerCase() === lowerId || String(v.name || '').toLowerCase() === lowerId);
+  if (exact.length === 1) {
+    return { matched: true, checking: false, identity: toPlainBrowserIdentity(exact[0]), providerVoiceId: trimmed, method: 'confirmed', reason: null };
+  }
+
+  const token = extractVoicePersonToken(trimmed);
+  if (!token) {
+    return { matched: false, checking: false, identity: null, reason: 'No unique browser voice match available.' };
+  }
+  const byToken = pool.filter(v => {
+    const nameToken = extractVoicePersonToken(v.name);
+    const uriToken = extractVoicePersonToken(v.voiceURI);
+    return nameToken === token || uriToken === token;
+  });
+  if (!byToken.length) {
+    return { matched: false, checking: false, identity: null, reason: `No installed browser voice matching "${token}".` };
+  }
+  const sameLocale = byToken.filter(v => normalizeLocaleTag(v.lang) === edgeLocale);
+  const candidates = sameLocale.length > 0 ? sameLocale : byToken;
+  if (candidates.length === 1) {
+    return { matched: true, checking: false, identity: toPlainBrowserIdentity(candidates[0]), providerVoiceId: trimmed, method: 'confirmed', reason: null };
+  }
+  const naturalOnline = candidates.filter(v => /\bOnline\b/i.test(v.name) && /\bNatural\b/i.test(v.name));
+  if (naturalOnline.length === 1) {
+    return { matched: true, checking: false, identity: toPlainBrowserIdentity(naturalOnline[0]), providerVoiceId: trimmed, method: 'confirmed', reason: null };
+  }
+  return { matched: false, checking: false, identity: null, reason: `Multiple installed voices match "${token}"; choose explicitly.` };
+};
+
+/**
+ * Computes confirmed Browser-voice pairings for all Edge role assignments in a package recipe
+ * against the actual installed device voice inventory (never silently falls back to OS default).
+ */
+export const applyAutoMatchBrowserPairings = (recipe, deviceInventory, { onlyUnpaired = false } = {}) => {
+  if (!recipe) {
+    return { recipe: null, matchedCount: 0, alreadyPairedCount: 0, unmatchedCount: 0, totalSlots: 0, details: [] };
+  }
+  const next = structuredClone(recipe);
+  let matchedCount = 0;
+  let alreadyPairedCount = 0;
+  let unmatchedCount = 0;
+  let totalSlots = 0;
+  const details = [];
+
+  const processAssignment = (assignment, channel, label) => {
+    if (!assignment || assignment.mode === 'follow-narrator' || !assignment.profile?.voiceId) return;
+    totalSlots += 1;
+    if (onlyUnpaired && assignment.browser?.identity && assignment.browser.providerVoiceId === assignment.profile.voiceId) {
+      alreadyPairedCount += 1;
+      details.push({ label, channel, edgeVoiceId: assignment.profile.voiceId, browserName: assignment.browser.identity.name, status: 'kept' });
+      return;
+    }
+    const res = matchEdgeVoiceToBrowser(assignment.profile.voiceId, channel, deviceInventory);
+    if (res.matched && res.identity) {
+      assignment.browser = {
+        identity: res.identity,
+        method: 'confirmed',
+        providerVoiceId: assignment.profile.voiceId
+      };
+      matchedCount += 1;
+      details.push({ label, channel, edgeVoiceId: assignment.profile.voiceId, browserName: res.identity.name, status: 'matched' });
+    } else {
+      unmatchedCount += 1;
+      details.push({ label, channel, edgeVoiceId: assignment.profile.voiceId, browserName: null, status: 'unmatched', reason: res.reason });
+    }
+  };
+
+  for (const ch of BOOK_BODY_CHANNELS) {
+    processAssignment(next.heading?.[ch]?.heading, ch, 'Title & Headings');
+    processAssignment(next.narrator?.[ch]?.split, ch, 'Narrator (Split)');
+    processAssignment(next.narrator?.[ch]?.full, ch, 'Narrator (Full)');
+  }
+  for (const sp of next.speakers || []) {
+    for (const ch of BOOK_BODY_CHANNELS) {
+      processAssignment(sp?.channels?.[ch]?.split, ch, `Speaker ${sp.speakerId}`);
+    }
+  }
+  for (const ex of next.exceptions || []) {
+    processAssignment(ex?.assignment, ex?.channel || 'text', 'Card Exception');
+  }
+
+  return { recipe: next, matchedCount, alreadyPairedCount, unmatchedCount, totalSlots, details };
+};
+
 export const buildExactPackageProfile = (document, channel, representation, { voiceId, rate = 0, pitch = 0 } = {}, preferences = {}) => {
   const trimmed = String(voiceId || '').trim();
   if (!trimmed) return null;

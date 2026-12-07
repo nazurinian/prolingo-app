@@ -432,7 +432,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
     return preview;
   };
 
-  const confirmPackageAdoption = async (preview, { packageId, name, selections, signal } = {}) => {
+  const confirmPackageAdoption = async (preview, { packageId, name, selections, browserBySelection = null, signal } = {}) => {
     const approval = adoptionPreviews.get(preview);
     if (!approval || typeof createPackage !== 'function' || !isBookAudioPackageId(packageId) || typeof name !== 'string' || !name.trim() || name.trim().length > 128
       || !Array.isArray(selections) || !selections.length || selections.length > 262) {
@@ -443,6 +443,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
     if (requested.some(value => !value) || new Set(requested.map(value => value.slot)).size !== requested.length) {
       fail('INVALID_AUDIO_PLAN', 'Select at most one verified profile for each role, channel and representation');
     }
+    const confirmedBrowsers = browserBySelection && typeof browserBySelection === 'object' ? structuredClone(browserBySelection) : null;
     adoptionPreviews.delete(preview);
     const { capture, stamp } = approval;
     const combined = signal ? AbortSignal.any([signal, stamp.signal]) : stamp.signal;
@@ -454,10 +455,18 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
       }
       const recipe = { name, policy: 'auto', narrator: {}, heading: {}, speakers: [], exceptions: [] };
       const speakers = new Map();
-      for (const { role, speakerId, channel, representation, profile } of requested) {
+      for (const { id, role, speakerId, channel, representation, profile } of requested) {
         if (role === 'speaker' && !speakers.has(speakerId)) speakers.set(speakerId, {});
         const destination = role === 'speaker' ? speakers.get(speakerId) : recipe[role];
-        (destination[channel] ??= {})[representation] = { profile };
+        const browser = confirmedBrowsers?.[id];
+        const hasValidBrowser = Boolean(
+          browser && browser.method === 'confirmed' && browser.providerVoiceId === profile.voiceId
+          && browser.identity?.voiceURI && browser.identity?.name && browser.identity?.lang
+        );
+        (destination[channel] ??= {})[representation] = {
+          profile,
+          ...(hasValidBrowser ? { browser } : {})
+        };
       }
       recipe.speakers = [...speakers].map(([speakerId, channels]) => ({ speakerId, channels }));
       assertScope();

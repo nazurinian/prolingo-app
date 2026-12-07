@@ -37,6 +37,9 @@ export default function BookQaExactProfilePicker({
   currentGenerationTarget = null,
   currentPin = null,
   currentPriority = [],
+  packageContext = null,
+  representationFilter = null,
+  maxAlternatives = 8,
   onSelectProfile,
   onClearPin = null,
   onRefreshLibrary = null,
@@ -80,6 +83,17 @@ export default function BookQaExactProfilePicker({
 
   const activeSourceMode = liveChannelOptions?.audioSourceMode || TEXT_STRUCTURED_AUDIO_SOURCE_MODES.LOCAL_FIRST;
 
+  const isPackageMode = mode === 'package-primary' || mode === 'package-alternative';
+  const plainPackageContext = useMemo(() => (
+    packageContext?.workspaceUid && packageContext?.packageId && packageContext?.revision
+      ? {
+        workspaceUid: packageContext.workspaceUid,
+        packageId: packageContext.packageId,
+        revision: packageContext.revision
+      }
+      : null
+  ), [packageContext?.workspaceUid, packageContext?.packageId, packageContext?.revision]);
+
   const requestKey = useMemo(() => {
     if (!open || !scopeReady || sessionDisposed) return null;
     return buildBookCatalogRequestKey({
@@ -87,16 +101,17 @@ export default function BookQaExactProfilePicker({
       scope: catalogScope,
       channels: [channel],
       optionsByChannel: { [channel]: liveChannelOptions },
+      unitPackageContext: plainPackageContext,
       revision: sessionRevision,
       coverageRevision,
       reloadNonce
     });
-  }, [open, scopeReady, sessionDisposed, connection, catalogScope, channel, liveChannelOptions, sessionRevision, coverageRevision, reloadNonce]);
+  }, [open, scopeReady, sessionDisposed, connection, catalogScope, channel, liveChannelOptions, plainPackageContext, sessionRevision, coverageRevision, reloadNonce]);
 
-  const latestRef = useRef({ requestKey: null, catalogScope: null, channel: 'text', liveChannelOptions: {} });
+  const latestRef = useRef({ requestKey: null, catalogScope: null, channel: 'text', liveChannelOptions: {}, plainPackageContext: null });
   useLayoutEffect(() => {
-    latestRef.current = { requestKey, catalogScope, channel, liveChannelOptions };
-  }, [requestKey, catalogScope, channel, liveChannelOptions]);
+    latestRef.current = { requestKey, catalogScope, channel, liveChannelOptions, plainPackageContext };
+  }, [requestKey, catalogScope, channel, liveChannelOptions, plainPackageContext]);
 
   const cancelInFlight = useCallback(() => {
     if (controllerRef.current) {
@@ -118,7 +133,7 @@ export default function BookQaExactProfilePicker({
     const capturedKey = requestKey;
     const expectedRevision = connection.session.getState().revision;
     const expectedCoverageRevision = connection.audio.getCoverageRevision();
-    const { catalogScope: capturedScope, channel: capturedChannel, liveChannelOptions: capturedOptions } = latestRef.current;
+    const { catalogScope: capturedScope, channel: capturedChannel, liveChannelOptions: capturedOptions, plainPackageContext: capturedPkgCtx } = latestRef.current;
 
     const isCurrent = () => (
       !controller.signal.aborted
@@ -129,13 +144,16 @@ export default function BookQaExactProfilePicker({
       && connection.audio.getCoverageRevision() === expectedCoverageRevision
     );
 
+    const serializedChannelOptions = extractSerializableAudioChannelOptions(capturedOptions);
+    if (capturedPkgCtx) serializedChannelOptions.packageContext = capturedPkgCtx;
+
     // Let the first mount's cleanup settle before taking the audio lock.
     void Promise.resolve().then(() => isCurrent() ? connection.audio.verifyProfileCatalog({
       expectedRevision,
       isCurrent,
       signal: controller.signal,
       scope: capturedScope,
-      optionsByChannel: { [capturedChannel]: extractSerializableAudioChannelOptions(capturedOptions) }
+      optionsByChannel: { [capturedChannel]: serializedChannelOptions }
     }) : null).then(result => {
       if (!result || !isCurrent()) return;
       if (result?.revision !== expectedRevision || result?.coverageRevision !== expectedCoverageRevision) return;
@@ -193,6 +211,7 @@ export default function BookQaExactProfilePicker({
     const slots = (catalog?.slots || []).filter(slot => slot.channel === channel);
     const splitSlots = slots.filter(slot => slot.representation === 'split');
     const fullSlots = slots.filter(slot => String(slot.representation || '').startsWith('full'));
+    const headingSlots = slots.filter(slot => ['main-title', 'paragraph-heading', 'scene-heading'].includes(slot.representation));
     const issueCounts = {};
     for (const slot of slots) {
       const preferredStatus = slot.preferred?.status;
@@ -208,26 +227,41 @@ export default function BookQaExactProfilePicker({
     return {
       splitTotal: splitSlots.length,
       fullTotal: fullSlots.length,
+      headingTotal: headingSlots.length,
       issueCounts
     };
   }, [catalog, channel]);
 
   const channelProfiles = useMemo(() => {
     const profiles = catalog?.profiles || [];
-    return profiles
+    const list = profiles
       .map(entry => {
         const splitReady = (entry.readySlots || []).filter(slot => slot.channel === channel && slot.representation === 'split').length;
         const fullReady = (entry.readySlots || []).filter(slot => slot.channel === channel && String(slot.representation || '').startsWith('full')).length;
+        const headingReady = (entry.readySlots || []).filter(slot => slot.channel === channel && ['main-title', 'paragraph-heading', 'scene-heading'].includes(slot.representation)).length;
+        const matchesFilter = !representationFilter
+          || (representationFilter === 'split' && splitReady > 0)
+          || (representationFilter === 'full' && fullReady > 0)
+          || (representationFilter === 'heading' && headingReady > 0);
         return {
           ...entry,
           splitReady,
           fullReady,
+          headingReady,
+          matchesFilter,
           isCurrentPin: Boolean(currentPinKey && entry.key === currentPinKey),
           inPriority: priorityKeys.has(entry.key)
         };
       })
-      .filter(entry => entry.splitReady > 0 || entry.fullReady > 0);
-  }, [catalog, channel, currentPinKey, priorityKeys]);
+      .filter(entry => entry.splitReady > 0 || entry.fullReady > 0 || entry.headingReady > 0);
+    // Prioritize profiles with verified clips for the requested representation, then highest clip count
+    return list.sort((a, b) => {
+      if (a.matchesFilter !== b.matchesFilter) return a.matchesFilter ? -1 : 1;
+      const aCount = representationFilter === 'heading' ? a.headingReady : representationFilter === 'full' ? a.fullReady : a.splitReady;
+      const bCount = representationFilter === 'heading' ? b.headingReady : representationFilter === 'full' ? b.fullReady : b.splitReady;
+      return (bCount - aCount) || ((b.splitReady + b.fullReady + b.headingReady) - (a.splitReady + a.fullReady + a.headingReady));
+    });
+  }, [catalog, channel, currentPinKey, priorityKeys, representationFilter]);
 
   if (!open) return null;
 
@@ -248,18 +282,26 @@ export default function BookQaExactProfilePicker({
       <div className="flex items-start justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
         <div className="min-w-0">
           <p className="text-[10px] font-black uppercase tracking-[0.14em] text-indigo-600 dark:text-indigo-400">
-            {mode === 'pin' ? 'Choose Exact Recorded Profile Pin' : 'Add Exact Recorded Profile to Priority'}
+            {mode === 'package-primary'
+              ? 'Pick Existing Verified Recording for Package Role'
+              : mode === 'package-alternative'
+                ? 'Add Alternative Local Recording to Package Role'
+                : mode === 'pin'
+                  ? 'Choose Exact Recorded Profile Pin'
+                  : 'Add Exact Recorded Profile to Priority'}
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
             <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">
               {scopeLabel} · {formatBookChannelLabel(channel)}
             </h4>
-            <span
-              data-book-qa-picker-source-badge={activeSourceMode}
-              className="rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-[10px] font-bold text-slate-700 dark:text-slate-200"
-            >
-              Source: {formatBookSourceLabel(activeSourceMode)}
-            </span>
+            {!isPackageMode && (
+              <span
+                data-book-qa-picker-source-badge={activeSourceMode}
+                className="rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-[10px] font-bold text-slate-700 dark:text-slate-200"
+              >
+                Source: {formatBookSourceLabel(activeSourceMode)}
+              </span>
+            )}
           </div>
         </div>
         <button
@@ -274,8 +316,38 @@ export default function BookQaExactProfilePicker({
       </div>
 
       <p className="text-xs text-slate-600 dark:text-slate-300">
-        Exact Pin selects one specific recording profile. Ordered Priority ranks recordings for playback when the source policy permits alternatives.
+        {mode === 'package-primary'
+          ? 'Select a verified recording profile stored in this Workspace to assign its exact voice, render rate, and pitch to this package role.'
+          : mode === 'package-alternative'
+            ? `Choose an existing verified recording to append as a permitted local fallback (${currentPriority.length}/${maxAlternatives} used).`
+            : 'Exact Pin selects one specific recording profile. Ordered Priority ranks recordings for playback when the source policy permits alternatives.'}
       </p>
+
+      {isPackageMode ? (
+        <div
+          data-book-qa-picker-package-context="true"
+          className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]"
+        >
+          <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-800/80 bg-emerald-50/40 dark:bg-emerald-950/20 p-2.5 space-y-0.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+              Current Package Primary Profile
+            </p>
+            <p className="font-semibold text-slate-800 dark:text-slate-100 break-words">
+              {currentPin ? formatRecordedProfileSummary(currentPin, edgeVoices) : 'Unassigned'}
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/60 dark:bg-slate-800/40 p-2.5 space-y-0.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Current Alternative Local Recordings ({currentPriority.length}/{maxAlternatives})
+            </p>
+            <p className="font-semibold text-slate-800 dark:text-slate-100 break-words">
+              {currentPriority?.length > 0
+                ? currentPriority.map((item, idx) => `${idx + 1}. ${formatRecordedProfileSummary(item, edgeVoices)}`).join(' → ')
+                : 'None configured'}
+            </p>
+          </div>
+        </div>
+      ) : (<>
 
       {/* PA-RF01: Saved Preferences at This Scope (distinct from active playback resolution) */}
       <div
@@ -438,6 +510,7 @@ export default function BookQaExactProfilePicker({
           )}
         </div>
       </div>
+      </>)}
 
       {/* Verified Stored Recording Inventory */}
       <div className="space-y-2">
@@ -539,7 +612,19 @@ export default function BookQaExactProfilePicker({
           <div data-book-qa-picker-list="true" className="space-y-2">
             {channelProfiles.map(entry => {
               const techOpen = Boolean(expandedTechKeys[entry.key]);
-              const alreadySelected = mode === 'pin' ? entry.isCurrentPin : entry.inPriority;
+              const altCapReached = mode === 'package-alternative' && currentPriority.length >= maxAlternatives;
+              const alreadySelected = mode === 'pin' || mode === 'package-primary'
+                ? entry.isCurrentPin
+                : mode === 'package-alternative'
+                  ? (entry.isCurrentPin || entry.inPriority || altCapReached)
+                  : entry.inPriority;
+              const actionLabel = mode === 'package-primary'
+                ? (entry.isCurrentPin ? 'Selected Primary' : 'Use for Role')
+                : mode === 'package-alternative'
+                  ? (entry.isCurrentPin ? 'Primary Profile' : entry.inPriority ? 'Added' : altCapReached ? `Limit (${maxAlternatives})` : 'Add Alternative')
+                  : mode === 'pin'
+                    ? (alreadySelected ? 'Current Pin' : 'Select Pin')
+                    : (alreadySelected ? 'Added' : 'Add to Priority');
               return (
                 <div
                   key={entry.key}
@@ -560,31 +645,46 @@ export default function BookQaExactProfilePicker({
                         </span>
                         {entry.isCurrentPin && (
                           <span className="rounded-full bg-indigo-600 text-white px-2 py-0.5 text-[10px] font-bold">
-                            Pinned
+                            {isPackageMode ? 'Primary' : 'Pinned'}
                           </span>
                         )}
                         {entry.inPriority && !entry.isCurrentPin && (
                           <span className="rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 px-2 py-0.5 text-[10px] font-bold">
-                            In Priority
+                            {isPackageMode ? 'Alternative' : 'In Priority'}
+                          </span>
+                        )}
+                        {representationFilter && !entry.matchesFilter && (
+                          <span className="rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 px-2 py-0.5 text-[10px] font-bold">
+                            Profile reuse · 0 verified {representationFilter} clips yet
                           </span>
                         )}
                       </div>
 
-                      {/* Exact Split vs Full slot counts — never implying full-Workspace availability from 1 Sentence */}
+                      {/* Exact Split / Full / Heading slot counts — never implying full-Workspace availability from 1 Sentence */}
                       <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300">
-                        <span
-                          data-book-qa-picker-split-count="true"
-                          className="inline-flex items-center gap-1 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/80 px-2 py-0.5 font-semibold text-emerald-800 dark:text-emerald-300"
-                        >
-                          <Layers className="w-3 h-3 shrink-0" aria-hidden="true" />
-                          <span>Split: {entry.splitReady}/{slotTotals.splitTotal} Sentences ready</span>
-                        </span>
+                        {slotTotals.splitTotal > 0 && (
+                          <span
+                            data-book-qa-picker-split-count="true"
+                            className="inline-flex items-center gap-1 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/80 px-2 py-0.5 font-semibold text-emerald-800 dark:text-emerald-300"
+                          >
+                            <Layers className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span>Split: {entry.splitReady}/{slotTotals.splitTotal} Sentences ready</span>
+                          </span>
+                        )}
                         {slotTotals.fullTotal > 0 && (
                           <span
                             data-book-qa-picker-full-count="true"
                             className="inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-0.5 font-semibold text-slate-700 dark:text-slate-300"
                           >
                             Full: {entry.fullReady}/{slotTotals.fullTotal} Cards ready
+                          </span>
+                        )}
+                        {slotTotals.headingTotal > 0 && (
+                          <span
+                            data-book-qa-picker-heading-count="true"
+                            className="inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-0.5 font-semibold text-slate-700 dark:text-slate-300"
+                          >
+                            Headings: {entry.headingReady}/{slotTotals.headingTotal} ready
                           </span>
                         )}
                       </div>
@@ -602,12 +702,8 @@ export default function BookQaExactProfilePicker({
                             : 'bg-indigo-600 hover:bg-indigo-700 text-white'
                         }`}
                       >
-                        {alreadySelected && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
-                        <span>
-                          {mode === 'pin'
-                            ? (alreadySelected ? 'Current Pin' : 'Select Pin')
-                            : (alreadySelected ? 'Added' : 'Add to Priority')}
-                        </span>
+                        {alreadySelected && !altCapReached && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                        <span>{actionLabel}</span>
                       </button>
                     </div>
                   </div>

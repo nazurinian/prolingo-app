@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Package, Plus, Sparkles, Edit3, Copy, Trash2, AlertTriangle,
-  RefreshCcw, Loader2, Save, Undo2, Lock, Unlock, Play, ChevronDown, ChevronRight, Layers
+  RefreshCcw, Loader2, Save, Undo2, Lock, Unlock, Play, ChevronDown, ChevronRight, Layers,
+  ArrowUp, ArrowDown, FolderSearch, Wand2
 } from 'lucide-react';
 import { EdgeVoiceOptgroups } from '../../common/GroupedVoiceSelect.jsx';
 import { SHARED_CONTROL_TOKENS } from '../presentation/sharedDesignTokens.js';
@@ -11,6 +12,7 @@ import {
   resolveBookPackageSlot,
   resolveBookPackageTts
 } from '../../../domain/text/bookQaAudioPackageDomain.js';
+import { getBookRecordedProfileKey } from '../../../domain/text/bookQaRecordedProfileDomain.js';
 import { captureBookBodyPackageProfiles } from '../../../domain/text/bookQaBodyAudioDomain.js';
 import { captureBookHeadingPackageProfiles } from '../../../domain/text/bookQaHeadingAudioDomain.js';
 import { getTextStructuredSpeakerRegistry } from '../../../domain/text/textStructuredSpeakerIdentityDomain.js';
@@ -18,7 +20,9 @@ import { canonicalJsonStringify } from '../../../domain/text/textCanonicalFinger
 import { DEFAULT_EDGE_EN_VOICE_ID, DEFAULT_EDGE_ID_VOICE_ID } from '../../../constants/voiceConstants.js';
 import BookQaSaveStatus from './BookQaSaveStatus.jsx';
 import BookQaBilingualColumns from './BookQaBilingualColumns.jsx';
+import BookQaExactProfilePicker from './BookQaExactProfilePicker.jsx';
 import {
+  applyAutoMatchBrowserPairings,
   browserIdentityKey,
   buildBookCatalogRequestKey,
   buildExactPackageProfile,
@@ -32,6 +36,7 @@ import {
   formatRecordedProfileSummary,
   formatSignedHz,
   formatSignedPercent,
+  matchEdgeVoiceToBrowser,
   toPlainBrowserIdentity,
   useDeviceBrowserVoiceInventory
 } from './bookQaAudioUiUtils.js';
@@ -170,12 +175,16 @@ export default function BookQaPackagesPanel({
   // Explicit Edit Draft state
   const [editMode, setEditMode] = useState(false);
   const [draftMeta, setDraftMeta] = useState(null); // { packageId, revision, baseline, draft }
+  const [editRoleTab, setEditRoleTab] = useState('narrator'); // 'narrator' | 'speakers' | 'headings' | 'exceptions'
+  const [narratorSeparateFull, setNarratorSeparateFull] = useState({ text: false, meaning: false });
+  const [rolePickerReq, setRolePickerReq] = useState(null); // { mode, roleKey, speakerId, channel, representation, scopeLabel, catalogScope, currentPin, currentPriority, opener }
   const [pendingTransition, setPendingTransition] = useState(null); // { reason, proceed }
   const handledDraftRequest = useRef(null);
   const draftWorkspace = useRef(workspace?.uid);
 
   const [createMode, setCreateMode] = useState(null); // null | 'current' | 'empty' | 'rename' | 'duplicate' | 'delete'
   const [nameInput, setNameInput] = useState('');
+  const [createAutoMatch, setCreateAutoMatch] = useState(true);
   const [mutationBusy, setMutationBusy] = useState(false);
   const [mutationError, setMutationError] = useState(null);
   const [mutationNotice, setMutationNotice] = useState('');
@@ -187,6 +196,7 @@ export default function BookQaPackagesPanel({
   const [adoptPreview, setAdoptPreview] = useState(null);
   const [adoptSelections, setAdoptSelections] = useState({}); // slot -> suggestionId
   const [adoptName, setAdoptName] = useState('');
+  const [adoptAutoMatch, setAdoptAutoMatch] = useState(true);
   const adoptHandleRef = useRef(null);
   const adoptAbortRef = useRef(null);
 
@@ -525,6 +535,7 @@ export default function BookQaPackagesPanel({
     if (!trimmed || !workspace) return;
     const packageId = crypto.randomUUID();
     let recipe;
+    let pairedSummary = '';
     try {
       if (mode === 'empty') {
         recipe = { name: trimmed, policy: 'auto', narrator: {}, heading: {}, speakers: [], exceptions: [] };
@@ -539,6 +550,13 @@ export default function BookQaPackagesPanel({
           speakers: bodyProfiles.speakers || [],
           exceptions: bodyProfiles.exceptions || []
         });
+        if (createAutoMatch && deviceVoices.loaded) {
+          const matched = applyAutoMatchBrowserPairings(recipe, deviceVoices);
+          recipe = matched.recipe;
+          if (matched.matchedCount > 0) {
+            pairedSummary = ` · ${matched.matchedCount} installed Browser voice${matched.matchedCount === 1 ? '' : 's'} paired for Auto TTS`;
+          }
+        }
       }
     } catch (error) {
       setMutationError(formatBookQaError(error));
@@ -546,7 +564,7 @@ export default function BookQaPackagesPanel({
     }
     const { ok } = await dispatchPackageCommand(
       { action: 'create', packageId, recipe },
-      `Created recipe "${trimmed}" (inactive until you activate it for playback).`
+      `Created Audio Package "${trimmed}"${pairedSummary} (inactive until activated for playback).`
     );
     if (ok) {
       setCreateMode(null);
@@ -614,10 +632,27 @@ export default function BookQaPackagesPanel({
   };
 
   // Explicit Edit Draft lifecycle
-  const enterEdit = useCallback((recipe, applyDraft) => {
+  const enterEdit = useCallback((recipe, applyDraft, initialTab = null) => {
     const baseline = stripRecipeEnvelope(recipe);
     const draft = structuredClone(baseline);
     applyDraft?.(draft);
+    const nextSeparateFull = {};
+    for (const ch of BOOK_BODY_CHANNELS) {
+      const splitProf = draft.narrator?.[ch]?.split?.profile;
+      const fullProf = draft.narrator?.[ch]?.full?.profile;
+      nextSeparateFull[ch] = Boolean(
+        fullProf && (!splitProf
+          || fullProf.voiceId !== splitProf.voiceId
+          || (fullProf.rate ?? 0) !== (splitProf.rate ?? 0)
+          || (fullProf.pitch ?? 0) !== (splitProf.pitch ?? 0))
+      );
+    }
+    setNarratorSeparateFull(nextSeparateFull);
+    const canNarrator = Boolean(workspace && ['paragraph', 'mixed'].includes(workspace.documentType));
+    const resolvedTab = typeof initialTab === 'string' && ['narrator', 'speakers', 'headings', 'exceptions'].includes(initialTab)
+      ? initialTab
+      : (canNarrator ? 'narrator' : speakers.length > 0 ? 'speakers' : 'headings');
+    setEditRoleTab(resolvedTab);
     setDraftMeta({
       packageId: recipe.packageId,
       revision: recipe.revision,
@@ -627,8 +662,8 @@ export default function BookQaPackagesPanel({
     setEditMode(true);
     setMutationError(null);
     setMutationNotice('');
-  }, []);
-  const handleEnterEdit = () => { if (managedRecipe) enterEdit(managedRecipe); };
+  }, [workspace, speakers.length]);
+  const handleEnterEdit = (initialTab = null) => { if (managedRecipe) enterEdit(managedRecipe, null, initialTab); };
 
   useEffect(() => {
     if (!packageDraftRequest || handledDraftRequest.current === packageDraftRequest) return;
@@ -657,6 +692,10 @@ export default function BookQaPackagesPanel({
       setExcRate(existing?.assignment.profile.rate ?? 0);
       setExcPitch(existing?.assignment.profile.pitch ?? 0);
     }
+    const targetTab = target ? 'exceptions'
+      : capture?.role === 'heading' ? 'headings'
+        : capture?.role === 'speaker' ? 'speakers'
+          : capture?.role === 'narrator' ? 'narrator' : null;
     enterEdit(recipe, capture && (draft => {
       const { role, speakerId, channel, assignments } = capture;
       let roleDraft = draft[role];
@@ -675,7 +714,7 @@ export default function BookQaPackagesPanel({
         roleDraft[channel][rep] = { ...assignment, ...(previous?.policy ? { policy: previous.policy } : {}),
           ...(alternatives?.length ? { alternatives } : {}) };
       }
-    }));
+    }), targetTab);
     if (target) requestAnimationFrame(() => document.querySelector('[data-book-qa-package-exception-editor]')?.scrollIntoView({ block: 'nearest' }));
   }, [packageDraftRequest, packages, workspace?.uid, authoredCards, speakers, onSelectManagedPackageId, onConsumePackageDraftRequest, enterEdit]);
 
@@ -773,6 +812,28 @@ export default function BookQaPackagesPanel({
     }
   };
 
+  const adoptAutoMatchSummary = useMemo(() => {
+    if (!adoptPreview?.suggestions?.length || !deviceVoices.loaded) return { matched: 0, total: 0, browserBySelection: {} };
+    const selectedIds = new Set(Object.values(adoptSelections).filter(Boolean));
+    const browserBySelection = {};
+    let matched = 0;
+    let total = 0;
+    for (const sug of adoptPreview.suggestions) {
+      if (!selectedIds.has(sug.id)) continue;
+      total += 1;
+      const res = matchEdgeVoiceToBrowser(sug.profile?.voiceId, sug.channel, deviceVoices);
+      if (res.matched && res.identity) {
+        matched += 1;
+        browserBySelection[sug.id] = {
+          identity: res.identity,
+          method: 'confirmed',
+          providerVoiceId: sug.profile.voiceId
+        };
+      }
+    }
+    return { matched, total, browserBySelection };
+  }, [adoptPreview, adoptSelections, deviceVoices]);
+
   const handleConfirmAdoption = async () => {
     const handle = adoptHandleRef.current;
     const selectedIds = Object.values(adoptSelections).filter(Boolean);
@@ -781,10 +842,14 @@ export default function BookQaPackagesPanel({
     setAdoptError(null);
     try {
       const packageId = crypto.randomUUID();
+      const browserBySelection = adoptAutoMatch && adoptAutoMatchSummary.matched > 0
+        ? adoptAutoMatchSummary.browserBySelection
+        : null;
       const result = await packageApi.confirmAdoption(handle, {
         packageId,
         name: adoptName.trim(),
-        selections: selectedIds
+        selections: selectedIds,
+        ...(browserBySelection ? { browserBySelection } : {})
       });
       if (result && result.ok === false) {
         setAdoptError(formatBookQaError(result.error || { message: 'Adoption failed.' }));
@@ -794,7 +859,10 @@ export default function BookQaPackagesPanel({
       setAdoptOpen(false);
       setAdoptPreview(null);
       onSelectManagedPackageId?.(packageId);
-      setMutationNotice(`Created recipe "${adoptName.trim()}" from verified existing recordings (not auto-activated).`);
+      const pairedNote = browserBySelection
+        ? ` · ${adoptAutoMatchSummary.matched} Browser voice${adoptAutoMatchSummary.matched === 1 ? '' : 's'} paired for Auto TTS`
+        : '';
+      setMutationNotice(`Created Audio Package "${adoptName.trim()}" from verified existing recordings${pairedNote} (not auto-activated).`);
       setCovReloadNonce(n => n + 1);
     } catch (error) {
       setAdoptError(formatBookQaError(error));
@@ -887,6 +955,115 @@ export default function BookQaPackagesPanel({
     return items;
   };
 
+  const handleAutoMatchDraft = () => {
+    if (!draftMeta?.draft) return;
+    const result = applyAutoMatchBrowserPairings(draftMeta.draft, deviceVoices, { onlyUnpaired: false });
+    if (!result.recipe) return;
+    setDraftMeta(prev => (prev ? { ...prev, draft: result.recipe } : prev));
+    if (result.matchedCount > 0) {
+      setMutationNotice(`Auto-matched ${result.matchedCount} role${result.matchedCount === 1 ? '' : 's'} to installed Browser voices${result.unmatchedCount > 0 ? ` (${result.unmatchedCount} unmatched — choose manually or use recordings)` : ''}. Save Package to apply.`);
+    } else {
+      setMutationNotice('No additional unique installed Browser voice matches found on this device.');
+    }
+  };
+
+  const applyDraftRoleAssignment = (draft, { roleKey, speakerId, channel, representation }, updater) => {
+    if (roleKey === 'heading') {
+      const current = draft.heading?.[channel]?.heading ?? null;
+      const next = updater(current);
+      draft.heading[channel] = next ? { heading: next } : {};
+      return;
+    }
+    if (roleKey === 'narrator') {
+      if (!draft.narrator[channel]) draft.narrator[channel] = {};
+      const current = draft.narrator[channel][representation] ?? null;
+      const next = updater(current);
+      if (next) draft.narrator[channel][representation] = next;
+      else delete draft.narrator[channel][representation];
+      if (representation === 'split' && !narratorSeparateFull[channel]) {
+        if (next?.profile) {
+          const fullProfile = buildExactPackageProfile(workspace, channel, 'full', next.profile);
+          if (fullProfile) {
+            const fullAlts = (next.alternatives || [])
+              .map(a => buildExactPackageProfile(workspace, channel, 'full', a))
+              .filter(Boolean);
+            draft.narrator[channel].full = {
+              profile: fullProfile,
+              ...(next.browser ? { browser: next.browser } : {}),
+              ...(fullAlts.length ? { alternatives: fullAlts } : {}),
+              ...(next.policy ? { policy: next.policy } : {})
+            };
+          }
+        } else {
+          delete draft.narrator[channel].full;
+        }
+      }
+      return;
+    }
+    let sp = (draft.speakers || []).find(s => s.speakerId === speakerId);
+    const current = sp?.channels?.[channel]?.split ?? null;
+    const next = updater(current);
+    if (!sp && next) {
+      sp = { speakerId, channels: {} };
+      draft.speakers.push(sp);
+    }
+    if (sp) {
+      if (!sp.channels[channel]) sp.channels[channel] = {};
+      if (next) sp.channels[channel].split = next;
+      else delete sp.channels[channel].split;
+    }
+  };
+
+  const handleRolePickerSelect = pickedProfile => {
+    if (!rolePickerReq || !pickedProfile || !workspace) return;
+    const { mode, roleKey, speakerId, channel, representation } = rolePickerReq;
+    if (roleKey === 'exception') {
+      setExcVoiceId(pickedProfile.voiceId);
+      setExcRate(pickedProfile.rate ?? 0);
+      setExcPitch(pickedProfile.pitch ?? 0);
+      setRolePickerReq(null);
+      return;
+    }
+    const compatProfile = buildExactPackageProfile(workspace, channel, representation, pickedProfile);
+    if (!compatProfile) {
+      setRolePickerReq(null);
+      return;
+    }
+    updateDraft(draft => {
+      applyDraftRoleAssignment(draft, { roleKey, speakerId, channel, representation }, current => {
+        if (mode === 'package-alternative') {
+          if (!current?.profile) return current;
+          const primaryKey = getBookRecordedProfileKey(current.profile);
+          const pickedKey = getBookRecordedProfileKey(compatProfile);
+          const existing = Array.isArray(current.alternatives) ? current.alternatives : [];
+          if (!pickedKey || pickedKey === primaryKey || existing.some(a => getBookRecordedProfileKey(a) === pickedKey) || existing.length >= 8) {
+            return current;
+          }
+          return { ...current, alternatives: [...existing, compatProfile] };
+        }
+        const next = { profile: compatProfile };
+        if (current?.browser && current.browser.providerVoiceId === compatProfile.voiceId) {
+          next.browser = current.browser;
+        }
+        if (current?.alternatives?.length) {
+          const pickedKey = getBookRecordedProfileKey(compatProfile);
+          const kept = current.alternatives.filter(a => getBookRecordedProfileKey(a) !== pickedKey);
+          if (kept.length) next.alternatives = kept;
+        }
+        if (current?.policy) next.policy = current.policy;
+        return next;
+      });
+    });
+    setRolePickerReq(null);
+  };
+
+  const buildRoleCatalogScope = (roleKey, speakerId, channel) => {
+    if (!workspace) return null;
+    if (roleKey === 'narrator') return { workspaceId: workspace.id, workspaceUid: workspace.uid, kind: 'paragraph', channels: [channel] };
+    if (roleKey === 'speaker' && speakerId) return { workspaceId: workspace.id, workspaceUid: workspace.uid, kind: 'conversation', speakerId, channels: [channel] };
+    return { workspaceId: workspace.id, workspaceUid: workspace.uid, channels: [channel] };
+  };
+
   const renderRoleDraftEditor = ({ roleKey, speakerId = null, channel, representation = 'split', title }) => {
     if (!draftMeta?.draft) return null;
     const isMeaning = channel === 'meaning';
@@ -902,26 +1079,7 @@ export default function BookQaPackagesPanel({
 
     const setAssignment = nextVal => {
       updateDraft(draft => {
-        if (roleKey === 'heading') {
-          draft.heading[channel] = nextVal ? { heading: nextVal } : {};
-          return;
-        }
-        if (roleKey === 'narrator') {
-          if (!draft.narrator[channel]) draft.narrator[channel] = {};
-          if (nextVal) draft.narrator[channel][representation] = nextVal;
-          else delete draft.narrator[channel][representation];
-          return;
-        }
-        let sp = (draft.speakers || []).find(s => s.speakerId === speakerId);
-        if (!sp && nextVal) {
-          sp = { speakerId, channels: {} };
-          draft.speakers.push(sp);
-        }
-        if (sp) {
-          if (!sp.channels[channel]) sp.channels[channel] = {};
-          if (nextVal) sp.channels[channel].split = nextVal;
-          else delete sp.channels[channel].split;
-        }
+        applyDraftRoleAssignment(draft, { roleKey, speakerId, channel, representation }, () => nextVal);
       });
     };
 
@@ -933,6 +1091,7 @@ export default function BookQaPackagesPanel({
     const currentRate = current?.profile?.rate ?? 0;
     const currentPitch = current?.profile?.pitch ?? 0;
     const currentBrowserKey = browserIdentityKey(current?.browser?.identity);
+    const alternatives = Array.isArray(current?.alternatives) ? current.alternatives : [];
 
     const applyProfile = (voiceId, rate, pitch) => {
       if (!voiceId) {
@@ -943,18 +1102,70 @@ export default function BookQaPackagesPanel({
       if (!profile) return;
       const next = { profile };
       if (current?.browser && current.browser.providerVoiceId === profile.voiceId) next.browser = current.browser;
-      if (current?.alternatives?.length) next.alternatives = current.alternatives.filter(a => a.voiceId !== profile.voiceId || a.rate !== profile.rate || a.pitch !== profile.pitch);
+      if (current?.alternatives?.length) {
+        const pickedKey = getBookRecordedProfileKey(profile);
+        const kept = current.alternatives.filter(a => getBookRecordedProfileKey(a) !== pickedKey);
+        if (kept.length) next.alternatives = kept;
+      }
       if (current?.policy) next.policy = current.policy;
       setAssignment(next);
     };
 
+    const moveAlternative = (idx, delta) => {
+      const target = idx + delta;
+      if (!current || target < 0 || target >= alternatives.length) return;
+      const copy = [...alternatives];
+      [copy[idx], copy[target]] = [copy[target], copy[idx]];
+      setAssignment({ ...current, alternatives: copy });
+    };
+
+    const removeAlternative = idx => {
+      if (!current) return;
+      const nextAlts = alternatives.filter((_, i) => i !== idx);
+      const next = { ...current };
+      if (nextAlts.length) next.alternatives = nextAlts;
+      else delete next.alternatives;
+      setAssignment(next);
+    };
+
+    const openRolePicker = (mode, opener) => {
+      setRolePickerReq({
+        mode,
+        roleKey,
+        speakerId,
+        channel,
+        representation,
+        scopeLabel: title,
+        catalogScope: buildRoleCatalogScope(roleKey, speakerId, channel),
+        representationFilter: representation === 'heading' ? 'heading' : representation === 'full' ? 'full' : 'split',
+        currentPin: current?.profile || null,
+        currentPriority: alternatives,
+        opener
+      });
+    };
+
+    const showVoiceControls = !isFollowNarrator && (roleKey !== 'heading' || headingMode === 'custom');
+
     return (
-      <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/70 p-2.5 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100">{title}</span>
-          <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[9px] font-black text-slate-600 dark:text-slate-300">
-            {formatBookChannelLabel(channel)}
-          </span>
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/70 p-2.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100 truncate">{title}</span>
+            <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[9px] font-black text-slate-600 dark:text-slate-300 shrink-0">
+              {formatBookChannelLabel(channel)}
+            </span>
+          </div>
+          {!isFollowNarrator && (
+            <button
+              type="button"
+              data-book-qa-pkg-pick-existing={`${roleKey}${speakerId ? `-${speakerId}` : ''}-${representation}-${channel}`}
+              onClick={event => openRolePicker('package-primary', event.currentTarget)}
+              className={`min-h-7 rounded-md border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/60 px-2 text-[10px] font-bold text-emerald-800 dark:text-emerald-200 inline-flex items-center gap-1 shrink-0 ${SHARED_CONTROL_TOKENS.focusRing}`}
+            >
+              <FolderSearch className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>Pick Existing</span>
+            </button>
+          )}
         </div>
 
         {roleKey === 'heading' && (
@@ -984,13 +1195,21 @@ export default function BookQaPackagesPanel({
                 Linked Narrator ({formatBookChannelLabel(channel)}) is currently Unassigned — Heading will resolve as Unassigned until Narrator is assigned or you pick a Concrete Heading Profile.
               </p>
             )}
+            {headingMode === 'unassigned' && (
+              <p
+                data-book-qa-pkg-heading-unassigned={channel}
+                className="text-[10px] text-slate-500 dark:text-slate-400"
+              >
+                No heading recording voice assigned for {formatBookChannelLabel(channel)}. Choose Concrete Heading Profile or Follow Package Narrator above, or use Pick Existing.
+              </p>
+            )}
           </label>
         )}
 
-        {!isFollowNarrator && (
+        {showVoiceControls && (
           <>
             <label className="block space-y-1">
-              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Exact Edge Voice</span>
+              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Primary Recording Voice</span>
               <select
                 aria-label={`${title} ${formatBookChannelLabel(channel)} Edge voice`}
                 data-book-qa-pkg-role-voice={`${roleKey}${speakerId ? `-${speakerId}` : ''}-${representation}-${channel}`}
@@ -1003,42 +1222,146 @@ export default function BookQaPackagesPanel({
               </select>
             </label>
 
+            {roleKey === 'narrator' && representation === 'split' && (
+              <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  data-book-qa-pkg-narrator-same-full={channel}
+                  checked={!narratorSeparateFull[channel]}
+                  onChange={e => {
+                    const useSame = e.target.checked;
+                    setNarratorSeparateFull(prev => ({ ...prev, [channel]: !useSame }));
+                    if (useSame && current?.profile) {
+                      updateDraft(draft => {
+                        const fullProfile = buildExactPackageProfile(workspace, channel, 'full', current.profile);
+                        if (!draft.narrator[channel]) draft.narrator[channel] = {};
+                        if (fullProfile) {
+                          draft.narrator[channel].full = {
+                            profile: fullProfile,
+                            ...(current.browser ? { browser: current.browser } : {}),
+                            ...(current.policy ? { policy: current.policy } : {})
+                          };
+                        }
+                      });
+                    }
+                  }}
+                  className="rounded accent-indigo-600"
+                />
+                <span>Full Paragraph Card uses same voice as Split</span>
+              </label>
+            )}
+
             {current?.profile && (
               <>
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="text-[10px] text-slate-600 dark:text-slate-300 space-y-0.5">
-                    <span>Render Rate ({formatSignedPercent(currentRate)})</span>
-                    <input
-                      type="range"
-                      min={-50}
-                      max={50}
-                      step={5}
-                      value={currentRate}
-                      onChange={e => applyProfile(currentVoiceId, Number(e.target.value), currentPitch)}
-                      className="w-full accent-emerald-600"
-                    />
-                  </label>
-                  <label className="text-[10px] text-slate-600 dark:text-slate-300 space-y-0.5">
-                    <span>Render Pitch ({formatSignedHz(currentPitch)})</span>
-                    <input
-                      type="range"
-                      min={-20}
-                      max={20}
-                      step={2}
-                      value={currentPitch}
-                      onChange={e => applyProfile(currentVoiceId, currentRate, Number(e.target.value))}
-                      className="w-full accent-emerald-600"
-                    />
-                  </label>
+                <details className="rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 px-2.5 py-1.5">
+                  <summary className="cursor-pointer text-[10px] font-bold text-slate-600 dark:text-slate-300 select-none">
+                    Render Fine-Tuning ({formatSignedPercent(currentRate)} / {formatSignedHz(currentPitch)})
+                  </summary>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <label className="text-[10px] text-slate-600 dark:text-slate-300 space-y-0.5">
+                      <span>Render Rate ({formatSignedPercent(currentRate)})</span>
+                      <input
+                        type="range"
+                        min={-50}
+                        max={50}
+                        step={5}
+                        value={currentRate}
+                        onChange={e => applyProfile(currentVoiceId, Number(e.target.value), currentPitch)}
+                        className="w-full accent-emerald-600"
+                      />
+                    </label>
+                    <label className="text-[10px] text-slate-600 dark:text-slate-300 space-y-0.5">
+                      <span>Render Pitch ({formatSignedHz(currentPitch)})</span>
+                      <input
+                        type="range"
+                        min={-20}
+                        max={20}
+                        step={2}
+                        value={currentPitch}
+                        onChange={e => applyProfile(currentVoiceId, currentRate, Number(e.target.value))}
+                        className="w-full accent-emerald-600"
+                      />
+                    </label>
+                  </div>
+                </details>
+
+                {/* Ordered Alternative Local Recordings (0..8) */}
+                <div
+                  data-book-qa-pkg-alternatives={`${roleKey}${speakerId ? `-${speakerId}` : ''}-${representation}-${channel}`}
+                  className="rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-800/30 p-2 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                      Alternative Local Recordings ({alternatives.length}/8)
+                    </span>
+                    <button
+                      type="button"
+                      disabled={alternatives.length >= 8}
+                      data-book-qa-pkg-add-alt={`${roleKey}${speakerId ? `-${speakerId}` : ''}-${representation}-${channel}`}
+                      onClick={event => openRolePicker('package-alternative', event.currentTarget)}
+                      className={`min-h-6 rounded border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 px-2 text-[10px] font-bold text-indigo-700 dark:text-indigo-200 inline-flex items-center gap-1 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                    >
+                      <Plus className="w-2.5 h-2.5" aria-hidden="true" />
+                      <span>Add Existing</span>
+                    </button>
+                  </div>
+                  {alternatives.length > 0 ? (
+                    <ul className="space-y-1">
+                      {alternatives.map((alt, idx) => (
+                        <li
+                          key={getBookRecordedProfileKey(alt) || idx}
+                          className="flex items-center justify-between gap-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[10px]"
+                        >
+                          <span className="min-w-0 flex-1 truncate font-medium text-slate-700 dark:text-slate-200">
+                            <span className="font-mono text-slate-400 mr-1">{idx + 1}.</span>
+                            {formatRecordedProfileSummary(alt, edgeVoices)}
+                          </span>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              aria-label={`Move alternative ${idx + 1} up`}
+                              onClick={() => moveAlternative(idx, -1)}
+                              className="h-6 w-6 rounded border border-slate-200 dark:border-slate-700 inline-flex items-center justify-center text-slate-500 hover:text-indigo-600 disabled:opacity-35"
+                            >
+                              <ArrowUp className="w-3 h-3" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === alternatives.length - 1}
+                              aria-label={`Move alternative ${idx + 1} down`}
+                              onClick={() => moveAlternative(idx, 1)}
+                              className="h-6 w-6 rounded border border-slate-200 dark:border-slate-700 inline-flex items-center justify-center text-slate-500 hover:text-indigo-600 disabled:opacity-35"
+                            >
+                              <ArrowDown className="w-3 h-3" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Remove alternative ${idx + 1}`}
+                              onClick={() => removeAlternative(idx)}
+                              className="h-6 w-6 rounded border border-slate-200 dark:border-slate-700 inline-flex items-center justify-center text-slate-500 hover:text-red-600"
+                            >
+                              <Trash2 className="w-3 h-3" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                      Optional backup recordings played in order when Alternative Local fallback is enabled.
+                    </p>
+                  )}
                 </div>
 
-                {/* Optional Confirmed Browser Identity Pairing for Auto TTS */}
+                {/* Confirmed Browser Identity Pairing for Auto TTS */}
                 <label className="block space-y-1">
                   <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                    Confirmed Browser Voice (for Auto TTS)
+                    Paired Browser Voice (for Auto TTS fallback)
                   </span>
                   <select
                     aria-label={`${title} ${formatBookChannelLabel(channel)} confirmed browser voice`}
+                    data-book-qa-pkg-role-browser={`${roleKey}${speakerId ? `-${speakerId}` : ''}-${representation}-${channel}`}
                     value={currentBrowserKey}
                     onChange={e => {
                       const val = e.target.value;
@@ -1094,6 +1417,31 @@ export default function BookQaPackagesPanel({
 
   return (
     <div data-book-qa-packages-panel="true" className="space-y-4">
+      {rolePickerReq && (
+        <BookQaExactProfilePicker
+          open
+          mode={rolePickerReq.mode}
+          scopeLabel={rolePickerReq.scopeLabel}
+          channel={rolePickerReq.channel}
+          connection={connection}
+          workspace={workspace}
+          catalogScope={rolePickerReq.catalogScope}
+          optionsFor={optionsFor}
+          edgeVoices={edgeVoices}
+          currentPin={rolePickerReq.currentPin}
+          currentPriority={rolePickerReq.currentPriority}
+          packageContext={managedRecipe ? {
+            workspaceUid: workspace.uid,
+            packageId: managedRecipe.packageId,
+            revision: managedRecipe.revision
+          } : null}
+          representationFilter={rolePickerReq.representationFilter}
+          onSelectProfile={handleRolePickerSelect}
+          onRefreshLibrary={onBookQaRefresh}
+          opener={rolePickerReq.opener}
+          onClose={() => setRolePickerReq(null)}
+        />
+      )}
       {/* Unsaved Draft Guard Dialog Banner */}
       {pendingTransition && (
         <div
@@ -1265,22 +1613,36 @@ export default function BookQaPackagesPanel({
               </>
             ) : (
               <>
-                <label className="flex-1 min-w-[200px] space-y-1">
-                  <span className="text-[11px] font-bold text-indigo-900 dark:text-indigo-200">
-                    {createMode === 'current' ? 'New Package Name (captures current Workspace recording targets)'
-                      : createMode === 'empty' ? 'New Empty Package Name (incomplete roles remain Unassigned)'
-                        : createMode === 'rename' ? `Rename "${managedRecipe?.name}"`
-                          : `Duplicate "${managedRecipe?.name}" as`}
-                  </span>
-                  <input
-                    type="text"
-                    maxLength={128}
-                    data-book-qa-pkg-name-input="true"
-                    value={nameInput}
-                    onChange={e => setNameInput(e.target.value)}
-                    className={INPUT_CLASS}
-                  />
-                </label>
+                <div className="flex-1 min-w-[200px] space-y-2">
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-bold text-indigo-900 dark:text-indigo-200">
+                      {createMode === 'current' ? 'New Audio Package Name (captures current Workspace recording targets)'
+                        : createMode === 'empty' ? 'New Blank Package Name (incomplete roles remain Unassigned)'
+                          : createMode === 'rename' ? `Rename "${managedRecipe?.name}"`
+                            : `Duplicate "${managedRecipe?.name}" as`}
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={128}
+                      data-book-qa-pkg-name-input="true"
+                      value={nameInput}
+                      onChange={e => setNameInput(e.target.value)}
+                      className={INPUT_CLASS}
+                    />
+                  </label>
+                  {createMode === 'current' && (
+                    <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-indigo-900 dark:text-indigo-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        data-book-qa-pkg-create-automatch="true"
+                        checked={createAutoMatch}
+                        onChange={e => setCreateAutoMatch(e.target.checked)}
+                        className="rounded accent-indigo-600"
+                      />
+                      <span>Auto-pair installed Browser voices for Auto TTS (when uniquely matched on this device)</span>
+                    </label>
+                  )}
+                </div>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
@@ -1342,9 +1704,9 @@ export default function BookQaPackagesPanel({
                     No verified stored recordings found in this Workspace yet. Generate recordings first or create a package from current settings.
                   </p>
                 ) : (
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     <label className="block space-y-1">
-                      <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">New Recipe Name</span>
+                      <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">New Audio Package Name</span>
                       <input
                         type="text"
                         maxLength={128}
@@ -1354,51 +1716,87 @@ export default function BookQaPackagesPanel({
                         className={INPUT_CLASS}
                       />
                     </label>
-                    <div className="space-y-1.5 max-h-56 overflow-y-auto overscroll-contain">
-                      {Array.from(
-                        adoptPreview.suggestions.reduce((map, s) => {
+                    <div className="space-y-2 max-h-64 overflow-y-auto overscroll-contain pr-0.5">
+                      {(() => {
+                        const slotMap = adoptPreview.suggestions.reduce((map, s) => {
                           const arr = map.get(s.slot) || [];
                           arr.push(s);
                           map.set(s.slot, arr);
                           return map;
-                        }, new Map()).entries()
-                      ).map(([slot, list]) => {
-                        const first = list[0];
-                        const spLabel = first.speakerId ? (speakers.find(sp => sp.id === first.speakerId)?.label || first.speakerId) : first.role;
-                        return (
-                          <div key={slot} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 space-y-1">
-                            <p className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
-                              {spLabel} · {formatBookChannelLabel(first.channel)} · {first.representation}
+                        }, new Map());
+                        const groups = [
+                          { id: 'narrator', title: 'Narrator', entries: [] },
+                          { id: 'speaker', title: 'Speakers', entries: [] },
+                          { id: 'heading', title: 'Title & Headings', entries: [] }
+                        ];
+                        for (const entry of slotMap.entries()) {
+                          const role = entry[1][0]?.role;
+                          const target = groups.find(g => g.id === role) || groups[2];
+                          target.entries.push(entry);
+                        }
+                        return groups.filter(g => g.entries.length > 0).map(group => (
+                          <div key={group.id} className="space-y-1.5">
+                            <p className="text-[10px] font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                              {group.title}
                             </p>
-                            <div className="space-y-1">
-                              {list.map(sug => (
-                                <label key={sug.id} className="flex items-center gap-2 text-[11px] cursor-pointer">
-                                  <input
-                                    type="radio"
-                                    name={`adopt-${slot}`}
-                                    checked={adoptSelections[slot] === sug.id}
-                                    onChange={() => setAdoptSelections(prev => ({ ...prev, [slot]: sug.id }))}
-                                  />
-                                  <span className="font-semibold">{formatRecordedProfileSummary(sug.profile, edgeVoices)}</span>
-                                  <span className="text-[10px] text-emerald-700 dark:text-emerald-300">
-                                    ({sug.evidence?.length ?? 0} verified clip{sug.evidence?.length === 1 ? '' : 's'})
-                                  </span>
-                                </label>
-                              ))}
-                              <label className="flex items-center gap-2 text-[11px] text-slate-500 cursor-pointer">
-                                <input
-                                  type="radio"
-                                  name={`adopt-${slot}`}
-                                  checked={!adoptSelections[slot]}
-                                  onChange={() => setAdoptSelections(prev => { const next = { ...prev }; delete next[slot]; return next; })}
-                                />
-                                <span>Leave Unassigned</span>
-                              </label>
-                            </div>
+                            {group.entries.map(([slot, list]) => {
+                              const first = list[0];
+                              const spLabel = first.speakerId ? (speakers.find(sp => sp.id === first.speakerId)?.label || first.speakerId) : (first.role === 'narrator' ? 'Narrator' : 'Headings');
+                              const repLabel = first.representation === 'full' ? 'Full Paragraph' : first.representation === 'heading' ? 'Heading' : 'Split Sentences';
+                              return (
+                                <div key={slot} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 space-y-1">
+                                  <p className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
+                                    {spLabel} · {formatBookChannelLabel(first.channel)} · {repLabel}
+                                  </p>
+                                  <div className="space-y-1">
+                                    {list.map(sug => (
+                                      <label key={sug.id} className="flex items-center gap-2 text-[11px] cursor-pointer">
+                                        <input
+                                          type="radio"
+                                          name={`adopt-${slot}`}
+                                          checked={adoptSelections[slot] === sug.id}
+                                          onChange={() => setAdoptSelections(prev => ({ ...prev, [slot]: sug.id }))}
+                                        />
+                                        <span className="font-semibold">{formatRecordedProfileSummary(sug.profile, edgeVoices)}</span>
+                                        <span className="text-[10px] text-emerald-700 dark:text-emerald-300">
+                                          ({sug.evidence?.length ?? 0} verified clip{sug.evidence?.length === 1 ? '' : 's'})
+                                        </span>
+                                      </label>
+                                    ))}
+                                    <label className="flex items-center gap-2 text-[11px] text-slate-500 cursor-pointer">
+                                      <input
+                                        type="radio"
+                                        name={`adopt-${slot}`}
+                                        checked={!adoptSelections[slot]}
+                                        onChange={() => setAdoptSelections(prev => { const next = { ...prev }; delete next[slot]; return next; })}
+                                      />
+                                      <span>Leave Unassigned</span>
+                                    </label>
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
-                        );
-                      })}
+                        ));
+                      })()}
                     </div>
+                    <label className="flex items-center gap-2 rounded-lg border border-indigo-200/80 dark:border-indigo-800/80 bg-white/80 dark:bg-slate-900/60 px-2.5 py-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        data-book-qa-adopt-automatch="true"
+                        checked={adoptAutoMatch}
+                        onChange={e => setAdoptAutoMatch(e.target.checked)}
+                        className="rounded accent-indigo-600"
+                      />
+                      <span>
+                        Auto-pair installed Browser voices for Auto TTS{' '}
+                        <strong className="text-indigo-700 dark:text-indigo-300">
+                          ({deviceVoices.loaded
+                            ? `${adoptAutoMatchSummary.matched}/${adoptAutoMatchSummary.total} selected role${adoptAutoMatchSummary.total === 1 ? '' : 's'} matched on this device`
+                            : 'checking installed voices…'})
+                        </strong>
+                      </span>
+                    </label>
                     <div className="flex justify-end gap-2">
                       <button
                         type="button"
@@ -1407,7 +1805,7 @@ export default function BookQaPackagesPanel({
                         onClick={() => { void handleConfirmAdoption(); }}
                         className={`min-h-8 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 text-xs font-bold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
                       >
-                        Confirm &amp; Create Recipe
+                        Confirm &amp; Create Package
                       </button>
                     </div>
                   </div>
@@ -1574,7 +1972,7 @@ export default function BookQaPackagesPanel({
                     type="button"
                     disabled={controlsDisabled}
                     data-book-qa-pkg-edit-btn="true"
-                    onClick={handleEnterEdit}
+                    onClick={() => handleEnterEdit()}
                     className={`min-h-8 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 text-[11px] font-bold text-indigo-800 dark:text-indigo-200 inline-flex items-center gap-1 ${SHARED_CONTROL_TOKENS.focusRing}`}
                   >
                     <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1614,15 +2012,15 @@ export default function BookQaPackagesPanel({
             </div>
           </div>
 
-          {/* EXPLICIT EDIT MODE FORM */}
+          {/* EXPLICIT EDIT MODE FORM (Compact Role Tabs + Pick Existing + Alternatives + Auto-Match) */}
           {editMode && draftMeta?.draft && (
             <div
               data-book-qa-pkg-edit-form="true"
-              className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/30 dark:bg-indigo-950/15 p-3.5 space-y-4"
+              className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/30 dark:bg-indigo-950/15 p-3.5 space-y-3.5"
             >
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="space-y-1">
-                  <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Recipe Name</span>
+                  <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Package Name</span>
                   <input
                     type="text"
                     maxLength={128}
@@ -1651,37 +2049,73 @@ export default function BookQaPackagesPanel({
                 </label>
               </div>
 
-              {/* Title & Headings Role */}
-              <div className="space-y-2">
-                <h5 className="text-xs font-black text-slate-900 dark:text-white">Title &amp; Headings Role</h5>
-                <BookQaBilingualColumns
-                  ariaLabel="Heading role profiles"
-                  enContent={renderRoleDraftEditor({ roleKey: 'heading', channel: 'text', representation: 'heading', title: 'Main Title & Card Headings' })}
-                  idContent={renderRoleDraftEditor({ roleKey: 'heading', channel: 'meaning', representation: 'heading', title: 'Main Title & Card Headings' })}
-                />
+              {/* Compact Role Tabs + 1-Click Auto-Match Installed Voices */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-y border-indigo-200/70 dark:border-indigo-800/70 py-2">
+                <div role="tablist" aria-label="Package role editor sections" className="flex flex-wrap items-center gap-1">
+                  {[
+                    ...(['paragraph', 'mixed'].includes(workspace.documentType) ? [{ id: 'narrator', label: 'Narrator' }] : []),
+                    ...(speakers.length > 0 ? [{ id: 'speakers', label: `Speakers (${speakers.length})` }] : []),
+                    { id: 'headings', label: 'Title & Headings' },
+                    { id: 'exceptions', label: `Card Exceptions (${draftMeta.draft.exceptions.length})` }
+                  ].map(tab => {
+                    const active = editRoleTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        data-book-qa-pkg-edit-role-tab={tab.id}
+                        onClick={() => setEditRoleTab(tab.id)}
+                        className={`min-h-8 rounded-lg border px-2.5 text-[11px] font-bold transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
+                          active
+                            ? 'border-indigo-500 bg-indigo-600 text-white shadow-xs'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-indigo-300'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  disabled={!deviceVoices.loaded}
+                  data-book-qa-pkg-auto-match-btn="true"
+                  onClick={handleAutoMatchDraft}
+                  title="Pair each assigned Edge voice with its uniquely matched installed Browser voice for Auto TTS"
+                  className={`min-h-8 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 px-2.5 text-[11px] font-bold text-emerald-800 dark:text-emerald-200 inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                >
+                  <Wand2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Auto-Match Installed Voices</span>
+                </button>
               </div>
 
-              {/* Narrator Role */}
-              {['paragraph', 'mixed'].includes(workspace.documentType) && (
-                <div className="space-y-2">
-                  <h5 className="text-xs font-black text-slate-900 dark:text-white">Narrator Role (Split &amp; Full Paragraph)</h5>
+              {/* Role Tab Content: Narrator */}
+              {editRoleTab === 'narrator' && ['paragraph', 'mixed'].includes(workspace.documentType) && (
+                <div className="space-y-2.5">
                   <BookQaBilingualColumns
                     ariaLabel="Narrator split profiles"
                     enContent={renderRoleDraftEditor({ roleKey: 'narrator', channel: 'text', representation: 'split', title: 'Narrator · Split Sentences' })}
                     idContent={renderRoleDraftEditor({ roleKey: 'narrator', channel: 'meaning', representation: 'split', title: 'Narrator · Split Sentences' })}
                   />
-                  <BookQaBilingualColumns
-                    ariaLabel="Narrator full paragraph profiles"
-                    enContent={renderRoleDraftEditor({ roleKey: 'narrator', channel: 'text', representation: 'full', title: 'Narrator · Full Paragraph Card' })}
-                    idContent={renderRoleDraftEditor({ roleKey: 'narrator', channel: 'meaning', representation: 'full', title: 'Narrator · Full Paragraph Card' })}
-                  />
+                  {(narratorSeparateFull.text || narratorSeparateFull.meaning) && (
+                    <BookQaBilingualColumns
+                      ariaLabel="Narrator full paragraph profiles"
+                      enContent={narratorSeparateFull.text
+                        ? renderRoleDraftEditor({ roleKey: 'narrator', channel: 'text', representation: 'full', title: 'Narrator · Full Paragraph Card' })
+                        : <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 p-3 text-[11px] text-slate-500 dark:text-slate-400">EN Full Paragraph Card follows Split Narrator.</div>}
+                      idContent={narratorSeparateFull.meaning
+                        ? renderRoleDraftEditor({ roleKey: 'narrator', channel: 'meaning', representation: 'full', title: 'Narrator · Full Paragraph Card' })
+                        : <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 p-3 text-[11px] text-slate-500 dark:text-slate-400">ID Full Paragraph Card follows Split Narrator.</div>}
+                    />
+                  )}
                 </div>
               )}
 
-              {/* Registered Speakers */}
-              {speakers.length > 0 && (
-                <div className="space-y-2">
-                  <h5 className="text-xs font-black text-slate-900 dark:text-white">Speakers (Stable Native IDs)</h5>
+              {/* Role Tab Content: Speakers */}
+              {editRoleTab === 'speakers' && speakers.length > 0 && (
+                <div className="space-y-2.5">
                   {speakers.map(sp => (
                     <BookQaBilingualColumns
                       key={sp.id}
@@ -1693,10 +2127,22 @@ export default function BookQaPackagesPanel({
                 </div>
               )}
 
-              {/* Sparse Exceptions (Explicit Draft Only — RF08) */}
-              <div className="space-y-2 pt-2 border-t border-indigo-200/70 dark:border-indigo-800/70">
+              {/* Role Tab Content: Title & Headings */}
+              {editRoleTab === 'headings' && (
+                <div className="space-y-2">
+                  <BookQaBilingualColumns
+                    ariaLabel="Heading role profiles"
+                    enContent={renderRoleDraftEditor({ roleKey: 'heading', channel: 'text', representation: 'heading', title: 'Main Title & Card Headings' })}
+                    idContent={renderRoleDraftEditor({ roleKey: 'heading', channel: 'meaning', representation: 'heading', title: 'Main Title & Card Headings' })}
+                  />
+                </div>
+              )}
+
+              {/* Role Tab Content: Sparse Content Exceptions (Explicit Draft Only — RF08) */}
+              {editRoleTab === 'exceptions' && (
+              <div className="space-y-2">
                 <h5 className="text-xs font-black text-slate-900 dark:text-white">
-                  Sparse Content Exceptions ({draftMeta.draft.exceptions.length})
+                  Card &amp; Sentence Exceptions ({draftMeta.draft.exceptions.length})
                 </h5>
                 {draftMeta.draft.exceptions.length > 0 && (
                   <ul className="space-y-1">
@@ -1766,45 +2212,80 @@ export default function BookQaPackagesPanel({
                         <EdgeVoiceOptgroups voices={edgeVoices} language={excChannel === 'meaning' ? 'id' : 'en'} selectedVoiceId={excVoiceId} />
                       </select>
                     </label>
-                    <button
-                      type="button"
-                      data-book-qa-pkg-add-exception="true"
-                      onClick={() => {
-                        const card = authoredCards.find(c => c.block.id === (excCardId || authoredCards[0].block.id));
-                        if (!card) return;
-                        const rep = excRep === 'sentence' ? 'split' : excRep;
-                        const profile = buildExactPackageProfile(workspace, excChannel, rep, { voiceId: excVoiceId, rate: excRate, pitch: excPitch });
-                        if (!profile) return;
-                        const ex = {
-                          cardId: card.block.id,
-                          cardUid: card.block.uid,
-                          channel: excChannel,
-                          representation: rep,
-                          assignment: { profile }
-                        };
-                        if (excRep === 'sentence') {
-                          const seg = card.segments.find(s => s.id === excSegmentId);
-                          const unit = seg && card.units.find(u => u.id === seg.unitId);
-                          if (!seg || !unit) return;
-                          ex.unitId = unit.id;
-                          ex.unitUid = unit.uid;
-                          ex.segmentId = seg.id;
-                          ex.segmentUid = seg.uid;
-                        } else if (rep === 'split' && card.block.blockType === 'conversation' && excSpeakerId) {
-                          ex.speakerId = excSpeakerId;
-                        }
-                        updateDraft(d => {
-                          d.exceptions = d.exceptions.filter(item => !(
-                            item.cardId === ex.cardId && item.channel === ex.channel && item.representation === ex.representation
-                            && (item.segmentId ?? null) === (ex.segmentId ?? null) && (item.speakerId ?? null) === (ex.speakerId ?? null)
-                          ));
-                          d.exceptions.push(ex);
-                        });
-                      }}
-                      className={`min-h-8 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 text-[11px] font-bold text-indigo-800 dark:text-indigo-200 ${SHARED_CONTROL_TOKENS.focusRing}`}
-                    >
-                      + Add Exception
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-book-qa-pkg-exc-pick-existing="true"
+                        onClick={event => {
+                          const card = authoredCards.find(c => c.block.id === (excCardId || authoredCards[0].block.id));
+                          if (!card) return;
+                          const seg = excRep === 'sentence' ? card.segments.find(s => s.id === excSegmentId) : null;
+                          setRolePickerReq({
+                            mode: 'package-primary',
+                            roleKey: 'exception',
+                            speakerId: excSpeakerId || null,
+                            channel: excChannel,
+                            representation: excRep === 'sentence' ? 'split' : excRep,
+                            scopeLabel: `${card.title} Exception`,
+                            catalogScope: {
+                              workspaceId: workspace.id,
+                              workspaceUid: workspace.uid,
+                              cardId: card.block.id,
+                              cardUid: card.block.uid,
+                              ...(seg ? { segmentId: seg.id, segmentUid: seg.uid } : {}),
+                              ...(excSpeakerId ? { speakerId: excSpeakerId } : {}),
+                              channels: [excChannel]
+                            },
+                            representationFilter: excRep === 'heading' ? 'heading' : excRep === 'full' ? 'full' : 'split',
+                            currentPin: buildExactPackageProfile(workspace, excChannel, excRep === 'sentence' ? 'split' : excRep, { voiceId: excVoiceId, rate: excRate, pitch: excPitch }),
+                            currentPriority: [],
+                            opener: event.currentTarget
+                          });
+                        }}
+                        className={`min-h-8 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-2 text-[10px] font-bold text-emerald-800 dark:text-emerald-200 shrink-0 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                      >
+                        Pick Existing
+                      </button>
+                      <button
+                        type="button"
+                        data-book-qa-pkg-add-exception="true"
+                        onClick={() => {
+                          const card = authoredCards.find(c => c.block.id === (excCardId || authoredCards[0].block.id));
+                          if (!card) return;
+                          const rep = excRep === 'sentence' ? 'split' : excRep;
+                          const profile = buildExactPackageProfile(workspace, excChannel, rep, { voiceId: excVoiceId, rate: excRate, pitch: excPitch });
+                          if (!profile) return;
+                          const ex = {
+                            cardId: card.block.id,
+                            cardUid: card.block.uid,
+                            channel: excChannel,
+                            representation: rep,
+                            assignment: { profile }
+                          };
+                          if (excRep === 'sentence') {
+                            const seg = card.segments.find(s => s.id === excSegmentId);
+                            const unit = seg && card.units.find(u => u.id === seg.unitId);
+                            if (!seg || !unit) return;
+                            ex.unitId = unit.id;
+                            ex.unitUid = unit.uid;
+                            ex.segmentId = seg.id;
+                            ex.segmentUid = seg.uid;
+                          } else if (rep === 'split' && card.block.blockType === 'conversation' && excSpeakerId) {
+                            ex.speakerId = excSpeakerId;
+                          }
+                          updateDraft(d => {
+                            d.exceptions = d.exceptions.filter(item => !(
+                              item.cardId === ex.cardId && item.channel === ex.channel && item.representation === ex.representation
+                              && (item.segmentId ?? null) === (ex.segmentId ?? null) && (item.speakerId ?? null) === (ex.speakerId ?? null)
+                            ));
+                            d.exceptions.push(ex);
+                          });
+                        }}
+                        className={`min-h-8 flex-1 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 text-[11px] font-bold text-indigo-800 dark:text-indigo-200 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                      >
+                        + Add
+                      </button>
+                    </div>
                     {excRep === 'sentence' && <label className="space-y-0.5 sm:col-span-2">
                       <span className="text-[10px] font-semibold text-slate-500">Sentence</span>
                       <select value={excSegmentId} onChange={e => setExcSegmentId(e.target.value)} className={SELECT_CLASS}>
@@ -1832,6 +2313,7 @@ export default function BookQaPackagesPanel({
                   </div>
                 )}
               </div>
+              )}
             </div>
           )}
 
@@ -2210,11 +2692,16 @@ export default function BookQaPackagesPanel({
         </div>
         {['paragraph', 'mixed'].includes(workspace.documentType) && (
           <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[11px] flex items-center justify-between gap-2">
-            <span className="font-semibold text-slate-600 dark:text-slate-300">Narrator</span>
-            <div className="flex items-center gap-1.5 min-w-0">
+            <span className="font-semibold text-slate-600 dark:text-slate-300 shrink-0">Narrator</span>
+            <div className="flex items-center gap-2 min-w-0">
               <span className="font-bold text-slate-900 dark:text-white truncate">
                 {narratorSplit?.profile ? formatRecordedProfileSummary(narratorSplit.profile, edgeVoices) : 'Unassigned'}
               </span>
+              {narratorSplit?.alternatives?.length > 0 && (
+                <span className="rounded bg-teal-100 dark:bg-teal-950/60 px-1.5 py-0.5 text-[9px] font-bold text-teal-800 dark:text-teal-200 shrink-0">
+                  +{narratorSplit.alternatives.length} alt
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => openManagedGenerate({ initialScopeMode: 'role-narrator', initialChannelMode: channel })}
@@ -2230,10 +2717,15 @@ export default function BookQaPackagesPanel({
           return (
             <div key={sp.id} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[11px] flex items-center justify-between gap-2">
               <span className="font-semibold text-slate-600 dark:text-slate-300 truncate">{sp.label}</span>
-              <div className="flex items-center gap-1.5 min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
                 <span className="font-bold text-slate-900 dark:text-white truncate">
                   {entry?.profile ? formatRecordedProfileSummary(entry.profile, edgeVoices) : 'Unassigned'}
                 </span>
+                {entry?.alternatives?.length > 0 && (
+                  <span className="rounded bg-teal-100 dark:bg-teal-950/60 px-1.5 py-0.5 text-[9px] font-bold text-teal-800 dark:text-teal-200 shrink-0">
+                    +{entry.alternatives.length} alt
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={() => openManagedGenerate({ initialScopeMode: 'role-speaker', initialSpeakerId: sp.id, initialChannelMode: channel })}
