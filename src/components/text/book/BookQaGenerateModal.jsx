@@ -6,6 +6,7 @@ import {
 import { EdgeVoiceOptgroups } from '../../common/GroupedVoiceSelect.jsx';
 import { SHARED_CONTROL_TOKENS } from '../presentation/sharedDesignTokens.js';
 import { BOOK_BODY_CHANNELS } from '../../../domain/text/bookQaAudioOverrideDomain.js';
+import { readBookAudioPackages } from '../../../domain/text/bookQaAudioPackageDomain.js';
 import { getTextStructuredSpeakerRegistry } from '../../../domain/text/textStructuredSpeakerIdentityDomain.js';
 import { DEFAULT_EDGE_EN_VOICE_ID, DEFAULT_EDGE_ID_VOICE_ID } from '../../../constants/voiceConstants.js';
 import {
@@ -44,7 +45,7 @@ const PHASE_LABELS = Object.freeze({
 const ORIGIN_LABELS = Object.freeze({
   workspace: 'Workspace Audio (Active Package)',
   quick: 'Quick Audio (Active Package)',
-  packages: 'Packages & Library (Managed Recipe)',
+  packages: 'Packages & Library (Managed Audio Package)',
   recordings: 'Recordings (Explicit Recording Settings)',
   cards: 'Cards Audio'
 });
@@ -173,7 +174,7 @@ export default function BookQaGenerateModal({
   const [selectedSegmentId, setSelectedSegmentId] = useState(request?.initialSegmentId || '');
   const [channelMode, setChannelMode] = useState(request?.initialChannelMode || 'both');
   const [selectedReps, setSelectedReps] = useState(
-    () => request?.initialRepresentations || ['split', 'full-paragraph', 'full-conversation', 'main-title', 'paragraph-heading', 'scene-heading']
+    () => request?.initialRepresentations || ['split']
   );
 
   const initialJobMode = request?.initialMode
@@ -204,8 +205,37 @@ export default function BookQaGenerateModal({
   // Exact immutable preview handle stored verbatim — NEVER cloned or mutated!
   const previewHandleRef = useRef(null);
   const previewAbortRef = useRef(null);
+  const autoPreviewTimerRef = useRef(null);
+  const autoPreviewKeyRef = useRef(null);
   const genAbortRef = useRef(null);
   const jobSeqRef = useRef(2);
+
+  const capturedPackageRecipe = useMemo(() => {
+    if (!capturedPackageContext?.packageId || !workspace) return null;
+    return readBookAudioPackages(workspace).find(p => p.packageId === capturedPackageContext.packageId) || null;
+  }, [capturedPackageContext?.packageId, workspace]);
+
+  const packageCastSummary = useMemo(() => {
+    if (!capturedPackageRecipe) return '';
+    const parts = [];
+    const narEn = capturedPackageRecipe.narrator?.text?.split?.profile?.voiceId;
+    const narId = capturedPackageRecipe.narrator?.meaning?.split?.profile?.voiceId;
+    if (narEn || narId) {
+      parts.push(`Narrator: ${narEn ? formatEdgeVoiceFriendlyName(narEn, edgeVoices) : '—'} / ${narId ? formatEdgeVoiceFriendlyName(narId, edgeVoices) : '—'}`);
+    }
+    const assignedSpeakers = (capturedPackageRecipe.speakers || []).filter(sp => sp?.channels?.text?.split?.profile || sp?.channels?.meaning?.split?.profile).length;
+    if (assignedSpeakers > 0) {
+      parts.push(`${assignedSpeakers} Speaker${assignedSpeakers === 1 ? '' : 's'} assigned`);
+    }
+    const headEn = capturedPackageRecipe.heading?.text?.heading;
+    const headId = capturedPackageRecipe.heading?.meaning?.heading;
+    if (headEn?.mode === 'follow-narrator' || headId?.mode === 'follow-narrator') {
+      parts.push('Headings: Follow Narrator');
+    } else if (headEn?.profile || headId?.profile) {
+      parts.push('Headings: Custom');
+    }
+    return parts.join(' · ');
+  }, [capturedPackageRecipe, edgeVoices]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -222,6 +252,10 @@ export default function BookQaGenerateModal({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (autoPreviewTimerRef.current) {
+        clearTimeout(autoPreviewTimerRef.current);
+        autoPreviewTimerRef.current = null;
+      }
       previewAbortRef.current?.abort();
       genAbortRef.current?.abort();
     };
@@ -398,15 +432,19 @@ export default function BookQaGenerateModal({
 
   useEffect(() => {
     if (previewMeta && !previewMatchesCurrent && !executeBusy && !repairBusyRowId) {
+      const revisionDrifted = previewMeta.paneKey === paneKey
+        && (previewMeta.revision !== sessionRevision || previewMeta.coverageRevision !== coverageRevision);
       clearPreview();
-      setGenError({
-        code: 'AUDIO_PLAN_STALE',
-        message: 'Library state, scope, or variant configuration changed. Run a fresh preview before confirming.'
-      });
+      if (revisionDrifted) {
+        setGenError({
+          code: 'AUDIO_PLAN_STALE',
+          message: 'Library state changed since this preview. Refresh Preview before confirming.'
+        });
+      }
     }
-  }, [previewMeta, previewMatchesCurrent, executeBusy, repairBusyRowId, clearPreview]);
+  }, [previewMeta, previewMatchesCurrent, paneKey, sessionRevision, coverageRevision, executeBusy, repairBusyRowId, clearPreview]);
 
-  const buildJobRequestPayload = job => {
+  const buildJobRequestPayload = useCallback(job => {
     const base = {
       scope: builtScope.scope,
       channels: effectiveChannels,
@@ -430,17 +468,26 @@ export default function BookQaGenerateModal({
       };
     }
     return base;
-  };
+  }, [builtScope, effectiveChannels, effectiveReps, cleanOptionsByChannel, capturedPackageContext]);
 
-  const handlePreview = async () => {
-    if (!connection?.audio || !builtScope || previewBusy || executeBusy) return;
+  const handlePreview = useCallback(async ({ clearResult = true } = {}) => {
+    if (!connection?.audio || !builtScope || executeBusy) return;
+    if (autoPreviewTimerRef.current) {
+      clearTimeout(autoPreviewTimerRef.current);
+      autoPreviewTimerRef.current = null;
+    }
+    // Abort any superseded in-flight preview cleanly
+    previewAbortRef.current?.abort();
+
     if (!effectiveReps.length) {
+      clearPreview();
       setGenError({ code: 'INVALID_AUDIO_SCOPE', message: 'Select at least one representation to preview.' });
       return;
     }
     const capturedKey = paneKey;
-    const expectedRevision = sessionRevision;
-    const expectedCoverageRevision = coverageRevision;
+    autoPreviewKeyRef.current = capturedKey;
+    const expectedRevision = getSessionRevision();
+    const expectedCoverageRevision = getCoverageRevision();
     const controller = new AbortController();
     previewAbortRef.current = controller;
 
@@ -451,9 +498,11 @@ export default function BookQaGenerateModal({
 
     setPreviewBusy(true);
     setGenError(null);
-    setGenNotice('');
-    setGenResult(null);
-    setGenProgress(null);
+    if (clearResult) {
+      setGenNotice('');
+      setGenResult(null);
+      setGenProgress(null);
+    }
     setRepairFeedback(null);
     clearPreview();
 
@@ -508,7 +557,42 @@ export default function BookQaGenerateModal({
         setPreviewBusy(false);
       }
     }
-  };
+  }, [connection, builtScope, executeBusy, effectiveReps.length, paneKey, getSessionRevision, getCoverageRevision, clearPreview, onBeforeAudioOp, jobs, buildJobRequestPayload]);
+
+  const handlePreviewRef = useRef(handlePreview);
+  useLayoutEffect(() => { handlePreviewRef.current = handlePreview; }, [handlePreview]);
+
+  // Automatic debounced preview on modal open & whenever paneKey (scope/channels/reps/jobs) changes!
+  // Never auto-executes synthesis; Confirm & Generate always requires an explicit click.
+  useEffect(() => {
+    if (!open || !paneKey || !connection?.audio || !builtScope || executeBusy || repairBusyRowId) return undefined;
+    if (autoPreviewKeyRef.current === paneKey) return undefined;
+
+    if (!effectiveReps.length) {
+      autoPreviewKeyRef.current = paneKey;
+      previewAbortRef.current?.abort();
+      clearPreview();
+      setGenError({ code: 'INVALID_AUDIO_SCOPE', message: 'Select at least one representation to preview.' });
+      return undefined;
+    }
+
+    // Abort superseded preview immediately so stale handle is never clickable during debounce
+    previewAbortRef.current?.abort();
+    clearPreview();
+
+    autoPreviewTimerRef.current = setTimeout(() => {
+      autoPreviewTimerRef.current = null;
+      autoPreviewKeyRef.current = paneKey;
+      void handlePreviewRef.current?.({ clearResult: true });
+    }, 150);
+
+    return () => {
+      if (autoPreviewTimerRef.current) {
+        clearTimeout(autoPreviewTimerRef.current);
+        autoPreviewTimerRef.current = null;
+      }
+    };
+  }, [open, paneKey, connection, builtScope, effectiveReps.length, executeBusy, repairBusyRowId, clearPreview]);
 
   const handleConfirmGenerate = async () => {
     const handle = previewHandleRef.current;
@@ -629,7 +713,7 @@ export default function BookQaGenerateModal({
   };
 
   const handleAddVariant = () => {
-    if (jobs.length >= MAX_BATCH_JOBS || executeBusy || previewBusy) return;
+    if (jobs.length >= MAX_BATCH_JOBS || executeBusy) return;
     const nextId = `job-${jobSeqRef.current++}`;
     const last = jobs[jobs.length - 1];
     setJobs(prev => [
@@ -722,7 +806,7 @@ export default function BookQaGenerateModal({
           </div>
           <p className="text-[11px] text-emerald-900/80 dark:text-emerald-200/80 truncate">
             {capturedPackageContext
-              ? `Captured Recipe: ${capturedPackageName || capturedPackageContext.packageId.slice(0, 8)} (rev #${capturedPackageContext.revision}) · Never retargets while open`
+              ? `Captured Audio Package: ${capturedPackageName || capturedPackageContext.packageId.slice(0, 8)} (rev #${capturedPackageContext.revision}) · Never retargets while open`
               : `Captured Workspace: ${workspace?.title || 'None'} · Explicit recording settings`}
           </p>
         </div>
@@ -749,7 +833,7 @@ export default function BookQaGenerateModal({
               <select
                 aria-label="Generation target scope"
                 data-book-qa-gen-scope="true"
-                disabled={executeBusy || previewBusy}
+                disabled={executeBusy}
                 value={scopeMode}
                 onChange={e => setScopeMode(e.target.value)}
                 className={SELECT_CLASS}
@@ -776,7 +860,7 @@ export default function BookQaGenerateModal({
                 <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Speaker</span>
                 <select
                   aria-label="Generation speaker"
-                  disabled={executeBusy || previewBusy}
+                  disabled={executeBusy}
                   value={effectiveSpeakerId}
                   onChange={e => setSelectedRoleSpeakerId(e.target.value)}
                   className={SELECT_CLASS}
@@ -793,7 +877,7 @@ export default function BookQaGenerateModal({
                 <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Card</span>
                 <select
                   aria-label="Generation card"
-                  disabled={executeBusy || previewBusy}
+                  disabled={executeBusy}
                   value={effectiveCard.block.id}
                   onChange={e => {
                     setSelectedCardId(e.target.value);
@@ -816,7 +900,7 @@ export default function BookQaGenerateModal({
                 </span>
                 <select
                   aria-label="Generation unit"
-                  disabled={executeBusy || previewBusy}
+                  disabled={executeBusy}
                   value={effectiveUnit?.id || ''}
                   onChange={e => setSelectedUnitId(e.target.value)}
                   className={SELECT_CLASS}
@@ -836,7 +920,7 @@ export default function BookQaGenerateModal({
                 <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Sentence</span>
                 <select
                   aria-label="Generation sentence"
-                  disabled={executeBusy || previewBusy}
+                  disabled={executeBusy}
                   value={effectiveSegment?.id || ''}
                   onChange={e => setSelectedSegmentId(e.target.value)}
                   className={SELECT_CLASS}
@@ -855,7 +939,7 @@ export default function BookQaGenerateModal({
               <select
                 aria-label="Generation channels"
                 data-book-qa-gen-channels="true"
-                disabled={executeBusy || previewBusy}
+                disabled={executeBusy}
                 value={channelMode}
                 onChange={e => setChannelMode(e.target.value)}
                 className={SELECT_CLASS}
@@ -870,7 +954,31 @@ export default function BookQaGenerateModal({
           {/* Applicable Native Representations */}
           {!['sentence', 'unit', 'role-speaker', 'main-title', 'selected'].includes(scopeMode) ? (
             <fieldset className="space-y-1.5">
-              <legend className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Representations</legend>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <legend className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Representations</legend>
+                {availableRepresentations.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={executeBusy}
+                      data-book-qa-gen-rep-preset="split"
+                      onClick={() => setSelectedReps(['split'])}
+                      className="rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:border-emerald-300"
+                    >
+                      Split only
+                    </button>
+                    <button
+                      type="button"
+                      disabled={executeBusy}
+                      data-book-qa-gen-rep-preset="all"
+                      onClick={() => setSelectedReps([...availableRepresentations])}
+                      className="rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:border-emerald-300"
+                    >
+                      All ({availableRepresentations.length})
+                    </button>
+                  </div>
+                )}
+              </div>
               <div className="flex flex-wrap gap-1.5">
                 {availableRepresentations.map(rep => {
                   const checked = effectiveReps.includes(rep);
@@ -885,7 +993,8 @@ export default function BookQaGenerateModal({
                     >
                       <input
                         type="checkbox"
-                        disabled={executeBusy || previewBusy}
+                        data-book-qa-gen-rep={rep}
+                        disabled={executeBusy}
                         checked={checked}
                         onChange={e => setSelectedReps(prev => (
                           e.target.checked
@@ -926,7 +1035,7 @@ export default function BookQaGenerateModal({
             </div>
             <button
               type="button"
-              disabled={executeBusy || previewBusy || jobs.length >= MAX_BATCH_JOBS}
+              disabled={executeBusy || jobs.length >= MAX_BATCH_JOBS}
               data-book-qa-gen-add-variant="true"
               onClick={handleAddVariant}
               className={`min-h-8 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 px-2.5 text-[11px] font-bold text-emerald-800 dark:text-emerald-200 inline-flex items-center gap-1 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
@@ -951,13 +1060,13 @@ export default function BookQaGenerateModal({
                     <select
                       aria-label={`Job ${idx + 1} voice profile source`}
                       data-book-qa-gen-job-mode={idx}
-                      disabled={executeBusy || previewBusy}
+                      disabled={executeBusy}
                       value={job.mode}
                       onChange={e => updateJob(job.id, { mode: e.target.value })}
                       className="min-h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-xs font-semibold"
                     >
                       {capturedPackageContext && (
-                        <option value="package">Saved Package Targets ({capturedPackageName || 'Recipe'})</option>
+                        <option value="package">Saved Package Targets ({capturedPackageName || 'Audio Package'})</option>
                       )}
                       {!capturedPackageContext && (
                         <option value="current">Current Workspace Recording Settings</option>
@@ -968,7 +1077,7 @@ export default function BookQaGenerateModal({
                   {jobs.length > 1 && (
                     <button
                       type="button"
-                      disabled={executeBusy || previewBusy}
+                      disabled={executeBusy}
                       aria-label={`Remove job ${idx + 1}`}
                       onClick={() => removeJob(job.id)}
                       className={`h-7 w-7 rounded-md border border-slate-200 dark:border-slate-700 inline-flex items-center justify-center text-slate-500 hover:text-red-600 disabled:opacity-40 ${SHARED_CONTROL_TOKENS.focusRing}`}
@@ -977,6 +1086,15 @@ export default function BookQaGenerateModal({
                     </button>
                   )}
                 </div>
+
+                {job.mode === 'package' && packageCastSummary && (
+                  <p
+                    data-book-qa-gen-package-summary="true"
+                    className="text-[11px] text-slate-600 dark:text-slate-300 pt-0.5"
+                  >
+                    {packageCastSummary}
+                  </p>
+                )}
 
                 {job.mode === 'custom' && (
                   <div className="space-y-2 pt-1 border-t border-slate-200/70 dark:border-slate-800">
@@ -992,7 +1110,7 @@ export default function BookQaGenerateModal({
                           <select
                             aria-label={`Job ${idx + 1} EN Edge voice`}
                             data-book-qa-gen-job-voice={`${idx}-text`}
-                            disabled={executeBusy || previewBusy}
+                            disabled={executeBusy}
                             value={job.enVoiceId}
                             onChange={e => updateJob(job.id, { enVoiceId: e.target.value })}
                             className={SELECT_CLASS}
@@ -1008,7 +1126,7 @@ export default function BookQaGenerateModal({
                                 max={50}
                                 step={5}
                                 data-book-qa-gen-job-rate={`${idx}-text`}
-                                disabled={executeBusy || previewBusy}
+                                disabled={executeBusy}
                                 value={job.enRate}
                                 onChange={e => updateJob(job.id, { enRate: Number(e.target.value) })}
                                 className="w-full accent-emerald-600"
@@ -1022,7 +1140,7 @@ export default function BookQaGenerateModal({
                                 max={20}
                                 step={2}
                                 data-book-qa-gen-job-pitch={`${idx}-text`}
-                                disabled={executeBusy || previewBusy}
+                                disabled={executeBusy}
                                 value={job.enPitch}
                                 onChange={e => updateJob(job.id, { enPitch: Number(e.target.value) })}
                                 className="w-full accent-emerald-600"
@@ -1037,7 +1155,7 @@ export default function BookQaGenerateModal({
                           <select
                             aria-label={`Job ${idx + 1} ID Edge voice`}
                             data-book-qa-gen-job-voice={`${idx}-meaning`}
-                            disabled={executeBusy || previewBusy}
+                            disabled={executeBusy}
                             value={job.idVoiceId}
                             onChange={e => updateJob(job.id, { idVoiceId: e.target.value })}
                             className={SELECT_CLASS}
@@ -1053,7 +1171,7 @@ export default function BookQaGenerateModal({
                                 max={50}
                                 step={5}
                                 data-book-qa-gen-job-rate={`${idx}-meaning`}
-                                disabled={executeBusy || previewBusy}
+                                disabled={executeBusy}
                                 value={job.idRate}
                                 onChange={e => updateJob(job.id, { idRate: Number(e.target.value) })}
                                 className="w-full accent-emerald-600"
@@ -1067,7 +1185,7 @@ export default function BookQaGenerateModal({
                                 max={20}
                                 step={2}
                                 data-book-qa-gen-job-pitch={`${idx}-meaning`}
-                                disabled={executeBusy || previewBusy}
+                                disabled={executeBusy}
                                 value={job.idPitch}
                                 onChange={e => updateJob(job.id, { idPitch: Number(e.target.value) })}
                                 className="w-full accent-emerald-600"
@@ -1172,7 +1290,18 @@ export default function BookQaGenerateModal({
           </div>
         )}
 
-        {/* 3. Immutable Per-Job Preview Results */}
+        {/* 3. Automatic Live Preview Indicator + Immutable Per-Job Preview Results */}
+        {previewBusy && !visiblePreview && (
+          <div
+            role="status"
+            data-book-qa-gen-auto-preview-busy="true"
+            className="rounded-xl border border-emerald-200/80 dark:border-emerald-800/80 bg-emerald-50/40 dark:bg-emerald-950/20 px-3.5 py-3 flex items-center gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-200"
+          >
+            <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+            <span>Checking verified recordings and building generation preview…</span>
+          </div>
+        )}
+
         {visiblePreview && (
           <section
             data-book-qa-gen-preview="true"
@@ -1309,7 +1438,9 @@ export default function BookQaGenerateModal({
         <span className="text-[11px] text-slate-500 dark:text-slate-400">
           {executeBusy
             ? 'Cancel preserves already-committed recordings. No background queue.'
-            : 'Preview is required before synthesis.'}
+            : previewBusy
+              ? 'Updating preview automatically…'
+              : 'Preview updates automatically. Confirm & Generate starts synthesis.'}
         </span>
         <div className="flex flex-wrap items-center gap-2">
           {executeBusy ? (
@@ -1326,13 +1457,13 @@ export default function BookQaGenerateModal({
             <>
               <button
                 type="button"
-                disabled={previewBusy || !builtScope || !effectiveReps.length}
+                disabled={!builtScope || !effectiveReps.length}
                 data-book-qa-gen-preview-btn="true"
                 onClick={() => { void handlePreview(); }}
                 className={`min-h-9 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 px-3 text-xs font-bold text-emerald-800 dark:text-emerald-200 inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
               >
                 {previewBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />}
-                <span>{visiblePreview ? 'Refresh Preview' : 'Preview Generation'}</span>
+                <span>Refresh Preview</span>
               </button>
               <button
                 type="button"
