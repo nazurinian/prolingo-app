@@ -5,13 +5,14 @@ import { canonicalJsonStringify } from './textCanonicalFingerprintDomain.js';
 const unitAudioSettings = [
   'bookBodyAudioProfilesV1', 'audioPlaybackSyncProfileV1', 'audioPlaybackOrderV1', 'localAudioPlaybackProfileV1',
   'audioVoiceOverrideV1', 'speakerVoiceProfileV2', 'speakerVoiceMapV1', 'speakerRegistryV1',
-  'audioDownloadProfileV1', 'audioPlaybackRateProfileV1'
+  'audioDownloadProfileV1'
 ];
 
-export const getBookUnitSettingsStamp = (snapshot, workspaceId) => {
+export const getBookUnitSettingsStamp = (snapshot, workspaceId, includeRate = true) => {
   const doc = snapshot?.documents.find(row => row.id === workspaceId);
   if (!doc) return null;
-  const settings = row => unitAudioSettings.map(key => row.metadata?.[key]);
+  const keys = includeRate ? [...unitAudioSettings, 'audioPlaybackRateProfileV1'] : unitAudioSettings;
+  const settings = row => keys.map(key => row.metadata?.[key]);
   return canonicalJsonStringify([doc.uid, settings(doc), ...['blocks', 'segments'].map(store =>
     snapshot[store].filter(row => row.documentId === workspaceId).map(row => [row.uid, settings(row)]))]);
 };

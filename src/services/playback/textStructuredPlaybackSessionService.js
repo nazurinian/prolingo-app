@@ -88,11 +88,13 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
     pauseStateRef, waitWhilePaused, silentAudioRef, setIsPlaying, setIsPaused, setPlayingContext, setPlayingIndex,
     setCurrentIndex, setSpeakingPart, playStructuredChannel, playHeadingStep, playStructuredFullStep,
     resolveBlockChannelPlaybackPlan, prepareSplitStep, getPreparationStamp, playFullUnit, readUnitView, unitLaunchView, readUnitSettingsStamp, unitLaunchSettings,
-    bookContentStamp, readBookContentStamp,
+    bookContentStamp, readBookContentStamp, isBookAuthorityCurrent = () => true, bookConnection,
     onBookCompleted, onBookLaunch, addLog
   } = args;
-  if (!plan.entries.length || !bookContentStamp || readBookContentStamp() !== bookContentStamp) return false;
-  const book = { plan, stamp: bookContentStamp, cursor: previous?.book.cursor ?? start, navigation: start, expanded };
+  const hasCurrentAuthority = () => readBookContentStamp() === bookContentStamp && isBookAuthorityCurrent();
+  if (!plan.entries.length || !bookContentStamp || !hasCurrentAuthority()) return false;
+  const book = { plan, stamp: bookContentStamp, connection: bookConnection, isAuthorityCurrent: isBookAuthorityCurrent,
+    cursor: previous?.book.cursor ?? start, navigation: start, expanded };
   const context = {
     kind: 'text-structured', context: TEXT_STRUCTURED_PLAYBACK_CONTEXT, documentTree, documentId: plan.workspaceId,
     documentTitle: documentTree.title, scope: plan.scope, boundary: plan.target?.boundary, commandTarget: plan.target,
@@ -127,14 +129,17 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
   transition(async () => {
     const token = playbackSessionRef.current;
     const owner = playbackContextRef.current;
+    if (!hasCurrentAuthority()) {
+      args.forceStopAll();
+      return;
+    }
     owner.pending = false;
     onBookLaunch?.(Boolean(previous));
     setPlayingContext(TEXT_STRUCTURED_PLAYBACK_CONTEXT);
     setIsPlaying(true);
     if (!previous) setIsPaused(false);
     if (!pauseStateRef.current) resumeSilentAnchor({ silentAudioRef });
-    const current = () => !stopSignalRef.current && token === playbackSessionRef.current
-      && readBookContentStamp() === bookContentStamp;
+    const current = () => !stopSignalRef.current && token === playbackSessionRef.current && hasCurrentAuthority();
     const pause = async () => {
       if (!current()) return false;
       await waitWhilePaused();
@@ -278,6 +283,10 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
       }
     }
     if (token !== playbackSessionRef.current || stopSignalRef.current) return;
+    if (!hasCurrentAuthority()) {
+      args.forceStopAll();
+      return;
+    }
     book.completed = true;
     onBookCompleted?.(book);
     setPlayingIndex(null);

@@ -73,7 +73,7 @@ try {
 
   const mp3Base64 = (await readFile(new URL('../a1b-1a/tone-440.mp3', import.meta.url))).toString('base64');
 
-  const a6 = process.argv.includes('--a6');
+  const a6 = process.argv.includes('--a6') || process.argv.includes('--f3-a2');
   const a6Hooks = a6 ? (await import('./check-a6.mjs')).installA6Hooks.toString() : null;
   await call('Page.enable');
   await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -170,6 +170,9 @@ try {
   if (process.argv.includes('--f3-a1')) {
     const { checkPackagePreferenceConsistency } = await import('./check-f3-a1.mjs');
     await checkPackagePreferenceConsistency({ evaluate, wait });
+  } else if (process.argv.includes('--f3-a2')) {
+    const { checkBookPlaybackOwnership } = await import('./check-f3-a2.mjs');
+    await checkBookPlaybackOwnership({ evaluate, wait });
   } else if (process.argv.includes('--a6-hf2')) {
     const { checkA6Hotfix } = await import('./check-a6-hf2.mjs');
     await checkA6Hotfix({ evaluate, wait, call, baseline: process.argv.includes('--baseline') });

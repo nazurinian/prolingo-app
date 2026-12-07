@@ -424,13 +424,14 @@ const MainApp = ({
     if (!cache.has(workspaceId)) cache.set(workspaceId, getBookContentStamp(snapshot, workspaceId));
     return cache.get(workspaceId);
   }, [bookQaSession]);
-  const readBookUnitSettingsStamp = workspaceId => {
+  const readBookUnitSettingsStamp = (workspaceId, includeRate = true) => {
     const snapshot = bookQaSession?.getSnapshot();
     if (!snapshot) return null;
     let cache = bookUnitSettingsCache.current.get(snapshot);
     if (!cache) bookUnitSettingsCache.current.set(snapshot, cache = new Map());
-    if (!cache.has(workspaceId)) cache.set(workspaceId, getBookUnitSettingsStamp(snapshot, workspaceId));
-    return cache.get(workspaceId);
+    const key = JSON.stringify([workspaceId, includeRate]);
+    if (!cache.has(key)) cache.set(key, getBookUnitSettingsStamp(snapshot, workspaceId, includeRate));
+    return cache.get(key);
   };
   // Final Text C6: Text binary staging is separate from core Text DB and keeps Blob data out of React state.
   const [structuredTextAudioStagingSummary, setStructuredTextAudioStagingSummary] = useState({ count: 0, bytes: 0, voices: {} });
@@ -1167,12 +1168,16 @@ const MainApp = ({
   const packageAuthorityKey = activeAudioPackage ? JSON.stringify([
     packageWorkspaceUid, activeAudioPackage.packageId, activeAudioPackage.revision, packagePlaybackState.epoch
   ]) : null;
-  const isPackagePlaybackCurrent = () => {
-    if (!packageAuthorityKey) return true;
-    const current = readPackagePlayback();
-    const recipe = packageApi.list(packageWorkspaceUid).find(value => value.packageId === current?.value.packageId);
-    return Boolean(recipe) && packageAuthorityKey === JSON.stringify([packageWorkspaceUid, recipe.packageId, recipe.revision,
-      current.epoch]);
+  const readPackageAuthority = workspaceUid => {
+    const current = packageApi?.getPlayback(workspaceUid);
+    if (!current?.value.packageId) return null;
+    const recipe = packageApi.list(workspaceUid).find(value => value.packageId === current.value.packageId);
+    return recipe ? JSON.stringify([workspaceUid, recipe.packageId, recipe.revision, current.epoch]) : null;
+  };
+  const isCurrentBookPlayback = token => {
+    const book = playbackContextRef.current?.book;
+    return !stopSignalRef.current && playbackSessionRef.current === token
+      && (book?.isAuthorityCurrent?.() ?? true);
   };
   const bookBodyOptionsForChannel = (channel, forPackage = false) => ({
     preferences: {
@@ -1188,13 +1193,18 @@ const MainApp = ({
     globalRate: resolveTextStructuredPlaybackRate(textStructuredPreferences, channel),
     ...(forPackage && packageContext ? { packageContext: { ...packageContext, playback: readPackagePlayback()?.value ?? packagePlayback } } : {})
   });
-  const unitPolicy = bookQaMode ? JSON.stringify([
+  const standardBookAuthority = bookQaMode ? JSON.stringify([
     structuredTextSingleEdgePreferences, structuredTextGlobalAudioPlaybackOrder, textStructuredPreferences.bookRecordedPins,
-    textStructuredPreferences.audioSourceMode, textStructuredPreferences.browserTextRate, textStructuredPreferences.browserMeaningRate,
-    defaultStructuredTextVoiceId, defaultStructuredMeaningVoiceId, edgeVoices, packageAuthorityKey
+    textStructuredPreferences.audioSourceMode, textStructuredPreferences.browserTextVoiceName, textStructuredPreferences.browserMeaningVoiceName
   ]) : null;
-  const unitView = useMemo(() => ({ workspaceId: activeTextDocumentId, snapshot: textLibrarySnapshot, policy: unitPolicy }),
-    [activeTextDocumentId, textLibrarySnapshot, unitPolicy]);
+  const bookEnvironment = useRef({ connection: bookQaConnection, standardBookAuthority });
+  useLayoutEffect(() => { bookEnvironment.current = { connection: bookQaConnection, standardBookAuthority }; },
+    [bookQaConnection, standardBookAuthority]);
+  const unitPolicy = bookQaMode ? JSON.stringify([
+    standardBookAuthority, textStructuredPreferences.browserTextRate, textStructuredPreferences.browserMeaningRate,
+    defaultStructuredTextVoiceId, defaultStructuredMeaningVoiceId, edgeVoices
+  ]) : null;
+  const unitView = useMemo(() => ({ snapshot: textLibrarySnapshot, policy: unitPolicy }), [textLibrarySnapshot, unitPolicy]);
   const unitViewRef = useRef(unitView);
   useLayoutEffect(() => {
     unitViewRef.current = unitView;
@@ -2366,7 +2376,7 @@ const MainApp = ({
     book?.unitWork?.controller.abort();
     if (book && book.stamp === readBookContentStamp(book.plan.workspaceId)) {
       bookReadyRef.current = {
-        plan: book.plan, stamp: book.stamp, completed: book.completed === true,
+        connection: book.connection, plan: book.plan, stamp: book.stamp, completed: book.completed === true,
         cursor: book.completed ? null : book.cursor
       };
     }
@@ -2381,12 +2391,14 @@ const MainApp = ({
 
   const stopOnPlaybackUnmount = useRef(forceStopAll);
   useLayoutEffect(() => { stopOnPlaybackUnmount.current = forceStopAll; });
-  const lastPackageAuthority = useRef(packageAuthorityKey);
+  const stopInvalidBookAuthority = useCallback(() => {
+    const book = playbackContextRef.current?.book;
+    if (book?.isAuthorityCurrent && !book.isAuthorityCurrent()) stopOnPlaybackUnmount.current();
+  }, [playbackContextRef]);
   useLayoutEffect(() => {
-    if (lastPackageAuthority.current === packageAuthorityKey) return;
-    lastPackageAuthority.current = packageAuthorityKey;
-    if (playbackContextRef.current?.book) stopOnPlaybackUnmount.current();
-  }, [packageAuthorityKey, playbackContextRef]);
+    stopInvalidBookAuthority();
+  }, [stopInvalidBookAuthority, bookQaConnection, bookQaSessionState?.disposed, standardBookAuthority, textLibrarySnapshot]);
+  useLayoutEffect(() => packageApi?.subscribePlayback(stopInvalidBookAuthority), [packageApi, stopInvalidBookAuthority]);
   useEffect(() => () => stopOnPlaybackUnmount.current(), [bookQaConnection]);
   useEffect(() => {
     if (!bookQaMode && !uatTable) return undefined;
@@ -4182,7 +4194,7 @@ const MainApp = ({
     return prepareBookFullPlayback({
       audio: bookQaConnection.audio, snapshot: bookReadStamp, document: activeTextDocumentTree, block: targetBlock, channel: normalizedChannel,
       options: bookBodyOptionsForChannel(normalizedChannel, true), fallback: plan,
-      stillCurrent: () => !stopSignalRef.current && playbackSessionRef.current === token && isPackagePlaybackCurrent()
+      stillCurrent: () => isCurrentBookPlayback(token)
     });
   };
 
@@ -4227,7 +4239,7 @@ const MainApp = ({
       target: { workspaceId: activeTextDocumentTree.id, workspaceUid: activeTextDocumentTree.uid,
         cardId: step.block.id, cardUid: step.block.uid, unitId: step.unit.id, unitUid: step.unit.uid },
       channel: step.channel, options: bookBodyOptionsForChannel(step.channel, true), signal,
-      isCurrent: () => isCurrent() && isPackagePlaybackCurrent()
+      isCurrent
     });
     if (!isCurrent() || prepared.status === 'discarded') return { status: 'discarded' };
     if (prepared.status !== 'ready') return { status: 'fallback' };
@@ -4346,7 +4358,7 @@ const MainApp = ({
       rate: rateOverride ?? resolveStructuredTextItemPlaybackRate(item, normalizedChannel),
       pitch: 1,
       continuous: bookQaMode,
-      canStart,
+      canStart: bookQaMode ? () => isCurrentBookPlayback(resolvedSessionId) && (canStart?.() ?? true) : canStart,
       resolveVoice,
       language: bookQaMode ? (normalizedChannel === 'meaning' ? activeTextDocumentTree?.meaningLanguage : activeTextDocumentTree?.textLanguage) : null,
       onError: bookQaMode ? error => {
@@ -4364,8 +4376,7 @@ const MainApp = ({
     const document = activeTextDocumentTree;
     const options = bookBodyOptionsForChannel(channel, true);
     const slot = resolveBookPackageSlot(document, block, segment, channel, heading ? 'heading' : 'split', options);
-    const current = () => !stopSignalRef.current && playbackSessionRef.current === playbackSessionId
-      && isPackagePlaybackCurrent() && (!isPlaybackCurrent || isPlaybackCurrent());
+    const current = () => isCurrentBookPlayback(playbackSessionId) && (!isPlaybackCurrent || isPlaybackCurrent());
     if (!slot || !current()) return;
     const target = { cardId: block?.id ?? null, segmentId: segment?.id ?? null, channel,
       representation: heading ? 'heading' : 'split', ...(heading ? { heading } : {}) };
@@ -4432,7 +4443,7 @@ const MainApp = ({
     const block = document.blocks.find(item => item.id === heading.blockId);
     const { channel, content, slot } = heading;
     if (packageContext) return playPackageSlot({ block, heading, channel, content, playbackSessionId, prepareFollowing });
-    const current = () => !stopSignalRef.current && playbackSessionRef.current === playbackSessionId;
+    const current = () => isCurrentBookPlayback(playbackSessionId);
     const options = bookBodyOptionsForChannel(channel);
     const recorded = await findBookBodyRuntime(bookQaConnection.audio, textLibrarySnapshot,
       planBookAtomicPlayback(document, block, slot, channel, options));
@@ -4445,7 +4456,7 @@ const MainApp = ({
         url: recorded.runtime.url, currentAudioObjRef, playbackResolveRef, stopSignalRef, playbackSessionRef, waitWhilePaused,
         playbackRate: options.globalRate,
         continuous: true,
-        canStart: () => canStartVerifiedBookAudio(getBookPlaybackReadStamp(), recorded.request, recorded.runtime),
+        canStart: () => current() && canStartVerifiedBookAudio(getBookPlaybackReadStamp(), recorded.request, recorded.runtime),
         onNowPlaying: bindStructuredRuntime({ heading, cardId: heading.blockId, channel, representation: 'heading' }, playbackSessionId, prepareFollowing),
         sourceEvidence: { source: 'generated', provider: engine, voice: voiceId },
         addLog, label: heading.id
@@ -4462,7 +4473,7 @@ const MainApp = ({
   const playStructuredTextFullStep = async (step, block, item, { onFallbackStep, prepareFollowing, returnFallback } = {}) => {
     const normalizedChannel = step?.channel === 'meaning' ? 'meaning' : 'text';
     const playbackSessionId = playbackSessionRef.current;
-    const playbackStillCurrent = () => !stopSignalRef.current && playbackSessionRef.current === playbackSessionId;
+    const playbackStillCurrent = () => isCurrentBookPlayback(playbackSessionId);
     const resolvedDocumentId = activeTextDocumentTree?.id || block?.documentId || item?.documentId || null;
     const firstSegmentItem = item || {
       documentId: resolvedDocumentId,
@@ -4522,7 +4533,7 @@ const MainApp = ({
           waitWhilePaused,
           playbackRate: bookFullRate ?? runtimeFull?.rate ?? resolveStructuredTextItemPlaybackRate(firstSegmentItem, normalizedChannel),
           continuous: bookQaMode,
-          canStart: bookQaMode ? () => isPackagePlaybackCurrent()
+          canStart: bookQaMode ? () => isCurrentBookPlayback(playbackSessionId)
             && canStartVerifiedBookAudio(getBookPlaybackReadStamp(), runtimeFull.request, runtime) : null,
           onNowPlaying: bindStructuredRuntime({
             cardId: block?.id, channel: normalizedChannel, representation: 'full'
@@ -4594,8 +4605,7 @@ const MainApp = ({
     const voiceState = resolveStructuredTextChannelVoiceState(item, channel, options);
     const targetVoiceId = voiceState.requestedVoiceId;
     const playbackSessionId = playbackSessionRef.current;
-    const playbackStillCurrent = () => !stopSignalRef.current && playbackSessionRef.current === playbackSessionId
-      && (!options.isPlaybackCurrent || options.isPlaybackCurrent());
+    const playbackStillCurrent = () => isCurrentBookPlayback(playbackSessionId) && (!options.isPlaybackCurrent || options.isPlaybackCurrent());
     if (!playbackStillCurrent()) return;
     const block = options?.block || (activeTextDocumentTree?.blocks || []).find(candidate => candidate.id === item?.blockId) || null;
     const resolvedDocumentId = activeTextDocumentTree?.id || block?.documentId || item?.documentId || null;
@@ -4822,6 +4832,16 @@ const MainApp = ({
         scope, boundary, channel, cardChannel, documentChannel, playbackChannelMode, atomicOnly }
     }) : null;
     if (bookQaMode && !bookPlan) return false;
+    const standardSettings = bookPlan && !packageContext ? readBookUnitSettingsStamp(bookPlan.workspaceId, false) : null;
+    // Playback callbacks retain the launching Book. Subscription callbacks
+    // recheck that Book's authority even while another Workspace is visible.
+    const isBookAuthorityCurrent = bookPlan ? () => {
+      const environment = bookEnvironment.current;
+      return environment.connection === bookQaConnection && !bookQaSession.getState().disposed
+        && readPackageAuthority(bookPlan.workspaceUid) === packageAuthorityKey
+        && (Boolean(packageContext) || (environment.standardBookAuthority === standardBookAuthority
+          && readBookUnitSettingsStamp(bookPlan.workspaceId, false) === standardSettings));
+    } : null;
     const isManualUnitScope = [TEXT_STRUCTURED_PLAYBACK_SCOPES.SEGMENT, TEXT_STRUCTURED_PLAYBACK_SCOPES.UNIT, TEXT_STRUCTURED_PLAYBACK_SCOPES.CARD].includes(scope)
       || (scope === TEXT_STRUCTURED_PLAYBACK_SCOPES.FROM_HERE && [TEXT_STRUCTURED_PLAYBACK_SCOPES.UNIT, TEXT_STRUCTURED_PLAYBACK_SCOPES.CARD].includes(boundary));
     const globalShuffleActive = textStructuredPreferences.playbackOrderMode === TEXT_STRUCTURED_ORDER_MODES.SHUFFLE;
@@ -4916,6 +4936,8 @@ const MainApp = ({
       bookStart: retained?.cursor ?? null,
       bookContentStamp: retained?.stamp ?? readBookContentStamp(activeTextDocumentTree.id),
       readBookContentStamp: () => readBookContentStamp(activeTextDocumentTree.id),
+      isBookAuthorityCurrent,
+      bookConnection: bookQaConnection,
       onBookLaunch: continuing => {
         if (!continuing) {
           setBookReplacementGrant(null);
@@ -5010,7 +5032,8 @@ const MainApp = ({
   };
   const getBookReady = () => {
     const ready = bookReadyRef.current;
-    if (ready?.plan.workspaceUid !== activeTextDocumentTree?.uid || ready?.stamp !== readBookContentStamp(activeTextDocumentId)) return null;
+    if (!ready || ready.connection !== bookQaConnection || ready.plan.workspaceUid !== activeTextDocumentTree?.uid
+      || ready.stamp !== readBookContentStamp(activeTextDocumentId)) return null;
     return textStructuredPreferences.resumeMode === TEXT_STRUCTURED_RESUME_MODES.RESTART ? { ...ready, cursor: null } : ready;
   };
   const activateBookText = (segmentId, channel, { selectOnly = false } = {}) => {
