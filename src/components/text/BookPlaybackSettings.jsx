@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { BOOK_TIMING_DEFAULTS, normalizeBookInteraction } from '../../domain/text/bookPlaybackDomain.js';
 import { bookHeadingBoundarySteps } from '../../domain/text/bookQaHeadingAudioDomain.js';
 import { projectBookHeadings, resolveBookHeadingRead } from '../../domain/text/textBookHeadingDomain.js';
 import { DEFAULT_TEXT_STRUCTURED_PREFERENCES, resolveStructuredTextPlaybackChannelOrder } from '../../domain/text/textStructuredPlaybackPreferenceDomain.js';
+import { SHARED_CONTROL_TOKENS, SHARED_SURFACE_TOKENS } from './presentation/sharedDesignTokens.js';
 
 const delayLabels = {
   channelDelayMs: 'Channel Delay', segmentDelayMs: 'Sentence Delay', unitDelayMs: 'Section / Turn Delay',
@@ -10,31 +12,41 @@ const delayLabels = {
 };
 const sequences = [['text-only', 'EN only'], ['meaning-only', 'ID only'], ['text-meaning', 'EN → ID'], ['meaning-text', 'ID → EN']];
 const repeats = [['once', 'Once'], ['twice', '2×'], ['custom', 'Custom'], ['loop', 'Loop']];
-const delays = Array.from({ length: 101 }, (_, index) => [index * 50, index * 50]);
-const passes = Array.from({ length: 20 }, (_, index) => [index + 1, index + 1]);
-const control = 'min-h-9 w-full rounded border border-slate-300 bg-white px-2 dark:border-slate-700 dark:bg-slate-900';
+const delays = Array.from({ length: 101 }, (_, index) => [index * 50, `${index * 50} ms`]);
+const passes = Array.from({ length: 20 }, (_, index) => [index + 1, `${index + 1}×`]);
+
+const FIELDSET_CLASS = `min-w-0 space-y-2.5 px-3 pb-3 pt-1.5 text-slate-800 dark:text-slate-100 ${SHARED_SURFACE_TOKENS.panelInset}`;
+const LEGEND_CLASS = 'px-1.5 text-xs font-bold text-slate-800 dark:text-slate-100';
+const CONTROL_CLASS = `mt-1 min-h-9 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 [color-scheme:light] dark:[color-scheme:dark] disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`;
+const RESET_BUTTON_CLASS = `min-h-9 rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed ${SHARED_CONTROL_TOKENS.secondaryButton} ${SHARED_CONTROL_TOKENS.focusRing}`;
+const DETAILS_CLASS = `group rounded-xl border border-slate-200/90 dark:border-slate-700/90 bg-slate-50/60 dark:bg-slate-900/50`;
+const SUMMARY_CLASS = `flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-xs font-bold text-slate-800 dark:text-slate-100 select-none ${SHARED_CONTROL_TOKENS.focusRing} rounded-xl`;
 
 function Choice({ label, value, items, onChange }) {
-  return <label className="block">{label}
-    <select className={control} value={value} onChange={event => onChange(event.target.value)}>
-      {items.map(([id, title]) => <option key={id} value={id}>{title}</option>)}
-    </select>
-  </label>;
+  return (
+    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+      {label}
+      <select className={CONTROL_CLASS} value={value} onChange={event => onChange(event.target.value)}>
+        {items.map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+      </select>
+    </label>
+  );
 }
 
 const defaults = normalizeBookInteraction();
 const preferenceDefaults = DEFAULT_TEXT_STRUCTURED_PREFERENCES;
-const resetButton = 'min-h-9 rounded border px-3 disabled:opacity-40';
 
 function Profile({ label, trigger, sequence, repeat, count, onChange }) {
-  return <fieldset className="space-y-1 rounded border border-slate-300 p-2 dark:border-slate-700">
-    <legend>{label}</legend>
-    <p className="text-xs text-slate-600 dark:text-slate-400">{trigger}</p>
-    <Choice label="Channel sequence" value={sequence} items={ [['inherit-global', 'Follow Global'], ...sequences] }
-      onChange={value => onChange({ sequence: value })} />
-    <Choice label="Repeat" value={repeat} items={repeats} onChange={value => onChange({ repeat: value })} />
-    {repeat === 'custom' && <Choice label="Passes" value={count} items={passes} onChange={value => onChange({ count: value })} />}
-  </fieldset>;
+  return (
+    <fieldset className={FIELDSET_CLASS}>
+      <legend className={LEGEND_CLASS}>{label}</legend>
+      <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">{trigger}</p>
+      <Choice label="Channel sequence" value={sequence} items={[['inherit-global', 'Follow Global'], ...sequences]}
+        onChange={value => onChange({ sequence: value })} />
+      <Choice label="Repeat" value={repeat} items={repeats} onChange={value => onChange({ repeat: value })} />
+      {repeat === 'custom' && <Choice label="Passes" value={count} items={passes} onChange={value => onChange({ count: value })} />}
+    </fieldset>
+  );
 }
 
 function HeadingPlaybackSettings({ workspace, labels, session, channelMode, onPlay, readLocked }) {
@@ -65,26 +77,49 @@ function HeadingPlaybackSettings({ workspace, labels, session, channelMode, onPl
     }
   };
 
-  return <fieldset className="mt-3 space-y-2 rounded border border-slate-300 p-2 dark:border-slate-700" data-book-heading-playback>
-    <legend>Title and Heading playback</legend>
-    {readLocked && <p className="text-xs text-slate-600 dark:text-slate-400">Stop playback to change what the Book reads automatically.</p>}
-    <div className="flex flex-wrap gap-x-4">
-      {labels.map(([key, label]) => <label key={key} className="inline-flex min-h-9 items-center gap-1">
-        <input type="checkbox" checked={read[key]} disabled={pending || readLocked}
-          onChange={event => { void changeRead(key, event.target.checked); }} />
-        Read {label}
-      </label>)}
-    </div>
-    {error && <p role="alert">{error}</p>}
-    <Choice label="Audio target" value={target?.id || ''} onChange={setTargetId}
-      items={ [['', 'Main Title'], ...targets.map(([id, heading]) => [id, heading.en || heading.fallback])] } />
-    <div className="flex flex-wrap gap-2">
-      {playbackModes.map(([mode, label]) => <button key={label} type="button"
-        disabled={!bookHeadingBoundarySteps(workspace, target, resolveStructuredTextPlaybackChannelOrder(mode), { explicit: true }).length}
-        className="min-h-9 rounded border border-slate-300 px-2 font-semibold disabled:opacity-45 dark:border-slate-700"
-        onClick={() => onPlay(target?.id, mode)}>{label}</button>)}
-    </div>
-  </fieldset>;
+  return (
+    <fieldset className={FIELDSET_CLASS} data-book-heading-playback>
+      <legend className={LEGEND_CLASS}>Title and Heading playback</legend>
+      {readLocked && <p className="text-[11px] text-amber-700 dark:text-amber-300">Stop playback to change what the Book reads automatically.</p>}
+      <div className="flex flex-wrap gap-1.5">
+        {labels.map(([key, label]) => (
+          <label
+            key={key}
+            className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-transparent px-2.5 text-xs font-semibold has-disabled:cursor-default has-disabled:opacity-50 ${
+              read[key] ? SHARED_CONTROL_TOKENS.segmentActiveNeutral : SHARED_CONTROL_TOKENS.segmentInactive
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={read[key]}
+              disabled={pending || readLocked}
+              className={`accent-indigo-600 dark:accent-indigo-400 [color-scheme:light] dark:[color-scheme:dark] ${SHARED_CONTROL_TOKENS.focusRing}`}
+              onChange={event => { void changeRead(key, event.target.checked); }}
+            />
+            Read {label}
+          </label>
+        ))}
+      </div>
+      {error && <p role="alert" className="text-xs font-semibold text-red-700 dark:text-red-300">{error}</p>}
+      <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] gap-2 items-end pt-1">
+        <Choice label="Audio target" value={target?.id || ''} onChange={setTargetId}
+          items={[['', 'Main Title'], ...targets.map(([id, heading]) => [id, heading.en || heading.fallback])]} />
+        <div className="flex flex-wrap gap-1.5">
+          {playbackModes.map(([mode, label]) => (
+            <button
+              key={label}
+              type="button"
+              disabled={!bookHeadingBoundarySteps(workspace, target, resolveStructuredTextPlaybackChannelOrder(mode), { explicit: true }).length}
+              className={`min-h-9 rounded-lg px-2.5 text-xs font-semibold disabled:opacity-40 ${SHARED_CONTROL_TOKENS.secondaryButton} ${SHARED_CONTROL_TOKENS.focusRing}`}
+              onClick={() => onPlay(target?.id, mode)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </fieldset>
+  );
 }
 
 export default function BookPlaybackSettings({
@@ -92,14 +127,19 @@ export default function BookPlaybackSettings({
   workspace, headingLabels, headingSession, onPlayHeading, disabled, headingReadLocked
 }) {
   const delayDirty = Object.keys(delayLabels).some(key => timing[key] !== BOOK_TIMING_DEFAULTS[key]);
-  const profileKeys = [
-    'playbackChannelMode', 'playbackOrderMode', 'repeatMode', 'playbackRepresentationMode', 'resumeMode',
+  const manualProfileKeys = [
     'manualSegmentPlaybackChannelMode', 'manualSegmentRepeatMode', 'manualSegmentRepeatCount',
     'manualCardPlaybackChannelMode', 'manualCardRepeatMode', 'manualCardRepeatCount'
   ];
+  const profileKeys = [
+    'playbackChannelMode', 'playbackOrderMode', 'repeatMode', 'playbackRepresentationMode', 'resumeMode',
+    ...manualProfileKeys
+  ];
+  const perActionDirty = manualProfileKeys.some(key => preferences[key] !== preferenceDefaults[key])
+    || ['unit', 'from'].some(group => Object.keys(defaults[group]).some(key => settings[group][key] !== defaults[group][key]));
   const profileDirty = profileKeys.some(key => preferences[key] !== preferenceDefaults[key])
     || settings.globalCustom || settings.globalCount !== defaults.globalCount || settings.boundary !== defaults.boundary
-    || ['unit', 'from'].some(group => Object.keys(defaults[group]).some(key => settings[group][key] !== defaults[group][key]));
+    || perActionDirty;
   const resetProfiles = () => {
     onPreferences(Object.fromEntries(profileKeys.map(key => [key, preferenceDefaults[key]])));
     onSettings({ globalCustom: false, globalCount: defaults.globalCount, boundary: defaults.boundary, unit: defaults.unit, from: defaults.from });
@@ -111,62 +151,146 @@ export default function BookPlaybackSettings({
       prefix + ({ sequence: 'PlaybackChannelMode', repeat: 'RepeatMode', count: 'RepeatCount' })[key], value
     ])));
   };
-  return <fieldset disabled={disabled} className="min-w-0 space-y-3 text-sm" data-book-playback-settings>
-    <p className="text-xs text-slate-600 dark:text-slate-400">These settings apply to the next Book playback command. Pause and Resume keep the current session.</p>
-    <div className="grid gap-2 sm:grid-cols-2">
-      <fieldset className="space-y-1 rounded border border-slate-300 p-2 dark:border-slate-700">
-        <legend>Global Play All</legend>
-        <p className="text-xs text-slate-600 dark:text-slate-400">Play All starts a fresh Workspace session. Idle Player Play uses a selected target or Ready session first.</p>
-        <Choice label="Global sequence" value={preferences.playbackChannelMode} items={sequences} onChange={playbackChannelMode => onPreferences({ playbackChannelMode })} />
-        <Choice label="Global order" value={preferences.playbackOrderMode} items={ [['sequential', 'Authored'], ['shuffle', 'Shuffle Cards']] }
-          onChange={playbackOrderMode => onPreferences({ playbackOrderMode })} />
-        <Choice label="Global repeat" value={settings.globalCustom ? 'custom' : preferences.repeatMode} items={repeats}
-          onChange={repeat => {
-            onSettings({ globalCustom: repeat === 'custom' });
-            if (repeat !== 'custom') onPreferences({ repeatMode: repeat });
-          }} />
-        {settings.globalCustom && <Choice label="Global passes" value={settings.globalCount} items={passes}
-          onChange={globalCount => onSettings({ globalCount })} />}
-      </fieldset>
-      {['Segment', 'Card'].map(kind => {
-        const prefix = kind === 'Segment' ? 'manualSegment' : 'manualCard';
-        return <Profile key={kind} label={kind === 'Segment' ? 'Manual Sentence' : 'Manual Card'}
-          trigger={kind === 'Segment' ? 'Play Sentence or start a selected Sentence with Continue off. Direct EN / ID plays that channel once.' : 'Play Card runs through that Card only.'}
-          sequence={preferences[prefix + 'PlaybackChannelMode']}
-          repeat={preferences[prefix + 'RepeatMode']} count={preferences[prefix + 'RepeatCount']} onChange={patch => updateManual(kind, patch)} />;
-      })}
-      <Profile label="Manual Section / Turn" trigger="Play Section or Turn runs through that Unit only." {...settings.unit} onChange={patch => updateProfile('unit', patch)} />
-      <Profile label="From Here" trigger="From Here or a text selection with Continue on starts at the anchor and runs to the chosen boundary in authored order." {...settings.from} onChange={patch => updateProfile('from', patch)} />
-      <fieldset className="space-y-1 rounded border border-slate-300 p-2 dark:border-slate-700">
-        <legend>Audio, boundary and resume</legend>
-        <Choice label="Requested audio representation" value={preferences.playbackRepresentationMode} items={ [['split', 'Split'], ['full', 'Full']] }
-          onChange={playbackRepresentationMode => onPreferences({ playbackRepresentationMode })} />
-        <Choice label="Play after Stop" value={preferences.resumeMode} items={ [['restart', 'Restart session start'], ['continue', 'Continue last step']] }
-          onChange={resumeMode => onPreferences({ resumeMode })} />
-        <Choice label="From Here boundary" value={settings.boundary} items={ [['unit', 'Section / Turn'], ['card', 'Card'], ['document', 'Workspace']] }
-          onChange={boundary => onSettings({ boundary })} />
-      </fieldset>
-    </div>
-    <button type="button" disabled={!profileDirty} className={resetButton} onClick={resetProfiles}>Reset playback profiles</button>
-    <fieldset className="min-w-0 flex flex-wrap gap-x-4 rounded border border-slate-300 px-2 dark:border-slate-700">
-      <legend>Text activation</legend>
-      <label className="inline-flex min-h-9 items-center gap-1">
-        <input type="checkbox" checked={settings.continueFromHere}
-          onChange={event => onSettings({ continueFromHere: event.target.checked })} />
-        Continue From Here
-      </label>
-      <p className="self-center text-xs text-slate-600 dark:text-slate-400">With Tap to Play off, the Player starts the selected target. With Tap to Play on, text starts immediately.</p>
-    </fieldset>
-    {workspace && headingSession && onPlayHeading && <HeadingPlaybackSettings key={workspace.uid} workspace={workspace}
-      labels={headingLabels} session={headingSession} channelMode={preferences.playbackChannelMode} onPlay={onPlayHeading} readLocked={headingReadLocked} />}
-    <fieldset data-book-timing className="mt-3 rounded border border-slate-300 p-2 dark:border-slate-700">
-      <legend>Playback delays (ms)</legend>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
-        {Object.entries(delayLabels).map(([key, label]) => <Choice key={key} label={label}
-          value={timing[key]} items={delays} onChange={value => onTiming({ [key]: value })} />)}
+  return (
+    <fieldset disabled={disabled} className="min-w-0 space-y-3.5 text-sm text-slate-800 dark:text-slate-100" data-book-playback-settings>
+      <p className="text-xs text-slate-600 dark:text-slate-400">
+        These settings apply to the next Book playback start. Pause and Resume keep the current session.
+      </p>
+
+      {/* Everyday Playback Defaults */}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <fieldset className={FIELDSET_CLASS}>
+          <legend className={LEGEND_CLASS}>Global Play All</legend>
+          <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+            Play All starts a fresh Workspace session. Idle Player Play uses a selected target or Ready session first.
+          </p>
+          <Choice label="Global sequence" value={preferences.playbackChannelMode} items={sequences} onChange={playbackChannelMode => onPreferences({ playbackChannelMode })} />
+          <Choice label="Global order" value={preferences.playbackOrderMode} items={[['sequential', 'Authored'], ['shuffle', 'Shuffle Cards']]}
+            onChange={playbackOrderMode => onPreferences({ playbackOrderMode })} />
+          <Choice label="Global repeat" value={settings.globalCustom ? 'custom' : preferences.repeatMode} items={repeats}
+            onChange={repeat => {
+              onSettings({ globalCustom: repeat === 'custom' });
+              if (repeat !== 'custom') onPreferences({ repeatMode: repeat });
+            }} />
+          {settings.globalCustom && <Choice label="Global passes" value={settings.globalCount} items={passes}
+            onChange={globalCount => onSettings({ globalCount })} />}
+        </fieldset>
+
+        <fieldset className={FIELDSET_CLASS}>
+          <legend className={LEGEND_CLASS}>Audio, boundary and resume</legend>
+          <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+            Choose Split vs Full Card audio, how Play resumes after Stop, and where From Here stops.
+          </p>
+          <Choice label="Requested audio representation" value={preferences.playbackRepresentationMode} items={[['split', 'Split Sentences'], ['full', 'Full Card']]}
+            onChange={playbackRepresentationMode => onPreferences({ playbackRepresentationMode })} />
+          <Choice label="Play after Stop" value={preferences.resumeMode} items={[['restart', 'Restart session start'], ['continue', 'Continue last step']]}
+            onChange={resumeMode => onPreferences({ resumeMode })} />
+          <Choice label="From Here boundary" value={settings.boundary} items={[['unit', 'Section / Turn'], ['card', 'Card'], ['document', 'Workspace']]}
+            onChange={boundary => onSettings({ boundary })} />
+        </fieldset>
       </div>
-      <button type="button" disabled={!delayDirty} className={`mt-2 ${resetButton}`}
-        onClick={() => onTiming(BOOK_TIMING_DEFAULTS)}>Reset playback delays</button>
+
+      {/* Text Activation */}
+      <fieldset className={`min-w-0 flex flex-wrap items-center gap-x-3 gap-y-2 px-3 pb-2.5 pt-1.5 text-slate-800 dark:text-slate-100 ${SHARED_SURFACE_TOKENS.panelInset}`}>
+        <legend className={LEGEND_CLASS}>Text activation</legend>
+        <label className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-transparent px-2.5 text-xs font-semibold ${
+          settings.continueFromHere ? SHARED_CONTROL_TOKENS.segmentActiveNeutral : SHARED_CONTROL_TOKENS.segmentInactive
+        }`}>
+          <input
+            type="checkbox"
+            checked={settings.continueFromHere}
+            className={`accent-indigo-600 dark:accent-indigo-400 [color-scheme:light] dark:[color-scheme:dark] ${SHARED_CONTROL_TOKENS.focusRing}`}
+            onChange={event => onSettings({ continueFromHere: event.target.checked })}
+          />
+          Continue From Here
+        </label>
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+          With Tap to Play off, the Player starts the selected target. With Tap to Play on, text starts immediately.
+        </p>
+      </fieldset>
+
+      {workspace && headingSession && onPlayHeading && (
+        <HeadingPlaybackSettings
+          key={workspace.uid}
+          workspace={workspace}
+          labels={headingLabels}
+          session={headingSession}
+          channelMode={preferences.playbackChannelMode}
+          onPlay={onPlayHeading}
+          readLocked={headingReadLocked}
+        />
+      )}
+
+      {/* Progressive Disclosure: Per-Action Playback Profiles */}
+      <details className={DETAILS_CLASS} data-book-advanced-profiles>
+        <summary className={SUMMARY_CLASS}>
+          <span className="inline-flex items-center gap-1.5">
+            <ChevronRight className="w-3.5 h-3.5 text-slate-400 transition-transform group-open:rotate-90" aria-hidden="true" />
+            <span>Advanced · Per-Action Profiles (Sentence, Card, Section / Turn, From Here)</span>
+          </span>
+          {perActionDirty && (
+            <span className="rounded-full bg-indigo-100 dark:bg-indigo-950/70 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-200">
+              Custom
+            </span>
+          )}
+        </summary>
+        <div className="grid gap-3 sm:grid-cols-2 px-3 pb-3 pt-1">
+          {['Segment', 'Card'].map(kind => {
+            const prefix = kind === 'Segment' ? 'manualSegment' : 'manualCard';
+            return (
+              <Profile
+                key={kind}
+                label={kind === 'Segment' ? 'Manual Sentence' : 'Manual Card'}
+                trigger={kind === 'Segment'
+                  ? 'Play Sentence or start a selected Sentence with Continue off. Direct EN / ID plays that channel once.'
+                  : 'Play Card runs through that Card only.'}
+                sequence={preferences[prefix + 'PlaybackChannelMode']}
+                repeat={preferences[prefix + 'RepeatMode']}
+                count={preferences[prefix + 'RepeatCount']}
+                onChange={patch => updateManual(kind, patch)}
+              />
+            );
+          })}
+          <Profile label="Manual Section / Turn" trigger="Play Section or Turn runs through that Unit only." {...settings.unit} onChange={patch => updateProfile('unit', patch)} />
+          <Profile label="From Here" trigger="From Here or a text selection with Continue on starts at the anchor and runs to the chosen boundary in authored order." {...settings.from} onChange={patch => updateProfile('from', patch)} />
+        </div>
+      </details>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button type="button" disabled={!profileDirty} className={RESET_BUTTON_CLASS} onClick={resetProfiles}>
+          Reset playback profiles
+        </button>
+      </div>
+
+      {/* Progressive Disclosure: 7 Timing Delays */}
+      <details className={DETAILS_CLASS} data-book-timing-disclosure>
+        <summary className={SUMMARY_CLASS}>
+          <span className="inline-flex items-center gap-1.5">
+            <ChevronRight className="w-3.5 h-3.5 text-slate-400 transition-transform group-open:rotate-90" aria-hidden="true" />
+            <span>Advanced · Playback Delays between Steps (7 settings)</span>
+          </span>
+          {delayDirty && (
+            <span className="rounded-full bg-indigo-100 dark:bg-indigo-950/70 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-200">
+              Custom
+            </span>
+          )}
+        </summary>
+        <div className="px-3 pb-3 pt-1">
+          <fieldset data-book-timing className={FIELDSET_CLASS}>
+            <legend className={LEGEND_CLASS}>Playback delays (ms)</legend>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3">
+              {Object.entries(delayLabels).map(([key, label]) => (
+                <Choice key={key} label={label} value={timing[key]} items={delays} onChange={value => onTiming({ [key]: value })} />
+              ))}
+            </div>
+            <div className="pt-1">
+              <button type="button" disabled={!delayDirty} className={RESET_BUTTON_CLASS} onClick={() => onTiming(BOOK_TIMING_DEFAULTS)}>
+                Reset playback delays
+              </button>
+            </div>
+          </fieldset>
+        </div>
+      </details>
     </fieldset>
-  </fieldset>;
+  );
 }

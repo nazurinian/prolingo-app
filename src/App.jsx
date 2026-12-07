@@ -8583,6 +8583,8 @@ const MainApp = ({
             if (selection && (blockId === null || selection.blockId === blockId)) playStructuredFromHere(selection.segmentId);
           } } : null}
         bookHasActivePackage={Boolean(activeAudioPackage)}
+        bookActiveAudioPackage={activeAudioPackage}
+        bookPackagePlaybackState={packagePlaybackState}
         onOpenControlsWorkspace={() => setTextPlayerWorkspaceOpen(true)}
         bookTiming={bookTiming}
         bookResumeRevision={bookResumeRevision}

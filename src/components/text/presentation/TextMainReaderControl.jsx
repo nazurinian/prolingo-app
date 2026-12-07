@@ -43,10 +43,13 @@ export default function TextMainReaderControl({ reader, eligible, reason, onChan
     >
       <div
         role="group"
-        aria-label="Tampilan pembaca Text"
+        aria-label="Reader UI switch"
         className={`inline-flex flex-wrap items-center gap-0.5 ${SHARED_SURFACE_TOKENS.segmentedTrackCompact}`}
       >
-        {[['legacy', 'Tampilan Lama'], ['shared', 'Shared UI (Beta)']].map(([value, label]) => (
+        {[
+          { value: 'legacy', label: 'Classic', title: 'Classic Reader layout' },
+          { value: 'shared', label: 'Shared', title: 'Shared Reader layout (Full, Card, Focus, Segment)' }
+        ].map(({ value, label, title }) => (
           <button
             key={value}
             type="button"
@@ -54,6 +57,7 @@ export default function TextMainReaderControl({ reader, eligible, reason, onChan
             aria-pressed={reader === value}
             disabled={value === 'shared' && !eligible}
             aria-describedby={!eligible ? 'text-main-reader-unavailable' : undefined}
+            title={title}
             onClick={() => onChange(value)}
             className={`min-h-9 sm:min-h-8 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed ${SHARED_CONTROL_TOKENS.focusRing} ${
               reader === value ? SHARED_CONTROL_TOKENS.segmentActivePrimary : SHARED_CONTROL_TOKENS.segmentInactive

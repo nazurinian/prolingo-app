@@ -793,6 +793,8 @@ export const TextStructuredPlayer = ({
   bookHeadingsEnabled = false,
   bookInteraction = null,
   bookHasActivePackage = false,
+  bookActiveAudioPackage = null,
+  bookPackagePlaybackState = null,
   bookTiming = null,
   onBookInteractionChange = null,
   onBookTimingChange = null,
@@ -1203,23 +1205,101 @@ export const TextStructuredPlayer = ({
     ? SHARED_SEMANTIC_COLORS.paragraph.badge
     : SHARED_SEMANTIC_COLORS.conversation.badge;
 
+  const bookAudioAuthority = useMemo(() => {
+    if (bookActiveAudioPackage) {
+      const pb = bookPackagePlaybackState?.value || null;
+      if (pb?.source === 'tts-only') {
+        return {
+          label: `TTS Only · ${bookActiveAudioPackage.name} (locked)`,
+          shortLabel: 'TTS ONLY',
+          isPackage: true,
+          isTtsOnly: true
+        };
+      }
+      const policy = pb?.policy ?? bookActiveAudioPackage.policy ?? 'auto';
+      const policyLabel = Array.isArray(policy)
+        ? 'Chain'
+        : ({ auto: 'Auto', 'custom-tts': 'Custom TTS', 'alternative-local': 'Alt Local', skip: 'Skip' }[policy] || 'Auto');
+      return {
+        label: `Package: ${bookActiveAudioPackage.name} · ${policyLabel}`,
+        shortLabel: `${bookActiveAudioPackage.name} · ${policyLabel}`,
+        isPackage: true,
+        isTtsOnly: false
+      };
+    }
+    const sourceMode = playbackPreferences?.audioSourceMode || (isGlobalTtsOnly ? TEXT_STRUCTURED_AUDIO_SOURCE_MODES.TTS_ONLY : TEXT_STRUCTURED_AUDIO_SOURCE_MODES.LOCAL_FIRST);
+    if (sourceMode === TEXT_STRUCTURED_AUDIO_SOURCE_MODES.TTS_ONLY || isGlobalTtsOnly) {
+      return { label: 'TTS Only', shortLabel: 'TTS ONLY', isPackage: false, isTtsOnly: true };
+    }
+    if (sourceMode === TEXT_STRUCTURED_AUDIO_SOURCE_MODES.CUSTOM_LOCAL) {
+      return { label: 'Custom Local', shortLabel: 'CUSTOM LOCAL', isPackage: false, isTtsOnly: false };
+    }
+    return { label: 'Local First', shortLabel: 'LOCAL FIRST', isPackage: false, isTtsOnly: false };
+  }, [bookActiveAudioPackage, bookPackagePlaybackState, playbackPreferences?.audioSourceMode, isGlobalTtsOnly]);
+
   const bookReaderControls = bookInteraction && (
-        <div className="flex flex-wrap px-2.5 py-1.5 items-center gap-x-3 gap-y-1 text-sm" role="group" aria-label="Reader interaction" data-book-interaction>
-          {[[ 'tap', 'Tap to Play'], ['continueFromHere', 'Continue From Here'], ['follow', 'Follow Playback']].map(([key, label]) =>
-            <label key={key} className="inline-flex min-h-9 items-center gap-1">
-              <input type="checkbox" checked={bookInteraction[key]} onChange={event => onBookInteractionChange({ [key]: event.target.checked })} />
-              {label}
-            </label>)}
-          <button type="button" disabled={!bookTarget && !bookMainTitlePlaying} data-book-return-to-playing className="min-h-9 rounded border px-2 disabled:opacity-45"
-            onClick={returnToBookPlayback}>Return to Playing</button>
-          <button type="button" disabled={!bookInteraction.selected || bookInteraction.fullAudioLocked} data-book-selection-from
-            className="min-h-9 rounded border px-2 disabled:opacity-45" onClick={() => bookInteraction.fromSelection()}>From selected Sentence</button>
-          <button type="button" data-book-open-player-settings className="min-h-9 rounded border px-2"
-            onClick={event => {
-              bookSettingsOpenerRef.current = event.currentTarget;
-              announcePresentationOverlayOpen(OVERLAY_SOURCES.PLAYBACK_SETTINGS);
-              onOpenControlsWorkspace?.();
-            }}>Book Player Settings</button>
+        <div
+          className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-2.5 py-1.5 text-xs"
+          role="group"
+          aria-label="Reader interaction"
+          data-book-interaction
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[['tap', 'Tap to Play'], ['continueFromHere', 'Continue From Here'], ['follow', 'Follow Playback']].map(([key, label]) => {
+              const checked = Boolean(bookInteraction[key]);
+              return (
+                <label
+                  key={key}
+                  className={`inline-flex min-h-8 sm:min-h-7 cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                    checked
+                      ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50/90 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:border-indigo-300 dark:hover:border-indigo-700'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    className={`accent-indigo-600 dark:accent-indigo-400 [color-scheme:light] dark:[color-scheme:dark] ${SHARED_CONTROL_TOKENS.focusRing}`}
+                    onChange={event => onBookInteractionChange({ [key]: event.target.checked })}
+                  />
+                  {label}
+                </label>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!bookTarget && !bookMainTitlePlaying}
+              data-book-return-to-playing
+              className={`min-h-8 sm:min-h-7 rounded-lg px-2.5 py-0.5 text-[11px] font-semibold disabled:opacity-40 disabled:cursor-not-allowed ${SHARED_CONTROL_TOKENS.secondaryButton} ${SHARED_CONTROL_TOKENS.focusRing}`}
+              onClick={returnToBookPlayback}
+            >
+              Return to Playing
+            </button>
+            <button
+              type="button"
+              disabled={!bookInteraction.selected || bookInteraction.fullAudioLocked}
+              data-book-selection-from
+              className={`min-h-8 sm:min-h-7 rounded-lg px-2.5 py-0.5 text-[11px] font-semibold disabled:opacity-40 disabled:cursor-not-allowed ${SHARED_CONTROL_TOKENS.secondaryButton} ${SHARED_CONTROL_TOKENS.focusRing}`}
+              onClick={() => bookInteraction.fromSelection()}
+            >
+              From selected Sentence
+            </button>
+            <button
+              type="button"
+              data-book-open-player-settings
+              className={`min-h-8 sm:min-h-7 rounded-lg px-2.5 py-0.5 text-[11px] font-semibold inline-flex items-center gap-1.5 ${SHARED_CONTROL_TOKENS.secondaryButton} ${SHARED_CONTROL_TOKENS.focusRing}`}
+              onClick={event => {
+                bookSettingsOpenerRef.current = event.currentTarget;
+                announcePresentationOverlayOpen(OVERLAY_SOURCES.PLAYBACK_SETTINGS);
+                onOpenControlsWorkspace?.();
+              }}
+            >
+              <SlidersHorizontal aria-hidden="true" className="w-3 h-3 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <span>Book Player Settings</span>
+            </button>
+          </div>
         </div>
   );
 
@@ -1262,8 +1342,17 @@ export const TextStructuredPlayer = ({
                 <span className="inline-flex items-center rounded-md bg-slate-100 dark:bg-slate-700/70 px-1.5 py-0.5 text-[9px] font-bold text-slate-700 dark:text-slate-200">
                   Lang: {getStructuredTextPlaybackModeLabel(playbackChannelMode)}
                 </span>
-                <span className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase ${isGlobalTtsOnly ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300' : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'}`}>
-                  {isGlobalTtsOnly ? 'TTS ONLY' : 'LOCAL FIRST'}
+                <span
+                  data-book-audio-authority-badge="true"
+                  className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                    bookAudioAuthority.isTtsOnly
+                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                      : bookAudioAuthority.isPackage
+                        ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200'
+                        : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  }`}
+                >
+                  {bookAudioAuthority.shortLabel}
                 </span>
                 {structuredSessionActive && activeCardNumber > 0 && (
                   <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-black uppercase text-white shadow-sm ${
@@ -1418,9 +1507,23 @@ export const TextStructuredPlayer = ({
                     <span className="sm:hidden">{blocks.length} cards · {playableList.length} seg</span>
                     <span className="hidden sm:inline">{blocks.length} {blocks.length === 1 ? 'card' : 'cards'} · {playableList.length} segs</span>
                     <span className="hidden lg:inline">
-                      {' · '}{effectiveRepresentationMode === 'full' ? 'Full' : 'Split'} · {getStructuredTextPlaybackModeLabel(playbackChannelMode)} · {isGlobalTtsOnly ? 'TTS' : 'Local First'}
+                      {' · '}{effectiveRepresentationMode === 'full' ? 'Full' : 'Split'} · {getStructuredTextPlaybackModeLabel(playbackChannelMode)}
                       {documentCoverage?.total ? ` · ${documentCoverage.covered}/${documentCoverage.total} ready` : ''}
                     </span>
+                  </span>
+
+                  <span
+                    data-book-audio-authority-badge="true"
+                    title={bookAudioAuthority.label}
+                    className={`hidden md:inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold truncate max-w-[220px] shrink-0 ${
+                      bookAudioAuthority.isTtsOnly
+                        ? 'bg-amber-100/90 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200'
+                        : bookAudioAuthority.isPackage
+                          ? 'bg-indigo-100/90 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200 border border-indigo-200/80 dark:border-indigo-800/80'
+                          : 'bg-emerald-100/80 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
+                    }`}
+                  >
+                    {bookAudioAuthority.label}
                   </span>
 
                   {!bookInteraction && workspaceStatusLabel && (

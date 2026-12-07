@@ -1369,11 +1369,11 @@ export const SharedBilingualLayoutToolbar = ({
             </div>
           )}
 
-          <div className="px-2 py-1.5 sm:px-3 sm:py-2">
-            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1.5 sm:gap-2" data-book-reader-main-toolbar={readerInteractionSlot ? '' : undefined}>
+          <div className="px-2 py-1.5 sm:px-3 sm:py-1.5">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1.5" data-book-reader-main-toolbar={readerInteractionSlot ? '' : undefined}>
               {/* Reader Mode (Full | Card | Focus | Segment) */}
               <div className="flex items-center gap-1.5 min-w-0 w-full sm:w-auto">
-                <span className="hidden xl:inline text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 shrink-0">
+                <span className="hidden 2xl:inline text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 shrink-0">
                   {supportsFourModes ? SHARED_UI_TERMINOLOGY.readerMode : 'View'}
                 </span>
                 {supportsFourModes ? (
@@ -1393,13 +1393,13 @@ export const SharedBilingualLayoutToolbar = ({
                           onClick={() => handleSelectReaderMode(item.id)}
                           title={item.description}
                           data-shared-reader-mode-option={item.id}
-                          className={`min-h-9 sm:min-h-8 px-1.5 sm:px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors duration-150 motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
+                          className={`min-h-9 sm:min-h-8 px-1.5 sm:px-2 py-1 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors duration-150 motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
                             active
                               ? SHARED_CONTROL_TOKENS.segmentActivePrimary
                               : SHARED_CONTROL_TOKENS.segmentInactive
                           }`}
                         >
-                          <Icon aria-hidden="true" className="hidden sm:inline-block w-3.5 h-3.5 shrink-0" />
+                          <Icon aria-hidden="true" className="hidden md:inline-block w-3.5 h-3.5 shrink-0" />
                           <span className="truncate">{item.label}</span>
                         </button>
                       );
@@ -1438,7 +1438,7 @@ export const SharedBilingualLayoutToolbar = ({
               </div>
 
               {/* Language + Focus Orientation (when Focus) + Reading Settings Trigger */}
-              <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 sm:gap-2 max-w-full sm:flex-auto">
+              <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 max-w-full sm:flex-none">
                 <div
                   role="group"
                   aria-label="Reading language and display order (display only)"
@@ -1532,7 +1532,7 @@ export const SharedBilingualLayoutToolbar = ({
                 >
                   <SlidersHorizontal aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
                   <span>{SHARED_UI_TERMINOLOGY.readingSettings}</span>
-                  <span className="hidden md:inline-flex items-center rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                  <span className="hidden xl:inline-flex items-center rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
                     {activeStyleSummary}
                   </span>
                   {appearanceDirty && (
@@ -1559,13 +1559,13 @@ export const SharedBilingualLayoutToolbar = ({
             </div>
 
             {readerInteractionSlot && focusOrientationControls && (
-              <div className="mt-2 border-t border-slate-200 pt-1.5 dark:border-slate-700" data-book-focus-sub-toolbar>
+              <div className="mt-1.5 border-t border-slate-200/80 pt-1.5 dark:border-slate-700/80" data-book-focus-sub-toolbar>
                 {focusOrientationControls}
               </div>
             )}
             {supportsFourModes && activeReaderMode === 'full' && (
               <div
-                className="mt-2 border-t border-slate-200 pt-1.5 dark:border-slate-700 flex flex-wrap items-center gap-2 text-left"
+                className="mt-1.5 border-t border-slate-200/80 pt-1.5 dark:border-slate-700/80 flex flex-wrap items-center gap-2 text-left"
                 data-book-full-sub-toolbar="true"
               >
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0">
