@@ -138,14 +138,14 @@ export async function checkC2Hotfix({ evaluate, wait }) {
   assert.equal(await evaluate("document.querySelector('[data-book-qa-audio-studio]').dataset.bookQaAudioStudioSection"), 'workspace');
   const savedRecipe = `fixtureBook().packages.list(fixtureHf1.workspaceUid).find(recipe => recipe.packageId === fixtureHf1.packageId)`;
   assert.equal(await evaluate(`${savedRecipe}.revision`), 1);
+  const independentFull = await evaluate(`${savedRecipe}.narrator.text.full`);
   await click('[data-book-qa-inline-pkg-save]');
   await wait(`${savedRecipe}.revision === 2`, 'explicitly saved inline Follow draft');
   const saved = await evaluate(`${savedRecipe}.narrator.text`);
-  for (const rep of ['split', 'full']) {
-    assert.equal(saved[rep].profile.rate, 50);
-    assert.equal(saved[rep].browser.identity.voiceURI, 'fixture:sonia');
-    assert.equal(saved[rep].browser.providerVoiceId, saved[rep].profile.voiceId);
-  }
+  assert.equal(saved.split.profile.rate, 50);
+  assert.equal(saved.split.browser.identity.voiceURI, 'fixture:sonia');
+  assert.equal(saved.split.browser.providerVoiceId, saved.split.profile.voiceId);
+  assert.deepEqual(saved.full, independentFull, 'Split capture must preserve the distinct Full assignment');
   console.log('PASS HF1 RF03 real confirmation fences locks and inventory; explicit inline save persists evidence and clamped render rates');
 
   await tab('library');

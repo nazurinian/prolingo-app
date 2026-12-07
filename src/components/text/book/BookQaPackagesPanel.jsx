@@ -26,6 +26,7 @@ import {
   browserIdentityKey,
   buildBookCatalogRequestKey,
   buildExactPackageProfile,
+  copyNarratorSplitToFull,
   extractSerializableAudioChannelOptions,
   filterBrowserVoicesForChannel,
   formatBookChannelFullLabel,
@@ -37,12 +38,25 @@ import {
   formatSignedHz,
   formatSignedPercent,
   matchEdgeVoiceToBrowser,
+  narratorFullFollowsSplit,
+  readDeviceBrowserVoiceInventory,
   toPlainBrowserIdentity,
   useDeviceBrowserVoiceInventory
 } from './bookQaAudioUiUtils.js';
 
 const NOOP_SUBSCRIBE = () => () => {};
 const ZERO_SNAPSHOT = () => 0;
+
+function MatchedBrowserVoices({ pairs }) {
+  const labels = [...new Set(pairs.map(({ edgeVoiceId, browserName }) => `${edgeVoiceId} → ${browserName}`))];
+  if (!labels.length) return null;
+  return (
+    <details className="text-[11px] text-slate-700 dark:text-slate-200">
+      <summary className="cursor-pointer font-semibold">Matched Browser voices</summary>
+      <ul className="ml-4 list-disc break-words">{labels.map(label => <li key={label}>{label}</li>)}</ul>
+    </details>
+  );
+}
 
 const SELECT_CLASS = `w-full min-h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-semibold text-slate-800 dark:text-slate-100 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`;
 const INPUT_CLASS = `w-full min-h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs text-slate-800 dark:text-slate-100 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`;
@@ -530,6 +544,16 @@ export default function BookQaPackagesPanel({
     }
   };
 
+  const captureCurrentRecipe = name => {
+    const body = captureBookBodyPackageProfiles(workspace, serializableOptionsByChannel);
+    return cleanEmptyChannelMaps({
+      name, policy: 'auto', narrator: body.narrator || {}, speakers: body.speakers || [],
+      exceptions: body.exceptions || [], heading: captureBookHeadingPackageProfiles(workspace, serializableOptionsByChannel) || {}
+    });
+  };
+  const createPairingPreview = createMode === 'current' && workspace && createAutoMatch
+    ? applyAutoMatchBrowserPairings(captureCurrentRecipe(nameInput), deviceVoices).details.filter(item => item.status === 'matched') : [];
+
   const handleCreatePackage = async mode => {
     const trimmed = nameInput.trim();
     if (!trimmed || !workspace) return;
@@ -540,18 +564,9 @@ export default function BookQaPackagesPanel({
       if (mode === 'empty') {
         recipe = { name: trimmed, policy: 'auto', narrator: {}, heading: {}, speakers: [], exceptions: [] };
       } else {
-        const bodyProfiles = captureBookBodyPackageProfiles(workspace, serializableOptionsByChannel);
-        const headingProfiles = captureBookHeadingPackageProfiles(workspace, serializableOptionsByChannel);
-        recipe = cleanEmptyChannelMaps({
-          name: trimmed,
-          policy: 'auto',
-          narrator: bodyProfiles.narrator || {},
-          heading: headingProfiles || {},
-          speakers: bodyProfiles.speakers || [],
-          exceptions: bodyProfiles.exceptions || []
-        });
-        if (createAutoMatch && deviceVoices.loaded) {
-          const matched = applyAutoMatchBrowserPairings(recipe, deviceVoices);
+        recipe = captureCurrentRecipe(trimmed);
+        if (createAutoMatch) {
+          const matched = applyAutoMatchBrowserPairings(recipe, readDeviceBrowserVoiceInventory(deviceVoices.loaded));
           recipe = matched.recipe;
           if (matched.matchedCount > 0) {
             pairedSummary = ` · ${matched.matchedCount} installed Browser voice${matched.matchedCount === 1 ? '' : 's'} paired for Auto TTS`;
@@ -636,18 +651,9 @@ export default function BookQaPackagesPanel({
     const baseline = stripRecipeEnvelope(recipe);
     const draft = structuredClone(baseline);
     applyDraft?.(draft);
-    const nextSeparateFull = {};
-    for (const ch of BOOK_BODY_CHANNELS) {
-      const splitProf = draft.narrator?.[ch]?.split?.profile;
-      const fullProf = draft.narrator?.[ch]?.full?.profile;
-      nextSeparateFull[ch] = Boolean(
-        fullProf && (!splitProf
-          || fullProf.voiceId !== splitProf.voiceId
-          || (fullProf.rate ?? 0) !== (splitProf.rate ?? 0)
-          || (fullProf.pitch ?? 0) !== (splitProf.pitch ?? 0))
-      );
-    }
-    setNarratorSeparateFull(nextSeparateFull);
+    setNarratorSeparateFull(Object.fromEntries(BOOK_BODY_CHANNELS.map(ch => [
+      ch, !narratorFullFollowsSplit(workspace, ch, draft.narrator?.[ch])
+    ])));
     const canNarrator = Boolean(workspace && ['paragraph', 'mixed'].includes(workspace.documentType));
     const resolvedTab = typeof initialTab === 'string' && ['narrator', 'speakers', 'headings', 'exceptions'].includes(initialTab)
       ? initialTab
@@ -812,8 +818,8 @@ export default function BookQaPackagesPanel({
     }
   };
 
-  const adoptAutoMatchSummary = useMemo(() => {
-    if (!adoptPreview?.suggestions?.length || !deviceVoices.loaded) return { matched: 0, total: 0, browserBySelection: {} };
+  const buildAdoptionPairings = inventory => {
+    if (!adoptPreview?.suggestions?.length || !inventory.loaded) return { matched: 0, total: 0, browserBySelection: {} };
     const selectedIds = new Set(Object.values(adoptSelections).filter(Boolean));
     const browserBySelection = {};
     let matched = 0;
@@ -821,7 +827,7 @@ export default function BookQaPackagesPanel({
     for (const sug of adoptPreview.suggestions) {
       if (!selectedIds.has(sug.id)) continue;
       total += 1;
-      const res = matchEdgeVoiceToBrowser(sug.profile?.voiceId, sug.channel, deviceVoices);
+      const res = matchEdgeVoiceToBrowser(sug.profile?.voiceId, sug.channel, inventory);
       if (res.matched && res.identity) {
         matched += 1;
         browserBySelection[sug.id] = {
@@ -832,7 +838,8 @@ export default function BookQaPackagesPanel({
       }
     }
     return { matched, total, browserBySelection };
-  }, [adoptPreview, adoptSelections, deviceVoices]);
+  };
+  const adoptAutoMatchSummary = buildAdoptionPairings(deviceVoices);
 
   const handleConfirmAdoption = async () => {
     const handle = adoptHandleRef.current;
@@ -842,9 +849,8 @@ export default function BookQaPackagesPanel({
     setAdoptError(null);
     try {
       const packageId = crypto.randomUUID();
-      const browserBySelection = adoptAutoMatch && adoptAutoMatchSummary.matched > 0
-        ? adoptAutoMatchSummary.browserBySelection
-        : null;
+      const actualMatches = adoptAutoMatch && buildAdoptionPairings(readDeviceBrowserVoiceInventory(deviceVoices.loaded));
+      const browserBySelection = actualMatches?.matched ? actualMatches.browserBySelection : null;
       const result = await packageApi.confirmAdoption(handle, {
         packageId,
         name: adoptName.trim(),
@@ -860,7 +866,7 @@ export default function BookQaPackagesPanel({
       setAdoptPreview(null);
       onSelectManagedPackageId?.(packageId);
       const pairedNote = browserBySelection
-        ? ` · ${adoptAutoMatchSummary.matched} Browser voice${adoptAutoMatchSummary.matched === 1 ? '' : 's'} paired for Auto TTS`
+        ? ` · ${actualMatches.matched} Browser voice${actualMatches.matched === 1 ? '' : 's'} paired for Auto TTS`
         : '';
       setMutationNotice(`Created Audio Package "${adoptName.trim()}" from verified existing recordings${pairedNote} (not auto-activated).`);
       setCovReloadNonce(n => n + 1);
@@ -981,22 +987,9 @@ export default function BookQaPackagesPanel({
       if (next) draft.narrator[channel][representation] = next;
       else delete draft.narrator[channel][representation];
       if (representation === 'split' && !narratorSeparateFull[channel]) {
-        if (next?.profile) {
-          const fullProfile = buildExactPackageProfile(workspace, channel, 'full', next.profile);
-          if (fullProfile) {
-            const fullAlts = (next.alternatives || [])
-              .map(a => buildExactPackageProfile(workspace, channel, 'full', a))
-              .filter(Boolean);
-            draft.narrator[channel].full = {
-              profile: fullProfile,
-              ...(next.browser ? { browser: next.browser } : {}),
-              ...(fullAlts.length ? { alternatives: fullAlts } : {}),
-              ...(next.policy ? { policy: next.policy } : {})
-            };
-          }
-        } else {
-          delete draft.narrator[channel].full;
-        }
+        const full = copyNarratorSplitToFull(workspace, channel, next);
+        if (full) draft.narrator[channel].full = full;
+        else delete draft.narrator[channel].full;
       }
       return;
     }
@@ -1228,20 +1221,14 @@ export default function BookQaPackagesPanel({
                   type="checkbox"
                   data-book-qa-pkg-narrator-same-full={channel}
                   checked={!narratorSeparateFull[channel]}
+                  disabled={narratorSeparateFull[channel] && !current?.profile}
                   onChange={e => {
                     const useSame = e.target.checked;
                     setNarratorSeparateFull(prev => ({ ...prev, [channel]: !useSame }));
                     if (useSame && current?.profile) {
                       updateDraft(draft => {
-                        const fullProfile = buildExactPackageProfile(workspace, channel, 'full', current.profile);
-                        if (!draft.narrator[channel]) draft.narrator[channel] = {};
-                        if (fullProfile) {
-                          draft.narrator[channel].full = {
-                            profile: fullProfile,
-                            ...(current.browser ? { browser: current.browser } : {}),
-                            ...(current.policy ? { policy: current.policy } : {})
-                          };
-                        }
+                        const full = copyNarratorSplitToFull(workspace, channel, current);
+                        if (full) draft.narrator[channel].full = full;
                       });
                     }
                   }}
@@ -1642,6 +1629,7 @@ export default function BookQaPackagesPanel({
                       <span>Auto-pair installed Browser voices for Auto TTS (when uniquely matched on this device)</span>
                     </label>
                   )}
+                  <MatchedBrowserVoices pairs={createPairingPreview} />
                 </div>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -1797,6 +1785,8 @@ export default function BookQaPackagesPanel({
                         </strong>
                       </span>
                     </label>
+                    {adoptAutoMatch && <MatchedBrowserVoices pairs={Object.values(adoptAutoMatchSummary.browserBySelection).map(
+                      pair => ({ edgeVoiceId: pair.providerVoiceId, browserName: pair.identity.name }))} />}
                     <div className="flex justify-end gap-2">
                       <button
                         type="button"

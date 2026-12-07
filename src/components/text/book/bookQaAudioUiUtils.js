@@ -848,97 +848,55 @@ export const filterBrowserVoicesForChannel = (inventory = [], language = 'en-US'
   });
 };
 
-const extractVoicePersonToken = value => {
-  const text = String(value || '').trim();
-  if (!text) return '';
-  const neural = text.match(/(?:^|[-_])([A-Za-z]+)Neural(?:$|\b)/i);
-  if (neural?.[1]) return neural[1].toLowerCase();
-  const microsoft = text.match(/Microsoft\s+([A-Za-z]+)\s+(?:Online|Desktop|Natural)/i);
-  if (microsoft?.[1]) return microsoft[1].toLowerCase();
-  const parenthetical = text.match(/^([A-Za-z]+)\s*\(/);
-  if (parenthetical?.[1]) return parenthetical[1].toLowerCase();
-  return text.toLowerCase().split(/[^a-z]+/).filter(Boolean)[0] || '';
-};
+const normalizeLocaleTag = value => String(value || '').trim().toLowerCase().replaceAll('_', '-');
+const voiceIdKey = value => String(value || '').trim().toLowerCase();
+const providerLocale = edgeId => normalizeLocaleTag(edgeId).split('-').slice(0, 2).join('-');
+const providerToken = edgeId => /^([a-z]{2,3})[-_][a-z]{2}[-_]([a-z]+)neural$/i.exec(edgeId)?.[2].toLowerCase();
+const onlineBrowserToken = voice => voice.localService !== true
+  ? /^Microsoft ([a-z]+) Online \(Natural\)(?:\s+-\s+.+)?$/i.exec(voice.name.trim())?.[1].toLowerCase()
+  : undefined;
+const hasProviderId = (voice, edgeId) => [voice.voiceURI, voice.name].some(value => voiceIdKey(value) === voiceIdKey(edgeId));
 
-/**
- * Suggests a concrete Browser-to-Edge voice pairing for explicit user confirmation.
- * Never returns a silent default when no verified provider match exists.
- */
+/** Suggest an unambiguous provider identity for explicit capture. */
 export const matchBrowserVoiceToEdge = (browserVoice, channel = 'text', edgeVoices = []) => {
   const identity = toPlainBrowserIdentity(browserVoice);
-  if (!identity) return { matched: false, voiceId: null, identity: null, reason: 'No available browser voice selected' };
-  const langPrefix = channel === 'meaning' ? 'id' : 'en';
-  const voiceLangPrefix = identity.lang.split(/[-_]/)[0].toLowerCase();
-  if (voiceLangPrefix !== langPrefix) {
-    return { matched: false, voiceId: null, identity, reason: `Voice locale (${identity.lang}) does not match channel (${langPrefix})` };
+  const language = channel === 'meaning' ? 'id' : 'en';
+  const locale = normalizeLocaleTag(identity?.lang);
+  if (!identity || locale.split('-')[0] !== language) {
+    return { matched: false, voiceId: null, identity, reason: 'No available browser voice for this channel' };
   }
-  const activeEdges = (Array.isArray(edgeVoices) ? edgeVoices : [])
-    .filter(v => v?.id && String(v.id).toLowerCase().startsWith(`${langPrefix}-`) && !isEdgeVoiceUnavailable(v, edgeVoices));
-  const exact = activeEdges.filter(v => String(v.id).toLowerCase() === identity.name.toLowerCase() || String(v.id).toLowerCase() === identity.voiceURI.toLowerCase());
-  if (exact.length === 1) return { matched: true, voiceId: exact[0].id, identity, reason: null };
-  const token = extractVoicePersonToken(identity.name) || extractVoicePersonToken(identity.voiceURI);
-  const byToken = token
-    ? activeEdges.filter(v => {
-      const idLower = String(v.id).toLowerCase();
-      const labelLower = String(v.label || v.name || '').toLowerCase();
-      return idLower.includes(`-${token}neural`) || labelLower === token || labelLower.startsWith(`${token} `);
-    })
-    : [];
-  if (!exact.length && byToken.length === 1) return { matched: true, voiceId: byToken[0].id, identity, reason: null };
-  return { matched: false, voiceId: null, identity, reason: 'No unique Edge suggestion. Select an Edge voice explicitly.' };
+  const available = (Array.isArray(edgeVoices) ? edgeVoices : []).filter(voice => voice?.id && providerLocale(voice.id) === locale
+    && !isEdgeVoiceUnavailable(voice, edgeVoices));
+  const exact = available.filter(voice => hasProviderId(identity, voice.id));
+  const token = onlineBrowserToken(browserVoice);
+  const candidates = exact.length || !token ? exact : available.filter(voice => providerToken(voice.id) === token);
+  return candidates.length === 1
+    ? { matched: true, voiceId: candidates[0].id, identity, reason: null }
+    : { matched: false, voiceId: null, identity, reason: 'No unique same-locale Edge suggestion. Select an Edge voice explicitly.' };
 };
 
-const normalizeLocaleTag = value => String(value || '').trim().toLowerCase().replaceAll('_', '-');
-
-/**
- * Strictly matches an Edge voice ID (e.g. en-GB-SoniaNeural) to an actually installed
- * Browser SpeechSynthesisVoice on this device. Never guesses on ambiguous candidates
- * or falls back silently to an OS default voice.
- */
+/** Pair only a unique exact ID or corresponding Microsoft Natural Online voice in the same locale. */
 export const matchEdgeVoiceToBrowser = (edgeVoiceId, channel = 'text', deviceInventory = null) => {
-  const trimmed = String(edgeVoiceId || '').trim();
-  if (!trimmed) return { matched: false, checking: false, identity: null, reason: 'No Edge voice assigned' };
+  const id = String(edgeVoiceId || '').trim();
+  const language = channel === 'meaning' ? 'id' : 'en';
+  const locale = providerLocale(id);
+  const unmatched = (reason, checking = false) => ({ matched: false, checking, identity: null, reason });
+  if (!id || locale.split('-')[0] !== language) return unmatched('No compatible Edge voice assigned');
   const voices = Array.isArray(deviceInventory) ? deviceInventory : (deviceInventory?.voices || []);
   const loaded = Array.isArray(deviceInventory) ? voices.length > 0 : Boolean(deviceInventory?.loaded);
-  if (!loaded) {
-    return { matched: false, checking: true, identity: null, reason: 'Checking installed browser voices…' };
+  if (!loaded) return unmatched('Checking installed browser voices?', true);
+  const byIdentity = new Map();
+  for (const voice of filterBrowserVoicesForChannel(voices, language)) {
+    if (normalizeLocaleTag(voice.lang) === locale) byIdentity.set(browserIdentityKey(voice), voice);
   }
-  const edgeParts = trimmed.split('-');
-  const langPrefix = (edgeParts[0] || (channel === 'meaning' ? 'id' : 'en')).toLowerCase();
-  const edgeLocale = edgeParts.length >= 2 ? normalizeLocaleTag(`${edgeParts[0]}-${edgeParts[1]}`) : langPrefix;
-  const pool = filterBrowserVoicesForChannel(voices, langPrefix);
-  if (!pool.length) {
-    return { matched: false, checking: false, identity: null, reason: `No installed ${langPrefix.toUpperCase()} browser voices found on this device.` };
-  }
-
-  const lowerId = trimmed.toLowerCase();
-  const exact = pool.filter(v => String(v.voiceURI || '').toLowerCase() === lowerId || String(v.name || '').toLowerCase() === lowerId);
-  if (exact.length === 1) {
-    return { matched: true, checking: false, identity: toPlainBrowserIdentity(exact[0]), providerVoiceId: trimmed, method: 'confirmed', reason: null };
-  }
-
-  const token = extractVoicePersonToken(trimmed);
-  if (!token) {
-    return { matched: false, checking: false, identity: null, reason: 'No unique browser voice match available.' };
-  }
-  const byToken = pool.filter(v => {
-    const nameToken = extractVoicePersonToken(v.name);
-    const uriToken = extractVoicePersonToken(v.voiceURI);
-    return nameToken === token || uriToken === token;
-  });
-  if (!byToken.length) {
-    return { matched: false, checking: false, identity: null, reason: `No installed browser voice matching "${token}".` };
-  }
-  const sameLocale = byToken.filter(v => normalizeLocaleTag(v.lang) === edgeLocale);
-  const candidates = sameLocale.length > 0 ? sameLocale : byToken;
-  if (candidates.length === 1) {
-    return { matched: true, checking: false, identity: toPlainBrowserIdentity(candidates[0]), providerVoiceId: trimmed, method: 'confirmed', reason: null };
-  }
-  const naturalOnline = candidates.filter(v => /\bOnline\b/i.test(v.name) && /\bNatural\b/i.test(v.name));
-  if (naturalOnline.length === 1) {
-    return { matched: true, checking: false, identity: toPlainBrowserIdentity(naturalOnline[0]), providerVoiceId: trimmed, method: 'confirmed', reason: null };
-  }
-  return { matched: false, checking: false, identity: null, reason: `Multiple installed voices match "${token}"; choose explicitly.` };
+  const pool = [...byIdentity.values()];
+  const exact = pool.filter(voice => hasProviderId(voice, id));
+  const token = providerToken(id);
+  const candidates = exact.length || !token ? exact : pool.filter(voice => onlineBrowserToken(voice) === token);
+  if (candidates.length !== 1) return unmatched(candidates.length
+    ? 'Multiple installed voices match. Choose explicitly.'
+    : 'No matching installed Browser voice for this Edge locale.');
+  return { matched: true, checking: false, identity: toPlainBrowserIdentity(candidates[0]), providerVoiceId: id, method: 'confirmed', reason: null };
 };
 
 /**
@@ -1009,6 +967,20 @@ export const buildExactPackageProfile = (document, channel, representation, { vo
   );
   return resolved?.status === 'compatible' ? resolved.profile : null;
 };
+
+export const copyNarratorSplitToFull = (workspace, channel, split) => {
+  if (!split?.profile) return null;
+  const profile = buildExactPackageProfile(workspace, channel, 'full', split.profile);
+  if (!profile) return null;
+  const alternatives = (split.alternatives ?? [])
+    .map(alternative => buildExactPackageProfile(workspace, channel, 'full', alternative)).filter(Boolean);
+  return { profile, ...(split.browser ? { browser: split.browser } : {}), ...(split.policy ? { policy: split.policy } : {}),
+    ...(alternatives.length ? { alternatives } : {}) };
+};
+
+export const narratorFullFollowsSplit = (workspace, channel, narrator) =>
+  canonicalJsonStringify(narrator?.full ?? null)
+    === canonicalJsonStringify(copyNarratorSplitToFull(workspace, channel, narrator?.split));
 
 const SCOPED_PREF_FIELDS = Object.freeze({
   global: [],

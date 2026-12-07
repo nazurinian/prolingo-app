@@ -39,6 +39,7 @@ import {
   formatSignedPercent,
   getPackagePlaybackModeKey,
   matchBrowserVoiceToEdge,
+  narratorFullFollowsSplit,
   removeScopedPrefEntry,
   readDeviceBrowserVoiceInventory,
   toPlainBrowserIdentity,
@@ -367,67 +368,34 @@ export default function BookQaPackageWorkspacePanel({
 
   const applyRoleCaptureOrPick = (scope, channel, pickedProfile, confirmedBrowser = null) => {
     if (!workspace || !pickedProfile) return;
-    const reps = scope.role === 'heading' ? ['heading'] : scope.role === 'narrator' ? ['split', 'full'] : ['split'];
+    const replace = (previous, representation) => {
+      const profile = buildExactPackageProfile(workspace, channel, representation, pickedProfile);
+      if (!profile) return previous;
+      const browser = confirmedBrowser ?? (previous?.browser?.providerVoiceId === profile.voiceId ? previous.browser : null);
+      const key = getBookRecordedProfileKey(profile);
+      const alternatives = previous?.alternatives?.filter(value => getBookRecordedProfileKey(value) !== key);
+      return { profile, ...(browser ? { browser } : {}), ...(previous?.policy ? { policy: previous.policy } : {}),
+        ...(alternatives?.length ? { alternatives } : {}) };
+    };
     stageDraftUpdate(draft => {
       if (scope.role === 'heading') {
-        const prof = buildExactPackageProfile(workspace, channel, 'heading', pickedProfile);
-        if (!prof) return;
-        const prev = draft.heading?.[channel]?.heading;
-        const next = { profile: prof };
-        if (confirmedBrowser) next.browser = confirmedBrowser;
-        else if (prev?.browser?.providerVoiceId === prof.voiceId) next.browser = prev.browser;
-        if (prev?.alternatives?.length) {
-          const pk = getBookRecordedProfileKey(prof);
-          const kept = prev.alternatives.filter(a => getBookRecordedProfileKey(a) !== pk);
-          if (kept.length) next.alternatives = kept;
-        }
-        draft.heading[channel] = { heading: next };
+        draft.heading[channel] = { heading: replace(draft.heading?.[channel]?.heading, 'heading') };
         return;
       }
       if (scope.role === 'narrator') {
-        if (!draft.narrator[channel]) draft.narrator[channel] = {};
-        const prevSplit = draft.narrator[channel].split;
-        const prevFull = draft.narrator[channel].full;
-        const fullFollowedSplit = !prevFull?.profile || !prevSplit?.profile || (
-          prevFull.profile.voiceId === prevSplit.profile.voiceId
-          && (prevFull.profile.rate ?? 0) === (prevSplit.profile.rate ?? 0)
-          && (prevFull.profile.pitch ?? 0) === (prevSplit.profile.pitch ?? 0)
-        );
-        for (const rep of reps) {
-          if (rep === 'full' && !confirmedBrowser && !fullFollowedSplit) continue;
-          const prof = buildExactPackageProfile(workspace, channel, rep, pickedProfile);
-          if (!prof) continue;
-          const prev = draft.narrator[channel][rep];
-          const next = { profile: prof };
-          if (confirmedBrowser) next.browser = confirmedBrowser;
-          else if (prev?.browser?.providerVoiceId === prof.voiceId) next.browser = prev.browser;
-          if (prev?.alternatives?.length) {
-            const pk = getBookRecordedProfileKey(prof);
-            const kept = prev.alternatives.filter(a => getBookRecordedProfileKey(a) !== pk);
-            if (kept.length) next.alternatives = kept;
-          }
-          draft.narrator[channel][rep] = next;
-        }
+        const narrator = draft.narrator[channel] ??= {};
+        const follows = narratorFullFollowsSplit(workspace, channel, narrator);
+        narrator.split = replace(narrator.split, 'split');
+        if (follows) narrator.full = replace(narrator.full, 'full');
         return;
       }
-      const prof = buildExactPackageProfile(workspace, channel, 'split', pickedProfile);
-      if (!prof) return;
       let sp = (draft.speakers || []).find(s => s.speakerId === scope.speakerId);
       if (!sp) {
         sp = { speakerId: scope.speakerId, channels: {} };
         draft.speakers.push(sp);
       }
-      if (!sp.channels[channel]) sp.channels[channel] = {};
-      const prev = sp.channels[channel].split;
-      const next = { profile: prof };
-      if (confirmedBrowser) next.browser = confirmedBrowser;
-      else if (prev?.browser?.providerVoiceId === prof.voiceId) next.browser = prev.browser;
-      if (prev?.alternatives?.length) {
-        const pk = getBookRecordedProfileKey(prof);
-        const kept = prev.alternatives.filter(a => getBookRecordedProfileKey(a) !== pk);
-        if (kept.length) next.alternatives = kept;
-      }
-      sp.channels[channel].split = next;
+      const slot = sp.channels[channel] ??= {};
+      slot.split = replace(slot.split, 'split');
     });
   };
 
