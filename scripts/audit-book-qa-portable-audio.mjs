@@ -361,11 +361,14 @@ test('recorded Full with missing durable input stays unavailable and unverified 
   assert.equal(missing.blob, null);
   assert.equal(coverage(missing.report, 'full-conversation').statuses['missing-composition-input'], 1);
 
-  const unsupported = { ...source, blocks: source.blocks.map(row => row.id === scene.id ? { ...row,
+  const trusted = applyBookQaAudioOperation(record(source, ...splits), [{ ...full, binary, trustedComposition: true }], 43).snapshot;
+  const changedRate = { ...trusted, blocks: trusted.blocks.map(row => row.id === scene.id ? { ...row,
     metadata: buildTextStructuredPlaybackRateProfileMetadata({ metadata: row.metadata, channel: 'text', rate: 1.2 })
   } : row) };
-  const blocked = await reportFor(unsupported);
-  assert.equal(coverage(blocked.report, 'full-conversation').statuses['unsupported-composition'], 1);
+  const atLiveRate = await reportFor(changedRate, { read: async rf => rf === full.fingerprint ? wav : readReady() });
+  assert.equal(coverage(atLiveRate.report, 'full-conversation').available, 1);
+  assert(atLiveRate.manifest.references.some(row => row.fingerprint === full.fingerprint));
+  assert(full.descriptor.composition.every(input => input.playbackRate === 1));
 });
 
 test('loose RF requirements include unrecorded atomic targets with strict logical ambiguity', async () => {

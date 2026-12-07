@@ -67,10 +67,7 @@ export default function BookQaTransferSection({
   const [backupMode, setBackupMode] = useState(() => (workspace && workspacePackages.length > 0 ? 'package' : 'audio'));
   const [portableAlternates, setPortableAlternates] = useState(true);
 
-  // Listening ZIP authority (D5: defaults to Active Audio Package when present!)
-  const [listeningAuthorityChoice, setListeningAuthorityChoice] = useState(() => (
-    activeAudioPackage ? `pkg:${activeAudioPackage.packageId}` : 'standard'
-  ));
+  const [listeningOverride, setListeningOverride] = useState(null);
   const [listeningPkgAlternates, setListeningPkgAlternates] = useState(false);
   const [listeningProfile, setListeningProfile] = useState('current');
   const [channel, setChannel] = useState('both');
@@ -125,32 +122,12 @@ export default function BookQaTransferSection({
   const pkgImportPreviewHandleRef = useRef(null);
   const pkgImportContextRef = useRef(null);
 
-  // Sync default backup mode and listening authority when active package or workspace changes
+  // Retain selected packages when the workspace snapshot is refreshed.
   useEffect(() => {
     setSelectedExportPkgIds(prev => {
       const valid = prev.filter(id => workspacePackages.some(p => p.packageId === id));
       return valid.length ? valid : workspacePackages.map(p => p.packageId);
     });
-  }, [workspacePackages]);
-
-  const lastListeningContextRef = useRef({ workspaceUid: workspace?.uid ?? null, activePackageId: activeAudioPackage?.packageId ?? null });
-
-  // Sync default listening authority ONLY when workspace or active package actually changes (never clobber explicit user choice on snapshot updates!)
-  useEffect(() => {
-    const prev = lastListeningContextRef.current;
-    const nextWsUid = workspace?.uid ?? null;
-    const nextPkgId = activeAudioPackage?.packageId ?? null;
-    if (prev.workspaceUid !== nextWsUid || prev.activePackageId !== nextPkgId) {
-      lastListeningContextRef.current = { workspaceUid: nextWsUid, activePackageId: nextPkgId };
-      setListeningAuthorityChoice(nextPkgId && nextWsUid ? `pkg:${nextPkgId}` : 'standard');
-    }
-  }, [activeAudioPackage?.packageId, workspace?.uid]);
-
-  // If the explicitly selected package was deleted, fall back cleanly to standard
-  useEffect(() => {
-    setListeningAuthorityChoice(prev => (
-      prev.startsWith('pkg:') && !workspacePackages.some(p => p.packageId === prev.slice(4)) ? 'standard' : prev
-    ));
   }, [workspacePackages]);
 
   useEffect(() => {
@@ -172,11 +149,12 @@ export default function BookQaTransferSection({
 
   const effectiveBackupMode = canPackageTransfer && workspace && effectiveScope === 'workspace' ? backupMode : 'audio';
 
-  const selectedListeningPackage = useMemo(() => {
-    if (effectiveScope !== 'workspace' || !workspace || !listeningAuthorityChoice.startsWith('pkg:')) return null;
-    const targetId = listeningAuthorityChoice.slice(4);
-    return workspacePackages.find(p => p.packageId === targetId) || null;
-  }, [effectiveScope, workspace, listeningAuthorityChoice, workspacePackages]);
+  const listeningAuthorityChoice = effectiveScope !== 'workspace' ? 'standard'
+    : listeningOverride?.workspaceUid === workspace?.uid ? listeningOverride?.value ?? 'standard'
+      : activeAudioPackage ? `pkg:${activeAudioPackage.packageId}` : 'standard';
+  const selectedListeningPackage = listeningAuthorityChoice.startsWith('pkg:')
+    ? workspacePackages.find(p => p.packageId === listeningAuthorityChoice.slice(4)) ?? null : null;
+  const unavailableListeningPackage = listeningAuthorityChoice.startsWith('pkg:') && !selectedListeningPackage;
 
   const currentSnapshot = connection?.session?.getSnapshot ? connection.session.getSnapshot() : null;
   const verified = preview && preview.workspaceId === workspaceId && preview.snapshot === currentSnapshot && preview.preferences === preferences
@@ -357,10 +335,10 @@ export default function BookQaTransferSection({
 
   useEffect(() => () => {
     operationRef.current?.abort();
-  }, [connection]);
+  }, [connection, workspace?.uid]);
 
   const runOperation = async direction => {
-    if (!connection?.audio || operationRef.current || (direction === 'normal' && unavailableProfile)) return;
+    if (!connection?.audio || operationRef.current || (direction === 'normal' && (unavailableProfile || unavailableListeningPackage))) return;
     if (direction === 'import' && !files.length) return;
     const controller = new AbortController();
     operationRef.current = controller;
@@ -1066,7 +1044,9 @@ export default function BookQaTransferSection({
             Creates human-readable folders organized by Card, Section, and Turn for external music players.
           </p>
           <p className="text-xs font-medium text-emerald-800 dark:text-emerald-300" data-book-qa-listening-authority="true">
-            {selectedListeningPackage
+            {unavailableListeningPackage
+              ? 'The selected Audio Package is unavailable. Choose a Voice Source to export.'
+              : selectedListeningPackage
               ? `Using Audio Package "${selectedListeningPackage.name}" (v${selectedListeningPackage.revision}) for individual clips and 1× Full Section / Turn WAVs.`
               : 'Using Standard Mode recording defaults (or an exact verified profile below) for this export.'}
           </p>
@@ -1080,13 +1060,14 @@ export default function BookQaTransferSection({
               aria-label="Listening ZIP voice source"
               data-book-qa-listening-authority-select="true"
               disabled={controlsDisabled}
-              value={selectedListeningPackage ? `pkg:${selectedListeningPackage.packageId}` : 'standard'}
+              value={listeningAuthorityChoice}
               onChange={e => {
-                setListeningAuthorityChoice(e.target.value);
+                setListeningOverride({ workspaceUid: workspace?.uid, value: e.target.value });
                 setListeningDetails(null);
               }}
               className={SELECT_CLASS}
             >
+              {unavailableListeningPackage && <option value={listeningAuthorityChoice} disabled>Selected Audio Package unavailable</option>}
               {effectiveScope === 'workspace' && workspacePackages.length > 0 && (
                 <optgroup label="Audio Packages (Selected Workspace)">
                   {workspacePackages.map(pkg => (
@@ -1197,7 +1178,7 @@ export default function BookQaTransferSection({
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <button
             type="button"
-            disabled={controlsDisabled || unavailableProfile || !representations.length}
+            disabled={controlsDisabled || unavailableProfile || unavailableListeningPackage || !representations.length}
             data-book-qa-listening-export-btn="true"
             onClick={() => runOperation('normal')}
             className={`min-h-9 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-4 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}

@@ -8,8 +8,8 @@ import { createTextGlobalUid } from '../src/domain/text/textGlobalIdentityDomain
 import { getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry } from '../src/domain/text/textStructuredSpeakerIdentityDomain.js';
 import { applyBookJsonImport, createBookJsonExport } from '../src/domain/text/bookQaTransferDomain.js';
 import { BOOK_AUDIO_PACKAGES, updateBookAudioPackageMetadata } from '../src/domain/text/bookQaAudioPackageDomain.js';
-import { captureBookBodyPackageProfiles, getBookBodyGenerationRequests } from '../src/domain/text/bookQaBodyAudioDomain.js';
-import { captureBookHeadingPackageProfiles } from '../src/domain/text/bookQaHeadingAudioDomain.js';
+import { captureBookBodyPackageProfiles, getBookBodyGenerationRequests, planBookConversationFullGeneration } from '../src/domain/text/bookQaBodyAudioDomain.js';
+import { captureBookHeadingPackageProfiles, planBookAtomicGeneration } from '../src/domain/text/bookQaHeadingAudioDomain.js';
 import { applyBookQaAudioOperation } from '../src/domain/text/bookQaAudioDomain.js';
 import { BOOK_PACKAGE_COMPANION_FILENAME as companionPath, BOOK_PACKAGE_COMPANION_LIMIT,
   buildBookPackageCompanion, remapBookPackageCompanion } from '../src/domain/text/bookPortablePackageDomain.js';
@@ -143,4 +143,65 @@ test('C1 package audio selects only verified exact and requested alternates; leg
   const listening = await exportBookNormalAudio({ snapshot: recorded, workspaceId: doc.id, preferences, read,
     channels: ['text'], representations: ['split'] });
   assert((await openPortableAudioZip(listening.blob)).entries.every(row => !row.filename.endsWith('.json')));
+});
+
+test('Package Listening selects exact Split, Title and Full Card inputs with channel, alternate, stale and cancellation fences', async () => {
+  const mp3 = await readFile(new URL('./fixtures/a1b-1a/tone-440.mp3', import.meta.url));
+  const wav = Buffer.alloc(46);
+  for (const [offset, label] of [[0, 'RIFF'], [8, 'WAVE'], [12, 'fmt '], [36, 'data']]) wav.write(label, offset);
+  for (const [offset, value] of [[4, 38], [16, 16], [24, 48000], [28, 96000], [40, 2]]) wav.writeUInt32LE(value, offset);
+  for (const [offset, value] of [[20, 1], [22, 1], [32, 2], [34, 16]]) wav.writeUInt16LE(value, offset);
+  const verified = (bytes, format, sampleRate) => ({ status: 'ready', blob: new Blob([bytes]),
+    binary: { format, sampleRate, bytes: bytes.length, digest: createHash('sha256').update(bytes).digest('hex') } });
+  const mono = verified(mp3, 'mp3', 24000);
+  const derived = verified(wav, 'wav', 48000);
+  const packageContext = { workspaceUid: doc.uid, packageId, revision: 1 };
+  const authored = { ...snapshot, documents: snapshot.documents.map(row => row.id === doc.id
+    ? { ...row, metadata: { ...row.metadata, bookMainTitleV1: { mode: 'workspace-name' } } } : row) };
+  const owner = get(authored);
+  const options = { preferences, packageContext };
+  const first = paragraph.segments[0];
+  const paragraphSplits = [-20, 5, 40].map(edgeRate => getBookBodyGenerationRequests(source, paragraph, 'text',
+    { segment: first, options: { preferences: { ...preferences, edgeRate } } })[0]);
+  const title = planBookAtomicGeneration(owner, null, 'mainTitle', 'text', preferences, options, true);
+  const fullParagraph = getBookBodyGenerationRequests(source, paragraph, 'text', { options, full: true })[0];
+  const { entry: fullScene, inputs } = planBookConversationFullGeneration(source, scene, 'text', options);
+  assert(inputs.length > 1 && fullScene.descriptor.composition.every(input => input.playbackRate === 1));
+  assert(title && fullParagraph);
+  const recorded = applyBookQaAudioOperation(authored, [
+    ...[...paragraphSplits, ...inputs, title, fullParagraph].map(entry => ({ ...entry, binary: mono.binary })),
+    { ...fullScene, binary: derived.binary, trustedComposition: true }
+  ], 811).snapshot;
+  const read = async rf => rf === fullScene.fingerprint ? derived : mono;
+  const args = { snapshot: recorded, workspaceId: doc.id, preferences: { ...preferences, edgeRate: 40 }, packageContext, read,
+    channels: ['text'], representations: ['main-title', 'split', 'full'] };
+  const standardOnly = applyBookQaAudioOperation(authored, [{ ...paragraphSplits[2], binary: mono.binary }], 812).snapshot;
+  const standardOnlyArgs = { ...args, snapshot: standardOnly, representations: ['split'] };
+  assert.equal((await exportBookNormalAudio(standardOnlyArgs)).blob, null);
+  const explicitStandard = await exportBookNormalAudio({ ...standardOnlyArgs, packageContext: null });
+  assert.equal(explicitStandard.report.authority.mode, 'workspace-default');
+  assert.equal(explicitStandard.report.persisted, 1);
+
+  const primary = await exportBookNormalAudio(args);
+  assert.equal(primary.report.authority.packageId, packageId);
+  const names = async blob => (await openPortableAudioZip(blob)).entries.map(entry => entry.filename);
+  const primaryFiles = await names(primary.blob);
+  assert(primaryFiles.every(name => !/_(ID|R\+5Pct|R\+40Pct)[_.]/u.test(name)));
+  assert(primaryFiles.some(name => /\/00_Title\/.+_R-20Pct\.mp3$/u.test(name)));
+  assert(primaryFiles.some(name => /\/Full_Card\/.+\.wav$/u.test(name)));
+  assert(primaryFiles.some(name => /\/Full_Card\/.+_R-20Pct\.mp3$/u.test(name)));
+  assert(primary.report.omissions.some(row => row.ref?.representation === 'split' && row.status === 'missing'));
+  const alternate = await exportBookNormalAudio({ ...args, includeAlternate: true });
+  const extra = (await names(alternate.blob)).filter(filename => !primaryFiles.includes(filename));
+  assert.equal(extra.length, 1);
+  assert.match(extra[0], /_R\+5Pct\.mp3$/u);
+  const broken = await exportBookNormalAudio({ ...args, representations: ['full'],
+    read: rf => rf === inputs[0].fingerprint ? { status: 'metadata-only' } : read(rf) });
+  assert(broken.report.omissions.some(row => row.ref?.fingerprint === fullScene.fingerprint && row.status === 'unavailable-composition-input'));
+  await assert.rejects(exportBookNormalAudio({ ...args, packageContext: { ...packageContext, revision: 2 } }), { code: 'STALE_AUDIO_PACKAGE' });
+  const cancellation = new AbortController();
+  await assert.rejects(exportBookNormalAudio({ ...args, signal: cancellation.signal, read: async rf => {
+    cancellation.abort();
+    return read(rf);
+  } }), { code: 'AUDIO_CANCELLED' });
 });

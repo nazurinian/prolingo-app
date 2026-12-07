@@ -142,8 +142,11 @@ test('Off-target pins and priorities are blocked unless the exact input bindings
     assert.equal(allowed.compositions.length, 1);
     assert.equal(allowed.summary.alreadyAvailable, exact.length);
   }
+  const baseline = await plan(query);
   const rate = await plan({ ...query, overrides: { globalRate: 0.9 } });
-  assert.deepEqual([rate.rows[0].status, rate.rows[0].reason], ['unsupported', 'unsupported-composition-rate']);
+  assert.equal(rate.rows[0].fingerprint, baseline.rows[0].fingerprint);
+  assert.equal(rate.rows[0].action, 'compose');
+  assert(rate.rows[0].request.descriptor.composition.every(input => input.playbackRate === 1));
 });
 
 test('Trusted composition requires its own verified bytes and independently verified ordered inputs', async () => {
@@ -154,8 +157,10 @@ test('Trusted composition requires its own verified bytes and independently veri
   const read = async fingerprint => ({ status: 'ready', binary: fingerprint === full.fingerprint ? wave : binary });
   const trusted = save(withInputs, [full], wave, true);
   assert.equal((await plan({ ...query, source: trusted, read })).rows[0].status, 'ready');
-  const unsupported = await plan({ ...query, source: trusted, read, overrides: { globalRate: 0.9 } });
-  assert.deepEqual(unsupported.rows[0].otherVerifiedFingerprints, [full.fingerprint]);
+  const rate = await plan({ ...query, source: trusted, read, overrides: { globalRate: 0.9 } });
+  assert.equal(rate.rows[0].fingerprint, full.fingerprint);
+  assert.equal(rate.rows[0].status, 'ready');
+  assert.equal(rate.compositions.length, 0);
   assert.equal((await plan({ ...query, source: save(withInputs, [full], wave), read })).rows[0].reason, 'unverified-composition');
   const broken = await plan({ ...query, source: trusted,
     read: fingerprint => fingerprint === entries[0].fingerprint ? absent() : read(fingerprint) });

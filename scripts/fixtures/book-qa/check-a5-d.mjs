@@ -274,8 +274,56 @@ export async function checkA5Integration({ evaluate, wait, call }) {
   assert.match(zip.filename, /Full_Section\//);
   assert(!zip.filename.includes(`_R${packageInfo.packageRenderRate}Pct`));
   assert.equal(zip.sampleRate, 48000);
+  const secondaryPackage = await evaluate(`(async () => {
+    const b = fixtureBook(), workspace = fixtureTree(), packageId = crypto.randomUUID();
+    window.fixtureListeningDispatch = async (action, id) => {
+      const result = await b.session.dispatch({ type: 'document.update', payload: { id: workspace.id, audioPackage: {
+        action, packageId: id, workspaceUid: workspace.uid,
+        ...(action === 'create' ? { recipe: { name: 'Explicit Listening choice', policy: 'auto', narrator: {}, heading: {}, speakers: [], exceptions: [] } }
+          : { expectedRecipeRevision: 1 })
+      } } }, { expectedRevision: b.session.getState().revision });
+      if (!result.ok) throw Error(result.error.message);
+    };
+    await fixtureListeningDispatch('create', packageId);
+    await b.packages.updatePlayback(workspace.uid, { packageId });
+    const native = b.audio.exportNormal;
+    window.fixtureListeningGate = null;
+    b.audio.exportNormal = async request => {
+      const gate = window.fixtureListeningGate = { request };
+      await new Promise(resolve => { gate.release = resolve; });
+      return native(request);
+    };
+    return packageId;
+  })()`);
+  assert.equal(await evaluate("document.querySelector('[data-book-qa-listening-authority-select]').value"), 'standard',
+    'an explicit Standard choice survives changes to the active playback package');
+  await evaluate(`setControlValue(document.querySelector('[data-book-qa-listening-authority-select]'), ${q('pkg:' + secondaryPackage)}); true`);
+  await click('[data-book-qa-listening-export-btn]');
+  await wait('Boolean(fixtureListeningGate?.release)', 'Listening export request captured');
+  await evaluate(`(async () => {
+    await fixtureListeningDispatch('delete', ${q(secondaryPackage)});
+    fixtureListeningGate.release();
+    return true;
+  })()`);
+  await wait("Boolean(document.querySelector('[data-book-qa-transfer-error=STALE_AUDIO_PACKAGE]'))", 'deleted captured package rejects export');
+  assert.equal(await exported(), beforeStdCount + 1);
+  assert.equal(await evaluate("document.querySelector('[data-book-qa-listening-export-btn]').disabled"), true);
+  assert.equal(await evaluate("document.querySelector('[data-book-qa-listening-authority-select]').value"), 'pkg:' + secondaryPackage);
+  await evaluate(`(async () => {
+    await fixtureBook().packages.updatePlayback(fixtureTree().uid, { packageId: ${q(packageInfo.packageId)} });
+    setControlValue(document.querySelector('[data-book-qa-listening-authority-select]'), ${q('pkg:' + packageInfo.packageId)});
+    window.fixtureListeningGate = null;
+    return true;
+  })()`);
+  await click('[data-book-qa-listening-export-btn]');
+  await wait('Boolean(fixtureListeningGate?.release)', 'next export captured');
+  await click('[data-book-qa-transfer-cancel]');
+  assert.equal(await evaluate('fixtureListeningGate.request.signal.aborted'), true);
+  await evaluate('fixtureListeningGate.release(); true');
+  await wait("document.querySelector('[data-book-qa-transfer-status]')?.textContent.includes('cancelled')", 'Listening cancellation settles');
+  assert.equal(await exported(), beforeStdCount + 1);
   await click('[data-book-qa-studio-close]');
-  console.log('PASS A5-D package-aware Listening ZIP and explicit Standard Mode export select their respective inputs', JSON.stringify({ pkgZip, zip }));
+  console.log('PASS A5-D Listening authority, correct WAV inputs, stale selection and cancellation', JSON.stringify({ pkgZip, zip }));
 
   await configure([['Requested audio representation', 'split'], ['Channel sequence', 'text-meaning', 'From Here'],
     ['Channel Delay', '1200'], ['Play after Stop', 'continue']]);

@@ -74,6 +74,7 @@ export const findBookUnitCompositionInputs = async ({ doc, block, unit, channel,
 export const exportBookNormalAudio = async ({ snapshot, workspaceId = null, preferences, read, signal,
   channels = ['text', 'meaning'], representations = ['main-title', 'heading', 'full', 'split'], includeAlternate = false,
   profileKey = null, packageContext = null, onProgress }) => {
+  cancelled(signal);
   const targets = listBookPortableTargets(snapshot, workspaceId);
   const collectionOrder = new Map(snapshot.collections.map(collection => [collection.id, collection.order]));
   const docs = [...new Map(targets.map(target => [target.doc.uid, target.doc])).values()].sort((left, right) =>

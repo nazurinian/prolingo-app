@@ -866,7 +866,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
     previewPackageAdoption,
     confirmPackageAdoption,
     exportNormal: (options = {}) => {
-      const packageContext = options?.packageContext
+      const packageContext = options?.packageContext != null
         ? structuredClone({
           workspaceUid: options.packageContext.workspaceUid,
           packageId: options.packageContext.packageId,
