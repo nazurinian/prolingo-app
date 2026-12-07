@@ -6,7 +6,7 @@ export async function checkC2Hotfix({ evaluate, wait }) {
   const exists = selector => `Boolean(document.querySelector(${q(selector)}))`;
   const tab = name => click(`[data-book-qa-studio-tab="${name}"]`);
   const subview = name => click(`[data-book-qa-lib-subview-btn="${name}"]`);
-  const patch = value => evaluate(`fixtureBook().packages.updatePlayback(fixtureHf1.workspaceUid, ${q(value)}); true`);
+  const patch = value => evaluate(`fixtureBook().packages.updatePlayback(fixtureHf1.workspaceUid, ${q(value)})`);
   const initial = await evaluate(`(async () => {
     const connection = fixtureBook();
     const { resolveTextLibraryDocumentTree } = await import('/src/domain/text/textLibraryDomain.js');
@@ -36,7 +36,7 @@ export async function checkC2Hotfix({ evaluate, wait }) {
     })[0];
     await connection.audio.submit([...unit.segments.filter(segment => segment.text).map(segment => entry(segment, -20)),
       entry(alternate, 10)].map(request => ({ ...request, blob: new Blob([fixtureToneBytes], { type: 'audio/mpeg' }) })));
-    connection.packages.updatePlayback(workspace.uid, { packageId, rates: [{ channel: 'text', scope: 'global', rate: 1.2 }],
+    await connection.packages.updatePlayback(workspace.uid, { packageId, rates: [{ channel: 'text', scope: 'global', rate: 1.2 }],
       source: 'local', policy: 'custom-tts', tts: [{ channel: 'text', scope: 'narrator', voice: identity, rate: 1.8 }] });
     const verify = connection.audio.verifyFullUnitEligibility;
     window.fixtureUnitChecks = [];
@@ -81,6 +81,7 @@ export async function checkC2Hotfix({ evaluate, wait }) {
   await evaluate('fixtureInventory = []; true');
   await subview('packages');
   await wait(exists(predicted), 'TTS Only prediction');
+  await wait(`document.querySelector(${q(exact)})?.textContent.match(/Split Exact: [1-9]/u)`, 'exact coverage settled');
   const recordedText = await evaluate(`document.querySelector(${q(exact)}).textContent`);
   assert.match(recordedText, /Split Exact: [1-9]\d*\//u);
   assert.equal(await evaluate("document.querySelector('[data-book-qa-pkg-play-exact]').dataset.bookQaPkgPlayExact"), '0');

@@ -105,16 +105,17 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
   const workspaceByUid = uid => session.getSnapshot()?.documents.find(document => document.uid === uid && isBookQaWorkspace(document));
   const packagePlayback = authorized ? createBookQaPackagePlaybackPreferences({
     library: adapter.dbName, getWorkspace: workspaceByUid,
-    getWorkspaceTree: uid => resolveTextLibraryDocumentTree(session.getSnapshot(), workspaceByUid(uid)?.id)
+    getWorkspaceTree: uid => resolveTextLibraryDocumentTree(session.getSnapshot(), workspaceByUid(uid)?.id),
+    getDurableWorkspace: async uid => (await adapter.loadState()).snapshot?.documents.find(
+      document => document.uid === uid && isBookQaWorkspace(document))
   }) : null;
   if (audio) session.subscribe(() => {
     const next = session.getSnapshot();
     if (next !== unitSnapshot) {
+      unitSnapshot = next;
       audio.cancelPendingUnitComposition();
-      const uid = next?.documents.find(document => document.id === session.getState().view?.selection.workspaceId)?.uid;
-      if (uid) packagePlayback.reconcile(uid);
+      packagePlayback.refresh();
     }
-    unitSnapshot = next;
   });
   return {
     dbName: adapter.dbName,
@@ -122,6 +123,7 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
       list: uid => readBookAudioPackages(workspaceByUid(uid)),
       getPlayback: packagePlayback.get,
       updatePlayback: packagePlayback.update,
+      resumeLocalAndActivate: packagePlayback.resumeLocalAndActivate,
       reconcilePlayback: packagePlayback.reconcile,
       previewAdoption: audio.previewPackageAdoption,
       confirmAdoption: audio.confirmPackageAdoption,
@@ -163,7 +165,7 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
         if (needsRefresh || refreshing || session.getState().pending) throw failure('REFRESH_REQUIRED', 'Finish the pending operation and refresh if needed before exporting.');
         return createBookJsonExport(session.getSnapshot(), session.getState().view.selection, scope);
       },
-      dispose() { audio?.dispose(); session.dispose(); },
+      dispose() { packagePlayback?.dispose(); audio?.dispose(); session.dispose(); },
       async dispatch(command, { confirmed = false, expectedRevision } = {}) {
         if (!isBookQaNativeCommand(command)) {
           return { ok: false, error: { code: 'CAPABILITY_UNAVAILABLE', message: 'This command is unavailable in Book QA.' } };

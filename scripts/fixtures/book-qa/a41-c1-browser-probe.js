@@ -33,7 +33,7 @@ export async function checkPortablePackageTransfer(connection, bytes) {
     workspaceUid: doc.uid, action: 'create', packageId: sourceId, recipe
   } } }, { expectedRevision: session.getState().revision });
   check(saved.ok, JSON.stringify(saved.error));
-  packages.updatePlayback(doc.uid, { packageId: sourceId });
+  await packages.updatePlayback(doc.uid, { packageId: sourceId });
   const selection = [{ packageId: sourceId, revision: 1 }];
   const beforeAudio = await packages.exportPortable({ scope, packages: selection });
   check(beforeAudio.blob && !beforeAudio.manifest && beforeAudio.report.physical === 0, 'Recipe-only fallback did not preserve the companion');

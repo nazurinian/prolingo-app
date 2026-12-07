@@ -127,7 +127,7 @@ export async function checkA6({ evaluate, wait, call }) {
     if (!result.ok) throw Error(result.error.message);
     const [request] = getBookBodyGenerationRequests(workspace, block, 'text', { segment: first, options: options.text });
     await connection.audio.submit([{ ...request, blob: new Blob([fixtureToneBytes], { type: 'audio/mpeg' }) }]);
-    connection.packages.updatePlayback(workspace.uid, { packageId });
+    await connection.packages.updatePlayback(workspace.uid, { packageId });
     window.a6Inventory = fixtureInventory.slice();
     return { first: first.id, second: second.id, third: third.id, card: block.id, workspace: workspace.title };
   })()`);

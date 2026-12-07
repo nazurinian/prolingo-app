@@ -65,10 +65,10 @@ async function checkHf1(evaluate, wait, bytes) {
     const scene = doc.blocks.find(block => block.blockType === 'conversation');
     const speakerId = scene.segments.map(getTextStructuredSegmentSpeakerId).find(Boolean);
     const speaker = { scope: 'speaker', speakerId, channel: 'text' };
-    const setPlayback = patch => connection.packages.updatePlayback(doc.uid, patch).value;
-    const scoped = setPlayback({ packageId, policies: [{ ...speaker, policy: 'custom-tts' }], tts: [{ ...speaker, rate: 1.3 }] });
+    const setPlayback = async patch => (await connection.packages.updatePlayback(doc.uid, patch)).value;
+    const scoped = await setPlayback({ packageId, policies: [{ ...speaker, policy: 'custom-tts' }], tts: [{ ...speaker, rate: 1.3 }] });
     let headingLocked = false;
-    try { setPlayback({ tts: [...scoped.tts, { scope: 'heading', channel: 'text', rate: 1.1 }] }); }
+    try { await setPlayback({ tts: [...scoped.tts, { scope: 'heading', channel: 'text', rate: 1.1 }] }); }
     catch (error) { headingLocked = /locked/u.test(error.message); }
     const prepare = connection.audio.prepareFullUnit;
     connection.audio.prepareFullUnit = async (...args) => {
@@ -91,7 +91,7 @@ async function checkHf1(evaluate, wait, bytes) {
   await wait("window.fixtureHf1UnitReason === 'higher-priority-tts'", 'Full Unit deferred to Split');
   await wait(`fixtureSpeech.some(item => item.text.trim() === ${JSON.stringify(fixture.missingText.trim())})`, 'missing Sentence spoken through Split');
   await wait("fixturePlayer().transport.phase === 'idle'", 'Split playback finished');
-  await evaluate(`fixtureBook().packages.updatePlayback(${JSON.stringify(fixture.uid)}, { policy: 'alternative-local' }); true`);
+  await evaluate(`fixtureBook().packages.updatePlayback(${JSON.stringify(fixture.uid)}, { policy: 'alternative-local' })`);
   await evaluate(`fixtureReader('onPlayUnit')(${JSON.stringify(fixture.scope)}); true`);
   await wait("fixturePlayer().nowPlaying.source === 'unit-composition'", 'authorized local alternatives compose');
   console.log('PASS HF1 RF01 Learn uses Split with TTS first and composes a Full Unit when alternatives come first');
@@ -223,11 +223,11 @@ try {
     await b.audio.submit([split, alternatives[1], ...inputs].map(entry => ({ ...entry, blob })));
     const full = body.getBookConversationFullRequest(saved, conversation, 'text', { ...options, packageContext: context });
     await b.audio.generate([full]);
-    b.packages.updatePlayback(doc.uid, { packageId, rates: [{ scope: 'global', channel: 'text', rate: 1.2 }] });
-    b.packages.updatePlayback(doc.uid, { source: 'tts-only' });
+    await b.packages.updatePlayback(doc.uid, { packageId, rates: [{ scope: 'global', channel: 'text', rate: 1.2 }] });
+    await b.packages.updatePlayback(doc.uid, { source: 'tts-only' });
     let locked = false;
-    try { b.packages.updatePlayback(doc.uid, { packageId: null }); } catch { locked = true; }
-    b.packages.updatePlayback(doc.uid, { source: 'local' });
+    try { await b.packages.updatePlayback(doc.uid, { packageId: null }); } catch { locked = true; }
+    await b.packages.updatePlayback(doc.uid, { source: 'local' });
     return { created: created.ok, staleText: staleText.error?.code, staleRecipe: staleRecipe.error?.code,
       duplicate: duplicate.ok, edited: edited.ok, deleted: deleted.ok, sameOwners, inspectedWithoutActivation, locked,
       workspaceId: doc.id, workspaceUid: doc.uid, cardId: paragraph.id, cardUid: paragraph.uid, sceneId: conversation.id,
@@ -329,9 +329,9 @@ try {
   await playMissing();
   await idle();
   assert.equal(await evaluate('fixtureSpeech.length'), baseline + 1);
-  await evaluate(`(() => {
+  await evaluate(`(async () => {
     const b = fixtureBook(), data = ${JSON.stringify(receipt)};
-    b.packages.updatePlayback(data.workspaceUid, { policy: 'custom-tts',
+    await b.packages.updatePlayback(data.workspaceUid, { policy: 'custom-tts',
       tts: [{ scope: 'global', channel: 'text', voice: fixtureInventory[0], rate: 1.4 }] });
     return true;
   })()`);
@@ -357,7 +357,7 @@ try {
       }
     }}}, { expectedRevision: b.session.getState().revision });
     if (!result.ok) throw new Error(result.error.message);
-    b.packages.updatePlayback(data.workspaceUid, { packageId });
+    await b.packages.updatePlayback(data.workspaceUid, { packageId });
     fixtureReader('onPlaybackFeelChange')({ repeatMode: 'loop' });
     return true;
   })()`);
@@ -385,9 +385,9 @@ try {
   await evaluate('fixtureReleasePlayback()');
   await delay(100);
   assert.equal(await evaluate('fixturePlayer().nowPlaying.precision'), 'none');
-  await evaluate(`(() => {
+  await evaluate(`(async () => {
     const b = fixtureBook(), data = ${JSON.stringify(receipt)};
-    b.packages.updatePlayback(data.workspaceUid, { packageId: data.packageId });
+    await b.packages.updatePlayback(data.workspaceUid, { packageId: data.packageId });
     window.fixtureReleasePlayback = null;
     return true;
   })()`);

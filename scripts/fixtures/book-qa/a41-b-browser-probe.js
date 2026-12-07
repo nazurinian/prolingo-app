@@ -29,8 +29,8 @@ export async function checkSharedGeneration(connection, bytes) {
     action: 'create', workspaceUid: doc.uid, packageId, recipe, ...update
   } } }, { expectedRevision: session.getState().revision });
   check((await save(managedId, makeRecipe(-20))).ok && (await save(activeId, makeRecipe(35))).ok, 'Seed recipes failed');
-  packages.updatePlayback(doc.uid, { packageId: activeId });
-  packages.updatePlayback(doc.uid, { source: 'tts-only' });
+  await packages.updatePlayback(doc.uid, { packageId: activeId });
+  await packages.updatePlayback(doc.uid, { source: 'tts-only' });
   const packageContext = { workspaceUid: doc.uid, packageId: managedId, revision: 1 };
   const stamp = () => ({ expectedRevision: session.getState().revision, expectedCoverageRevision: audio.getCoverageRevision(), isCurrent: () => true });
   const exact = { scope: sentence, channels: ['text'], representations: ['split'], packageContext, optionsByChannel: { text: prefs(40) } };

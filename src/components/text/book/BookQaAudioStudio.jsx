@@ -213,9 +213,9 @@ export default function BookQaAudioStudio({
 
   const handleHeaderPackageSelect = nextPkgId => {
     if (!packageApi || !workspace) return;
-    const apply = () => {
+    const apply = async () => {
       setHeaderPkgError('');
-      try { packageApi.updatePlayback(workspace.uid, { packageId: nextPkgId || null }); }
+      try { await packageApi.updatePlayback(workspace.uid, { packageId: nextPkgId || null }); }
       catch (error) { setHeaderPkgError(error?.message || 'Active Playback Package is locked.'); }
     };
     if (effectiveCardsDirty) cardsSectionRef.current?.requestTransition('changing the Active Playback Package', apply);
@@ -316,9 +316,9 @@ export default function BookQaAudioStudio({
                   <button
                     type="button"
                     data-book-qa-studio-resume-local="true"
-                    onClick={() => {
+                    onClick={async () => {
                       setHeaderPkgError('');
-                      try { packageApi.updatePlayback(workspace.uid, { source: 'local' }); } catch (e) { setHeaderPkgError(e?.message || ''); }
+                      try { await packageApi.updatePlayback(workspace.uid, { source: 'local' }); } catch (e) { setHeaderPkgError(e?.message || ''); }
                     }}
                     className={`rounded bg-white dark:bg-slate-700 border border-slate-300 dark:border-slate-600 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-200 ${SHARED_CONTROL_TOKENS.focusRing}`}
                   >
@@ -357,6 +357,7 @@ export default function BookQaAudioStudio({
         {headerPkgError && (
           <p role="alert" className="text-[11px] font-semibold text-red-700 dark:text-red-300">{headerPkgError}</p>
         )}
+        {packagePlaybackState?.warning && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{packagePlaybackState.warning}</p>}
 
         {/* Four Approved Studio Section Tabs */}
         <div

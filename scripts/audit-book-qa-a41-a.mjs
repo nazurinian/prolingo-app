@@ -67,27 +67,28 @@ test('A01 native package CRUD, exact shape, bounds, stale revisions and protecte
     .documents[0].metadata[BOOK_AUDIO_PACKAGES], undefined);
 });
 
-test('A02 workspace-local active selection, mode locks, reload and package-free request regression', () => {
+test('A02 workspace-local active selection, mode locks, reload and package-free request regression', async () => {
   let workspace = tree(created());
   const stored = new Map();
   const store = { getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value) };
+  const locks = { request: async (_key, _options, run) => run() };
   const open = (library = 'qa-a', storage = () => store) => createBookQaPackagePlaybackPreferences({
-    library, storage, getWorkspace: uid => workspace.uid === uid ? workspace : null
+    library, storage, locks, getWorkspace: uid => workspace.uid === uid ? workspace : null
   });
   const state = open();
   const rates = [{ channel: 'text', scope: 'narrator', rate: 1.2 }];
   assert.equal(state.get(doc.uid).value.packageId, null);
-  state.update(doc.uid, { packageId: id, rates });
+  await state.update(doc.uid, { packageId: id, rates });
   const epoch = state.get(doc.uid).epoch;
-  state.update(doc.uid, { source: 'tts-only' });
-  assert.throws(() => state.update(doc.uid, { packageId: null }), /locked/u);
-  assert.throws(() => state.update(doc.uid, { rates: [] }), /locked/u);
-  state.update(doc.uid, { source: 'local' });
+  await state.update(doc.uid, { source: 'tts-only' });
+  await assert.rejects(() => state.update(doc.uid, { packageId: null }), /locked/u);
+  await assert.rejects(() => state.update(doc.uid, { rates: [] }), /locked/u);
+  await state.update(doc.uid, { source: 'local' });
   assert(state.get(doc.uid).epoch > epoch);
   assert.deepEqual(open().get(doc.uid).value.rates, rates);
   assert.equal(open('qa-b').get(doc.uid).value.packageId, null);
   assert.equal(open().get('other-workspace').value.packageId, null);
-  assert.match(open('qa-memory', () => { throw new Error('Unavailable'); }).update(doc.uid, { packageId: id }).warning, /memory/u);
+  assert.match((await open('qa-memory', () => { throw new Error('Unavailable'); }).update(doc.uid, { packageId: id })).warning, /memory/u);
   workspace = doc;
   assert.equal(state.reconcile(doc.uid).value.packageId, null);
   assert.deepEqual(getBookSplitPlaybackRequests(doc, card, first, 'text', { ...options, audioSourceMode: 'custom-local' }), []);
@@ -238,30 +239,30 @@ test('HF1 RF02 persisted per-channel Heading link uses only saved Narrator and n
     { code: 'INVALID_AUDIO_PACKAGE' });
 });
 
-test('HF1 RF03 scoped locks reject additions, edits and removals while retaining inactive settings', () => {
+test('HF1 RF03 scoped locks reject additions, edits and removals while retaining inactive settings', async () => {
   const saved = tree(created()), conversation = saved.blocks.find(block => block.id === scene.id);
   const [speakerA, speakerB] = [...new Set(conversation.segments.map(getTextStructuredSegmentSpeakerId))];
   const settings = createBookQaPackagePlaybackPreferences({ library: 'qa-hf1', getWorkspace: () => saved, storage: () => null });
   const narrator = { scope: 'narrator', channel: 'text', rate: 1.3 };
   const speaker = { scope: 'speaker', speakerId: speakerA, channel: 'text', rate: 1.2 };
   const rates = [{ scope: 'global', channel: 'text', rate: 1.4 }];
-  const set = patch => settings.update(doc.uid, patch).value;
-  set({ packageId: id, source: 'local', rates, policy: 'custom-tts', tts: [narrator] });
+  const set = async patch => (await settings.update(doc.uid, patch)).value;
+  await set({ packageId: id, source: 'local', rates, policy: 'custom-tts', tts: [narrator] });
   const policies = [{ scope: 'speaker', speakerId: speakerA, channel: 'text', policy: 'custom-tts' }];
-  set({ policy: null, policies, tts: [narrator] });
-  assert.deepEqual(set({ tts: [narrator, speaker] }).tts, [narrator, speaker]);
-  const locked = value => assert.throws(() => set({ tts: [narrator, speaker, value] }), /locked/u);
-  locked({ scope: 'heading', channel: 'text', rate: 1.1 });
-  locked({ scope: 'global', channel: 'text', rate: 1.1 });
-  locked({ ...speaker, speakerId: speakerB });
-  locked({ ...speaker, channel: 'meaning' });
-  locked({ scope: 'card', cardId: conversation.id, cardUid: conversation.uid, channel: 'text', rate: 1.1 });
-  assert.throws(() => set({ tts: [speaker] }), /locked/u);
-  assert.throws(() => set({ tts: [{ ...narrator, rate: 1.5 }, speaker] }), /locked/u);
-  assert.deepEqual(set({ source: 'tts-only', packageId: id, tts: [narrator, speaker], rates }).rates, rates);
-  assert.deepEqual(set({ source: 'local' }).tts, [narrator, speaker]);
+  await set({ policy: null, policies, tts: [narrator] });
+  assert.deepEqual((await set({ tts: [narrator, speaker] })).tts, [narrator, speaker]);
+  const locked = value => assert.rejects(() => set({ tts: [narrator, speaker, value] }), /locked/u);
+  await locked({ scope: 'heading', channel: 'text', rate: 1.1 });
+  await locked({ scope: 'global', channel: 'text', rate: 1.1 });
+  await locked({ ...speaker, speakerId: speakerB });
+  await locked({ ...speaker, channel: 'meaning' });
+  await locked({ scope: 'card', cardId: conversation.id, cardUid: conversation.uid, channel: 'text', rate: 1.1 });
+  await assert.rejects(() => set({ tts: [speaker] }), /locked/u);
+  await assert.rejects(() => set({ tts: [{ ...narrator, rate: 1.5 }, speaker] }), /locked/u);
+  assert.deepEqual((await set({ source: 'tts-only', packageId: id, tts: [narrator, speaker], rates })).rates, rates);
+  assert.deepEqual((await set({ source: 'local' })).tts, [narrator, speaker]);
   const sentence = conversation.segments.find(segment => getTextStructuredSegmentSpeakerId(segment) === speakerA);
   const unit = conversation.units.find(unit => unit.id === sentence.unitId);
-  assert.equal(set({ tts: [narrator, speaker, { scope: 'sentence', cardId: conversation.id, cardUid: conversation.uid,
-    unitId: unit.id, unitUid: unit.uid, segmentId: sentence.id, segmentUid: sentence.uid, channel: 'text', rate: 1.1 }] }).tts.length, 3);
+  assert.equal((await set({ tts: [narrator, speaker, { scope: 'sentence', cardId: conversation.id, cardUid: conversation.uid,
+    unitId: unit.id, unitUid: unit.uid, segmentId: sentence.id, segmentUid: sentence.uid, channel: 'text', rate: 1.1 }] })).tts.length, 3);
 });

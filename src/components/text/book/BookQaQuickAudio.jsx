@@ -77,11 +77,11 @@ export default function BookQaQuickAudio({
     if (isSpeedDirty) onApplyGlobalAudio?.({ field: 'playbackRate', reset: true });
   };
 
-  const applyPackagePatch = patch => {
+  const applyPackagePatch = async patch => {
     if (!packageApi || !workspaceUid) return;
     setPkgNotice('');
     try {
-      packageApi.updatePlayback(workspaceUid, patch);
+      await packageApi.updatePlayback(workspaceUid, patch);
     } catch (error) {
       setPkgNotice(error?.message || 'Unable to update package playback setting.');
     }
@@ -100,12 +100,12 @@ export default function BookQaQuickAudio({
   };
 
   const handlePackageRateCommit = (channel, nextValue) => {
-    const nextRates = upsertScopedPrefEntry(playback?.rates || [], {
+    const entry = {
       scope: 'global',
       channel,
       rate: Number(nextValue)
-    });
-    applyPackagePatch({ rates: nextRates });
+    };
+    applyPackagePatch(current => ({ rates: upsertScopedPrefEntry(current.rates, entry) }));
   };
 
   return (
@@ -183,6 +183,7 @@ export default function BookQaQuickAudio({
       {pkgNotice && (
         <p role="alert" className="text-[10px] font-semibold text-red-700 dark:text-red-300">{pkgNotice}</p>
       )}
+      {packagePlaybackState?.warning && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{packagePlaybackState.warning}</p>}
 
       {/* Package Playback Mode Controls (5 Authoritative Modes) OR No-Package A4 Source */}
       {hasActivePackage ? (

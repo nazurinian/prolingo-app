@@ -226,7 +226,7 @@ export async function checkA5Integration({ evaluate, wait, call }) {
       blob: new Blob([fixtureToneBytes], { type: 'audio/mpeg' })
     })));
     await seed(prefs);
-    connection.packages.updatePlayback(workspace.uid, { packageId });
+    await connection.packages.updatePlayback(workspace.uid, { packageId });
     window.fixtureSeedCurrent = () => seed(legacy);
     return { packageId, last: unit.segments.at(-1).id, packageRenderRate: prefs.edgeRate };
   })()`);

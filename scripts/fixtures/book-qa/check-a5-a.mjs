@@ -253,7 +253,7 @@ export async function checkA5Player({ evaluate, wait, call, responsiveOnly = fal
     const [request] = getBookBodyGenerationRequests(workspace, card, 'text', { segment, options: options.text });
     const [full] = getBookBodyGenerationRequests(workspace, card, 'text', { full: true, options: options.text });
     await connection.audio.submit([request, full].map(entry => ({ ...entry, blob: new Blob([fixtureToneBytes], { type: 'audio/mpeg' }) })));
-    connection.packages.updatePlayback(workspace.uid, { packageId });
+    await connection.packages.updatePlayback(workspace.uid, { packageId });
     return true;
   })()`);
   await wait("document.querySelector('[data-book-qa-quick-package-select]')?.value || fixtureBook().packages.list(bookWorkspace().uid).some(recipe => recipe.name === 'A5 owned playback')", 'saved package');

@@ -66,9 +66,21 @@ const browserControlsEnabled = (recipe, playback, value, { block, segment }) => 
   return [...speakerIds].every(speakerId => enabled('speaker', 'split', speakerId));
 };
 
-export const createBookQaPackagePlaybackPreferences = ({ library, getWorkspace, getWorkspaceTree = getWorkspace, storage = () => globalThis.localStorage }) => {
+const memoryWarning = 'Book playback preferences are available in memory only';
+const same = (a, b) => canonicalJsonStringify(a) === canonicalJsonStringify(b);
+const authority = value => [value.packageId, value.source, value.policy, value.policies, value.tts];
+const findRecipe = (doc, id) => readBookAudioPackages(doc).find(recipe => recipe.packageId === id);
+const withoutPackage = value => ({ ...value, packageId: null, source: 'local' });
+
+export const createBookQaPackagePlaybackPreferences = ({
+  library, getWorkspace, getWorkspaceTree = getWorkspace, getDurableWorkspace = getWorkspace,
+  storage = () => globalThis.localStorage, locks = globalThis.navigator?.locks, storageEvents = globalThis.window
+}) => {
   const entries = new Map();
+  const memory = new Map();
   const listeners = new Set();
+  const lifetime = new AbortController();
+  let memoryQueue = Promise.resolve();
   const key = uid => 'prolingo-book-package-playback-v1:' + JSON.stringify([library, uid]);
   const snapshot = (value, epoch, warning) => Object.freeze({ value: freeze(value), epoch, warning });
   function freeze(value) {
@@ -82,47 +94,82 @@ export const createBookQaPackagePlaybackPreferences = ({ library, getWorkspace, 
   freeze(defaultPreferences.tts);
   freeze(defaultPreferences.policies);
   const empty = snapshot(defaultPreferences, 0, null);
-  const get = uid => {
-    if (!uid) return empty;
-    if (entries.has(uid)) return entries.get(uid);
-    let result = empty;
-    try {
-      const raw = storage()?.getItem(key(uid));
-      if (raw != null) {
-        const value = JSON.parse(raw);
-        result = valid(value) ? snapshot(value, 0, null) : snapshot(defaultPreferences, 0, 'Invalid saved Book playback preferences');
-      }
-    } catch { result = snapshot(defaultPreferences, 0, 'Book playback preferences are available in memory only'); }
-    entries.set(uid, result);
-    return result;
-  };
-  const store = (uid, value) => {
-    const previous = get(uid);
-    let warning = null;
+  const readStored = uid => {
+    if (memory.has(uid)) return { value: memory.get(uid), warning: memoryWarning };
     try {
       const target = storage();
       if (!target) throw new Error('Storage unavailable');
-      target.setItem(key(uid), JSON.stringify(value));
-    } catch { warning = 'Book playback preferences are available in memory only'; }
-    const authority = value => JSON.stringify([value.packageId, value.source, value.policy, value.policies, value.tts]);
-    entries.set(uid, snapshot(value, previous.epoch + Number(authority(value) !== authority(previous.value)), warning));
-    listeners.forEach(listener => listener());
-    return get(uid);
+      const raw = target.getItem(key(uid));
+      if (raw != null) {
+        const value = JSON.parse(raw);
+        return valid(value) ? { value, warning: null }
+          : { value: defaultPreferences, warning: 'Invalid saved Book playback preferences' };
+      }
+      return empty;
+    } catch (error) {
+      if (error instanceof SyntaxError) return { value: defaultPreferences, warning: 'Invalid saved Book playback preferences' };
+      return { value: entries.get(uid)?.value ?? defaultPreferences, warning: memoryWarning };
+    }
   };
-  return {
-    get,
-    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
-    update(uid, patch) {
+  const publish = (uid, stored, notify = true) => {
+    const { value, warning } = stored;
+    // An older connected catalog may not know the selected recipe yet. The
+    // effective A4 fallback must not write over the saved selection.
+    const effective = findRecipe(getWorkspace(uid), value.packageId) ? value : withoutPackage(value);
+    const previous = entries.get(uid);
+    if (previous?.warning === warning && same(previous.value, effective)) return previous;
+    const epoch = previous ? previous.epoch + Number(!same(authority(previous.value), authority(effective))) : 0;
+    const next = snapshot(effective, epoch, warning);
+    entries.set(uid, next);
+    if (notify) listeners.forEach(listener => listener());
+    return next;
+  };
+  const get = uid => uid ? entries.get(uid) ?? publish(uid, readStored(uid), false) : empty;
+  const reconcile = uid => uid ? publish(uid, readStored(uid)) : empty;
+  const refresh = () => { for (const uid of entries.keys()) reconcile(uid); };
+  const onStorage = event => {
+    for (const uid of entries.keys()) {
+      if (event.key === null || event.key === key(uid)) reconcile(uid);
+    }
+  };
+  storageEvents?.addEventListener('storage', onStorage, { signal: lifetime.signal });
+
+  const update = (uid, requested, resumeLocal = false) => {
+    const base = get(uid).value;
+    const locked = typeof locks?.request === 'function';
+    const apply = async () => {
+      lifetime.signal.throwIfAborted();
+      const stored = readStored(uid);
       const doc = getWorkspace(uid);
-      const previous = get(uid).value;
+      const saved = stored.value;
+      let previous = saved;
+      if (saved.packageId && !findRecipe(doc, saved.packageId)) {
+        const durable = await getDurableWorkspace(uid);
+        lifetime.signal.throwIfAborted();
+        if (findRecipe(durable, saved.packageId)) throw new Error('Refresh the Book library to load the active playback package');
+        previous = withoutPackage(saved);
+      } else if (!saved.packageId && saved.source === 'tts-only') {
+        previous = withoutPackage(saved);
+      }
+      const patch = typeof requested === 'function' ? requested(freeze(previous)) : requested;
       if (!doc || !fields(patch, ['packageId', 'source', 'rates', 'tts', 'policy', 'policies'])) throw new Error('Invalid Book playback settings or Workspace');
-      const next = { ...previous, ...patch };
-      if (!valid(next)) throw new Error('Invalid Book playback settings');
-      if (next.packageId !== previous.packageId && (previous.source === 'tts-only' || next.source === 'tts-only')) {
+      if (typeof requested !== 'function' && ['rates', 'tts', 'policies'].some(kind =>
+        Object.hasOwn(patch, kind) && !same(base[kind], previous[kind]))) {
+        throw new Error('Book playback settings changed. Review the current settings and retry.');
+      }
+      const candidate = { ...previous, ...patch };
+      if (!valid(candidate)) throw new Error('Invalid Book playback settings');
+      const next = candidate.packageId ? candidate : withoutPackage(candidate);
+      if (!resumeLocal && next.packageId !== previous.packageId && (previous.source === 'tts-only' || next.source === 'tts-only')) {
         throw new Error('Active Playback Package is locked during Browser TTS Only');
       }
-      const recipe = readBookAudioPackages(doc).find(value => value.packageId === next.packageId);
+      const recipe = findRecipe(doc, next.packageId);
       if (next.packageId && !recipe) throw new Error('Package is unavailable');
+      if (next.packageId && next.packageId !== previous.packageId) {
+        const durable = await getDurableWorkspace(uid);
+        lifetime.signal.throwIfAborted();
+        if (!findRecipe(durable, next.packageId)) throw new Error('Package is unavailable. Refresh the Book library.');
+      }
       const changed = ['rates', 'tts', 'policies'].flatMap(kind => previous[kind] === next[kind] ? []
         : changedEntries(previous[kind], next[kind]).map(entry => ({ ...entry, kind })));
       const tree = changed.length ? getWorkspaceTree(uid) : null;
@@ -137,14 +184,35 @@ export const createBookQaPackagePlaybackPreferences = ({ library, getWorkspace, 
           throw new Error('Playback control is locked by the selected audio source and missing policy');
         }
       }
-      return JSON.stringify(next) === JSON.stringify(previous) ? get(uid) : store(uid, structuredClone(next));
-    },
-    reconcile(uid) {
-      const value = get(uid).value;
-      if (value.packageId && !readBookAudioPackages(getWorkspace(uid)).some(recipe => recipe.packageId === value.packageId)) {
-        return store(uid, { ...value, packageId: null });
+      if (same(next, saved)) return publish(uid, stored);
+      const value = structuredClone(next);
+      // A read/modify/write without the origin-wide lock can lose data.
+      if (locked && !memory.has(uid) && stored.warning !== memoryWarning) {
+        try {
+          storage().setItem(key(uid), JSON.stringify(value));
+          return publish(uid, { value, warning: null });
+        } catch {
+          // Keep changes usable in this connection if storage cannot commit.
+        }
       }
-      return get(uid);
-    }
+      memory.set(uid, value);
+      return publish(uid, { value, warning: memoryWarning });
+    };
+    if (locked) return locks.request(key(uid), { mode: 'exclusive', signal: lifetime.signal }, apply);
+    const pending = memoryQueue.then(apply);
+    memoryQueue = pending.catch(() => {});
+    return pending;
+  };
+  return {
+    get,
+    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+    update: (uid, patch) => update(uid, patch),
+    resumeLocalAndActivate: (uid, packageId) => update(uid, { packageId, source: 'local' }, true),
+    reconcile,
+    refresh,
+    dispose() {
+      lifetime.abort();
+      listeners.clear();
+    },
   };
 };

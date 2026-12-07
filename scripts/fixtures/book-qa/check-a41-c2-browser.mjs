@@ -13,7 +13,7 @@ const profile = await mkdtemp(join(tmpdir(), 'prolingo-a41-c2-'));
 const browser = spawn(
   process.env.P15_BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   [
-    '--headless=new', '--disable-gpu', '--disable-extensions', '--no-first-run', '--remote-debugging-port=0',
+    '--headless=new', '--disable-gpu', '--disable-extensions', '--no-first-run', '--disable-popup-blocking', '--remote-debugging-port=0',
     '--autoplay-policy=no-user-gesture-required', '--window-size=1440,900',
     '--user-data-dir=' + profile, 'about:blank'
   ],
@@ -167,7 +167,10 @@ try {
   `;
   await evaluate(reactHelper);
 
-  if (process.argv.includes('--a6-hf2')) {
+  if (process.argv.includes('--f3-a1')) {
+    const { checkPackagePreferenceConsistency } = await import('./check-f3-a1.mjs');
+    await checkPackagePreferenceConsistency({ evaluate, wait });
+  } else if (process.argv.includes('--a6-hf2')) {
     const { checkA6Hotfix } = await import('./check-a6-hf2.mjs');
     await checkA6Hotfix({ evaluate, wait, call, baseline: process.argv.includes('--baseline') });
   } else if (process.argv.includes('--a6-hf1')) {

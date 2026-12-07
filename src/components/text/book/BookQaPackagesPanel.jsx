@@ -803,22 +803,20 @@ export default function BookQaPackagesPanel({
     }
   };
 
-  const handleActivateManaged = () => {
+  const handleActivateManaged = async () => {
     if (!packageApi || !workspace || !managedRecipe || isTtsOnly) return;
     try {
-      packageApi.updatePlayback(workspace.uid, { packageId: managedRecipe.packageId });
+      await packageApi.updatePlayback(workspace.uid, { packageId: managedRecipe.packageId });
       setMutationNotice(`Activated "${managedRecipe.name}" for playback.`);
     } catch (error) {
       setMutationError(formatBookQaError(error));
     }
   };
 
-  const handleResumeLocalAndActivate = () => {
+  const handleResumeLocalAndActivate = async () => {
     if (!packageApi || !workspace || !managedRecipe) return;
     try {
-      // Must unlock source='local' first, then update packageId
-      packageApi.updatePlayback(workspace.uid, { source: 'local' });
-      packageApi.updatePlayback(workspace.uid, { packageId: managedRecipe.packageId });
+      await packageApi.resumeLocalAndActivate(workspace.uid, managedRecipe.packageId);
       setMutationNotice(`Switched to Local playback and activated "${managedRecipe.name}".`);
     } catch (error) {
       setMutationError(formatBookQaError(error));

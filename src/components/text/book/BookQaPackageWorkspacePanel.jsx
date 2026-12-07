@@ -105,11 +105,11 @@ export default function BookQaPackageWorkspacePanel({
   const isTtsOnly = playback?.source === 'tts-only';
   const activeModeMeta = BOOK_PACKAGE_PLAYBACK_MODES.find(m => m.key === modeKey) || BOOK_PACKAGE_PLAYBACK_MODES[0];
 
-  const applyPlaybackPatch = (patch, okMsg = '') => {
+  const applyPlaybackPatch = async (patch, okMsg = '') => {
     if (!packageApi || !workspace || disabled) return;
     setFeedback(null);
     try {
-      packageApi.updatePlayback(workspace.uid, patch);
+      await packageApi.updatePlayback(workspace.uid, patch);
       if (okMsg) setFeedback({ tone: 'ok', message: okMsg });
     } catch (error) {
       setFeedback({ tone: 'error', message: error?.message || 'Unable to update package playback control.' });
@@ -170,7 +170,7 @@ export default function BookQaPackageWorkspacePanel({
       ...(activeScope.speakerId ? { speakerId: activeScope.speakerId } : {}),
       rate: Number(nextRate)
     };
-    applyPlaybackPatch({ rates: upsertScopedPrefEntry(playback?.rates || [], entry) });
+    applyPlaybackPatch(current => ({ rates: upsertScopedPrefEntry(current.rates, entry) }));
   };
 
   const updateScopedPolicy = (channel, policyVal) => {
@@ -179,33 +179,26 @@ export default function BookQaPackageWorkspacePanel({
       channel,
       ...(activeScope.speakerId ? { speakerId: activeScope.speakerId } : {})
     };
-    const nextPolicies = policyVal == null
-      ? removeScopedPrefEntry(playback?.policies || [], matcher)
-      : upsertScopedPrefEntry(playback?.policies || [], { ...matcher, policy: policyVal });
-    applyPlaybackPatch({ policies: nextPolicies });
+    applyPlaybackPatch(current => ({ policies: policyVal == null
+      ? removeScopedPrefEntry(current.policies, matcher)
+      : upsertScopedPrefEntry(current.policies, { ...matcher, policy: policyVal }) }));
   };
 
   const updateScopedTts = (channel, patch) => {
-    const existing = getScopedTtsEntry(channel);
-    const nextEntry = {
-      scope: activeScope.scope,
-      channel,
-      ...(activeScope.speakerId ? { speakerId: activeScope.speakerId } : {}),
-      ...(existing?.voice ? { voice: existing.voice } : {}),
-      ...(existing?.rate !== undefined ? { rate: existing.rate } : {}),
-      ...patch
-    };
-    if (nextEntry.voice === null) delete nextEntry.voice;
-    if (nextEntry.rate === null) delete nextEntry.rate;
     const matcher = {
       scope: activeScope.scope,
       channel,
       ...(activeScope.speakerId ? { speakerId: activeScope.speakerId } : {})
     };
-    const nextTts = (!nextEntry.voice && nextEntry.rate === undefined)
-      ? removeScopedPrefEntry(playback?.tts || [], matcher)
-      : upsertScopedPrefEntry(playback?.tts || [], nextEntry);
-    applyPlaybackPatch({ tts: nextTts });
+    applyPlaybackPatch(current => {
+      const existing = current.tts.find(item => item.scope === matcher.scope && item.channel === channel
+        && item.speakerId === matcher.speakerId);
+      const nextEntry = { ...matcher, ...existing, ...patch };
+      if (nextEntry.voice === null) delete nextEntry.voice;
+      if (nextEntry.rate === null) delete nextEntry.rate;
+      return { tts: nextEntry.voice || nextEntry.rate !== undefined
+        ? upsertScopedPrefEntry(current.tts, nextEntry) : removeScopedPrefEntry(current.tts, matcher) };
+    });
   };
 
   const renderListeningChannel = channel => {
