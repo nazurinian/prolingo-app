@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   RotateCcw, ChevronDown, ChevronRight, ArrowUp, ArrowDown, Trash2,
-  Plus, SlidersHorizontal, Mic, Headphones, Users, AlertTriangle, RefreshCcw, Sparkles
+  Plus, SlidersHorizontal, Mic, Headphones, Users, AlertTriangle, RefreshCcw, Sparkles, Layers, Package
 } from 'lucide-react';
 import CommitOnReleaseRange from '../../common/CommitOnReleaseRange.jsx';
 import { BrowserTtsVoiceOptgroups, EdgeVoiceOptgroups } from '../../common/GroupedVoiceSelect.jsx';
@@ -22,6 +22,7 @@ import BookQaExactProfilePicker from './BookQaExactProfilePicker.jsx';
 import BookQaSaveStatus from './BookQaSaveStatus.jsx';
 import BookQaBilingualColumns from './BookQaBilingualColumns.jsx';
 import BookQaPackageWorkspacePanel from './BookQaPackageWorkspacePanel.jsx';
+import BookQaCardsAudioSection from './BookQaCardsAudioSection.jsx';
 import {
   BOOK_QA_SOURCE_OPTIONS,
   formatBookChannelFullLabel,
@@ -384,6 +385,7 @@ function ScopedChannelEditor({
 }
 
 export default function BookQaWorkspaceAudioSection({
+  ref,
   connection,
   workspace,
   sessionState,
@@ -396,6 +398,10 @@ export default function BookQaWorkspaceAudioSection({
   getBrowserVoice,
   getPackageAuditionOptions,
   onOpenPackageDraft,
+  onOpenCreatePackage,
+  initialCardTarget = null,
+  onConsumeCardTarget,
+  onDirtyStateChange,
   englishBrowserVoices = [],
   indonesianBrowserVoices = [],
   edgeVoices = [],
@@ -403,6 +409,57 @@ export default function BookQaWorkspaceAudioSection({
   onBookQaRefresh,
   bookQaRefreshing = false
 }) {
+  const packagePanelRef = useRef(null);
+  const standardCardsRef = useRef(null);
+  const standardCardsBoxRef = useRef(null);
+  const isPackageAuthority = Boolean(workspace && activeAudioPackage && connection?.packages);
+  const [standardCardsOpen, setStandardCardsOpen] = useState(() => Boolean(!isPackageAuthority && initialCardTarget));
+  const [standardCardTarget, setStandardCardTarget] = useState(() => (!isPackageAuthority ? initialCardTarget : null));
+
+  useEffect(() => {
+    if (!initialCardTarget || isPackageAuthority) return;
+    setStandardCardsOpen(true);
+    setStandardCardTarget(initialCardTarget);
+    onConsumeCardTarget?.(initialCardTarget);
+    requestAnimationFrame(() => {
+      standardCardsBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  }, [initialCardTarget, isPackageAuthority, onConsumeCardTarget]);
+
+  useEffect(() => {
+    if (standardCardsOpen && standardCardTarget && standardCardsRef.current?.selectCard) {
+      standardCardsRef.current.selectCard(standardCardTarget);
+    }
+  }, [standardCardsOpen, standardCardTarget]);
+
+  useImperativeHandle(ref, () => ({
+    isDirty: () => (isPackageAuthority
+      ? Boolean(packagePanelRef.current?.isDirty?.())
+      : Boolean(standardCardsRef.current?.isDirty?.())),
+    requestTransition: (label, onProceed) => {
+      if (isPackageAuthority && packagePanelRef.current?.isDirty?.()) {
+        packagePanelRef.current.requestTransition(label, onProceed);
+        return;
+      }
+      if (!isPackageAuthority && standardCardsRef.current?.isDirty?.()) {
+        standardCardsRef.current.requestTransition(label, onProceed);
+        return;
+      }
+      onProceed?.();
+    },
+    selectCard: cardTarget => {
+      if (!cardTarget) return;
+      if (isPackageAuthority) {
+        packagePanelRef.current?.selectCard?.(cardTarget);
+      } else {
+        setStandardCardsOpen(true);
+        setStandardCardTarget(cardTarget);
+        requestAnimationFrame(() => {
+          standardCardsBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+      }
+    }
+  }), [isPackageAuthority]);
   const [globalAdvancedOpen, setGlobalAdvancedOpen] = useState(
     () => Boolean(playbackPreferences?.bookRecordedPins?.text || playbackPreferences?.bookRecordedPins?.meaning)
   );
@@ -720,34 +777,59 @@ export default function BookQaWorkspaceAudioSection({
         />
       )}
 
-      {/* Active Package Playback Studio (Shown when an Active Package is selected) */}
-      {workspace && activeAudioPackage && connection?.packages && (
-        <BookQaPackageWorkspacePanel
-          connection={connection}
-          workspace={workspace}
-          activeAudioPackage={activeAudioPackage}
-          packagePlaybackState={packagePlaybackState}
-          generationPreferences={generationPreferences}
-          getPackageAuditionOptions={getPackageAuditionOptions}
-          onOpenPackageDraft={onOpenPackageDraft}
-          onApplyGlobalAudio={onApplyGlobalAudio}
-          onSaveNarratorEdge={(channel, edgeVoice) => { void handleNarratorSave(channel, { edgeVoice }); }}
-          onSaveSpeakerEdge={(speakerId, channel, edgeVoice) => { void handleSpeakerSave(speakerId, channel, { edgeVoice }); }}
-          narratorEdgeByChannel={{
-            text: narratorState?.text?.explicit?.edgeVoice || '',
-            meaning: narratorState?.meaning?.explicit?.edgeVoice || ''
-          }}
-          speakerEdgeById={Object.fromEntries(
-            speakers.map(sp => [sp.id, {
-              text: speakerStates[sp.id]?.text?.explicit?.edgeVoice || '',
-              meaning: speakerStates[sp.id]?.meaning?.explicit?.edgeVoice || ''
-            }])
+      {/* D1 SINGLE AUDIO AUTHORITY: When an Audio Package is active, render Package Cast & Playback ONLY (hide Standard A4 Bands 1-3!) */}
+      {isPackageAuthority ? (
+        <>
+          <BookQaPackageWorkspacePanel
+            ref={packagePanelRef}
+            connection={connection}
+            workspace={workspace}
+            activeAudioPackage={activeAudioPackage}
+            packagePlaybackState={packagePlaybackState}
+            generationPreferences={generationPreferences}
+            optionsFor={optionsFor}
+            getPackageAuditionOptions={getPackageAuditionOptions}
+            onOpenPackageDraft={onOpenPackageDraft}
+            onDirtyStateChange={onDirtyStateChange}
+            onBookQaRefresh={onBookQaRefresh}
+            bookQaRefreshing={bookQaRefreshing}
+            initialCardTarget={initialCardTarget}
+            onConsumeCardTarget={onConsumeCardTarget}
+            edgeVoices={edgeVoices}
+            onOpenGenerate={onOpenGenerate}
+            disabled={controlsDisabled}
+          />
+          <p
+            data-book-qa-single-authority-note="true"
+            className="text-[11px] text-slate-500 dark:text-slate-400 px-1"
+          >
+            Audio Package mode is active for this Workspace — Standard Global &amp; Workspace defaults are hidden to avoid conflicting controls. Switch Active Package to <strong>Standard Mode</strong> in the header to edit Standard defaults.
+          </p>
+        </>
+      ) : (
+        <>
+          {workspace && connection?.packages && (
+            <div
+              data-book-qa-standard-mode-banner="true"
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+            >
+              <span className="text-slate-600 dark:text-slate-300">
+                <strong>Standard Mode</strong> is active (Global, Workspace, and Card defaults). Want reusable named casts and Auto-Matched TTS?
+              </span>
+              {typeof onOpenCreatePackage === 'function' && (
+                <button
+                  type="button"
+                  disabled={controlsDisabled}
+                  data-book-qa-standard-create-pkg="true"
+                  onClick={onOpenCreatePackage}
+                  className={`min-h-8 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100 px-2.5 text-[11px] font-bold text-indigo-800 dark:text-indigo-200 inline-flex items-center gap-1.5 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                >
+                  <Package className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Manage Audio Packages</span>
+                </button>
+              )}
+            </div>
           )}
-          edgeVoices={edgeVoices}
-          onOpenGenerate={onOpenGenerate}
-          disabled={controlsDisabled}
-        />
-      )}
 
       {/* ================================================================
           BAND 1: GLOBAL DEFAULTS (Session-only in Book QA; Stacked Listening above Recording)
@@ -1537,6 +1619,57 @@ export default function BookQaWorkspaceAudioSection({
               </div>
             </section>
           )}
+          {/* INLINE CARD & SENTENCE OVERRIDES (Standard Mode — D2 eliminates separate Cards tab) */}
+          <section
+            ref={standardCardsBoxRef}
+            data-book-qa-inline-standard-cards="true"
+            aria-label="Card and Sentence Audio Overrides"
+            className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/70 shadow-xs overflow-hidden"
+          >
+            <button
+              type="button"
+              aria-expanded={standardCardsOpen}
+              data-book-qa-inline-standard-cards-toggle="true"
+              onClick={() => setStandardCardsOpen(prev => !prev)}
+              className={`w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-slate-50/80 dark:hover:bg-slate-800 transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <Layers className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" aria-hidden="true" />
+                <span className="text-sm font-black text-slate-900 dark:text-white">
+                  Card &amp; Sentence Overrides
+                </span>
+                <span className="rounded-full bg-slate-100 dark:bg-slate-700 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                  Standard Mode
+                </span>
+              </span>
+              {standardCardsOpen
+                ? <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
+                : <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />}
+            </button>
+
+            {standardCardsOpen && (
+              <div className="border-t border-slate-100 dark:border-slate-700/80 p-4">
+                <BookQaCardsAudioSection
+                  ref={standardCardsRef}
+                  connection={connection}
+                  workspace={workspace}
+                  sessionState={sessionState}
+                  playbackPreferences={playbackPreferences}
+                  optionsFor={optionsFor}
+                  englishBrowserVoices={englishBrowserVoices}
+                  indonesianBrowserVoices={indonesianBrowserVoices}
+                  edgeVoices={edgeVoices}
+                  onBookQaRefresh={onBookQaRefresh}
+                  bookQaRefreshing={bookQaRefreshing}
+                  onDirtyStateChange={onDirtyStateChange}
+                  initialCardTarget={standardCardTarget}
+                  packageAuthority={null}
+                />
+              </div>
+            )}
+          </section>
+        </>
+      )}
         </>
       )}
     </div>

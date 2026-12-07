@@ -6,13 +6,26 @@ import { isBookGlobalAudioDirty } from '../../../domain/text/bookQaGlobalAudioDo
 import { readBookAudioPackages, resolveBookPackageLocalRate } from '../../../domain/text/bookQaAudioPackageDomain.js';
 import { TEXT_STRUCTURED_AUDIO_SOURCE_MODES } from '../../../domain/text/textStructuredPlaybackPreferenceDomain.js';
 import {
-  BOOK_PACKAGE_PLAYBACK_MODES,
   BOOK_QA_SOURCE_OPTIONS,
   collectActiveWorkspaceAudioOverrides,
   formatBookSpeed,
   getPackagePlaybackModeKey,
   upsertScopedPrefEntry
 } from './bookQaAudioUiUtils.js';
+
+const QUICK_MISSING_OPTIONS = Object.freeze([
+  { id: 'auto', label: 'Auto-Matched Browser TTS', value: 'auto' },
+  { id: 'custom-tts', label: 'Custom Browser TTS', value: 'custom-tts' },
+  { id: 'alternative-local', label: 'Alternative Local Recording', value: 'alternative-local' },
+  { id: 'skip', label: 'Skip Missing', value: 'skip' },
+  { id: 'chain-auto-alt', label: 'Chain: Auto TTS → Alt Local → Skip', value: ['auto', 'alternative-local', 'skip'] },
+  { id: 'chain-alt-custom', label: 'Chain: Alt Local → Custom TTS → Skip', value: ['alternative-local', 'custom-tts', 'skip'] }
+]);
+
+const resolveQuickMissingId = policy => {
+  const key = JSON.stringify(policy ?? 'auto');
+  return QUICK_MISSING_OPTIONS.find(opt => JSON.stringify(opt.value) === key)?.id || 'auto';
+};
 
 export default function BookQaQuickAudio({
   connection = null,
@@ -91,14 +104,6 @@ export default function BookQaQuickAudio({
     applyPackagePatch({ packageId: nextPkgId || null });
   };
 
-  const handlePackageModeSelect = modeObj => {
-    if (modeObj.source === 'tts-only') {
-      applyPackagePatch({ source: 'tts-only' });
-    } else {
-      applyPackagePatch({ source: 'local', policy: modeObj.policy });
-    }
-  };
-
   const handlePackageRateCommit = (channel, nextValue) => {
     const entry = {
       scope: 'global',
@@ -165,7 +170,7 @@ export default function BookQaQuickAudio({
             onChange={e => handlePackageSelect(e.target.value)}
             className={`w-full min-h-8 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-[11px] font-semibold text-slate-800 dark:text-slate-100 disabled:opacity-60 ${SHARED_CONTROL_TOKENS.focusRing}`}
           >
-            <option value="">None (Standard A4 Audio)</option>
+            <option value="">Standard Mode (No Package)</option>
             {packages.map(pkg => (
               <option key={pkg.packageId} value={pkg.packageId}>
                 {pkg.name} (v{pkg.revision})
@@ -185,40 +190,73 @@ export default function BookQaQuickAudio({
       )}
       {packagePlaybackState?.warning && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{packagePlaybackState.warning}</p>}
 
-      {/* Package Playback Mode Controls (5 Authoritative Modes) OR No-Package A4 Source */}
+      {/* Package Playback Mode Controls (Clean 2-Part Selector) OR Standard Mode Audio Source */}
       {hasActivePackage ? (
         <>
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <span className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-              Playback Mode
+              Playback Source
             </span>
             <div
               role="radiogroup"
-              aria-label="Quick Audio Package Playback Mode"
+              aria-label="Quick Audio Package Playback Source"
               className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100/90 dark:bg-slate-800/90 p-0.5 border border-slate-200/80 dark:border-slate-700/80"
             >
-              {BOOK_PACKAGE_PLAYBACK_MODES.map(mode => {
-                const active = activePkgModeKey === mode.key;
-                return (
-                  <button
-                    key={mode.key}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    disabled={disabled}
-                    data-book-qa-quick-pkg-mode={mode.key}
-                    onClick={() => handlePackageModeSelect(mode)}
-                    className={`min-h-7 rounded-md px-1.5 py-1 text-[10px] font-semibold transition-colors disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${
-                      active
-                        ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-200 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    {mode.shortLabel}
-                  </button>
-                );
-              })}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={!isPkgTtsOnly}
+                disabled={disabled}
+                data-book-qa-quick-pkg-source="local"
+                data-book-qa-quick-pkg-mode={activePkgModeKey !== 'tts-only' ? activePkgModeKey : 'local-auto'}
+                onClick={() => applyPackagePatch({ source: 'local', policy: playback?.policy ?? activeAudioPackage?.policy ?? 'auto' })}
+                className={`min-h-8 rounded-md px-2 py-1 text-[10px] font-bold transition-colors disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${
+                  !isPkgTtsOnly
+                    ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-200 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                Play Recordings
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={isPkgTtsOnly}
+                disabled={disabled}
+                data-book-qa-quick-pkg-source="tts-only"
+                data-book-qa-quick-pkg-mode="tts-only"
+                onClick={() => applyPackagePatch({ source: 'tts-only' })}
+                className={`min-h-8 rounded-md px-2 py-1 text-[10px] font-bold transition-colors disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${
+                  isPkgTtsOnly
+                    ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-200 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                Browser TTS Only
+              </button>
             </div>
+            {!isPkgTtsOnly && (
+              <label className="block space-y-0.5">
+                <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                  When recording is missing
+                </span>
+                <select
+                  aria-label="Quick Audio missing recording fallback"
+                  data-book-qa-quick-pkg-missing-select="true"
+                  disabled={disabled}
+                  value={resolveQuickMissingId(playback?.policy ?? activeAudioPackage?.policy)}
+                  onChange={e => {
+                    const opt = QUICK_MISSING_OPTIONS.find(o => o.id === e.target.value);
+                    if (opt) applyPackagePatch({ source: 'local', policy: opt.value });
+                  }}
+                  className={`w-full min-h-8 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-[11px] font-semibold text-slate-800 dark:text-slate-100 disabled:opacity-50 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                >
+                  {QUICK_MISSING_OPTIONS.map(opt => (
+                    <option key={opt.id} value={opt.id}>{opt.label}</option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
 
           <div className={`space-y-2 rounded-lg border p-2.5 ${
@@ -409,7 +447,7 @@ export default function BookQaQuickAudio({
                   className={`inline-flex items-center gap-1 font-bold text-indigo-700 dark:text-indigo-300 underline underline-offset-2 hover:text-indigo-900 dark:hover:text-white ${SHARED_CONTROL_TOKENS.focusRing}`}
                 >
                   <SlidersHorizontal className="w-3 h-3" aria-hidden="true" />
-                  <span>View in Workspace Audio</span>
+                  <span>Open Audio Control Center</span>
                 </button>
               )}
             </div>

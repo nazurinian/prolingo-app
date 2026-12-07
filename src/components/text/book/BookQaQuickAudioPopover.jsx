@@ -108,7 +108,7 @@ export default function BookQaQuickAudioPopover({
             className={`min-h-10 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate">Audio Studio</span>
+            <span className="truncate">Audio Control Center</span>
           </button>
           <button
             type="button"
