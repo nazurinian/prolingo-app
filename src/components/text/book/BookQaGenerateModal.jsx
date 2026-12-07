@@ -206,7 +206,7 @@ export default function BookQaGenerateModal({
   const previewHandleRef = useRef(null);
   const previewAbortRef = useRef(null);
   const autoPreviewTimerRef = useRef(null);
-  const autoPreviewKeyRef = useRef(null);
+  const autoPreviewStampRef = useRef(null);
   const genAbortRef = useRef(null);
   const jobSeqRef = useRef(2);
 
@@ -214,9 +214,11 @@ export default function BookQaGenerateModal({
     if (!capturedPackageContext?.packageId || !workspace) return null;
     return readBookAudioPackages(workspace).find(p => p.packageId === capturedPackageContext.packageId) || null;
   }, [capturedPackageContext?.packageId, workspace]);
+  const stalePackageCapture = Boolean(capturedPackageContext && (capturedPackageContext.workspaceUid !== workspace?.uid
+    || capturedPackageContext.revision !== capturedPackageRecipe?.revision));
 
   const packageCastSummary = useMemo(() => {
-    if (!capturedPackageRecipe) return '';
+    if (!capturedPackageRecipe || stalePackageCapture) return '';
     const parts = [];
     const narEn = capturedPackageRecipe.narrator?.text?.split?.profile?.voiceId;
     const narId = capturedPackageRecipe.narrator?.meaning?.split?.profile?.voiceId;
@@ -235,7 +237,7 @@ export default function BookQaGenerateModal({
       parts.push('Headings: Custom');
     }
     return parts.join(' · ');
-  }, [capturedPackageRecipe, edgeVoices]);
+  }, [capturedPackageRecipe, edgeVoices, stalePackageCapture]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -423,7 +425,7 @@ export default function BookQaGenerateModal({
   }, []);
 
   const previewMatchesCurrent = Boolean(
-    previewMeta
+    !stalePackageCapture && previewMeta
     && previewMeta.paneKey === paneKey
     && previewMeta.revision === sessionRevision
     && previewMeta.coverageRevision === coverageRevision
@@ -438,7 +440,7 @@ export default function BookQaGenerateModal({
       if (revisionDrifted) {
         setGenError({
           code: 'AUDIO_PLAN_STALE',
-          message: 'Library state changed since this preview. Refresh Preview before confirming.'
+          message: 'Library state changed. Wait for a fresh preview before confirming.'
         });
       }
     }
@@ -471,7 +473,7 @@ export default function BookQaGenerateModal({
   }, [builtScope, effectiveChannels, effectiveReps, cleanOptionsByChannel, capturedPackageContext]);
 
   const handlePreview = useCallback(async ({ clearResult = true } = {}) => {
-    if (!connection?.audio || !builtScope || executeBusy) return;
+    if (!connection?.audio || !builtScope || executeBusy || stalePackageCapture) return;
     if (autoPreviewTimerRef.current) {
       clearTimeout(autoPreviewTimerRef.current);
       autoPreviewTimerRef.current = null;
@@ -485,9 +487,9 @@ export default function BookQaGenerateModal({
       return;
     }
     const capturedKey = paneKey;
-    autoPreviewKeyRef.current = capturedKey;
     const expectedRevision = getSessionRevision();
     const expectedCoverageRevision = getCoverageRevision();
+    autoPreviewStampRef.current = { paneKey: capturedKey, revision: expectedRevision, coverageRevision: expectedCoverageRevision };
     const controller = new AbortController();
     previewAbortRef.current = controller;
 
@@ -497,7 +499,7 @@ export default function BookQaGenerateModal({
       && getSessionRevision() === expectedRevision && getCoverageRevision() === expectedCoverageRevision;
 
     setPreviewBusy(true);
-    setGenError(null);
+    setGenError(previous => clearResult || previous?.code === 'AUDIO_PLAN_STALE' ? null : previous);
     if (clearResult) {
       setGenNotice('');
       setGenResult(null);
@@ -550,14 +552,15 @@ export default function BookQaGenerateModal({
       });
     } catch (error) {
       if (!isPreviewStillFresh() || error?.code === 'AUDIO_CANCELLED') return;
-      setGenError(formatBookQaError(error));
+      // Keep an execution or repair failure visible during background rechecks.
+      setGenError(previous => clearResult || !previous ? formatBookQaError(error) : previous);
     } finally {
       if (previewAbortRef.current === controller) {
         previewAbortRef.current = null;
         setPreviewBusy(false);
       }
     }
-  }, [connection, builtScope, executeBusy, effectiveReps.length, paneKey, getSessionRevision, getCoverageRevision, clearPreview, onBeforeAudioOp, jobs, buildJobRequestPayload]);
+  }, [connection, builtScope, executeBusy, effectiveReps.length, paneKey, getSessionRevision, getCoverageRevision, clearPreview, onBeforeAudioOp, jobs, buildJobRequestPayload, stalePackageCapture]);
 
   const handlePreviewRef = useRef(handlePreview);
   useLayoutEffect(() => { handlePreviewRef.current = handlePreview; }, [handlePreview]);
@@ -566,10 +569,17 @@ export default function BookQaGenerateModal({
   // Never auto-executes synthesis; Confirm & Generate always requires an explicit click.
   useEffect(() => {
     if (!open || !paneKey || !connection?.audio || !builtScope || executeBusy || repairBusyRowId) return undefined;
-    if (autoPreviewKeyRef.current === paneKey) return undefined;
+    const previous = autoPreviewStampRef.current;
+    if (stalePackageCapture) {
+      previewAbortRef.current?.abort();
+      clearPreview();
+      setGenError({ code: 'STALE_AUDIO_PACKAGE', message: 'This Audio Package changed. Reopen Generate Audio to review its current recipe.' });
+      return undefined;
+    }
+    if (previous?.paneKey === paneKey && previous.revision === sessionRevision && previous.coverageRevision === coverageRevision) return undefined;
 
     if (!effectiveReps.length) {
-      autoPreviewKeyRef.current = paneKey;
+      autoPreviewStampRef.current = { paneKey, revision: sessionRevision, coverageRevision };
       previewAbortRef.current?.abort();
       clearPreview();
       setGenError({ code: 'INVALID_AUDIO_SCOPE', message: 'Select at least one representation to preview.' });
@@ -582,8 +592,7 @@ export default function BookQaGenerateModal({
 
     autoPreviewTimerRef.current = setTimeout(() => {
       autoPreviewTimerRef.current = null;
-      autoPreviewKeyRef.current = paneKey;
-      void handlePreviewRef.current?.({ clearResult: true });
+      void handlePreviewRef.current?.({ clearResult: previous?.paneKey !== paneKey });
     }, 150);
 
     return () => {
@@ -592,11 +601,11 @@ export default function BookQaGenerateModal({
         autoPreviewTimerRef.current = null;
       }
     };
-  }, [open, paneKey, connection, builtScope, effectiveReps.length, executeBusy, repairBusyRowId, clearPreview]);
+  }, [open, paneKey, connection, builtScope, effectiveReps.length, sessionRevision, coverageRevision, executeBusy, repairBusyRowId, stalePackageCapture, clearPreview]);
 
   const handleConfirmGenerate = async () => {
     const handle = previewHandleRef.current;
-    if (!connection?.audio || !handle || !previewMeta || previewBusy || executeBusy) return;
+    if (!connection?.audio || !handle || !previewMeta || previewBusy || executeBusy || stalePackageCapture) return;
     if (previewMeta.paneKey !== paneKeyRef.current
       || previewMeta.revision !== getSessionRevision()
       || previewMeta.coverageRevision !== getCoverageRevision()) {
@@ -608,6 +617,8 @@ export default function BookQaGenerateModal({
     const isBatch = previewMeta.isBatch;
     const totalMissing = previewMeta.jobs.reduce((sum, j) => sum + (j.summary?.edgeBindings ?? 0) + (j.summary?.compositions ?? 0), 0);
     const controller = new AbortController();
+    // Confirmation consumes a one-time handle. Cancellation can leave revisions equal.
+    autoPreviewStampRef.current = { paneKey: paneKeyRef.current };
     genAbortRef.current = controller;
     setExecuteBusy(true);
     setGenError(null);
@@ -1457,7 +1468,7 @@ export default function BookQaGenerateModal({
             <>
               <button
                 type="button"
-                disabled={!builtScope || !effectiveReps.length}
+                disabled={!builtScope || !effectiveReps.length || stalePackageCapture}
                 data-book-qa-gen-preview-btn="true"
                 onClick={() => { void handlePreview(); }}
                 className={`min-h-9 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 px-3 text-xs font-bold text-emerald-800 dark:text-emerald-200 inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}

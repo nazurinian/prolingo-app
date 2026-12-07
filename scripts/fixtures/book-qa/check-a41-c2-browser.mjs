@@ -167,7 +167,10 @@ try {
   `;
   await evaluate(reactHelper);
 
-  if (process.argv.includes('--f3-a1')) {
+  if (process.argv.includes('--f3-c-drafts-preview')) {
+    const { checkDraftsAndPreview } = await import('./check-f3-drafts-preview.mjs');
+    await checkDraftsAndPreview({ evaluate, wait });
+  } else if (process.argv.includes('--f3-a1')) {
     const { checkPackagePreferenceConsistency } = await import('./check-f3-a1.mjs');
     await checkPackagePreferenceConsistency({ evaluate, wait });
   } else if (process.argv.includes('--f3-a2')) {

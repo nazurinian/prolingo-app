@@ -9,6 +9,7 @@ import {
   BOOK_QA_SOURCE_OPTIONS,
   collectActiveWorkspaceAudioOverrides,
   formatBookSpeed,
+  formatPackagePolicyLabel,
   getPackagePlaybackModeKey,
   upsertScopedPrefEntry
 } from './bookQaAudioUiUtils.js';
@@ -24,7 +25,7 @@ const QUICK_MISSING_OPTIONS = Object.freeze([
 
 const resolveQuickMissingId = policy => {
   const key = JSON.stringify(policy ?? 'auto');
-  return QUICK_MISSING_OPTIONS.find(opt => JSON.stringify(opt.value) === key)?.id || 'auto';
+  return QUICK_MISSING_OPTIONS.find(opt => JSON.stringify(opt.value) === key)?.id || 'saved';
 };
 
 export default function BookQaQuickAudio({
@@ -54,6 +55,8 @@ export default function BookQaQuickAudio({
   const hasActivePackage = Boolean(activeAudioPackage && workspaceUid && packageApi);
   const isPkgTtsOnly = hasActivePackage && playback?.source === 'tts-only';
   const activePkgModeKey = hasActivePackage ? getPackagePlaybackModeKey(playback, activeAudioPackage) : null;
+  const missingPolicy = playback?.policy ?? activeAudioPackage?.policy;
+  const missingChoice = resolveQuickMissingId(missingPolicy);
 
   const pkgEnRate = hasActivePackage ? resolveBookPackageLocalRate(playback, null, null, 'text', 'global', null) : 1;
   const pkgIdRate = hasActivePackage ? resolveBookPackageLocalRate(playback, null, null, 'meaning', 'global', null) : 1;
@@ -209,7 +212,7 @@ export default function BookQaQuickAudio({
                 disabled={disabled}
                 data-book-qa-quick-pkg-source="local"
                 data-book-qa-quick-pkg-mode={activePkgModeKey !== 'tts-only' ? activePkgModeKey : 'local-auto'}
-                onClick={() => applyPackagePatch({ source: 'local', policy: playback?.policy ?? activeAudioPackage?.policy ?? 'auto' })}
+                onClick={() => applyPackagePatch({ source: 'local' })}
                 className={`min-h-8 rounded-md px-2 py-1 text-[10px] font-bold transition-colors disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${
                   !isPkgTtsOnly
                     ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-200 shadow-xs'
@@ -244,13 +247,14 @@ export default function BookQaQuickAudio({
                   aria-label="Quick Audio missing recording fallback"
                   data-book-qa-quick-pkg-missing-select="true"
                   disabled={disabled}
-                  value={resolveQuickMissingId(playback?.policy ?? activeAudioPackage?.policy)}
+                  value={missingChoice}
                   onChange={e => {
                     const opt = QUICK_MISSING_OPTIONS.find(o => o.id === e.target.value);
-                    if (opt) applyPackagePatch({ source: 'local', policy: opt.value });
+                    if (opt) applyPackagePatch({ policy: opt.value });
                   }}
                   className={`w-full min-h-8 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-[11px] font-semibold text-slate-800 dark:text-slate-100 disabled:opacity-50 ${SHARED_CONTROL_TOKENS.focusRing}`}
                 >
+                  {missingChoice === 'saved' && <option value="saved" disabled>{formatPackagePolicyLabel(missingPolicy)}</option>}
                   {QUICK_MISSING_OPTIONS.map(opt => (
                     <option key={opt.id} value={opt.id}>{opt.label}</option>
                   ))}

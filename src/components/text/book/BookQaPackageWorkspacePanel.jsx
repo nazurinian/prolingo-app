@@ -74,7 +74,7 @@ const AUDITION_SAMPLE = Object.freeze({
 
 const policyToOptionId = policy => {
   const key = JSON.stringify(policy ?? 'auto');
-  return WORKSPACE_MISSING_OPTIONS.find(opt => JSON.stringify(opt.value) === key)?.id || 'auto';
+  return WORKSPACE_MISSING_OPTIONS.find(opt => JSON.stringify(opt.value) === key)?.id || 'saved';
 };
 
 const stripRecipeEnvelope = recipe => {
@@ -196,16 +196,21 @@ export default function BookQaPackageWorkspacePanel({
     onDirtyStateChange?.(isDirty);
   }, [isDirty, onDirtyStateChange]);
 
-  // Clear stale non-dirty draft when switching package or after save updates revision
+  const draftRecipe = inlineDraft?.workspaceUid === workspace?.uid && inlineDraft
+    ? packageApi?.list(workspace.uid).find(recipe => recipe.packageId === inlineDraft.packageId) : null;
+  const draftConflict = isDirty && draftRecipe?.revision !== inlineDraft.revision;
+  const draftForOtherPackage = isDirty && inlineDraft.packageId !== activeAudioPackage?.packageId;
+  // A cross-tab switch changes listening authority, while an existing draft keeps its owner.
   useEffect(() => {
-    if (!inlineDraft) return;
-    if (inlineDraft.packageId !== activeAudioPackage?.packageId) {
-      setInlineDraft(null);
-      setPendingTransition(null);
-    } else if (!isDirty && inlineDraft.revision !== activeAudioPackage?.revision) {
+    if (inlineDraft && !isDirty && (inlineDraft.packageId !== activeAudioPackage?.packageId
+      || inlineDraft.revision !== activeAudioPackage?.revision)) {
       setInlineDraft(null);
     }
   }, [activeAudioPackage?.packageId, activeAudioPackage?.revision, inlineDraft, isDirty]);
+  useEffect(() => {
+    setFollowPreview(null);
+    setPickerReq(null);
+  }, [workspace?.uid, activeAudioPackage?.packageId]);
 
   // Open & focus inline Card Exceptions when triggered from Reader Card Audio Settings
   const focusCardExceptions = useCallback(cardTarget => {
@@ -235,26 +240,32 @@ export default function BookQaPackageWorkspacePanel({
         onProceed?.();
         return;
       }
-      setPendingTransition({ label, onProceed });
+      if (!savingDraft) setPendingTransition({ label, onProceed });
     },
     selectCard: cardTarget => focusCardExceptions(cardTarget)
-  }), [isDirty, focusCardExceptions]);
+  }), [isDirty, savingDraft, focusCardExceptions]);
 
-  const effectiveRecipe = inlineDraft?.draft || activeAudioPackage;
+  const effectiveRecipe = inlineDraft?.packageId === activeAudioPackage?.packageId && inlineDraft
+    ? inlineDraft.draft : activeAudioPackage;
   const activeScope = scopeTabs.find(t => t.id === selectedScopeId) || scopeTabs[0];
   const isTtsOnly = playback?.source === 'tts-only';
   const effectivePolicy = playback?.policy ?? activeAudioPackage?.policy ?? 'auto';
   const currentMissingOptId = policyToOptionId(effectivePolicy);
-  const currentMissingMeta = WORKSPACE_MISSING_OPTIONS.find(o => o.id === currentMissingOptId) || WORKSPACE_MISSING_OPTIONS[0];
+  const currentMissingMeta = WORKSPACE_MISSING_OPTIONS.find(o => o.id === currentMissingOptId);
   const modeKey = getPackagePlaybackModeKey(playback, activeAudioPackage);
 
   const stageDraftUpdate = updater => {
-    if (!activeAudioPackage) return;
+    if (!activeAudioPackage) return false;
+    if (draftForOtherPackage || draftConflict) {
+      setFeedback({ tone: 'error', message: 'Resolve the staged package draft before editing this cast.' });
+      return false;
+    }
     setInlineDraft(prev => {
       const baseMeta = prev && prev.packageId === activeAudioPackage.packageId
         ? prev
         : {
           packageId: activeAudioPackage.packageId,
+          workspaceUid: workspace.uid,
           revision: activeAudioPackage.revision,
           baseline: stripRecipeEnvelope(activeAudioPackage),
           draft: stripRecipeEnvelope(activeAudioPackage)
@@ -263,6 +274,7 @@ export default function BookQaPackageWorkspacePanel({
       updater(nextDraft);
       return { ...baseMeta, draft: nextDraft };
     });
+    return true;
   };
 
   const handleDiscardInlineDraft = () => {
@@ -272,7 +284,7 @@ export default function BookQaPackageWorkspacePanel({
   };
 
   const handleSaveInlineDraft = async () => {
-    if (!inlineDraft || !isDirty || !connection?.session || !workspace || savingDraft) return false;
+    if (!inlineDraft || !isDirty || draftConflict || !connection?.session || !workspace || savingDraft) return false;
     setSavingDraft(true);
     setFeedback(null);
     try {
@@ -301,7 +313,7 @@ export default function BookQaPackageWorkspacePanel({
       }
       setInlineDraft(null);
       setPendingTransition(null);
-      setFeedback({ tone: 'ok', message: `Saved changes to Audio Package "${activeAudioPackage.name}".` });
+      setFeedback({ tone: 'ok', message: `Saved changes to Audio Package "${draftRecipe.name}".` });
       return true;
     } catch (error) {
       const formatted = formatBookQaError(error);
@@ -377,7 +389,7 @@ export default function BookQaPackageWorkspacePanel({
       return { profile, ...(browser ? { browser } : {}), ...(previous?.policy ? { policy: previous.policy } : {}),
         ...(alternatives?.length ? { alternatives } : {}) };
     };
-    stageDraftUpdate(draft => {
+    return stageDraftUpdate(draft => {
       if (scope.role === 'heading') {
         draft.heading[channel] = { heading: replace(draft.heading?.[channel]?.heading, 'heading') };
         return;
@@ -411,12 +423,13 @@ export default function BookQaPackageWorkspacePanel({
       setPickerReq(null);
       return;
     }
-    applyRoleCaptureOrPick(pickerReq.scope, pickerReq.channel, pickedProfile, null);
+    const staged = applyRoleCaptureOrPick(pickerReq.scope, pickerReq.channel, pickedProfile, null);
+    setPickerReq(null);
+    if (!staged) return;
     setFeedback({
       tone: 'ok',
       message: `Staged ${formatRecordedProfileSummary(pickedProfile, edgeVoices)} for ${pickerReq.scope.label} (${formatBookChannelLabel(pickerReq.channel)}). Click Save Package to apply.`
     });
-    setPickerReq(null);
   };
 
   const getScopedPolicyEntry = channel => (playback?.policies || []).find(item => (
@@ -836,13 +849,14 @@ export default function BookQaPackageWorkspacePanel({
         setFeedback({ tone: 'error', message: 'Capture changed. Recheck the unlocked audition voice, speed and Edge target, then preview again.' });
         return;
       }
-      applyRoleCaptureOrPick(
+      const staged = applyRoleCaptureOrPick(
         activeScope,
         channel,
         { voiceId: activePreview.voiceId, rate: activePreview.rate, pitch: activePreview.pitch },
         { identity: activePreview.identity, method: 'confirmed', providerVoiceId: activePreview.voiceId }
       );
       setFollowPreview(null);
+      if (!staged) return;
       setFeedback({
         tone: 'ok',
         message: `Staged Browser TTS capture (${formatEdgeVoiceFriendlyName(activePreview.voiceId, edgeVoices)}) for ${activeScope.label} ${formatBookChannelLabel(channel)}. Click Save Package to apply.`
@@ -1022,7 +1036,10 @@ export default function BookQaPackageWorkspacePanel({
     const targetCard = selectedExcCard;
     const seg = excSegmentId ? targetCard.segments.find(s => s.id === excSegmentId) : null;
     const unit = seg ? targetCard.units.find(u => u.id === seg.unitId) : null;
-    if (seg && !unit) return;
+    if (excSegmentId && (!seg || !unit?.uid || !seg.uid)) {
+      setFeedback({ tone: 'error', message: 'The selected Sentence changed. Select its current Unit and Sentence again.' });
+      return;
+    }
     const effectiveRep = seg ? 'split' : (targetCard.block.blockType === 'conversation' ? 'split' : excRep);
     const profile = buildExactPackageProfile(workspace, excChannel, effectiveRep, {
       voiceId: excVoiceId,
@@ -1039,25 +1056,35 @@ export default function BookQaPackageWorkspacePanel({
       representation: effectiveRep,
       assignment: { profile }
     };
-    stageDraftUpdate(draft => {
-      draft.exceptions = (draft.exceptions || []).filter(item => !(
+    const staged = stageDraftUpdate(draft => {
+      const existing = (draft.exceptions || []).findIndex(item =>
         item.cardId === nextExc.cardId
         && (item.segmentId || null) === (nextExc.segmentId || null)
         && (item.speakerId || null) === (nextExc.speakerId || null)
         && item.channel === nextExc.channel
         && item.representation === nextExc.representation
-      ));
-      draft.exceptions.push(nextExc);
+      );
+      if (existing < 0) draft.exceptions.push(nextExc);
+      else {
+        const previous = draft.exceptions[existing].assignment;
+        const browser = previous.browser?.providerVoiceId === profile.voiceId ? previous.browser : null;
+        const alternatives = previous.alternatives?.filter(value => getBookRecordedProfileKey(value) !== getBookRecordedProfileKey(profile));
+        draft.exceptions[existing] = { ...nextExc, assignment: { profile, ...(browser ? { browser } : {}),
+          ...(previous.policy ? { policy: previous.policy } : {}), ...(alternatives?.length ? { alternatives } : {}) } };
+      }
     });
+    if (!staged) return;
     setFeedback({
       tone: 'ok',
       message: `Staged Card exception on "${targetCard.title}" (${formatBookChannelLabel(excChannel)}). Click Save Package above to apply.`
     });
   };
 
+  if (!activeAudioPackage && !isDirty) return null;
+
   return (
     <section
-      data-book-qa-package-workspace="true"
+      data-book-qa-package-workspace={activeAudioPackage ? 'true' : undefined}
       aria-label="Active Package Cast & Playback"
       className="space-y-4"
     >
@@ -1068,12 +1095,14 @@ export default function BookQaPackageWorkspacePanel({
           className="sticky top-0 z-20 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/95 dark:bg-amber-950/90 backdrop-blur-xs px-3.5 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2"
         >
           <span className="text-xs font-bold text-amber-900 dark:text-amber-100">
-            Unsaved changes staged for Audio Package “{activeAudioPackage.name}”
+            Unsaved changes staged for Audio Package “{inlineDraft.baseline.name}”
+            {draftConflict && <span className="block">The saved recipe changed or was removed. Review or discard this draft.</span>}
+            {draftForOtherPackage && !draftConflict && <span className="block">The draft still belongs to the original package.</span>}
           </span>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              disabled={savingDraft || disabled}
+              disabled={savingDraft || disabled || draftConflict}
               data-book-qa-inline-pkg-save="true"
               onClick={() => { void handleSaveInlineDraft(); }}
               className={`min-h-8 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
@@ -1110,6 +1139,7 @@ export default function BookQaPackageWorkspacePanel({
             <button
               type="button"
               data-book-qa-inline-pkg-guard-discard="true"
+              disabled={savingDraft}
               onClick={() => {
                 const fn = pendingTransition.onProceed;
                 setInlineDraft(null);
@@ -1131,6 +1161,7 @@ export default function BookQaPackageWorkspacePanel({
         </div>
       )}
 
+      {activeAudioPackage && <>
       {/* Top Active Package Control Card (Clean 2-Part Mode + Missing Policy Selector) */}
       <div className="rounded-2xl border border-indigo-200 dark:border-indigo-900/70 bg-white dark:bg-slate-800/75 p-4 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1141,7 +1172,7 @@ export default function BookQaPackageWorkspacePanel({
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {isTtsOnly
                 ? 'Browser TTS Only: all lines speak live using Browser TTS. Your Audio Package stays retained and untouched.'
-                : currentMissingMeta.desc}
+                : currentMissingMeta?.desc ?? formatPackagePolicyLabel(effectivePolicy)}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -1202,7 +1233,7 @@ export default function BookQaPackageWorkspacePanel({
                 disabled={disabled}
                 data-book-qa-ws-pkg-source="local"
                 data-book-qa-ws-pkg-mode={!isTtsOnly ? modeKey : 'local-auto'}
-                onClick={() => applyPlaybackPatch({ source: 'local', policy: effectivePolicy })}
+                onClick={() => applyPlaybackPatch({ source: 'local' })}
                 className={`min-h-8 rounded-lg px-2.5 text-xs font-bold transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
                   !isTtsOnly
                     ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-200 shadow-xs'
@@ -1241,10 +1272,11 @@ export default function BookQaPackageWorkspacePanel({
               value={currentMissingOptId}
               onChange={e => {
                 const opt = WORKSPACE_MISSING_OPTIONS.find(o => o.id === e.target.value);
-                if (opt) applyPlaybackPatch({ source: 'local', policy: opt.value });
+                if (opt) applyPlaybackPatch({ policy: opt.value });
               }}
               className={SELECT_CLASS}
             >
+              {currentMissingOptId === 'saved' && <option value="saved" disabled>{formatPackagePolicyLabel(effectivePolicy)}</option>}
               {WORKSPACE_MISSING_OPTIONS.map(opt => (
                 <option key={opt.id} value={opt.id}>{opt.label}</option>
               ))}
@@ -1564,6 +1596,7 @@ export default function BookQaPackageWorkspacePanel({
           onClose={() => setPickerReq(null)}
         />
       )}
+      </>}
     </section>
   );
 }

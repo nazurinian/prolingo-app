@@ -413,6 +413,14 @@ export default function BookQaWorkspaceAudioSection({
   const standardCardsRef = useRef(null);
   const standardCardsBoxRef = useRef(null);
   const isPackageAuthority = Boolean(workspace && activeAudioPackage && connection?.packages);
+  const [packageDraftDirty, setPackageDraftDirty] = useState(false);
+  const [standardDraftDirty, setStandardDraftDirty] = useState(false);
+  const [suspendedTransition, setSuspendedTransition] = useState(null);
+
+  useEffect(() => {
+    onDirtyStateChange?.(packageDraftDirty || standardDraftDirty);
+  }, [onDirtyStateChange, packageDraftDirty, standardDraftDirty]);
+
   const [standardCardsOpen, setStandardCardsOpen] = useState(() => Boolean(!isPackageAuthority && initialCardTarget));
   const [standardCardTarget, setStandardCardTarget] = useState(() => (!isPackageAuthority ? initialCardTarget : null));
 
@@ -433,19 +441,22 @@ export default function BookQaWorkspaceAudioSection({
   }, [standardCardsOpen, standardCardTarget]);
 
   useImperativeHandle(ref, () => ({
-    isDirty: () => (isPackageAuthority
-      ? Boolean(packagePanelRef.current?.isDirty?.())
-      : Boolean(standardCardsRef.current?.isDirty?.())),
+    isDirty: () => Boolean(packagePanelRef.current?.isDirty() || standardCardsRef.current?.isDirty()),
     requestTransition: (label, onProceed) => {
-      if (isPackageAuthority && packagePanelRef.current?.isDirty?.()) {
-        packagePanelRef.current.requestTransition(label, onProceed);
-        return;
-      }
-      if (!isPackageAuthority && standardCardsRef.current?.isDirty?.()) {
+      const settleStandard = () => {
+        if (!standardCardsRef.current?.isDirty()) onProceed?.();
+        else if (isPackageAuthority) setSuspendedTransition({ label, onProceed });
+        else standardCardsRef.current.requestTransition(label, onProceed);
+      };
+      if (packagePanelRef.current?.isDirty()) packagePanelRef.current.requestTransition(label, settleStandard);
+      else settleStandard();
+    },
+    requestPackageSwitch: onProceed => {
+      const label = 'changing the Active Playback Package';
+      if (packagePanelRef.current?.isDirty()) packagePanelRef.current.requestTransition(label, onProceed);
+      else if (!isPackageAuthority && standardCardsRef.current?.isDirty()) {
         standardCardsRef.current.requestTransition(label, onProceed);
-        return;
-      }
-      onProceed?.();
+      } else onProceed();
     },
     selectCard: cardTarget => {
       if (!cardTarget) return;
@@ -777,9 +788,6 @@ export default function BookQaWorkspaceAudioSection({
         />
       )}
 
-      {/* D1 SINGLE AUDIO AUTHORITY: When an Audio Package is active, render Package Cast & Playback ONLY (hide Standard A4 Bands 1-3!) */}
-      {isPackageAuthority ? (
-        <>
           <BookQaPackageWorkspacePanel
             ref={packagePanelRef}
             connection={connection}
@@ -790,15 +798,18 @@ export default function BookQaWorkspaceAudioSection({
             optionsFor={optionsFor}
             getPackageAuditionOptions={getPackageAuditionOptions}
             onOpenPackageDraft={onOpenPackageDraft}
-            onDirtyStateChange={onDirtyStateChange}
+            onDirtyStateChange={setPackageDraftDirty}
             onBookQaRefresh={onBookQaRefresh}
             bookQaRefreshing={bookQaRefreshing}
-            initialCardTarget={initialCardTarget}
+            initialCardTarget={isPackageAuthority ? initialCardTarget : null}
             onConsumeCardTarget={onConsumeCardTarget}
             edgeVoices={edgeVoices}
             onOpenGenerate={onOpenGenerate}
             disabled={controlsDisabled}
           />
+      {/* D1 SINGLE AUDIO AUTHORITY: When an Audio Package is active, render Package Cast & Playback ONLY (hide Standard A4 Bands 1-3!) */}
+      {isPackageAuthority ? (
+        <>
           <p
             data-book-qa-single-authority-note="true"
             className="text-[11px] text-slate-500 dark:text-slate-400 px-1"
@@ -1619,10 +1630,31 @@ export default function BookQaWorkspaceAudioSection({
               </div>
             </section>
           )}
-          {/* INLINE CARD & SENTENCE OVERRIDES (Standard Mode — D2 eliminates separate Cards tab) */}
+        </>
+      )}
+        </>
+      )}
+      {isPackageAuthority && standardDraftDirty && (
+        <div role={suspendedTransition ? 'alertdialog' : 'status'} aria-label="Unsaved Standard Card draft"
+          className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-100">
+          <p>{suspendedTransition
+            ? `Discard the Standard Card draft before ${suspendedTransition.label}?`
+            : 'An unsaved Card draft is available when you return to Standard Mode.'}</p>
+          <button type="button" className="mt-1 mr-3 font-bold underline" onClick={() => {
+            standardCardsRef.current?.discardDraft();
+            setSuspendedTransition(null);
+            suspendedTransition?.onProceed?.();
+          }}>{suspendedTransition ? 'Discard & Continue' : 'Discard Standard draft'}</button>
+          {suspendedTransition && <button type="button" className="font-semibold underline"
+            onClick={() => setSuspendedTransition(null)}>Stay</button>}
+        </div>
+      )}
+      {/* Retain an unsaved Standard Card draft if the active Package changes in another tab. */}
+      {(!isPackageAuthority || standardDraftDirty) && (
           <section
             ref={standardCardsBoxRef}
-            data-book-qa-inline-standard-cards="true"
+            hidden={isPackageAuthority}
+            data-book-qa-inline-standard-cards={isPackageAuthority ? undefined : 'true'}
             aria-label="Card and Sentence Audio Overrides"
             className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/70 shadow-xs overflow-hidden"
           >
@@ -1630,7 +1662,12 @@ export default function BookQaWorkspaceAudioSection({
               type="button"
               aria-expanded={standardCardsOpen}
               data-book-qa-inline-standard-cards-toggle="true"
-              onClick={() => setStandardCardsOpen(prev => !prev)}
+              onClick={() => {
+                if (!standardCardsOpen) setStandardCardsOpen(true);
+                else if (standardCardsRef.current?.isDirty()) {
+                  standardCardsRef.current.requestTransition('closing Card & Sentence Overrides', () => setStandardCardsOpen(false));
+                } else setStandardCardsOpen(false);
+              }}
               className={`w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-slate-50/80 dark:hover:bg-slate-800 transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
             >
               <span className="inline-flex items-center gap-2 min-w-0">
@@ -1661,16 +1698,13 @@ export default function BookQaWorkspaceAudioSection({
                   edgeVoices={edgeVoices}
                   onBookQaRefresh={onBookQaRefresh}
                   bookQaRefreshing={bookQaRefreshing}
-                  onDirtyStateChange={onDirtyStateChange}
+                  onDirtyStateChange={setStandardDraftDirty}
                   initialCardTarget={standardCardTarget}
                   packageAuthority={null}
                 />
               </div>
             )}
           </section>
-        </>
-      )}
-        </>
       )}
     </div>
   );

@@ -667,8 +667,9 @@ const BookQaCardsAudioSection = React.forwardRef(function BookQaCardsAudioSectio
   useImperativeHandle(ref, () => ({
     isDirty: () => isDirty,
     requestTransition: requestGuardedTransition,
-    selectCard
-  }), [isDirty, requestGuardedTransition, selectCard]);
+    selectCard,
+    discardDraft: handleDiscardDraft
+  }), [isDirty, requestGuardedTransition, selectCard, handleDiscardDraft]);
 
   const handleCardScopeReset = async (speakerId = null, channel = null) => {
     if (!connection?.session || !workspace || !selectedBlock || controlsDisabled) return;

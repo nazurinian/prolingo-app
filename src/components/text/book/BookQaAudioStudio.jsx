@@ -151,13 +151,20 @@ export default function BookQaAudioStudio({
     proceedFromLibrary();
   }, [activeTab]);
   const openPackageDraft = draft => requestGuardedSectionChange('library', null, draft);
+  const requestGuardedGenerate = useCallback(generate => {
+    const editor = activeTab === 'workspace' ? workspaceSectionRef.current
+      : activeTab === 'library' ? librarySectionRef.current : null;
+    const launch = () => setGenerateRequest(generate);
+    if (editor?.isDirty?.()) editor.requestTransition('opening Generate Audio', launch);
+    else launch();
+  }, [activeTab]);
 
   useLayoutEffect(() => {
     if (handledRequestRef.current === request) return;
     handledRequestRef.current = request;
-    if (request?.generateRequest) setGenerateRequest(request.generateRequest);
-    requestGuardedSectionChange(request.section, request.cardTarget);
-  }, [request, requestGuardedSectionChange]);
+    if (request?.generateRequest) requestGuardedGenerate(request.generateRequest);
+    else requestGuardedSectionChange(request.section, request.cardTarget);
+  }, [request, requestGuardedGenerate, requestGuardedSectionChange]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -225,7 +232,7 @@ export default function BookQaAudioStudio({
       try { await packageApi.updatePlayback(workspace.uid, { packageId: nextPkgId || null }); }
       catch (error) { setHeaderPkgError(error?.message || 'Active Playback Package is locked.'); }
     };
-    if (effectiveWorkspaceDirty) workspaceSectionRef.current?.requestTransition('changing the Active Playback Package', apply);
+    if (activeTab === 'workspace' && workspaceSectionRef.current) workspaceSectionRef.current.requestPackageSwitch(apply);
     else apply();
   };
 
@@ -422,7 +429,7 @@ export default function BookQaAudioStudio({
             englishBrowserVoices={englishBrowserVoices}
             indonesianBrowserVoices={indonesianBrowserVoices}
             edgeVoices={edgeVoices}
-            onOpenGenerate={req => setGenerateRequest(req)}
+            onOpenGenerate={requestGuardedGenerate}
             onBookQaRefresh={onBookQaRefresh}
             bookQaRefreshing={bookQaRefreshing}
           />
@@ -446,7 +453,7 @@ export default function BookQaAudioStudio({
               ? { ...current, packageDraftRequest: null } : current)}
             edgeVoices={edgeVoices}
             bookBodyCoverage={bookBodyCoverage}
-            onOpenGenerate={req => setGenerateRequest(req)}
+            onOpenGenerate={requestGuardedGenerate}
             onPackagesDirtyChange={setPackagesDirty}
             onBookQaRefresh={onBookQaRefresh}
             bookQaRefreshing={bookQaRefreshing}
