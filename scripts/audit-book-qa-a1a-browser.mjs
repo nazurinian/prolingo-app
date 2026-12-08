@@ -535,12 +535,18 @@ try {
     if (button.disabled) throw Error('Button is disabled: ' + wanted);
     button.click(); return true;
   })()`);
-  const clickDemoButton = async textValue => evaluate(`(() => {
+  const clickDemoButton = async textValue => {
+    const confirms = await evaluate(`(() => {
     const wanted = ${JSON.stringify(textValue.toLowerCase())};
     const button = [...document.querySelectorAll('[data-book-qa-sample-actions] button, [data-text-library-demos] button')].find(item => (item.innerText || '').trim().toLowerCase() === wanted);
     if (!button || button.disabled) throw Error('Sample button unavailable: ' + wanted);
-    button.click(); return true;
+    button.click(); return Boolean(document.querySelector('[data-book-qa-indicator]'));
   })()`);
+    if (confirms) {
+      await waitFor("Boolean([...document.querySelectorAll('dialog[open] button')].find(button => button.textContent === 'Create sample'))");
+      await evaluate("[...document.querySelectorAll('dialog[open] button')].find(button => button.textContent === 'Create sample').click(); true");
+    }
+  };
   const chooseOptIn = () => evaluate(`(() => {
     const checkbox = document.querySelector('input[aria-label="Opt in to isolated Book QA storage"]');
     if (!checkbox) throw Error('Book QA opt-in checkbox missing');

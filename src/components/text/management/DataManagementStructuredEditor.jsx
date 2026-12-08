@@ -4,6 +4,8 @@ import {
   ArrowDown,
   ArrowUp,
   BookOpen,
+  ChevronDown,
+  ChevronRight,
   Crosshair,
   Edit3,
   Eye,
@@ -49,6 +51,7 @@ export default function DataManagementStructuredEditor({
   const [editingCardId, setEditingCardId] = useState(null);
   const [editingUnitId, setEditingUnitId] = useState(null);
   const [creatingUnitCardId, setCreatingUnitCardId] = useState(null);
+  const [expandedBranches, setExpandedBranches] = useState({});
 
   const workspace = view?.workspace;
   if (!workspace || workspace.unsupportedReason || !workspace.presentation) {
@@ -91,6 +94,15 @@ export default function DataManagementStructuredEditor({
   const rawBlockById = new Map((documentTree?.blocks || []).map(b => [b.id, b]));
   const rawSegById = new Map((documentTree?.blocks || []).flatMap(b => (b.segments || []).map(s => [s.id, s])));
   const globalCardOrder = presentation.cards.map(c => c.id);
+  const expand = (id, open = true) => setExpandedBranches(previous => ({ ...previous, [id]: open }));
+  const toggleBranch = (id, open, label, count) => (
+    <button type="button" aria-expanded={open} aria-controls={open ? `book-data-branch-${id}` : undefined}
+      aria-label={`${open ? 'Collapse' : 'Expand'} ${label}`} data-book-data-branch-toggle={id}
+      disabled={isPending} onClick={() => expand(id, !open)} className={`${DM_SMALL_BTN} border-slate-300 dark:border-slate-700`}>
+      {open ? <ChevronDown className="size-3.5" aria-hidden="true" /> : <ChevronRight className="size-3.5" aria-hidden="true" />}
+      {count}
+    </button>
+  );
 
   const handleCreateCard = async event => {
     event.preventDefault();
@@ -102,6 +114,7 @@ export default function DataManagementStructuredEditor({
     if (clean(newCardNote)) payload.metadata = { note: clean(newCardNote) };
     const res = await onDispatch({ type: 'block.create', payload });
     if (res?.ok) {
+      if (book) expand(res.result.id);
       clearDraft(newCardTypeKey);
       clearDraft(newCardTitleKey);
       clearDraft(newCardNoteKey);
@@ -278,6 +291,7 @@ export default function DataManagementStructuredEditor({
               const cardOpaqueMeta = listPreservedMetadataEntries(rawBlock.metadata, { exclude: ['note'] });
               const persistentUnits = card.units.filter(u => Boolean(u.id));
               const unitOrderIds = persistentUnits.map(u => u.id);
+              const cardOpen = !book || (expandedBranches[card.id] ?? (isCardSelected || cardIdx === 0));
 
               const handleSaveCard = async event => {
                 event.preventDefault();
@@ -335,6 +349,7 @@ export default function DataManagementStructuredEditor({
                 if (clean(unitNote)) payload.metadata = { note: clean(unitNote) };
                 const res = await onDispatch({ type: 'contentUnit.create', payload });
                 if (res?.ok) {
+                  if (book) expand(res.result.id);
                   [newUnitSpeakerKey, newUnitCustomSpkKey, newUnitAfterKey, newUnitTextKey, newUnitMeaningKey, newUnitJoinKey, newUnitNoteKey].forEach(clearDraft);
                   setCreatingUnitCardId(null);
                 }
@@ -386,10 +401,13 @@ export default function DataManagementStructuredEditor({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1 shrink-0">
+                      {book && toggleBranch(card.id, cardOpen, `Card ${cardIdx + 1}`, `${card.units.length} Units`)}
                       <button
                         type="button"
                         data-dm-select-card={card.id}
-                        onClick={() => onNavigate({ workspaceId: doc.id, cardId: card.id })}
+                        onClick={() => {
+                          if (onNavigate({ workspaceId: doc.id, cardId: card.id }) && book) expand(card.id);
+                        }}
                         className={`${DM_SMALL_BTN} border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200`}
                       >
                         <Crosshair className="w-3 h-3" aria-hidden="true" />
@@ -495,6 +513,7 @@ export default function DataManagementStructuredEditor({
                     </form>
                   )}
 
+                  {cardOpen && <div id={book ? `book-data-branch-${card.id}` : undefined} className="space-y-3">
                   {/* Add Unit Control / v1 Virtual Banner */}
                   {isV1 ? (
                     <div
@@ -657,6 +676,8 @@ export default function DataManagementStructuredEditor({
                           ));
 
                         const isUnitSelected = Boolean(unit.id && selection.unitId === unit.id);
+                        const unitKey = unit.id || unit.viewKey;
+                        const unitOpen = !book || (expandedBranches[unitKey] ?? (isUnitSelected || unitIdx === 0));
                         const isEditingUnit = Boolean(unit.id && editingUnitId === unit.id);
                         const rawUnit = (rawBlock.units || []).find(u => u.id === unit.id) || unit;
                         const unitOpaqueMeta = listPreservedMetadataEntries(rawUnit?.metadata, { exclude: ['note'] });
@@ -786,11 +807,15 @@ export default function DataManagementStructuredEditor({
 
                               {/* Unit Buttons (Disabled for Virtual v1 Section) */}
                               <div className="flex flex-wrap items-center gap-1 shrink-0">
+                                {book && toggleBranch(unitKey, unitOpen, `${unit.kind === 'turn' ? 'Turn' : 'Section'} ${unitIdx + 1}`,
+                                  `${unit.segments.length} Sentences`)}
                                 {!isVirtualUnit && (
                                   <button
                                     type="button"
                                     data-dm-select-unit={unit.id}
-                                    onClick={() => onNavigate({ workspaceId: doc.id, cardId: card.id, unitId: unit.id })}
+                                    onClick={() => {
+                                      if (onNavigate({ workspaceId: doc.id, cardId: card.id, unitId: unit.id }) && book) expand(unitKey);
+                                    }}
                                     className={`${DM_SMALL_BTN} border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200`}
                                   >
                                     <Crosshair className="w-3 h-3" aria-hidden="true" />
@@ -929,6 +954,7 @@ export default function DataManagementStructuredEditor({
                               </form>
                             )}
 
+                            {unitOpen && <div id={book ? `book-data-branch-${unitKey}` : undefined} className="space-y-2.5">
                             {/* Sentences inside Unit */}
                             {unit.segments.length === 0 ? (
                               <div
@@ -1040,11 +1066,13 @@ export default function DataManagementStructuredEditor({
                                 </button>
                               </div>
                             </form>
+                            </div>}
                           </div>
                         );
                       })}
                     </div>
                   )}
+                  </div>}
                 </article>
               );
             })}

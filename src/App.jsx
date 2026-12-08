@@ -53,6 +53,7 @@ import { BOOK_HEADING_DEFAULTS } from './domain/text/textBookHeadingDomain.js';
 import { canStartVerifiedBookAudio, findBookBodyRuntime, prepareBookFullPlayback } from './services/audio/bookQaBodyAudioService.js';
 import { useBookQaBodyCoverage } from './hooks/useBookQaBodyCoverage.js';
 import TextMainReaderControl from './components/text/presentation/TextMainReaderControl.jsx';
+import BookConfirmationDialog from './components/text/book/BookConfirmationDialog.jsx';
 import { isBookQaNativeCommand, isBookQaWorkspace } from './domain/text/bookQaCapabilities.js';
 import { createBookQaSample } from './domain/text/bookQaSampleDomain.js';
 import { selectTextMainReaderPresentation } from './domain/text/textMainReaderDomain.js';
@@ -297,6 +298,7 @@ const MainApp = ({
   uatTable = false
 }) => {
   const bookQaMode = Boolean(bookQaConnection?.session);
+  const [bookSampleRequest, setBookSampleRequest] = useState(null);
   const bookQaSession = bookQaConnection?.session || null;
   const bookQaSnapshot = useSyncExternalStore(
     bookQaSession?.subscribe || subscribeNoBookQaSession,
@@ -5400,6 +5402,9 @@ const MainApp = ({
       return workspace;
     }, command => dispatchBookQaNativeCommand(command, { selection: { workspaceId } }));
   }, { bookQaCapability: 'native-command' }), [bookQaMode, dispatchBookQaNativeCommand, runTextLibraryUiCommand]);
+  const requestBookQaSample = type => {
+    if (bookQaMode && !textLibraryCommandBusy) setBookSampleRequest({ type, connection: bookQaConnection });
+  };
 
   const handleTextLibraryCreateCollection = useCallback((title) => runTextLibraryUiCommand(() => bookQaMode
     ? dispatchBookQaNativeCommand({ type: 'collection.create', payload: { title } }, { selection: {} })
@@ -8493,7 +8498,7 @@ const MainApp = ({
     edgeHealth: bookQaEdgeHealth,
     onCheckEdgeHealth: handleBookQaEdgeHealthCheck,
     systemLogs,
-    onCreateBookQaSample: handleCreateBookQaSample
+    onCreateBookQaSample: requestBookQaSample
   } : null;
 
   const renderControlSectionTabs = (compact = false) => renderControlSectionTabsView({
@@ -8552,7 +8557,7 @@ const MainApp = ({
   };
 
   const renderMobileTools = () => renderMobileToolsView({
-    bookQaMode, handleCreateBookQaSample,
+    bookQaMode, handleCreateBookQaSample: requestBookQaSample,
     bookQaMobileDrawerSlot: bookQaMode && BookQaMobileDrawerComponent ? (
       <BookQaMobileDrawerComponent
         {...bookQaNavProps}
@@ -8878,7 +8883,7 @@ const MainApp = ({
 
   return <NowPlayingContext.Provider value={readNowPlaying}>{renderMainAppShellView({
     isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome,
-    bookQaMode, handleCreateBookQaSample, bookQaRefreshError, onOpenBookQaData, uatTabSlot, uatTable,
+    bookQaMode, handleCreateBookQaSample: requestBookQaSample, bookQaRefreshError, onOpenBookQaData, uatTabSlot, uatTable,
     bookQaDatabaseName: bookQaConnection?.dbName || '',
     bookQaRefreshing,
     bookQaPending: Boolean(bookQaSessionState?.pending),
@@ -8982,7 +8987,18 @@ const MainApp = ({
     onToggleBookQaQuickAudio: handleToggleBookQaQuickAudio,
     bookQaQuickAudioSpeedLabel,
     onOpenBookQaAudioStudio: handleOpenBookQaAudioStudio
-  })}</NowPlayingContext.Provider>;
+  })}
+    {bookQaMode && bookSampleRequest?.connection === bookQaConnection && (
+      <BookConfirmationDialog title="Create QA Sample Workspace?" confirmLabel="Create sample"
+        onCancel={() => setBookSampleRequest(null)} onConfirm={() => {
+          const { type } = bookSampleRequest;
+          setBookSampleRequest(null);
+          void handleCreateBookQaSample(type);
+        }}>
+        Add a {bookSampleRequest.type} sample to this Book QA Library. Existing Workspaces stay in place.
+      </BookConfirmationDialog>
+    )}
+  </NowPlayingContext.Provider>;
 };
 
 // --- APP WRAPPER (Theme & View Logic) ---

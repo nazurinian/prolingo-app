@@ -123,7 +123,7 @@ export async function checkBookQaA3({ call, evaluate, waitFor, clickButton, navi
   await settle();
   await click(`[data-dm-collection="${empty.id}"]`);
   await click(`[data-dm-collection-delete="${empty.id}"]`);
-  await bookButton('Cancel change');
+  await bookButton('Cancel');
   assert.equal((await db(names[0])).snapshot.collections.length, 2);
   await click(`[data-dm-collection-delete="${empty.id}"]`);
   await bookButton('Confirm change');
@@ -482,7 +482,7 @@ export async function checkBookQaA3({ call, evaluate, waitFor, clickButton, navi
   const rootCopy = (await state()).view.workspace.document;
   await bookButton('Workspace & Speakers');
   await click(`[data-dm-workspace-delete="${rootCopy.id}"]`);
-  await bookButton('Cancel change');
+  await bookButton('Cancel');
   assert((await state()).view.workspace.document.id === rootCopy.id);
   await click(`[data-dm-workspace-delete="${rootCopy.id}"]`);
   await bookButton('Confirm change');

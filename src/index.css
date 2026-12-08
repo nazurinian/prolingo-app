@@ -52,8 +52,13 @@
   .animate-in.duration-700 { animation-duration: 700ms; }
 
   .custom-scrollbar {
+    --scrollbar-thumb: rgb(100 116 139 / 0.62);
     scrollbar-width: thin;
-    scrollbar-color: rgb(148 163 184 / 0.55) transparent;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+
+  .dark .custom-scrollbar {
+    --scrollbar-thumb: rgb(148 163 184 / 0.60);
   }
 
   .custom-scrollbar::-webkit-scrollbar {
@@ -66,7 +71,7 @@
   }
 
   .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: rgb(148 163 184 / 0.5);
+    background: var(--scrollbar-thumb);
     border-radius: 9999px;
   }
 

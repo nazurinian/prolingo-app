@@ -44,7 +44,6 @@ export function BookQaNavigationContent({
   const [systemOpen, setSystemOpen] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
   const [qaSamplesOpen, setQaSamplesOpen] = useState(false);
-  const [sampleBusy, setSampleBusy] = useState(false);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -79,16 +78,6 @@ export function BookQaNavigationContent({
     if (textLibraryCommandBusy) return;
     onSelectWorkspace?.(documentId);
     onAfterNavigate?.();
-  };
-
-  const handleSampleClick = async kind => {
-    if (!onCreateBookQaSample || sampleBusy || textLibraryCommandBusy) return;
-    setSampleBusy(true);
-    try {
-      await onCreateBookQaSample(kind);
-    } finally {
-      setSampleBusy(false);
-    }
   };
 
   const renderWorkspaceRow = doc => {
@@ -428,7 +417,7 @@ export function BookQaNavigationContent({
                   {logsOpen ? <ChevronDown className="w-3 h-3" aria-hidden="true" /> : <ChevronRight className="w-3 h-3" aria-hidden="true" />}
                 </button>
                 {logsOpen && (
-                  <div className="mt-1.5 max-h-36 overflow-y-auto overscroll-contain rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-2 font-mono text-[9px] text-slate-600 dark:text-slate-300 space-y-1">
+                  <div className="mt-1.5 max-h-36 overflow-y-auto overscroll-contain custom-scrollbar rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-2 font-mono text-[9px] text-slate-600 dark:text-slate-300 space-y-1">
                     {systemLogs.length === 0 ? (
                       <p className="text-slate-400">No session logs recorded yet.</p>
                     ) : (
@@ -467,8 +456,8 @@ export function BookQaNavigationContent({
                         <button
                           key={kind}
                           type="button"
-                          disabled={sampleBusy || textLibraryCommandBusy}
-                          onClick={() => handleSampleClick(kind)}
+                          disabled={textLibraryCommandBusy}
+                          onClick={() => onCreateBookQaSample(kind)}
                           className={`min-h-8 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-300 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
                         >
                           {label}
