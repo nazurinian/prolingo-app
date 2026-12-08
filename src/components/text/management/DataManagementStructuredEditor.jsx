@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { resolveBookCardHeading, resolveBookMainTitle } from '../../../domain/text/textBookHeadingDomain.js';
 import {
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   BookOpen,
   Crosshair,
@@ -193,12 +195,8 @@ export default function DataManagementStructuredEditor({
         data-dm-structured-editor={doc.id}
         className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4"
       >
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          {book ? <button type="button" data-book-editor-new-card
-            className={`${DM_SMALL_BTN} border-indigo-300 text-indigo-700 dark:border-indigo-800 dark:text-indigo-200`}
-            disabled={isPending || !canCreateCard} aria-expanded={bookForm === 'card-create'} onClick={() => toggleForm('card-create')}>
-            <Plus className="size-4" aria-hidden="true" /> New Card
-          </button> : <div>
+        {!book && <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div>
             <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">
               Structured Content Editor ({presentation.cards.length} Cards in Global Order)
             </h3>
@@ -207,27 +205,39 @@ export default function DataManagementStructuredEditor({
                 ? 'Schema v1 Paragraph: Card & Segment edits work cleanly; virtual Sections (id: null) stay read-only.'
                 : 'Schema v2 Complete Units: Paragraph Sections and Conversation Speaker Turns stay cleanly separated per Card.'}
             </p>
-          </div>}
+          </div>
           {!capabilities['block.create']?.enabled && capabilities['block.create']?.reason && (
             <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
               {capabilities['block.create'].reason}
             </span>
           )}
-        </div>
+        </div>}
 
-        <Layout {...(book ? { className: 'grid min-w-0 gap-3 lg:grid-cols-[minmax(9rem,17%)_minmax(9rem,17%)_minmax(0,1fr)]', 'data-book-master-detail': '' } : {})}>
+        <Layout {...(book ? { className: 'flex flex-col min-w-0 gap-3', 'data-book-master-detail': '' } : {})}>
           {book && <>
-            <BookDataHierarchyPicker kind="card" label="Cards" value={path.card?.id} disabled={isPending}
+            <BookDataHierarchyPicker kind="card" horizontal label="Cards" value={path.card?.id} disabled={isPending}
+              actions={<>
+                <button type="button" data-book-editor-new-card
+                  className={`${DM_SMALL_BTN} border-indigo-300 text-indigo-700 dark:border-indigo-800 dark:text-indigo-200`}
+                  disabled={isPending || !canCreateCard} aria-expanded={bookForm === 'card-create'} onClick={() => toggleForm('card-create')}>
+                  <Plus className="size-4" aria-hidden="true" /> New Card
+                </button>
+                {!capabilities['block.create']?.enabled && capabilities['block.create']?.reason && (
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                    {capabilities['block.create'].reason}
+                  </span>
+                )}
+              </>}
               items={presentation.cards.map((item, index) => ({
                 id: item.id, label: `${index + 1}. ${item.title || (item.blockType === 'conversation' ? 'Scene Card' : 'Paragraph Card')}`
               }))} onSelect={cardId => selectPath({ cardId })} />
-            <BookDataHierarchyPicker kind="unit" label={path.card?.blockType === 'conversation' ? 'Turns' : 'Sections'}
+            <BookDataHierarchyPicker kind="unit" horizontal label={path.card?.blockType === 'conversation' ? 'Turns' : 'Sections'}
               value={path.unit?.id} disabled={isPending}
               items={(path.card?.units ?? []).map((item, index) => ({
                 id: item.id, label: item.kind === 'turn' ? `Turn ${index + 1} · ${item.speakerLabel || 'Unassigned'}` : `Section ${index + 1}`
               }))} onSelect={unitId => selectPath({ cardId: path.card.id, unitId })} />
           </>}
-        <Detail {...(book ? { className: 'min-w-0 space-y-3' } : {})}>
+        <Detail {...(book ? { className: 'min-w-0 w-full space-y-3' } : {})}>
         {(!book || bookForm === 'card-create') && <form
           onSubmit={handleCreateCard}
           data-dm-create-card-form="true"
@@ -446,7 +456,10 @@ export default function DataManagementStructuredEditor({
                         aria-label={`Move Card ${card.id} up`}
                         className={`${DM_SMALL_BTN} border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300`}
                       >
-                        <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+                        {book ? <>
+                          <ArrowLeft className="hidden lg:block w-3.5 h-3.5" aria-hidden="true" />
+                          <ArrowUp className="lg:hidden w-3.5 h-3.5" aria-hidden="true" />
+                        </> : <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />}
                       </button>
                       <button
                         type="button"
@@ -457,7 +470,10 @@ export default function DataManagementStructuredEditor({
                         aria-label={`Move Card ${card.id} down`}
                         className={`${DM_SMALL_BTN} border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300`}
                       >
-                        <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+                        {book ? <>
+                          <ArrowRight className="hidden lg:block w-3.5 h-3.5" aria-hidden="true" />
+                          <ArrowDown className="lg:hidden w-3.5 h-3.5" aria-hidden="true" />
+                        </> : <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />}
                       </button>
                       <button
                         type="button"
@@ -852,7 +868,10 @@ export default function DataManagementStructuredEditor({
                                   aria-label={`Move unit ${unit.id || unit.viewKey} up`}
                                   className={`${DM_SMALL_BTN} border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300`}
                                 >
-                                  <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+                                  {book ? <>
+                                    <ArrowLeft className="hidden lg:block w-3.5 h-3.5" aria-hidden="true" />
+                                    <ArrowUp className="lg:hidden w-3.5 h-3.5" aria-hidden="true" />
+                                  </> : <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />}
                                 </button>
                                 <button
                                   type="button"
@@ -863,7 +882,10 @@ export default function DataManagementStructuredEditor({
                                   aria-label={`Move unit ${unit.id || unit.viewKey} down`}
                                   className={`${DM_SMALL_BTN} border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300`}
                                 >
-                                  <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+                                  {book ? <>
+                                    <ArrowRight className="hidden lg:block w-3.5 h-3.5" aria-hidden="true" />
+                                    <ArrowDown className="lg:hidden w-3.5 h-3.5" aria-hidden="true" />
+                                  </> : <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />}
                                 </button>
                                 <button
                                   type="button"

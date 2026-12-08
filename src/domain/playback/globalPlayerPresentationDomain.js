@@ -186,7 +186,8 @@ export const presentGlobalPlayer = ({ nowPlaying = {}, transport, bookMode = fal
     ready.identity.precision === 'unit' && unitLabel(ready.identity.unit?.kind), channelLabel(ready.channel)) : null;
   const title = workspace?.title ?? ready?.identity.workspace?.title ?? (item?.title ? (table ? capitalizeDisplayText(item.title) : item.title) : null)
     ?? (bookMode ? transport.workspace?.title : null);
-  const context = authored || readyContext || join(itemContext, partLabel) || null;
+  const idleContext = bookMode && transport.phase === 'idle' ? 'Idle · No playback target selected' : null;
+  const context = authored || readyContext || join(itemContext, partLabel) || idleContext;
   const badgePhase = bookMode && betweenSteps ? 'playing' : transport.phase;
   return {
     title,

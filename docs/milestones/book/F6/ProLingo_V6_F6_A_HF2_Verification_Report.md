@@ -58,3 +58,15 @@ The automated and headless-browser gates for F6-A-HF1 + F6-A-HF2 are green. Phys
 2. **Physical mobile device touch interaction** (compact `EN`/`ID`/`From selected` tap comfort and long-press hint without accidental playback on release).
 3. **Native Windows OS file-picker Cancel** inside `Book Data -> JSON Transfer` (confirming `Book Data` remains open on `JSON Transfer`).
 4. **Owner visual sign-off on F6-A-HF2** (distinct `Sentence`/`Card` actions, `Local Audio` terminology, `Desktop Layout` inside `Reading Settings`, and synchronized `Starting playback…` transition).
+
+---
+
+## F6-A-HF2-P1 Final UI Polish Addendum
+
+Applied two targeted presentation-only adjustments on top of `70bf9a4`:
+
+1. **Book Data Editor Layout (`BookDataHierarchyPicker.jsx`, `DataManagementStructuredEditor.jsx`):** Replaced the 3-column Desktop grid with three stacked horizontal regions — Row 1 (`Cards` horizontal overflow strip + `New Card`), Row 2 (`Sections`/`Turns` horizontal overflow strip), and Row 3 (full-width `1068 px` Editor with Sentence selector and existing Create/Update controls). Adapted Card and Unit reorder icons to `←`/`→` on Desktop (`lg:`) while preserving `↑`/`↓` and full-width dropdowns (`308 px`, `overflowX: false`) on Mobile (`390×844`), along with all existing selection, draft retention, CRUD, reorder commands, and transaction guards.
+2. **Global Player Idle Context (`globalPlayerPresentationDomain.js`):** Added concise fallback context **`Idle · No playback target selected`** when no target is selected and no session is active, keeping the permanent `Ready to play` line below it and maintaining `0 px` layout shift (`98 px` Desktop) when selecting a target or starting playback.
+
+- **Verification:** Independent P1 layout/context/mobile check **PASS**, `--f6-a-hf1` **PASS**, `--a5-a` **PASS**, `VITE_ENABLE_TEXT_UAT=true npm run build:uat` **PASS**.
+- **Screenshots:** [hf2-p1-book-data-stacked-desktop.png](visuals/hf2/hf2-p1-book-data-stacked-desktop.png) · [hf2-p1-global-player-idle.png](visuals/hf2/hf2-p1-global-player-idle.png)
