@@ -67,6 +67,7 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
   const session = createTextDataManagementSession({ ...prepareSource(loaded), ...access,
     permissions: canTransfer ? [...access.permissions, 'transfer'] : access.permissions, execute: adapter.execute });
   let needsRefresh = false;
+  let journalIssue = null;
   let refreshing = false;
   const replace = source => {
     const before = session.getState();
@@ -81,6 +82,7 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
       library: adapter.dbName,
       loadState: adapter.loadState,
       getSnapshot: session.getSnapshot,
+      getMetaRecords: session.getMetaRecords,
       getRevision: () => session.getState().revision,
       isDestinationCurrent: scope => session.getState().view?.selection.workspaceId === scope.workspaceId
         && session.getSnapshot()?.documents.some(document => document.id === scope.workspaceId && document.uid === scope.workspaceUid),
@@ -94,10 +96,12 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
       publish: replace,
       blockWrites: () => { needsRefresh = true; },
       assertReadable: () => {
-        if (needsRefresh || refreshing) throw failure('REFRESH_REQUIRED', 'Refresh the connected Book QA library before reading new audio.');
+        if (refreshing) throw failure('AUDIO_BUSY', 'The Book QA library is refreshing.');
+        if (needsRefresh) throw failure('REFRESH_REQUIRED', 'Refresh the connected Book QA library before reading new audio.');
       },
       assertWritable: () => {
         if (needsRefresh || refreshing) throw failure('REFRESH_REQUIRED', 'Refresh the connected Book QA library before writing.');
+        if (journalIssue) throw failure('AUDIO_RECONCILIATION_REQUIRED', 'An audio receipt requires reconciliation before writing.');
         if (session.getState().pending) throw failure('AUDIO_BUSY', 'Wait for the pending Text command.');
       }
     }) : null;
@@ -173,6 +177,7 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
         if (needsRefresh || refreshing) {
           return { ok: false, error: { code: 'REFRESH_REQUIRED', message: 'Refresh the connected Book QA library before writing.' } };
         }
+        if (journalIssue) return { ok: false, error: { code: 'AUDIO_RECONCILIATION_REQUIRED', message: 'An audio receipt requires reconciliation before writing.' } };
         if (audio?.pending) return { ok: false, error: { code: 'AUDIO_BUSY', message: 'Wait for the active audio operation.' } };
         if (isBookQaDestructiveCommand(command) && !confirmed) {
           return { ok: false, error: { code: 'CONFIRMATION_REQUIRED', message: 'Confirm the destructive action in Book Data.' } };
@@ -199,17 +204,25 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
         throw failure('REFRESH_BUSY', 'Wait for the active Book QA operation before refreshing.');
       }
       refreshing = true;
+      let published = false;
       try {
-        const loaded = audio && (audio.touched || recoverAudio) ? await audio.recover() : await adapter.loadState();
+        let loaded;
+        if (audio && (audio.touched || recoverAudio)) {
+          try { loaded = await audio.recover(); }
+          catch (error) { loaded = { ...await adapter.loadState(), journalIssue: error }; }
+        } else loaded = await adapter.loadState();
         const current = session.getState();
         if (current.pending || current.disposed || current.revision !== before.revision) {
           throw failure('REFRESH_STALE', 'The Book QA selection changed during Refresh. Retry Refresh.');
         }
         replace(loaded);
         needsRefresh = false;
+        journalIssue = loaded.journalIssue ?? null;
+        published = true;
         audio?.invalidateCoverage();
+        if (journalIssue) throw journalIssue;
       } catch (error) {
-        needsRefresh = true;
+        if (!published) needsRefresh = true;
         throw error;
       } finally {
         refreshing = false;

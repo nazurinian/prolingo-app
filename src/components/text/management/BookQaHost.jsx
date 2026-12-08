@@ -182,7 +182,7 @@ export default function BookQaHost({ uatTabSlot }) {
     if (!connection) return;
     setRefreshing(true);
     try {
-      await connection.refresh();
+      await connection.refresh({ recoverAudio: true });
       setNotice('Reloaded authoritative persisted state. No pending command was replayed.');
       setError(null);
     } catch (refreshError) {

@@ -32,18 +32,19 @@ const errorCode = (error, status) => error?.code && typeof error.code === 'strin
 const stopReport = error => ({ code: error.code ?? 'AUDIO_GENERATION_FAILED', message: error.message,
   status: error.status, operationId: error.operationId, reloadRequired: Boolean(error.reloadRequired) || ['STALE_RESULT', 'REFRESH_REQUIRED'].includes(error.code) });
 
-export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getRevision, publish, blockWrites, assertWritable, assertReadable, createPackage, isDestinationCurrent }) => {
+export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getMetaRecords, getRevision, publish, blockWrites, assertWritable, assertReadable, createPackage, isDestinationCurrent }) => {
   const connectionId = crypto.randomUUID();
   const urls = new Map();
   const lifetime = new AbortController();
   const unitCache = createBookUnitCompositionCache();
   let preparingUnit = false;
-  let pending = false, generating = false, disposed = false, touched = false, recovered = false;
+  let pending = false, generating = false, disposed = false, touched = false;
   const generationPreviews = new WeakMap();
   const adoptionPreviews = new WeakMap();
   const packageImportPreviews = new WeakMap();
   let confirmedGeneration;
-  let coldRead;
+  const markersBySnapshot = new WeakMap();
+  const durablePlaybackSnapshots = new WeakMap();
   let coverageRevision = 0;
   const coverageListeners = new Set();
   const invalidateCoverage = () => {
@@ -78,8 +79,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
   const verifyBindings = async (snapshot, entries, { allowStale = false } = {}) => {
     for (const { binary, ...entry } of entries) {
       const binding = readBookAudioBinding(snapshot, entry);
-      if (allowStale && binding.status === 'stale') continue;
-      if (binding.status !== 'bound' || !same(binding.binary, binary)
+      if ((!(allowStale && binding.status === 'stale') && (binding.status !== 'bound' || !same(binding.binary, binary)))
         || (await staging.read(entry.fingerprint, binary)).status !== 'ready') {
         fail('AUDIO_READBACK_FAILED', 'Committed audio binding or durable bytes failed verification');
       }
@@ -92,29 +92,35 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
       fail('REFRESH_REQUIRED', 'Refresh to reconcile a previous audio receipt before generating');
     }
   };
-  const recover = async ({ requireResolved = false } = {}) => {
+  const recover = async ({ requireResolved = false, inspectAll = false } = {}) => {
     const loaded = await loadState();
     const jobs = await staging.listJobs();
     if (requireResolved) requireResolvedGenerationJournal(jobs);
+    let journalIssue;
     for (const job of jobs) {
-      if (['committed', 'precommit-failed'].includes(job.status)) continue;
-      if (job.library !== library || !isBookAudioOperationId(job.id) || !isBookAudioOperationId(job.connectionId)
-        || !['provisional', 'committing', 'uncertain', 'committed-unaccepted'].includes(job.status)) {
-        fail('INVALID_AUDIO_JOURNAL', 'Audio journal does not belong to this library');
+      if (['committed', 'precommit-failed'].includes(job?.status)) continue;
+      try {
+        if (job?.library !== library || !isBookAudioOperationId(job.id) || !isBookAudioOperationId(job.connectionId)
+          || !Array.isArray(job.entries) || !job.entries.length
+          || !['provisional', 'committing', 'uncertain', 'committed-unaccepted'].includes(job.status)) {
+          fail('INVALID_AUDIO_JOURNAL', 'Audio journal does not belong to this library');
+        }
+        const marker = markerFor(loaded, job);
+        if (marker) {
+          if (!same(marker, operationMarker(job))) fail('INVALID_AUDIO_JOURNAL', 'Text commit marker does not match the staging operation');
+          await verifyBindings(loaded.snapshot, job.entries, { allowStale: true });
+        } else if (job.status === 'committed-unaccepted') {
+          fail('AUDIO_RECONCILIATION_REQUIRED', 'Known commit marker is missing from the authoritative Text library');
+        }
+        // Recovery changes journal status only. The operation is never replayed.
+        await staging.saveJob({ ...job, status: marker ? 'committed' : 'precommit-failed', reconciled: true });
+      } catch (error) {
+        if (!inspectAll) throw error;
+        journalIssue ??= error;
       }
-      const marker = markerFor(loaded, job);
-      if (marker) {
-        if (!same(marker, operationMarker(job))) fail('INVALID_AUDIO_JOURNAL', 'Text commit marker does not match the staging operation');
-        await verifyBindings(loaded.snapshot, job.entries, { allowStale: true });
-      } else if (job.status === 'committed-unaccepted') {
-        fail('AUDIO_RECONCILIATION_REQUIRED', 'Known commit marker is missing from the authoritative Text library');
-      }
-      // No deletion, byte replacement, replay, or counter restoration on recovery.
-      await staging.saveJob({ ...job, status: marker ? 'committed' : 'precommit-failed', reconciled: true });
     }
     assertCurrent();
-    recovered = true;
-    return loaded;
+    return journalIssue ? { ...loaded, journalIssue } : loaded;
   };
   const proveDamagedProvisional = async (initial, fingerprint, metadata) => {
     assertBookAudioProvisionalUnbound(initial.snapshot, fingerprint);
@@ -638,31 +644,41 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
   };
   const executeGenerateMissing = (preview, options) => executeGeneration(preview, options, false);
   const executeGenerationBatch = (preview, options) => executeGeneration(preview, options, true);
-  const exportAudio = (options, exporter) => {
+  const readCommittedBytes = (snapshot, fingerprint, binary) => {
+    if (!markersBySnapshot.has(snapshot)) {
+      markersBySnapshot.set(snapshot, new Map((getMetaRecords?.() ?? []).map(row => [row.key, row.value])));
+    }
+    const markers = markersBySnapshot.get(snapshot);
+    return staging.read(fingerprint, binary, { verifyCommit: job => job?.library === library
+      && job.mode === 'book-qa' && isBookAudioOperationId(job.id) && isBookAudioOperationId(job.connectionId)
+      && ['committed', 'committing', 'uncertain', 'committed-unaccepted'].includes(job.status)
+      && same(markers.get(bookAudioCommitKey(job.id)), operationMarker(job))
+      && Array.isArray(job.entries) && job.entries.some(asset => asset?.fingerprint === fingerprint && same(asset.binary, binary)) });
+  };
+  const exportAudio = async (options, exporter) => {
+    const signal = options?.signal ? AbortSignal.any([options.signal, lifetime.signal]) : lifetime.signal;
+    const snapshot = getSnapshot();
+    const assertCurrentRead = () => {
+      checkCancelled(signal);
       assertCurrent();
       assertReadable();
-      const signal = options?.signal ? AbortSignal.any([options.signal, lifetime.signal]) : lifetime.signal;
-      const snapshot = getSnapshot();
-      return guarded(async () => {
-        let loaded;
-        try { loaded = await recover(); }
-        catch (error) { blockWrites(); throw error; }
-        if (loaded.snapshotFingerprint !== canonicalJsonStringify(snapshot)) {
-          blockWrites();
-          fail('STALE_RESULT', 'Refresh before exporting audio from this library');
-        }
-        const result = await exporter({ ...options, snapshot, read: staging.read, signal });
-        checkCancelled(signal);
-        assertCurrent();
-        const latest = await loadState();
-        checkCancelled(signal);
-        assertCurrent();
-        if (getSnapshot() !== snapshot || latest.snapshotFingerprint !== canonicalJsonStringify(snapshot)) {
-          blockWrites();
-          fail('STALE_RESULT', 'The connected library changed during export');
-        }
-        return result;
-      }, signal);
+      if (getSnapshot() !== snapshot) fail('STALE_RESULT', 'The connected library changed during the audio read');
+    };
+    const assertDurable = async () => {
+      assertCurrentRead();
+      const loaded = await loadState();
+      assertCurrentRead();
+      if (loaded.snapshotFingerprint !== canonicalJsonStringify(snapshot)) {
+        fail('STALE_RESULT', 'Refresh the Book QA library before reading audio from the updated snapshot');
+      }
+    };
+    await assertDurable();
+    const result = await exporter({ ...options, snapshot, signal, read: (fingerprint, binary) => {
+      assertCurrentRead();
+      return readCommittedBytes(snapshot, fingerprint, binary);
+    } });
+    await assertDurable();
+    return result;
   };
 
   const previewPackagePortable = async ({ file, destination, expectedRevision, expectedCoverageRevision, isCurrent, signal } = {}) => {
@@ -802,17 +818,35 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
     finally { confirmedGeneration = undefined; }
     return report;
   };
-  const readVerifiedBinding = async (entry, captured, getBinding = readBookAudioBinding) => {
+  const readVerifiedBinding = async (entry, captured, getBinding = readBookAudioBinding, verifyDurable = false) => {
     const assertReadScope = () => {
       assertCurrent();
       assertReadable();
       if (captured !== getSnapshot()) fail('STALE_RESULT', 'Audio source changed during runtime read');
     };
     assertReadScope();
-    const binding = getBinding(captured, entry);
+    let binding;
+    try { binding = getBinding(captured, entry); }
+    catch (error) {
+      if (error.code !== 'INVALID_AUDIO_REFERENCES') throw error;
+      return { result: { status: 'corrupt', reason: error.code } };
+    }
     if (binding.status !== 'bound') return { binding, result: binding };
+    if (verifyDurable) {
+      // Retain the cold-read Text fence without publishing or changing journals.
+      if (!durablePlaybackSnapshots.has(captured)) {
+        durablePlaybackSnapshots.set(captured, loadState().then(loaded =>
+          loaded.snapshotFingerprint === canonicalJsonStringify(captured)).catch(error => {
+          durablePlaybackSnapshots.delete(captured);
+          throw error;
+        }));
+      }
+      const durable = await durablePlaybackSnapshots.get(captured);
+      assertReadScope();
+      if (!durable) return { result: { status: 'stale', reason: 'STALE_RESULT' } };
+    }
     const result = await readBoundBookAudioBytes(captured, entry, binding, async (fingerprint, binary) => {
-      const verified = await staging.read(fingerprint, binary);
+      const verified = await readCommittedBytes(captured, fingerprint, binary);
       assertReadScope();
       return verified;
     });
@@ -846,7 +880,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
       ...unitScope(snapshot, target), snapshot, signal: combined, assertCurrent: assertScope,
       read: async entry => {
         assertScope();
-        const { result } = await readVerifiedBinding(entry, snapshot);
+        const { result } = await readVerifiedBinding(entry, snapshot, readBookAudioBinding, true);
         assertScope();
         return result;
       }
@@ -894,6 +928,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
         } };
       } catch (error) {
         if (['AUDIO_CANCELLED', 'STALE_RESULT', 'REFRESH_REQUIRED', 'AUDIO_CONNECTION_CLOSED'].includes(error.code)) return { status: 'discarded' };
+        if (error.code === 'AUDIO_BUSY') return { status: 'busy' };
         if (error.code === 'INVALID_AUDIO_REFERENCES') return { status: 'unverified' };
         throw error;
       } finally { preparingUnit = false; }
@@ -982,7 +1017,10 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
       return importBookPortableAudio({ ...options, files, signal, snapshot: getSnapshot(),
         publish: (items, expected, proofs) => perform(items, signal, false, { snapshot: expected, proofs }) });
     },
-    recover: () => guarded(recover),
+    async recover() {
+      if ((await staging.listJobs()).every(job => ['committed', 'precommit-failed'].includes(job?.status))) return loadState();
+      return guarded(() => recover({ inspectAll: true }));
+    },
     repair: (entry, blob) => guarded(async () => {
       const requested = structuredClone(entry);
       const loaded = await loadState();
@@ -1008,17 +1046,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getR
     async readRuntime(entry, { withUrl = true } = {}) {
       assertCurrent();
       assertReadable();
-      if (!recovered) {
-        assertWritable();
-        if (pending && !coldRead) fail('AUDIO_BUSY', 'Wait for the pending audio recovery or publication');
-        coldRead ??= guarded(async () => publish(await recover())).catch(error => {
-          recovered = false;
-          blockWrites();
-          throw error;
-        }).finally(() => { coldRead = null; });
-        await coldRead;
-      }
-      const { binding, result } = await readVerifiedBinding(entry, getSnapshot());
+      const { binding, result } = await readVerifiedBinding(entry, getSnapshot(), readBookAudioBinding, true);
       if (result.status !== 'ready') return result;
       if (withUrl && !urls.has(result.id)) urls.set(result.id, URL.createObjectURL(result.blob));
       return { status: 'ready', ...(withUrl ? { url: urls.get(result.id) } : {}), binary: binding.binary, id: result.id,

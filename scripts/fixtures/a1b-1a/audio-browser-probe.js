@@ -305,7 +305,8 @@ export const exerciseUncertainAndClosed = async name => {
 
 export const verifyRestartAudio = async (connection, closedOperation) => {
   const current = itemFor(connection.session.getSnapshot(), 0, { rate: 44 });
-  check((await connection.audio.readRuntime(current)).status === 'ready', 'Restart did not recover the closed connection commit');
+  check((await connection.audio.readRuntime(current)).status === 'ready', 'Restart did not read the durable closed connection commit');
+  await connection.refresh({ recoverAudio: true });
   const recovered = (await rows(connection.audio.name, 'batchSessions')).filter(job => job.id === closedOperation);
   check(recovered.length === 1 && recovered[0].status === 'committed' && recovered[0].reconciled, 'Restart replayed or failed to recover the journal');
   return true;
@@ -325,6 +326,7 @@ export const exerciseHeadingReceipt = async name => {
   const next = await openAudioPeer(name);
   try {
     check((await next.audio.readRuntime(entry)).status === 'ready', 'Reconnect failed to recover exact Heading bytes');
+    await next.refresh({ recoverAudio: true });
     const jobs = (await rows(next.audio.name, 'batchSessions')).filter(job => job.entries.some(item => item.fingerprint === entry.fingerprint));
     check(jobs.length === 1 && jobs[0].id === lost.operationId && jobs[0].status === 'committed' && jobs[0].reconciled, 'Heading reconciliation replayed the job');
     return entry.fingerprint;

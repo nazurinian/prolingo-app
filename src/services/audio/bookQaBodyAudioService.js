@@ -22,22 +22,32 @@ export const readBookBodyAvailability = async (audio, snapshot, entry, options) 
   return audio.readRuntime(entry, options);
 };
 
-export const findBookBodyRuntime = async (audio, snapshot, requests) => {
+const readFailureStatus = code => ({
+  INVALID_AUDIO_REFERENCES: 'corrupt', STALE_RESULT: 'stale', AUDIO_BUSY: 'busy', REFRESH_REQUIRED: 'reconciliation-required',
+  AUDIO_RECONCILIATION_REQUIRED: 'reconciliation-required', AUDIO_CONNECTION_CLOSED: 'stale'
+})[code] ?? 'read-failed';
+
+export const findBookBodyRuntime = async (audio, snapshot, requests, onUnavailable) => {
   for (const request of requests) {
+    let runtime;
     try {
-      const runtime = await readBookBodyAvailability(audio, snapshot, request);
-      if (runtime.status === 'ready') return { request, runtime: { ...runtime, renderFingerprint: request.fingerprint } };
-    } catch {
-      // Reads cannot authorize playback while the connection is refreshing or reconciling.
-      return null;
-    }
+      runtime = await readBookBodyAvailability(audio, snapshot, request);
+    } catch (error) { runtime = { status: readFailureStatus(error.code), reason: error.code }; }
+    if (runtime.status === 'ready') return { request, runtime: { ...runtime, renderFingerprint: request.fingerprint } };
+    onUnavailable?.(runtime);
+    if (['busy', 'reconciliation-required'].includes(runtime.status) && runtime.reason) return null;
   }
   return null;
 };
 
 export const canStartVerifiedBookAudio = (snapshot, request, runtime) => {
   if (!snapshot || !request || !runtime?.binary) return false;
-  const binding = readBookAudioBinding(snapshot, request);
+  let binding;
+  try { binding = readBookAudioBinding(snapshot, request); }
+  catch (error) {
+    if (error.code !== 'INVALID_AUDIO_REFERENCES') throw error;
+    return false;
+  }
   return binding.status === 'bound'
     && ['digest', 'format', 'bytes', 'sampleRate'].every(field => binding.binary[field] === runtime.binary[field])
     && (request.descriptor.engine !== 'derived' || binding.trustedComposition);

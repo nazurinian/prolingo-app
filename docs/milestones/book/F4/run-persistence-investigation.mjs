@@ -326,7 +326,7 @@ try {
   report('ID ordering reopened state', retained);
   for (const [name, value] of [['id_boundary', edgeCase], ['old_boundary', historicalBoundary]]) {
     if (!value) continue;
-    const runtime = await page.probe('checkResolver', fixtureName(name), value);
+    const runtime = await page.probe('checkResolver', fixtureName(name), value, true);
     const recovered = await page.probe('inspect', fixtureName(name), value);
     assert(runtime.runtime.every(state => state === 'ready') && recovered.jobs.every(job => job.status === 'committed' && job.marker));
     report(name + ' journal reconciliation', { runtime: runtime.runtime, jobs: recovered.jobs });
@@ -357,8 +357,12 @@ try {
   report('simulated missing Blob', missing);
   const entry = seeded.current.requested.find(item => item.kind === 'split');
   const noLocks = await page.probe('checkAudioWithNoLocks', fixtureName('current'), entry);
-  assert.deepEqual(noLocks, { binding: 'bound', coverage: 'ready', selected: false, after: 'REFRESH_REQUIRED', unchanged: true });
+  assert.deepEqual(noLocks, { binding: 'bound', coverage: 'ready', selected: true, writeCode: 'AUDIO_LOCK_UNAVAILABLE', unchanged: true });
   report('cold exact recording with Web Locks disabled', noLocks);
+  const isolation = await page.probe('verifyJournalIsolation', fixtureName('current'), entry);
+  assert.deepEqual(isolation, { before: 'ready', after: 'ready', problem: 'AUDIO_RECONCILIATION_REQUIRED',
+    untouched: 'committed-unaccepted', writeCode: 'AUDIO_RECONCILIATION_REQUIRED' });
+  report('unrelated unresolved journal isolation', isolation);
   const stalled = await page.probe('checkSpeechWithoutTerminalEvent');
   assert.deepEqual(stalled, { submitted: 1, pending: true, stopped: true });
   report('speech callback fault', stalled);

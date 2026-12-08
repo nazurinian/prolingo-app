@@ -22,14 +22,26 @@ export const createBookQaAudioStaging = (library, assertConnected) => {
   const name = deriveBookQaAudioStagingName(library);
   const prefix = name.slice(PREFIX.length);
   const assetId = fingerprint => prefix + '|' + fingerprint;
-  const open = () => {
+  const open = async mode => {
     assertConnected();
-    const request = indexedDB.open(name, AUDIO_STAGING_DB_VERSION);
-    request.onupgradeneeded = () => initializeAudioStagingV1Stores(request.result);
-    return requestResult(request);
+    const readonly = mode === 'readonly';
+    const request = readonly ? indexedDB.open(name) : indexedDB.open(name, AUDIO_STAGING_DB_VERSION);
+    let missing = false;
+    request.onupgradeneeded = () => {
+      if (readonly) {
+        missing = true;
+        request.transaction.abort();
+      } else initializeAudioStagingV1Stores(request.result);
+    };
+    try { return await requestResult(request); }
+    catch (error) {
+      if (missing) return null;
+      throw error;
+    }
   };
   const transact = async (stores, mode, action) => {
-    const db = await open();
+    const db = await open(mode);
+    if (!db) return null;
     try {
       assertConnected();
       const tx = db.transaction(stores, mode);
@@ -92,7 +104,7 @@ export const createBookQaAudioStaging = (library, assertConnected) => {
         return { stored, reused };
       });
     },
-    listJobs: () => transact([JOBS], 'readonly', tx => requestResult(tx.objectStore(JOBS).getAll())),
+    listJobs: async () => (await transact([JOBS], 'readonly', tx => requestResult(tx.objectStore(JOBS).getAll()))) ?? [],
     saveJob: job => transact([JOBS], 'readwrite', tx => requestResult(tx.objectStore(JOBS).put(rowFor(job)))),
     async restoreExactBytes(fingerprint, binary, blob) {
       const id = assetId(fingerprint);
@@ -109,15 +121,24 @@ export const createBookQaAudioStaging = (library, assertConnected) => {
         tx.objectStore(BYTES).put({ id, blob: new Blob([blob], { type: mimeType }) });
       });
     },
-    async read(fingerprint, expected = null, { withOwnership = false } = {}) {
+    async read(fingerprint, expected = null, { withOwnership = false, verifyCommit = null } = {}) {
       const id = assetId(fingerprint);
-      const { meta, bytes } = await transact([META, BYTES], 'readonly', async tx => {
+      const { meta, bytes, reconciledProof } = (await transact(verifyCommit ? [META, BYTES, JOBS] : [META, BYTES], 'readonly', async tx => {
         const [meta, bytes] = await Promise.all([
           requestResult(tx.objectStore(META).get(id)),
           requestResult(tx.objectStore(BYTES).get(id))
         ]);
-        return { meta, bytes };
-      });
+        // Exact-byte restorations can have no origin job. Their durable Text
+        // binding is the proof. Reused assets can have a newer committing job.
+        let reconciledProof = true;
+        if (verifyCommit && bytes && meta?.batchSessionId != null) {
+          const jobs = tx.objectStore(JOBS);
+          const originalJob = await requestResult(jobs.get(meta.batchSessionId));
+          reconciledProof = verifyCommit(originalJob)
+            || (await requestResult(jobs.getAll())).some(verifyCommit);
+        }
+        return { meta, bytes, reconciledProof };
+      })) ?? {};
       const unavailable = status => ({ status, binary: meta?.binary, ...(withOwnership ? { metadata: meta } : {}) });
       if (!bytes && (!meta || (meta.library === library && meta.mapKey === fingerprint))) return unavailable('metadata-only');
       const binary = expected || meta?.binary;
@@ -125,6 +146,7 @@ export const createBookQaAudioStaging = (library, assertConnected) => {
       if (!binary || meta?.library !== library || meta.mapKey !== fingerprint || !(blob instanceof Blob) || blob.size !== binary.bytes
         || canonicalJsonStringify(meta.binary) !== canonicalJsonStringify(binary)
         || await digestBookAudioBytes(await blob.arrayBuffer()) !== binary.digest) return unavailable('corrupt');
+      if (reconciledProof === false) return unavailable('reconciliation-required');
       return { status: 'ready', id, blob, binary };
     }
   };

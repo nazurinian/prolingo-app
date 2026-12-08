@@ -186,15 +186,39 @@ export async function checkAudioWithNoLocks(name, entry) {
     const raw = readBookAudioBinding(before.snapshot, entry);
     const coverage = await book.audio.readCoverage(entry, book.session.getSnapshot());
     const selection = await findBookBodyRuntime(book.audio, book.audio.getPlaybackReadStamp(), [entry]);
-    let after;
-    try { book.audio.getPlaybackReadStamp(); }
-    catch (error) { after = error.code; }
-    return { binding: raw.status, coverage, selected: Boolean(selection), after,
+    let writeCode;
+    try { await book.audio.submit([{ ...entry, blob: new Blob(['unused'], { type: 'audio/mpeg' }) }]); }
+    catch (error) { writeCode = error.code; }
+    return { binding: raw.status, coverage, selected: Boolean(selection), writeCode,
       unchanged: before.snapshotFingerprint === (await adapter(name).loadState()).snapshotFingerprint };
   } finally {
     book.session.dispose();
     delete navigator.locks;
   }
+}
+
+export async function verifyJournalIsolation(name, healthy) {
+  checkName(name);
+  const book = await open(name);
+  const job = { id: crypto.randomUUID(), connectionId: crypto.randomUUID(), library: name, mode: 'book-qa',
+    entries: [healthy], status: 'committed-unaccepted' };
+  const db = await existing(book.audio.name);
+  try {
+    const tx = db.transaction('batchSessions', 'readwrite');
+    const done = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = reject; });
+    tx.objectStore('batchSessions').add(job);
+    await done;
+    const before = (await book.audio.readRuntime(healthy, { withUrl: false })).status;
+    let problem;
+    try { await book.refresh({ recoverAudio: true }); }
+    catch (error) { problem = error.code; }
+    const after = (await book.audio.readRuntime(healthy, { withUrl: false })).status;
+    const untouched = (await request(db.transaction('batchSessions', 'readonly').objectStore('batchSessions').get(job.id))).status;
+    let writeCode;
+    try { await book.audio.submit([{ ...healthy, blob: new Blob(['unused'], { type: 'audio/mpeg' }) }]); }
+    catch (error) { writeCode = error.code; }
+    return { before, after, problem, untouched, writeCode };
+  } finally { db.close(); book.session.dispose(); }
 }
 
 export async function changeLanguage(name, value) {
@@ -266,7 +290,7 @@ export async function checkSpeechWithoutTerminalEvent() {
   return { submitted, pending, stopped: settled };
 }
 
-export async function checkResolver(name, evidence) {
+export async function checkResolver(name, evidence, explicitRecovery = false) {
   const book = await open(name);
   try {
     const doc = paragraph(book.session.getSnapshot());
@@ -279,6 +303,7 @@ export async function checkResolver(name, evidence) {
     const playable = await findBookBodyRuntime(book.audio, book.audio.getPlaybackReadStamp(), requests);
     const runtime = [];
     for (const item of evidence.requested) runtime.push((await book.audio.readRuntime(item, { withUrl: false })).status);
+    if (explicitRecovery) await book.refresh({ recoverAudio: true });
     return { matchedProfile: requests[0]?.fingerprint === evidence.requested.find(item => item.kind === 'split'
       && item.descriptor.channel === 'text')?.fingerprint, playable: Boolean(playable), runtime };
   } finally { book.session.dispose(); }
