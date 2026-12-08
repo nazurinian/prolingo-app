@@ -1,0 +1,93 @@
+﻿<!doctype html><meta charset="utf-8"><title>ProLingo F6 proposal wireframes (agent: gpt-ux)</title>
+<style>
+body{font:13px/1.35 system-ui,Segoe UI,sans-serif;background:#0f1424;color:#e5e9f5;margin:0;padding:16px}
+h2{font-size:14px;margin:18px 0 6px;color:#a5b4fc}
+.row{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
+.d{width:900px;background:#161c30;border:1px solid #2b3556;border-radius:12px;padding:14px}
+.m{width:340px;background:#161c30;border:1px solid #2b3556;border-radius:22px;padding:12px}
+.card{background:#1d2540;border:1px solid #2f3b66;border-radius:10px;padding:9px 11px;margin:7px 0}
+.hl{border-color:#6366f1;background:#232d57}
+.pill{display:inline-block;border-radius:99px;padding:1px 8px;font-size:11px;background:#2a3566;margin-left:4px}
+.ok{background:#14532d;color:#bbf7d0}.warn{background:#713f12;color:#fde68a}.bt{background:#4f46e5;color:#fff;border-radius:8px;padding:5px 11px;display:inline-block;font-weight:600}
+.bt2{border:1px solid #4f46e5;color:#c7d2fe;border-radius:8px;padding:4px 10px;display:inline-block}
+.bar{height:7px;background:#2a3566;border-radius:9px;overflow:hidden;margin-top:4px}.bar i{display:block;height:100%;background:#22c55e}
+.tabs span{padding:4px 12px;border-radius:8px;margin-right:4px;display:inline-block;background:#1d2540}.tabs .on{background:#4f46e5}
+.g{display:grid;gap:8px}.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:1fr 1fr 1fr}
+small,.mut{color:#93a0c8}.r{float:right}
+</style>
+<h1 style="font-size:17px">ProLingo Audio — proposed model: <em>Voices · Get audio · Play with</em></h1>
+<p class="mut">Agent: gpt-ux · Baseline 5326e487 · Wireframes (not production code)</p>
+
+<h2>W1 · Voices screen (desktop) — one place to cast voices, see what is downloaded, and start downloading</h2>
+<div class="d">
+ <div class="tabs"><span class="on">🎭 Cast</span><span>🎵 My downloads</span><span>⬇ Get audio</span><span>⇄ Share &amp; export</span><b class="r">A Journey to London · Cast: <u>Default cast</u> ▾ <span class="pill">Save as…</span></b></div>
+ <div class="card"><b>Play with</b> &nbsp;<span class="bt">Best available</span> <span class="bt2">Downloaded only</span> <span class="bt2">Browser voice only</span><br><small>Downloaded recordings play first; the browser voice fills any gaps (you'll see a “browser” badge).</small></div>
+ <div class="g g2">
+  <div class="card"><b>Narrator</b> <small>paragraphs</small><div class="g g2" style="margin-top:6px">
+    <div>EN<br><span class="bt2">Ryan (UK) ▾</span> <span class="pill ok">⬇ 16/16</span><br><small>Speed 1.0× · Pitch 0</small> ▶ sample</div>
+    <div>ID<br><span class="bt2">Ardi ▾</span> <span class="pill warn">⬇ 6/16</span><br><small>Speed 1.0× · Pitch 0</small> ▶ sample</div></div></div>
+  <div class="card"><b>Titles &amp; headings</b> <small>follows Narrator</small><div style="margin-top:6px"><span class="bt2">Same as Narrator ▾</span> <span class="pill ok">⬇ 5/5</span></div></div>
+  <div class="card"><b>James</b> <small>Speaker 1</small><div class="g g2" style="margin-top:6px"><div>EN <span class="bt2">Ryan ▾</span> <span class="pill ok">⬇ 24/24</span></div><div>ID <span class="bt2">Ardi ▾</span> <span class="pill ok">24/24</span></div></div></div>
+  <div class="card"><b>Ticket Officer</b><div class="g g2" style="margin-top:6px"><div>EN <span class="bt2">Libby ▾</span> <span class="pill warn">⬇ 0/24</span></div><div>ID <span class="bt2">Gadis ▾</span> <span class="pill warn">0/24</span></div></div><span class="bt" style="margin-top:6px">Download 48 lines</span></div>
+ </div>
+ <div class="card hl"><b>Voice picker (opened on “Ticket Officer · EN”)</b>
+  <div class="g g2" style="margin-top:6px">
+   <div><small>ON THIS DEVICE FOR THIS BOOK</small><br>● Ryan (UK) <span class="pill ok">complete</span><br>● Ryan (UK) · slow 0.8× <span class="pill warn">12/74</span></div>
+   <div><small>CAN BE DOWNLOADED</small><br>○ Libby (UK) <span class="pill">0/74</span> ▶ preview<br>○ Sonia (UK) ▶ preview<br><small>BROWSER (INSTANT)</small><br>○ Hazel (system)</div></div>
+  <small>Choosing a voice that isn't downloaded shows: “47 lines missing — Download now / Use browser voice until then”.</small></div>
+ <div class="card"><b>Exceptions</b> <small>1 sentence, 1 card use a different voice</small> <span class="r bt2">Manage…</span></div>
+ <div class="card"><b>Speed &amp; pitch</b> <small>belong to each voice above (tap “Speed 1.0× · Pitch 0”). A different speed or pitch becomes its own labelled recording: “Ryan · slow 0.8×”.</small></div>
+</div>
+
+<h2>W2 · “Get audio” sheet — prediction before commitment</h2>
+<div class="row">
+<div class="d" style="width:640px">
+ <b>Get audio</b> <small>A Journey to London</small>
+ <div class="card"><b>1 · What</b> &nbsp;<span class="bt">Whole book</span> <span class="bt2">This chapter</span> <span class="bt2">This card</span> <span class="bt2">This line</span><br><small>Include:</small> ☑ Sentences ☑ Full paragraphs ☑ Full conversations ☑ Titles &amp; headings</div>
+ <div class="card"><b>2 · Which voices</b> <small>(from your Cast — change on Cast tab)</small><br>
+  Narrator EN Ryan · ID Ardi<br>James EN Ryan · ID Ardi<br>Ticket Officer EN Libby · ID Gadis<br>Emma EN Sonia · ID Gadis<br><span class="bt2">+ Also download another voice for everyone…</span></div>
+ <div class="card hl"><b>3 · Result preview</b><br>
+  <span class="pill ok">Already have 38</span> <span class="pill warn">To download 124</span> <span class="pill">Total 162 recordings · ≈ 9 MB · ≈ 4 min</span>
+  <div class="bar"><i style="width:23%"></i></div><small>▸ See the list (by voice / by language / by card)</small></div>
+ <span class="bt">Download missing (124)</span> <span class="bt2">Redownload everything</span>
+</div>
+<div class="m">
+ <b>Downloading…</b><div class="bar"><i style="width:56%"></i></div><small>70 of 124 · Ticket Officer (EN) · Libby</small>
+ <div class="card"><span class="bt2">Pause</span> <span class="bt2">Cancel</span><br><small>Cancel keeps the 70 finished recordings.</small></div>
+ <div class="card" style="border-color:#b45309"><b>Interrupted</b><br><small>54 left. Nothing lost.</small><br><span class="bt">Continue (54)</span> <span class="bt2">See what failed (3)</span></div>
+</div></div>
+
+<h2>W3 · My downloads — recordings by voice, with coverage, samples, and cast completeness</h2>
+<div class="d">
+ <div class="g g3">
+  <div class="card"><b>Ryan (UK)</b> EN<div class="bar"><i style="width:100%"></i></div><small>74/74 · whole book</small><br><small>Speed 1.0× · Pitch 0</small><br>▶ Sample <span class="r bt2">Use for…</span></div>
+  <div class="card"><b>Ryan (UK) · slow 0.8×</b> EN<div class="bar"><i style="width:16%"></i></div><small>12/74 · Chapter 1 only</small><br>▶ Sample <span class="r bt2">Complete it</span></div>
+  <div class="card"><b>Gadis</b> ID<div class="bar"><i style="width:60%"></i></div><small>44/74 · missing: Ticket Officer</small><br>▶ Sample <span class="r bt2">Complete it</span></div>
+ </div>
+ <div class="card"><b>Can I listen to this whole thing with my downloads?</b><br>Chapter 1 · Paragraph 1 <span class="pill ok">Full recording ✓</span> &nbsp; Conversation 2, Turn 3 <span class="pill warn">Sentence by sentence (no full-turn recording)</span></div>
+</div>
+
+<h2>W4 · Player — always says who is speaking and where the sound comes from</h2>
+<div class="row"><div class="d" style="width:620px"><div class="card"><b>▶ Ticket Officer</b> “Certainly. The next direct train…”<br><span class="pill ok">Libby · Downloaded</span> <span class="pill">EN</span> &nbsp; <small>Next: James · Ryan · <span class="pill warn">Browser (not downloaded)</span></small></div></div>
+<div class="m" style="width:320px"><div class="card"><b>▶ Ticket Officer</b><br><span class="pill ok">Libby · Downloaded</span><br><small>Tap to open Voices</small></div></div></div>
+
+<h2>W5 · Mobile — bottom tabs, one task per sheet</h2>
+<div class="row">
+ <div class="m"><b>Voices</b> <span class="r pill">Cast: Default ▾</span>
+  <div class="card"><b>Play with</b><br><span class="bt">Best</span> <span class="bt2">Downloaded</span> <span class="bt2">Browser</span></div>
+  <div class="card"><b>Narrator</b><br>EN Ryan <span class="pill ok">16/16</span><br>ID Ardi <span class="pill warn">6/16</span></div>
+  <div class="card"><b>James</b> EN Ryan ✓ · ID Ardi ✓</div>
+  <div class="card"><b>Ticket Officer</b> EN Libby <span class="pill warn">0/24</span></div>
+  <span class="bt" style="display:block;text-align:center">Download missing (124)</span>
+  <p class="mut" style="text-align:center">🎭 Voices &nbsp; ⬇ Get audio &nbsp; 🎵 Mine &nbsp; ⋯ Share</p></div>
+ <div class="m"><b>Pick voice · Ticket Officer · EN</b>
+  <div class="card hl">● Ryan <span class="pill ok">complete</span> ▶</div>
+  <div class="card">○ Libby <span class="pill">preview</span> ▶</div>
+  <div class="card">○ Sonia ▶</div><div class="card">○ Hazel (browser)</div>
+  <div class="card"><b>Speed</b> 1.0× ───●──── <br><b>Pitch</b> 0 ───●────</div>
+  <span class="bt" style="display:block;text-align:center">Use this voice</span></div>
+ <div class="m"><b>Share &amp; export</b>
+  <div class="card"><b>Move to another device</b><br><small>Your casts + downloaded audio, one file.</small><br><span class="bt">Create backup file</span> <span class="bt2">Restore…</span></div>
+  <div class="card"><b>Listen elsewhere</b><br><small>Folders of audio files by chapter, for phone/car.</small><br><span class="bt2">Export audio files</span></div>
+  <div class="card"><b>Saved casts</b><br>Default cast · Learner (slow) · Drama<br><span class="bt2">+ Save current cast</span></div></div>
+</div>

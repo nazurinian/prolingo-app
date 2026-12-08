@@ -1,0 +1,4 @@
+CLICK Audio Control Center -> Audio Control Center
+CLICK Packages & Library -> Packages & Library
+CLICK Recordings -> Recordings
+SHOT recordings
