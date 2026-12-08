@@ -5,7 +5,7 @@ import DataManagementLibraryExplorer from './DataManagementLibraryExplorer.jsx';
 import DataManagementWorkspaceInspector from './DataManagementWorkspaceInspector.jsx';
 import DataManagementStructuredEditor from './DataManagementStructuredEditor.jsx';
 import BookConfirmationDialog from '../book/BookConfirmationDialog.jsx';
-import { DM_CONTROL_BTN, DM_INPUT_CLASS } from './dataManagementUiUtils.js';
+import { DM_CONTROL_BTN, DM_INPUT_CLASS, resolveBookEditorPath } from './dataManagementUiUtils.js';
 
 const button = DM_CONTROL_BTN + ' border-slate-300 dark:border-slate-700';
 const tabs = [
@@ -186,14 +186,10 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
   const shared = { view, isPending: blocked || Boolean(confirm) || reloadRequired, onNavigate: navigate, onDispatch: dispatch,
     getDraft: session.getDraft, setDraft: session.setDraft, clearDraft: session.clearDraft, book: true };
   const { catalog, selection } = view;
-  const cards = view.workspace?.presentation?.cards || [];
-  const cardIndex = cards.findIndex(card => card.id === selection.cardId);
-  const units = cards[cardIndex]?.units || [];
-  const unitIndex = units.findIndex(unit => unit.id === selection.unitId);
-  const sentenceIndex = units[unitIndex]?.segments.findIndex(segment => segment.id === selection.segmentId) ?? -1;
+  const { unit, cardIndex, unitIndex, sentenceIndex } = resolveBookEditorPath(view.workspace?.presentation?.cards, selection);
   const parentPath = [view.workspace?.document.title,
     cardIndex >= 0 && `Card ${cardIndex + 1}`,
-    unitIndex >= 0 && `${units[unitIndex].kind === 'turn' ? 'Turn' : 'Section'} ${unitIndex + 1}`,
+    unitIndex >= 0 && `${unit.kind === 'turn' ? 'Turn' : 'Section'} ${unitIndex + 1}`,
     sentenceIndex >= 0 && `Sentence ${sentenceIndex + 1}`
   ].filter(Boolean).join(' / ');
   const searchTerm = query.trim().toLowerCase();
@@ -203,7 +199,15 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
   ].filter(({ doc }) => doc.title.toLowerCase().includes(searchTerm)) : [];
   const shownError = actionError || state.error;
   return <dialog ref={dialog} aria-labelledby="book-data-title" data-book-data-manager
-    onCancel={event => { event.preventDefault(); if (!blocked) { if (confirm) setConfirm(null); else onClose(); } }}
+    onCancel={event => {
+      // File inputs emit a separate bubbling cancel event when their picker is dismissed.
+      if (event.target !== event.currentTarget) return;
+      event.preventDefault();
+      if (!blocked) {
+        if (confirm) setConfirm(null);
+        else onClose();
+      }
+    }}
     className="max-h-[92dvh] w-[min(96vw,72rem)] max-w-none overflow-auto overscroll-contain custom-scrollbar [scrollbar-gutter:stable] rounded-xl bg-white p-0 text-slate-900 shadow-xl backdrop:bg-black/50 dark:bg-slate-950 dark:text-slate-100">
     <header className="sticky top-0 z-10 space-y-2 border-b border-slate-300 bg-white p-3 dark:border-slate-700 dark:bg-slate-950">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -225,8 +229,9 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
     </header>
     <div className="p-4 sm:p-5">
       {tab === 'library' && <div className="space-y-5">
-        <label className="block max-w-md space-y-2 text-sm font-semibold">Search Workspace names
-          <input type="search" value={query} className={DM_INPUT_CLASS + ' block w-full'}
+        <label className="flex max-w-xl flex-col gap-2 text-sm font-semibold sm:flex-row sm:items-center sm:gap-4">
+          <span className="shrink-0">Search Workspace names</span>
+          <input type="search" value={query} className={DM_INPUT_CLASS + ' min-w-0 flex-1'}
             disabled={blocked || Boolean(confirm)} onChange={event => setQuery(event.target.value)} />
         </label>
         {searchTerm ? <ul className="space-y-1">

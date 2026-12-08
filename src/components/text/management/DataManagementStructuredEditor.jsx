@@ -4,8 +4,6 @@ import {
   ArrowDown,
   ArrowUp,
   BookOpen,
-  ChevronDown,
-  ChevronRight,
   Crosshair,
   Edit3,
   Eye,
@@ -26,7 +24,8 @@ import {
   swapArrayIds
 } from '../conversation/conversationEditorErrorUtils.js';
 import DataManagementSegmentRow from './DataManagementSegmentRow.jsx';
-import { DM_CONTROL_BTN, DM_INPUT_CLASS, DM_SMALL_BTN, explainReason } from './dataManagementUiUtils.js';
+import BookDataHierarchyPicker from './BookDataHierarchyPicker.jsx';
+import { DM_CONTROL_BTN, DM_INPUT_CLASS, DM_SMALL_BTN, explainReason, resolveBookEditorPath } from './dataManagementUiUtils.js';
 
 const clean = value => String(value ?? '').trim();
 
@@ -51,7 +50,7 @@ export default function DataManagementStructuredEditor({
   const [editingCardId, setEditingCardId] = useState(null);
   const [editingUnitId, setEditingUnitId] = useState(null);
   const [creatingUnitCardId, setCreatingUnitCardId] = useState(null);
-  const [expandedBranches, setExpandedBranches] = useState({});
+  const [bookForm, setBookForm] = useState(null);
 
   const workspace = view?.workspace;
   if (!workspace || workspace.unsupportedReason || !workspace.presentation) {
@@ -94,15 +93,24 @@ export default function DataManagementStructuredEditor({
   const rawBlockById = new Map((documentTree?.blocks || []).map(b => [b.id, b]));
   const rawSegById = new Map((documentTree?.blocks || []).flatMap(b => (b.segments || []).map(s => [s.id, s])));
   const globalCardOrder = presentation.cards.map(c => c.id);
-  const expand = (id, open = true) => setExpandedBranches(previous => ({ ...previous, [id]: open }));
-  const toggleBranch = (id, open, label, count) => (
-    <button type="button" aria-expanded={open} aria-controls={open ? `book-data-branch-${id}` : undefined}
-      aria-label={`${open ? 'Collapse' : 'Expand'} ${label}`} data-book-data-branch-toggle={id}
-      disabled={isPending} onClick={() => expand(id, !open)} className={`${DM_SMALL_BTN} border-slate-300 dark:border-slate-700`}>
-      {open ? <ChevronDown className="size-3.5" aria-hidden="true" /> : <ChevronRight className="size-3.5" aria-hidden="true" />}
-      {count}
-    </button>
-  );
+  const path = book ? resolveBookEditorPath(presentation.cards, selection) : null;
+  const selectPath = scope => {
+    if (onNavigate({ workspaceId: doc.id, ...scope })) setBookForm(null);
+  };
+  const retainBookPath = () => {
+    if (!path) return true;
+    const { card, unit, sentence } = path;
+    if (selection.cardId === card?.id && selection.unitId === unit?.id && selection.segmentId === sentence?.id) return true;
+    return onNavigate({
+      workspaceId: doc.id, ...(card && { cardId: card.id }), ...(unit?.id && { unitId: unit.id }),
+      ...(sentence && { segmentId: sentence.id })
+    });
+  };
+  const dispatchSentenceCommand = command => command.type === 'contentUnit.reorderSegments' && !retainBookPath()
+    ? Promise.resolve({ ok: false }) : onDispatch(command);
+  const toggleForm = name => setBookForm(previous => previous === name ? null : name);
+  const Layout = book ? 'div' : React.Fragment;
+  const Detail = book ? 'div' : React.Fragment;
 
   const handleCreateCard = async event => {
     event.preventDefault();
@@ -114,7 +122,7 @@ export default function DataManagementStructuredEditor({
     if (clean(newCardNote)) payload.metadata = { note: clean(newCardNote) };
     const res = await onDispatch({ type: 'block.create', payload });
     if (res?.ok) {
-      if (book) expand(res.result.id);
+      if (book) selectPath({ cardId: res.result.id });
       clearDraft(newCardTypeKey);
       clearDraft(newCardTitleKey);
       clearDraft(newCardNoteKey);
@@ -124,7 +132,7 @@ export default function DataManagementStructuredEditor({
 
   const handleReorderCard = async (cardId, direction) => {
     const orderedIds = swapArrayIds(globalCardOrder, cardId, direction);
-    if (!orderedIds) return;
+    if (!orderedIds || !retainBookPath()) return;
     await onDispatch({ type: 'block.reorder', payload: { documentId: doc.id, orderedIds } });
   };
 
@@ -186,16 +194,20 @@ export default function DataManagementStructuredEditor({
         className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4"
       >
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div>
+          {book ? <button type="button" data-book-editor-new-card
+            className={`${DM_SMALL_BTN} border-indigo-300 text-indigo-700 dark:border-indigo-800 dark:text-indigo-200`}
+            disabled={isPending || !canCreateCard} aria-expanded={bookForm === 'card-create'} onClick={() => toggleForm('card-create')}>
+            <Plus className="size-4" aria-hidden="true" /> New Card
+          </button> : <div>
             <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">
               Structured Content Editor ({presentation.cards.length} Cards in Global Order)
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {book ? 'Cards stay in authored order across both kinds.' : isV1
+              {isV1
                 ? 'Schema v1 Paragraph: Card & Segment edits work cleanly; virtual Sections (id: null) stay read-only.'
                 : 'Schema v2 Complete Units: Paragraph Sections and Conversation Speaker Turns stay cleanly separated per Card.'}
             </p>
-          </div>
+          </div>}
           {!capabilities['block.create']?.enabled && capabilities['block.create']?.reason && (
             <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
               {capabilities['block.create'].reason}
@@ -203,8 +215,20 @@ export default function DataManagementStructuredEditor({
           )}
         </div>
 
-        {/* Create Card Form */}
-        <form
+        <Layout {...(book ? { className: 'grid min-w-0 gap-3 lg:grid-cols-[minmax(9rem,17%)_minmax(9rem,17%)_minmax(0,1fr)]', 'data-book-master-detail': '' } : {})}>
+          {book && <>
+            <BookDataHierarchyPicker kind="card" label="Cards" value={path.card?.id} disabled={isPending}
+              items={presentation.cards.map((item, index) => ({
+                id: item.id, label: `${index + 1}. ${item.title || (item.blockType === 'conversation' ? 'Scene Card' : 'Paragraph Card')}`
+              }))} onSelect={cardId => selectPath({ cardId })} />
+            <BookDataHierarchyPicker kind="unit" label={path.card?.blockType === 'conversation' ? 'Turns' : 'Sections'}
+              value={path.unit?.id} disabled={isPending}
+              items={(path.card?.units ?? []).map((item, index) => ({
+                id: item.id, label: item.kind === 'turn' ? `Turn ${index + 1} · ${item.speakerLabel || 'Unassigned'}` : `Section ${index + 1}`
+              }))} onSelect={unitId => selectPath({ cardId: path.card.id, unitId })} />
+          </>}
+        <Detail {...(book ? { className: 'min-w-0 space-y-3' } : {})}>
+        {(!book || bookForm === 'card-create') && <form
           onSubmit={handleCreateCard}
           data-dm-create-card-form="true"
           className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/40 dark:bg-indigo-950/20 p-3 space-y-2.5"
@@ -257,7 +281,9 @@ export default function DataManagementStructuredEditor({
             </label>
           </div>
           {cardBlocked && <p className="text-xs text-amber-700 dark:text-amber-300">{cardBlocked}</p>}
-          <div className="flex justify-end">
+          <div className="flex justify-end gap-2">
+            {book && <button type="button" className={`${DM_CONTROL_BTN} border-slate-300 dark:border-slate-700`}
+              disabled={isPending} onClick={() => setBookForm(null)}>Cancel</button>}
             <button
               type="submit"
               data-dm-create-card-submit="true"
@@ -269,10 +295,10 @@ export default function DataManagementStructuredEditor({
               Create {newCardType === 'conversation' ? 'Scene Card' : 'Paragraph Card'}
             </button>
           </div>
-        </form>
+        </form>}
 
         {/* Empty Workspace */}
-        {presentation.cards.length === 0 ? (
+        {book && bookForm === 'card-create' ? null : presentation.cards.length === 0 ? (
           <div data-dm-empty-cards="true" className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
             Empty Workspace: zero Cards persisted. Create a Card above when ready.
           </div>
@@ -280,8 +306,9 @@ export default function DataManagementStructuredEditor({
           <div className="space-y-4">
             {presentation.cards.map((card, cardIdx) => {
               const rawBlock = rawBlockById.get(card.id) || {};
-              const isCardSelected = selection.cardId === card.id;
-              const isEditingCard = editingCardId === card.id;
+              if (book && path.card?.id !== card.id) return null;
+              const isCardSelected = book || selection.cardId === card.id;
+              const isEditingCard = book ? bookForm === 'card-edit' : editingCardId === card.id;
               const cardTitleKey = { workspaceId: doc.id, entityId: card.id, field: 'title' };
               const headingIdKey = { workspaceId: doc.id, entityId: card.id, field: 'headingId' };
               const cardNoteKey = { workspaceId: doc.id, entityId: card.id, field: 'note' };
@@ -291,7 +318,6 @@ export default function DataManagementStructuredEditor({
               const cardOpaqueMeta = listPreservedMetadataEntries(rawBlock.metadata, { exclude: ['note'] });
               const persistentUnits = card.units.filter(u => Boolean(u.id));
               const unitOrderIds = persistentUnits.map(u => u.id);
-              const cardOpen = !book || (expandedBranches[card.id] ?? (isCardSelected || cardIdx === 0));
 
               const handleSaveCard = async event => {
                 event.preventDefault();
@@ -308,11 +334,12 @@ export default function DataManagementStructuredEditor({
                   if (book) clearDraft(headingIdKey);
                   clearDraft(cardNoteKey);
                   setEditingCardId(null);
+                  if (book) setBookForm(null);
                 }
               };
 
               // Add Unit Drafts (only persistent in v2)
-              const addUnitOpen = creatingUnitCardId === card.id;
+              const addUnitOpen = book ? bookForm === 'unit-create' : creatingUnitCardId === card.id;
               const newUnitSpeakerKey = { workspaceId: doc.id, entityId: card.id, field: 'newUnitSpeaker' };
               const newUnitCustomSpkKey = { workspaceId: doc.id, entityId: card.id, field: 'newUnitCustomSpeaker' };
               const newUnitAfterKey = { workspaceId: doc.id, entityId: card.id, field: 'newUnitAfterId' };
@@ -349,7 +376,7 @@ export default function DataManagementStructuredEditor({
                 if (clean(unitNote)) payload.metadata = { note: clean(unitNote) };
                 const res = await onDispatch({ type: 'contentUnit.create', payload });
                 if (res?.ok) {
-                  if (book) expand(res.result.id);
+                  if (book) selectPath({ cardId: card.id, unitId: res.result.id });
                   [newUnitSpeakerKey, newUnitCustomSpkKey, newUnitAfterKey, newUnitTextKey, newUnitMeaningKey, newUnitJoinKey, newUnitNoteKey].forEach(clearDraft);
                   setCreatingUnitCardId(null);
                 }
@@ -401,18 +428,15 @@ export default function DataManagementStructuredEditor({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1 shrink-0">
-                      {book && toggleBranch(card.id, cardOpen, `Card ${cardIdx + 1}`, `${card.units.length} Units`)}
-                      <button
+                      {!book && <button
                         type="button"
                         data-dm-select-card={card.id}
-                        onClick={() => {
-                          if (onNavigate({ workspaceId: doc.id, cardId: card.id }) && book) expand(card.id);
-                        }}
+                        onClick={() => onNavigate({ workspaceId: doc.id, cardId: card.id })}
                         className={`${DM_SMALL_BTN} border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200`}
                       >
                         <Crosshair className="w-3 h-3" aria-hidden="true" />
                         Select
-                      </button>
+                      </button>}
                       <button
                         type="button"
                         data-dm-card-up={card.id}
@@ -439,7 +463,7 @@ export default function DataManagementStructuredEditor({
                         type="button"
                         data-dm-card-edit-toggle={card.id}
                         disabled={isPending || !canUpdateCard}
-                        onClick={() => setEditingCardId(v => v === card.id ? null : card.id)}
+                        onClick={() => book ? toggleForm('card-edit') : setEditingCardId(v => v === card.id ? null : card.id)}
                         title={canUpdateCard ? 'Edit Card title or metadata.note' : explainReason(capabilities?.['block.update']?.reason)}
                         aria-label={`Edit Card ${card.id}`}
                         className={`${DM_SMALL_BTN} border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200`}
@@ -473,7 +497,7 @@ export default function DataManagementStructuredEditor({
                         <span className="text-xs font-black text-indigo-700 dark:text-indigo-300">
                           Edit Card {card.id} (Kind fixed: {card.blockType})
                         </span>
-                        <button type="button" onClick={() => setEditingCardId(null)} className="text-xs text-slate-500">Close</button>
+                        <button type="button" onClick={() => book ? setBookForm(null) : setEditingCardId(null)} className="text-xs text-slate-500">Close</button>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <label className="space-y-1 text-[11px] font-bold text-slate-700 dark:text-slate-300">
@@ -513,7 +537,7 @@ export default function DataManagementStructuredEditor({
                     </form>
                   )}
 
-                  {cardOpen && <div id={book ? `book-data-branch-${card.id}` : undefined} className="space-y-3">
+                  {(!book || !isEditingCard) && <div className="space-y-3">
                   {/* Add Unit Control / v1 Virtual Banner */}
                   {isV1 ? (
                     <div
@@ -529,7 +553,7 @@ export default function DataManagementStructuredEditor({
                           type="button"
                           data-dm-open-create-unit={card.id}
                           disabled={isPending || !canCreateUnit || (book && card.blockType === 'conversation' && !speakers.length)}
-                          onClick={() => setCreatingUnitCardId(card.id)}
+                          onClick={() => book ? toggleForm('unit-create') : setCreatingUnitCardId(card.id)}
                           title={book && card.blockType === 'conversation' && !speakers.length ? 'Register a Workspace Speaker first.'
                             : canCreateUnit ? `Add ${card.blockType === 'conversation' ? 'Speaker Turn' : 'Section'}` : explainReason(capabilities?.['contentUnit.create']?.reason)}
                           className={`${DM_SMALL_BTN} border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/30 text-sky-800 dark:text-sky-200`}
@@ -547,7 +571,7 @@ export default function DataManagementStructuredEditor({
                             <span className="text-xs font-black text-sky-800 dark:text-sky-200">
                               New {card.blockType === 'conversation' ? 'Speaker Turn' : 'Paragraph Section'} in {card.id}
                             </span>
-                            <button type="button" onClick={() => setCreatingUnitCardId(null)} className="text-xs text-slate-500">Cancel</button>
+                            <button type="button" onClick={() => book ? setBookForm(null) : setCreatingUnitCardId(null)} className="text-xs text-slate-500">Cancel</button>
                           </div>
                           {card.blockType === 'conversation' && (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -647,7 +671,7 @@ export default function DataManagementStructuredEditor({
                   )}
 
                   {/* Units inside Card */}
-                  {card.units.length === 0 ? (
+                  {book && addUnitOpen ? null : card.units.length === 0 ? (
                     <div
                       data-dm-zero-unit-card={card.id}
                       className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 text-center text-xs text-slate-500 dark:text-slate-400"
@@ -657,6 +681,7 @@ export default function DataManagementStructuredEditor({
                   ) : (
                     <div className="space-y-3">
                       {card.units.map((unit, unitIdx) => {
+                        if (book && unit.id !== path.unit?.id) return null;
                         const isVirtualUnit = unit.id === null || unit.identitySource === 'v1-paragraph-compat';
                         const prevUnit = unitIdx > 0 ? card.units[unitIdx - 1] : null;
                         const nextUnit = card.units[unitIdx + 1] || null;
@@ -675,10 +700,8 @@ export default function DataManagementStructuredEditor({
                             { speakerId: nextUnit.speakerId, speaker: nextUnit.speakerLabel }
                           ));
 
-                        const isUnitSelected = Boolean(unit.id && selection.unitId === unit.id);
-                        const unitKey = unit.id || unit.viewKey;
-                        const unitOpen = !book || (expandedBranches[unitKey] ?? (isUnitSelected || unitIdx === 0));
-                        const isEditingUnit = Boolean(unit.id && editingUnitId === unit.id);
+                        const isUnitSelected = book || Boolean(unit.id && selection.unitId === unit.id);
+                        const isEditingUnit = book ? bookForm === 'unit-edit' : Boolean(unit.id && editingUnitId === unit.id);
                         const rawUnit = (rawBlock.units || []).find(u => u.id === unit.id) || unit;
                         const unitOpaqueMeta = listPreservedMetadataEntries(rawUnit?.metadata, { exclude: ['note'] });
 
@@ -714,13 +737,14 @@ export default function DataManagementStructuredEditor({
                             clearDraft(unitCustomKey);
                             clearDraft(unitNoteKey);
                             setEditingUnitId(null);
+                            if (book) setBookForm(null);
                           }
                         };
 
                         const handleReorderUnit = async direction => {
                           if (!unit.id) return;
                           const orderedIds = swapArrayIds(unitOrderIds, unit.id, direction);
-                          if (!orderedIds) return;
+                          if (!orderedIds || !retainBookPath()) return;
                           await onDispatch({ type: 'contentUnit.reorder', payload: { blockId: card.id, orderedIds } });
                         };
 
@@ -748,6 +772,7 @@ export default function DataManagementStructuredEditor({
                           };
                           const res = await onDispatch({ type: 'segment.create', payload });
                           if (res?.ok) {
+                            if (book) selectPath({ cardId: card.id, unitId: unit.id, segmentId: res.result.id });
                             [newSegTextKey, newSegMeanKey, newSegJoinKey, newSegNoteKey].forEach(clearDraft);
                           }
                         };
@@ -807,15 +832,11 @@ export default function DataManagementStructuredEditor({
 
                               {/* Unit Buttons (Disabled for Virtual v1 Section) */}
                               <div className="flex flex-wrap items-center gap-1 shrink-0">
-                                {book && toggleBranch(unitKey, unitOpen, `${unit.kind === 'turn' ? 'Turn' : 'Section'} ${unitIdx + 1}`,
-                                  `${unit.segments.length} Sentences`)}
-                                {!isVirtualUnit && (
+                                {!book && !isVirtualUnit && (
                                   <button
                                     type="button"
                                     data-dm-select-unit={unit.id}
-                                    onClick={() => {
-                                      if (onNavigate({ workspaceId: doc.id, cardId: card.id, unitId: unit.id }) && book) expand(unitKey);
-                                    }}
+                                    onClick={() => onNavigate({ workspaceId: doc.id, cardId: card.id, unitId: unit.id })}
                                     className={`${DM_SMALL_BTN} border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200`}
                                   >
                                     <Crosshair className="w-3 h-3" aria-hidden="true" />
@@ -848,7 +869,7 @@ export default function DataManagementStructuredEditor({
                                   type="button"
                                   data-dm-unit-edit-toggle={unit.id || unit.viewKey}
                                   disabled={isPending || isVirtualUnit || !canUpdateUnit}
-                                  onClick={() => setEditingUnitId(v => v === unit.id ? null : unit.id)}
+                                  onClick={() => book ? toggleForm('unit-edit') : setEditingUnitId(v => v === unit.id ? null : unit.id)}
                                   title={isVirtualUnit ? explainReason('PERSISTENT_UNITS_REQUIRED') : canUpdateUnit ? 'Edit Unit' : explainReason(capabilities?.['contentUnit.update']?.reason)}
                                   className={`${DM_SMALL_BTN} border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200`}
                                 >
@@ -944,7 +965,7 @@ export default function DataManagementStructuredEditor({
                                   />
                                 </label>
                                 <div className="flex justify-end gap-1.5">
-                                  <button type="button" onClick={() => setEditingUnitId(null)} className={`${DM_SMALL_BTN} border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300`}>
+                                  <button type="button" onClick={() => book ? setBookForm(null) : setEditingUnitId(null)} className={`${DM_SMALL_BTN} border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300`}>
                                     Cancel
                                   </button>
                                   <button type="submit" disabled={isPending} data-dm-unit-save={unit.id} className={`${DM_SMALL_BTN} border-sky-600 bg-sky-600 text-white`}>
@@ -954,9 +975,20 @@ export default function DataManagementStructuredEditor({
                               </form>
                             )}
 
-                            {unitOpen && <div id={book ? `book-data-branch-${unitKey}` : undefined} className="space-y-2.5">
+                            {(!book || !isEditingUnit) && <div className="space-y-2.5">
+                            {book && <div className="space-y-2">
+                              <BookDataHierarchyPicker kind="segment" label="Sentences" value={path.sentence?.id}
+                                disabled={isPending} items={unit.segments.map((item, index) => ({
+                                  id: item.id, label: `${index + 1}. ${clean(item.text || item.meaning).slice(0, 120)}`
+                                }))} onSelect={segmentId => selectPath({ cardId: card.id, unitId: unit.id, segmentId })} />
+                              {bookForm !== 'sentence-create' && <button type="button" data-book-editor-add-sentence
+                                disabled={isPending || !canCreateSeg} onClick={() => toggleForm('sentence-create')}
+                                className={`${DM_SMALL_BTN} border-indigo-300 text-indigo-700 dark:border-indigo-800 dark:text-indigo-200`}>
+                                <Plus className="size-4" aria-hidden="true" /> Add Sentence
+                              </button>}
+                            </div>}
                             {/* Sentences inside Unit */}
-                            {unit.segments.length === 0 ? (
+                            {book && bookForm === 'sentence-create' ? null : unit.segments.length === 0 ? (
                               <div
                                 data-dm-empty-unit={unit.id || unit.viewKey}
                                 className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 p-3 text-center text-xs text-slate-500 dark:text-slate-400"
@@ -966,7 +998,7 @@ export default function DataManagementStructuredEditor({
                               </div>
                             ) : (
                               <div className="space-y-2.5">
-                                {unit.segments.map((seg, segIdx) => (
+                                {unit.segments.map((seg, segIdx) => (!book || path.sentence?.id === seg.id) && (
                                   <DataManagementSegmentRow
                                     key={seg.id}
                                     workspaceId={doc.id}
@@ -978,12 +1010,12 @@ export default function DataManagementStructuredEditor({
                                     segIndex={segIdx}
                                     siblings={unit.segments}
                                     nextSeg={unit.segments[segIdx + 1] || null}
-                                    isSelected={selection.segmentId === seg.id}
+                                    isSelected={book || selection.segmentId === seg.id}
                                     canContent={canContent}
                                     capabilities={capabilities}
                                     isPending={isPending}
                                     onNavigate={onNavigate}
-                                    onDispatch={onDispatch}
+                                    onDispatch={book ? dispatchSentenceCommand : onDispatch}
                                     getDraft={getDraft}
                                     setDraft={setDraft}
                                     clearDraft={clearDraft}
@@ -995,7 +1027,7 @@ export default function DataManagementStructuredEditor({
                             )}
 
                             {/* Add Sentence Form */}
-                            <form
+                            {(!book || bookForm === 'sentence-create') && <form
                               onSubmit={handleAddSentence}
                               data-dm-add-sentence-form={addSegOwnerId}
                               className="rounded-lg border border-dashed border-indigo-300 dark:border-indigo-800 bg-indigo-50/25 dark:bg-indigo-950/15 p-2.5 space-y-2"
@@ -1054,6 +1086,8 @@ export default function DataManagementStructuredEditor({
                                     className={`${DM_INPUT_CLASS} w-full`}
                                   />
                                 </label>
+                                {book && <button type="button" disabled={isPending} onClick={() => setBookForm(null)}
+                                  className={`${DM_SMALL_BTN} border-slate-300 dark:border-slate-700`}>Cancel</button>}
                                 <button
                                   type="submit"
                                   data-dm-add-sentence-submit={addSegOwnerId}
@@ -1065,7 +1099,7 @@ export default function DataManagementStructuredEditor({
                                   Add Sentence
                                 </button>
                               </div>
-                            </form>
+                            </form>}
                             </div>}
                           </div>
                         );
@@ -1078,6 +1112,8 @@ export default function DataManagementStructuredEditor({
             })}
           </div>
         )}
+        </Detail>
+        </Layout>
       </section>
     </div>
   );

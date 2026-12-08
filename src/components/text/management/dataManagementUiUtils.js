@@ -128,6 +128,18 @@ export const DM_CONTROL_BTN = 'min-h-11 sm:min-h-9 max-w-full px-3 py-1.5 rounde
 export const DM_SMALL_BTN = 'min-h-11 sm:min-h-8 max-w-full px-2.5 py-1 rounded-lg border text-[11px] font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 dark:focus-visible:outline-indigo-400 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1 text-center';
 export const DM_INPUT_CLASS = 'w-full min-w-0 max-w-full min-h-11 sm:min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-sm sm:text-xs text-slate-900 dark:text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 dark:focus-visible:outline-indigo-400 disabled:opacity-50';
 
+export const resolveBookEditorPath = (cards = [], selection = {}) => {
+  const card = cards.find(item => item.id === selection.cardId) ?? cards[0];
+  const unit = card?.units.find(item => item.id === selection.unitId) ?? card?.units[0];
+  const sentence = unit?.segments.find(item => item.id === selection.segmentId) ?? unit?.segments[0];
+  return {
+    card, unit, sentence,
+    cardIndex: cards.indexOf(card),
+    unitIndex: card?.units.indexOf(unit) ?? -1,
+    sentenceIndex: unit?.segments.indexOf(sentence) ?? -1
+  };
+};
+
 export const formatDocTypeBadge = documentType => {
   if (documentType === 'conversation') return { label: 'CONVERSATION', cls: 'bg-sky-100 dark:bg-sky-900/40 text-sky-800 dark:text-sky-200 border-sky-200 dark:border-sky-800' };
   if (documentType === 'mixed') return { label: 'MIXED', cls: 'bg-violet-100 dark:bg-violet-900/40 text-violet-800 dark:text-violet-200 border-violet-200 dark:border-violet-800' };

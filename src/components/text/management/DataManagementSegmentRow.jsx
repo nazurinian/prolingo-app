@@ -172,7 +172,7 @@ export default function DataManagementSegmentRow({
           )}
         </div>
 
-        <button
+        {!book && <button
           type="button"
           data-dm-select-segment={seg.id}
           onClick={() => onNavigate({ workspaceId, segmentId: seg.id })}
@@ -180,7 +180,7 @@ export default function DataManagementSegmentRow({
         >
           <Crosshair className="w-3 h-3" aria-hidden="true" />
           Focus Context
-        </button>
+        </button>}
       </div>
 
       {/* Inline Session-Draft Form */}
