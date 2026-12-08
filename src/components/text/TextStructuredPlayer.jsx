@@ -27,7 +27,6 @@ import { collectTextStructuredConversationSpeakers } from '../../domain/text/tex
 import TextStructuredPlaybackControls, { PlaybackProfileOrderEditor } from './TextStructuredPlaybackControls.jsx';
 import { getTextParagraphCardRoleLabel, resolveTextParagraphCardRole, TEXT_PARAGRAPH_CARD_ROLES } from '../../domain/text/textParagraphRoleDomain.js';
 import TextParagraphUnifiedReading from './TextParagraphUnifiedReading.jsx';
-import BookMediaStatus from './presentation/BookMediaStatus.jsx';
 import TextSegmentInteraction from './presentation/TextSegmentInteraction.jsx';
 import { SharedBookPageView, SharedCardReadingSurface } from './presentation/SharedParagraphCardReader.jsx';
 import { projectBookHeadings } from '../../domain/text/textBookHeadingDomain.js';
@@ -35,7 +34,7 @@ import { BOOK_HEADING_LABELS } from '../../domain/text/bookQaHeadingAudioDomain.
 import { isBookBodyAudioCard } from '../../domain/text/bookQaAudioDomain.js';
 import { SharedUnitPlaybackContext } from './presentation/SharedUnitPlaybackContext.js';
 import { BookReaderInteractionContext } from './presentation/BookReaderInteractionContext.js';
-import BookPlaybackSettings from './BookPlaybackSettings.jsx';
+import BookPlaybackSettings, { BookReaderInteractionControls } from './BookPlaybackSettings.jsx';
 import SharedBilingualLayoutToolbar from './presentation/SharedBilingualLayoutToolbar.jsx';
 import { useCardPresentationFollow } from './presentation/useCardPresentationFollow.js';
 import { WorkspaceReaderScrollContext } from './presentation/useWorkspaceReaderScroll.js';
@@ -97,7 +96,7 @@ const ensureTextTargetVisible = (target, container, { explicit = false } = {}) =
 
 const coverageBadgeClass = status => {
   if (status === TEXT_AUDIO_COVERAGE_STATUS.READY) return 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300';
-  if (status === TEXT_AUDIO_COVERAGE_STATUS.STALE) return 'border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300';
+  if (status === TEXT_AUDIO_COVERAGE_STATUS.STALE || status === 'reconciliation-required') return 'border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300';
   if (status === TEXT_AUDIO_COVERAGE_STATUS.OTHER_VOICE) return 'border-violet-200 dark:border-violet-900 bg-violet-50 dark:bg-violet-950/30 text-violet-700 dark:text-violet-300';
   if (status === TEXT_AUDIO_COVERAGE_STATUS.DOWNLOADED) return 'border-sky-200 dark:border-sky-900 bg-sky-50 dark:bg-sky-950/30 text-sky-700 dark:text-sky-300';
   return 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/35 text-slate-400';
@@ -113,6 +112,7 @@ const coverageBadgeLabel = status => ({
   verifying: 'VERIFYING',
   unverified: 'UNVERIFIED',
   corrupt: 'CORRUPT',
+  'reconciliation-required': 'RECONCILIATION REQUIRED',
   [TEXT_AUDIO_COVERAGE_STATUS.MISSING]: 'MISSING'
 }[status] || 'MISSING');
 
@@ -308,7 +308,6 @@ const StructuredPlayerCard = ({
     () => (useEmbeddedSharedParagraph ? resolveCursorAuthoredPosition({ card: sharedCard, cursor: effectiveSharedCursor }) : null),
     [useEmbeddedSharedParagraph, sharedCard, effectiveSharedCursor]
   );
-  const bookCardCursor = bookInteraction && sharedPlaybackCursor?.cardId === block.id ? sharedPlaybackCursor : null;
   const cardPlaybackState = effectiveSharedCursor?.state || (isPaused ? 'paused' : 'playing');
   const cardPlaybackChannel = effectiveSharedCursor?.channel || speakingPart;
   const cardPlaybackTone = resolvePlaybackSemanticTone({ state: cardPlaybackState, channel: cardPlaybackChannel });
@@ -363,9 +362,8 @@ const StructuredPlayerCard = ({
                     }`}
                   >
                     <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${cardPlaybackState === 'paused' ? cardPlaybackTone.dot : 'bg-white'}`} />
-                    {!bookCardCursor?.bookMedia && (cardPlaybackState === 'paused' ? 'Paused ' : 'Playing ')}{cardPlaybackChannel === 'meaning' ? 'ID' : cardPlaybackChannel === 'text' ? 'EN' : 'Audio'}
+                    {cardPlaybackState === 'paused' ? 'Paused ' : 'Playing '}{cardPlaybackChannel === 'meaning' ? 'ID' : cardPlaybackChannel === 'text' ? 'EN' : 'Audio'}
                     {sharedCursorAuthored.authoredLabel ? ` · ${sharedCursorAuthored.authoredLabel}` : ''}
-                    {bookCardCursor && <BookMediaStatus cursor={bookCardCursor} cardBlockType={block.blockType} />}
                   </span>
                   {sharedCursorAuthored.variationLabel && (
                     <span
@@ -381,9 +379,7 @@ const StructuredPlayerCard = ({
                   isPaused ? cardPlaybackTone.badge : cardPlaybackTone.solid
                 }`}>
                   <span className={`h-1.5 w-1.5 rounded-full ${isPaused ? cardPlaybackTone.dot : 'bg-white'}`} />
-                  {bookCardCursor?.bookMedia ? <>
-                    {activeChannelBadgeLabel || 'Audio'}<BookMediaStatus cursor={bookCardCursor} />
-                  </> : isPaused
+                  {isPaused
                     ? `PAUSED${activeChannelBadgeLabel ? ` • ${activeChannelBadgeLabel}` : ''}`
                     : `PLAYING ${activeChannelBadgeLabel || 'AUDIO'} • ${isFullRepresentation ? 'FULL' : activeSegmentIndex >= 0 ? `S${activeSegmentIndex + 1}` : 'SPLIT'}`}
                 </span>
@@ -1244,29 +1240,7 @@ export const TextStructuredPlayer = ({
           aria-label="Reader interaction"
           data-book-interaction
         >
-          <div className="flex flex-wrap items-center gap-1.5">
-            {[['tap', 'Tap to Play'], ['continueFromHere', 'Continue From Here'], ['follow', 'Follow Playback']].map(([key, label]) => {
-              const checked = Boolean(bookInteraction[key]);
-              return (
-                <label
-                  key={key}
-                  className={`inline-flex min-h-8 sm:min-h-7 cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
-                    checked
-                      ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50/90 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200'
-                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:border-indigo-300 dark:hover:border-indigo-700'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    className={`accent-indigo-600 dark:accent-indigo-400 [color-scheme:light] dark:[color-scheme:dark] ${SHARED_CONTROL_TOKENS.focusRing}`}
-                    onChange={event => onBookInteractionChange({ [key]: event.target.checked })}
-                  />
-                  {label}
-                </label>
-              );
-            })}
-          </div>
+          <BookReaderInteractionControls settings={bookInteraction} onChange={onBookInteractionChange} />
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
@@ -1549,15 +1523,7 @@ export const TextStructuredPlayer = ({
                 </div>
               </div>
             )}
-            readerInteractionSlot={bookReaderControls && <>
-              {workspaceStatusLabel && (
-                <div className="flex flex-wrap items-center gap-x-2 px-2.5 pt-1.5 text-xs" data-book-workspace-playback>
-                  <span data-book-workspace-media>{workspacePlayer.context || workspacePlayer.title}{' · '}{workspaceStatusLabel}</span>
-                  {workspacePlayer.playbackStatus && <span data-book-workspace-status>{workspacePlayer.playbackStatus}</span>}
-                </div>
-              )}
-              {bookReaderControls}
-            </>}
+            readerInteractionSlot={bookReaderControls}
             headingVisibilitySlot={headingVisibilityControls}
             cardVisibilitySlot={!showSharedBookPage ? (
               <div

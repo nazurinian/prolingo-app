@@ -1,6 +1,5 @@
 import React, { useCallback } from 'react';
 import { ChevronLeft, ChevronRight, Radio } from 'lucide-react';
-import BookMediaStatus from './BookMediaStatus.jsx';
 import {
   DEFAULT_TEXT_CARD_PRESENTATION_STATE,
   DEFAULT_TEXT_WORKSPACE_STYLE_STATE
@@ -35,7 +34,6 @@ const FocusUnitTopHeader = ({
   isAudible = false,
   cursorState = 'idle',
   cursorChannel = null,
-  playbackCursor = null,
   isRepeatedSpeaker = false,
   emphasize = false,
   showSpeakerInHeader = false
@@ -73,7 +71,7 @@ const FocusUnitTopHeader = ({
             }`}
           >
             <Radio aria-hidden="true" className="w-3 h-3" />
-            <span>{audibleLabel}<BookMediaStatus cursor={playbackCursor} cardBlockType="paragraph" showStatus={false} /></span>
+            <span>{audibleLabel}</span>
           </span>
         )}
       </div>
@@ -124,7 +122,7 @@ const FocusUnitTopHeader = ({
           }`}
         >
           <Radio aria-hidden="true" className="w-3 h-3" />
-          <span>{audibleLabel}<BookMediaStatus cursor={playbackCursor} cardBlockType="conversation" showStatus={false} /></span>
+          <span>{audibleLabel}</span>
         </span>
       )}
     </div>
@@ -409,7 +407,6 @@ export const SharedFocusView = ({
       speakerAppearanceMap={speakerAppearanceMap}
       cursorState={cursor.state}
       cursorChannel={cursor.channel}
-      playbackCursor={cursor}
       {...headerProps}
     />
   ), [speakerAppearanceMap, cursor]);

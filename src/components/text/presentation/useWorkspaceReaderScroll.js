@@ -172,7 +172,7 @@ export const useWorkspaceReaderScroll = ({ rootRef, workspaceKey, enabled, onUse
     controllerRef.current = controller;
     const listeners = [
       ['scrollend', handleScrollEnd, { capture: true, passive: true }],
-      ['wheel', handleWheel, { passive: true }],
+      ['wheel', handleWheel, { capture: true, passive: true }],
       ['keydown', handleKeyDown],
       ['touchstart', handleTouchStart, { passive: true }],
       ['touchmove', handleTouchMove, { passive: true }],

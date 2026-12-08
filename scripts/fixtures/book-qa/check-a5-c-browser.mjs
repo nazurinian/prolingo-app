@@ -219,7 +219,7 @@ try {
   await evaluate(`document.querySelector('[data-shared-workspace-play-channel="text"]').click(); true`);
   await wait(`Boolean(document.querySelector('[data-shared-card-status-pill="true"]') || window.speechSynthesis?.speaking)`, 'Full Clear playback started');
   await delay(150);
-  const mediaBeforeSwitch = await evaluate(`({ speaking: window.speechSynthesis.speaking, media: document.querySelector('[data-book-reader-media]')?.textContent || '' })`);
+  const mediaBeforeSwitch = await evaluate(`({ speaking: window.speechSynthesis.speaking, media: document.querySelector('[data-player-media-label]')?.dataset.playerMediaLabel || '' })`);
   await evaluate(`document.querySelector('[data-shared-full-presentation-option="structured"]').click(); true`);
   await delay(120);
   const afterToStructured = await evaluate(`({ presentation: document.querySelector('[data-shared-book-page="true"]')?.getAttribute('data-shared-full-presentation'), speaking: window.speechSynthesis.speaking, pill: Boolean(document.querySelector('[data-shared-card-status-pill="true"]')) })`);

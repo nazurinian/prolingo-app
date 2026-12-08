@@ -744,6 +744,7 @@ export const coverageLabelFor = status => ({
   verifying: 'VERIFYING',
   unverified: 'UNVERIFIED',
   corrupt: 'CORRUPT',
+  'reconciliation-required': 'RECONCILIATION REQUIRED',
   [TEXT_AUDIO_COVERAGE_STATUS.MISSING]: 'MISSING'
 }[status] || 'MISSING');
 

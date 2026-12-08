@@ -267,25 +267,25 @@ export async function checkA5Player({ evaluate, wait, call, responsiveOnly = fal
     return { session: p.sessionId, id: p.segment?.id, unit: p.unit?.id, channel: p.channel,
       source: p.source, voice: p.voice, timeline: Boolean(p.timeline), media: Boolean(media),
       player: document.querySelector('[data-player-media-label]')?.dataset.playerMediaLabel,
-      workspace: label('[data-book-workspace-media]'), card: label('[data-shared-card-status-pill] [data-book-reader-media]'),
-      unitMedia: label('[data-book-unit-playback] [data-book-reader-media]'),
-      status: label('[data-player-book-status]'), workspaceStatus: label('[data-book-workspace-status]')
+      card: label('[data-shared-card-status-pill]'), status: label('[data-player-book-status]'),
+      repeatedStatus: Boolean(document.querySelector('[data-book-workspace-status], [data-book-reader-media]'))
     };
   })()`);
   const audible = await sample();
   await wait("bookPlayback().transport.phase === 'waiting' && document.querySelector('[data-player-book-status]')?.textContent.includes('Waiting for next audio')", 'intentional gap');
   const waiting = await sample();
-  for (const key of ['session', 'id', 'unit', 'channel', 'source', 'voice', 'player', 'workspace', 'card', 'unitMedia']) {
+  for (const key of ['session', 'id', 'unit', 'channel', 'source', 'voice', 'player', 'card']) {
     assert(audible[key], 'Missing active evidence ' + key);
     assert.equal(waiting[key], audible[key], 'Changed during wait: ' + key);
   }
   assert(!waiting.timeline && !waiting.media);
-  assert.equal(waiting.workspaceStatus, 'Waiting for next audio');
+  assert.match(waiting.status, /^Waiting for next audio/u);
+  assert(!audible.repeatedStatus && !waiting.repeatedStatus);
   await click(`${player} [aria-label="Pause playback"]`);
   await wait("bookPlayback().transport.phase === 'paused'", 'pause keeps gap ownership');
   const paused = await sample();
   assert.equal(paused.player, waiting.player);
-  assert.equal(paused.status, 'Paused');
+  assert.match(paused.status, /^Paused/u);
   assert(!paused.timeline && !paused.media);
   await click(`${player} [aria-label="Resume playback"]`);
   const tts = await started("p.channel === 'meaning' && p.source === 'tts'", 'ID starts on mapped Browser voice');

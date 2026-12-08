@@ -1,5 +1,4 @@
 import React, { useContext, useMemo } from 'react';
-import BookMediaStatus from './BookMediaStatus.jsx';
 import { BookReaderInteractionContext } from './BookReaderInteractionContext.js';
 import { Languages, Play, Radio, Square, X } from 'lucide-react';
 import './sharedReaderTypography.css';
@@ -715,10 +714,10 @@ const SharedAuthoredUnitShell = ({
 
   if (isTurn && showSectionHeaders && speakerLayout === 'aligned') {
     return (
-      <section {...commonAttrs} className={`min-w-0 ${accentClass}`}>
+      <section {...commonAttrs} className={`min-w-0 prolingo-aligned-turn ${accentClass}`}>
         <div
           data-shared-turn-aligned-grid={unit.viewKey}
-          className="grid grid-cols-1 sm:grid-cols-[minmax(8.5rem,11.5rem)_minmax(0,1fr)] gap-y-1.5 sm:gap-x-5 items-start"
+          className="grid grid-cols-1 gap-y-1.5 items-start"
         >
           <AlignedSpeakerColumn
             unit={unit}
@@ -1041,11 +1040,6 @@ export const SharedBilingualUnitsBody = ({
       </button>
     );
     return book && unit.id ? <span className="inline-flex flex-wrap items-center gap-1">{play}
-      {cursor.cardId === card.id && cursor.unitId === unit.id && (
-        <span className="text-[11px]" data-book-unit-playback={unit.id}>
-          {cursor.channel === 'meaning' ? 'ID' : 'EN'}<BookMediaStatus cursor={cursor} showStatus={unit.kind !== 'turn'} />
-        </span>
-      )}
       <button type="button" className="min-h-8 rounded-full border px-2 text-[11px]"
         data-book-unit-from={unit.id} aria-label={`From Here, this ${unitKindLabel.toLowerCase()}`} onClick={() => book.unitFrom(target)}>From Here</button>
     </span> : play;

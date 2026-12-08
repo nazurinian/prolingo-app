@@ -42,3 +42,13 @@
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
+.prolingo-aligned-turn {
+  container: aligned-turn / inline-size;
+}
+
+@container aligned-turn (min-width: 26rem) {
+  [data-shared-turn-aligned-grid] {
+    grid-template-columns: clamp(6.5rem, 21cqi, 9.5rem) minmax(0, 1fr);
+    column-gap: clamp(0.625rem, 2cqi, 1rem);
+  }
+}

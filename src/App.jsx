@@ -2104,7 +2104,7 @@ const MainApp = ({
     const media = readOwnedNowPlayingMedia(nowPlayingRefs);
     const bookOutcome = bookQaMode && bookPlaybackOutcome?.connection === bookQaConnection
       && bookPlaybackOutcome.workspaceUid === activeTextDocumentTree?.uid ? bookPlaybackOutcome.outcome : null;
-    return { nowPlaying, transport, media, bookOutcome, bookOutcomeMessage: presentBookPlaybackOutcome(bookOutcome),
+    return { nowPlaying, transport, media, bookMode: bookQaMode, bookOutcome, bookOutcomeMessage: presentBookPlaybackOutcome(bookOutcome),
       seek: seconds => seekOwnedNowPlayingMedia(nowPlayingRefs, media, seconds) };
   };
   const visiblePlaybackView = useRef({ mode, tableViewMode, activeTextDocumentId });
@@ -8639,6 +8639,10 @@ const MainApp = ({
         bookHeadingsEnabled={bookQaMode}
         bookInteraction={bookQaMode ? { ...bookInteraction, activate: activateBookText,
           unitFrom: playBookFromHeader,
+          togglePause() {
+            const owner = readOwnedPlaybackSession(nowPlayingRefs);
+            if (owner?.book?.plan.workspaceUid === activeTextDocumentTree?.uid) handlePlayerGlobalPlay();
+          },
           setBoundary: boundary => setBookInteraction(previous => normalizeBookInteraction({ ...previous, boundary })),
           pending: getExplicitBookTarget(), selected: getSelectedBookTarget(),
           fullAudioLocked: Boolean(studyBoxFullOwner && studyBoxFullOwner !== bookReplacementGrant),

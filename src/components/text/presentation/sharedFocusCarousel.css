@@ -25,7 +25,10 @@
 }
 
 .prolingo-focus-swiper-horizontal .swiper-slide {
-  width: 82%;
+  --focus-slide-width: 82%;
+  width: var(--focus-slide-width);
+  /* Match Swiper's integer slide measurements to the actual flex layout. */
+  width: round(down, var(--focus-slide-width), 1px);
   height: auto;
   box-sizing: border-box;
   display: flex;
@@ -35,13 +38,13 @@
 
 @media (min-width: 640px) {
   .prolingo-focus-swiper-horizontal .swiper-slide {
-    width: 72%;
+    --focus-slide-width: 72%;
   }
 }
 
 @media (min-width: 1024px) {
   .prolingo-focus-swiper-horizontal .swiper-slide {
-    width: 68%;
+    --focus-slide-width: 68%;
   }
 }
 
@@ -88,18 +91,17 @@
   min-height: 0;
 }
 
+.prolingo-focus-swiper-horizontal .prolingo-focus-slide-inner[data-focus-flat-center] {
+  transform-style: flat;
+  backface-visibility: visible;
+  will-change: auto;
+}
+
 .prolingo-focus-swiper-horizontal .prolingo-focus-inner-scroll {
   max-height: min(50dvh, 380px);
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-y: auto;
   -webkit-overflow-scrolling: touch;
-}
-
-@media (max-width: 767px) {
-  .prolingo-focus-swiper-horizontal .prolingo-focus-inner-scroll {
-    /* Keep the horizontal carousel gesture. Let vertical scrolling chain to the Reader. */
-    overscroll-behavior-y: auto;
-  }
 }
 
 .prolingo-focus-swiper-vertical .prolingo-focus-inner-scroll {

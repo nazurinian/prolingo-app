@@ -893,8 +893,21 @@ async function checkFocusLifecycle({ call, wait, drag }) {
     await centered(first.id, 1, 'horizontal');
   });
   assert(await followOn());
+  const visibleSentence = id => `(() => {
+    const target = document.querySelector(${q(card(id) + ' [data-text-player-segment-active]')});
+    if (!target) return false;
+    const viewport = hfReader().getBoundingClientRect(), sentence = target.getBoundingClientRect();
+    return sentence.top >= viewport.top && sentence.bottom <= viewport.bottom;
+  })()`;
+  // Move entirely past the active Sentence. Its initial position can already be visible
+  // after collapsing the list, which does not require any minimum scroll displacement.
+  await scrollReader(await evaluate(`(() => {
+    const target = document.querySelector(${q(card(first.id) + ' [data-text-player-segment-active]')});
+    return Math.ceil(hfReader().scrollTop + target.getBoundingClientRect().bottom - hfReader().getBoundingClientRect().top + 40);
+  })()`));
+  await wait(`!${visibleSentence(first.id)}`, 'active Sentence is outside the Reader before collapse');
   await toggleList(first.id, false);
-  const collapsed = await wait('hfReader().scrollTop >= 40 && hfReader().scrollTop', 'collapse restores active Card follow');
+  const collapsed = await wait(`${visibleSentence(first.id)} && { top: hfReader().scrollTop }`, 'collapse reveals the active Sentence');
   await delay(320);
   await toggleList(first.id, true);
   await advanceTo(first.last);

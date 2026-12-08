@@ -22,6 +22,30 @@ const RESET_BUTTON_CLASS = `min-h-9 rounded-lg px-3 py-1.5 text-xs font-semibold
 const DETAILS_CLASS = `group rounded-xl border border-slate-200/90 dark:border-slate-700/90 bg-slate-50/60 dark:bg-slate-900/50`;
 const SUMMARY_CLASS = `flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-xs font-bold text-slate-800 dark:text-slate-100 select-none ${SHARED_CONTROL_TOKENS.focusRing} rounded-xl`;
 
+const readerInteractionOptions = [
+  ['tap', 'Tap to Play', 'Play when you activate a Sentence in the Reader.'],
+  ['continueFromHere', 'Continue From Here', 'Use the From Here sequence and boundary when starting from a Sentence.'],
+  ['follow', 'Follow Playback', 'Move the Reader to the audio that is playing.']
+];
+
+export function BookReaderInteractionControls({ settings, onChange, detailed = false }) {
+  return <div className={detailed ? 'grid gap-1.5 sm:grid-cols-3' : 'flex flex-wrap items-center gap-1.5'}>
+    {readerInteractionOptions.map(([key, label, help]) => (
+      <label key={key} title={help} className={`min-w-0 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+        detailed ? 'block' : 'inline-flex items-center min-h-8 sm:min-h-7'
+      } ${settings[key] ? SHARED_CONTROL_TOKENS.segmentActiveNeutral : SHARED_CONTROL_TOKENS.segmentInactive}`}>
+        <span className="flex items-center gap-1.5">
+          <input type="checkbox" checked={Boolean(settings[key])}
+            className={`shrink-0 accent-indigo-600 dark:accent-indigo-400 [color-scheme:light] dark:[color-scheme:dark] ${SHARED_CONTROL_TOKENS.focusRing}`}
+            onChange={event => onChange({ [key]: event.target.checked })} aria-label={label} />
+          <span>{label}</span>
+        </span>
+        {detailed && <span className="mt-1 block font-normal text-slate-600 dark:text-slate-300">{help}</span>}
+      </label>
+    ))}
+  </div>;
+}
+
 function Choice({ label, value, items, onChange }) {
   return (
     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
@@ -190,23 +214,9 @@ export default function BookPlaybackSettings({
         </fieldset>
       </div>
 
-      {/* Text Activation */}
-      <fieldset className={`min-w-0 flex flex-wrap items-center gap-x-3 gap-y-2 px-3 pb-2.5 pt-1.5 text-slate-800 dark:text-slate-100 ${SHARED_SURFACE_TOKENS.panelInset}`}>
-        <legend className={LEGEND_CLASS}>Text activation</legend>
-        <label className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-transparent px-2.5 text-xs font-semibold ${
-          settings.continueFromHere ? SHARED_CONTROL_TOKENS.segmentActiveNeutral : SHARED_CONTROL_TOKENS.segmentInactive
-        }`}>
-          <input
-            type="checkbox"
-            checked={settings.continueFromHere}
-            className={`accent-indigo-600 dark:accent-indigo-400 [color-scheme:light] dark:[color-scheme:dark] ${SHARED_CONTROL_TOKENS.focusRing}`}
-            onChange={event => onSettings({ continueFromHere: event.target.checked })}
-          />
-          Continue From Here
-        </label>
-        <p className="text-[11px] text-slate-500 dark:text-slate-400">
-          With Tap to Play off, the Player starts the selected target. With Tap to Play on, text starts immediately.
-        </p>
+      <fieldset className={FIELDSET_CLASS}>
+        <legend className={LEGEND_CLASS}>Reader interaction</legend>
+        <BookReaderInteractionControls settings={settings} onChange={onSettings} detailed />
       </fieldset>
 
       {workspace && headingSession && onPlayHeading && (

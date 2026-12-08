@@ -1,7 +1,6 @@
 import React, { useCallback, useContext, useMemo, useRef, useState } from 'react';
-import BookMediaStatus from './BookMediaStatus.jsx';
 import { BookReaderInteractionContext } from './BookReaderInteractionContext.js';
-import { ChevronRight, Play, Radio, SlidersHorizontal, Square } from 'lucide-react';
+import { ChevronRight, Pause, Play, Radio, SlidersHorizontal, Square } from 'lucide-react';
 import { matchesStructuredPlaybackControl } from '../../../domain/playback/nowPlayingDomain.js';
 import { describeBookSplitCoverage } from '../../../domain/text/textStructuredAudioCoverageDomain.js';
 import {
@@ -127,6 +126,8 @@ export const SharedBookPageView = ({
     documentChannel: docChannel
   });
   const docTone = resolvePlaybackSemanticTone({ state: cursor.state, channel: cursor.channel });
+  const pauseLabel = cursor.state === 'paused' ? 'Resume Workspace playback' : 'Pause Workspace playback';
+  const PauseIcon = cursor.state === 'paused' ? Play : Pause;
   const canOpenCardAudioManager = typeof onOpenCardAudioSettings === 'function' && cards.length > 0;
 
   return (
@@ -180,7 +181,8 @@ export const SharedBookPageView = ({
             )}
 
             {isClearMode && typeof onPlayDocument === 'function' && (
-              <div className="inline-flex items-center gap-1" data-shared-full-clear-play-group="true">
+              <div role="group" aria-label="Workspace playback" className="inline-flex max-w-full flex-nowrap items-center gap-1 whitespace-nowrap"
+                data-shared-full-clear-play-group="true">
                 <button
                   type="button"
                   disabled={disabled || !workspaceHasText}
@@ -194,7 +196,7 @@ export const SharedBookPageView = ({
                   }`}
                 >
                   {stopsWorkspaceDoc('text-only') ? <Square aria-hidden="true" className="w-2.5 h-2.5 fill-current" /> : <Play aria-hidden="true" className="w-2.5 h-2.5 fill-current" />}
-                  <span>{stopsWorkspaceDoc('text-only') ? 'Stop EN' : 'EN'}</span>
+                  <span>EN</span>
                 </button>
                 <button
                   type="button"
@@ -209,7 +211,7 @@ export const SharedBookPageView = ({
                   }`}
                 >
                   {stopsWorkspaceDoc('meaning-only') ? <Square aria-hidden="true" className="w-2.5 h-2.5 fill-current" /> : <Play aria-hidden="true" className="w-2.5 h-2.5 fill-current" />}
-                  <span>{stopsWorkspaceDoc('meaning-only') ? 'Stop ID' : 'ID'}</span>
+                  <span>ID</span>
                 </button>
                 <button
                   type="button"
@@ -224,6 +226,15 @@ export const SharedBookPageView = ({
                   {stopsWorkspaceDoc() ? <Square aria-hidden="true" className="w-2.5 h-2.5 fill-current" /> : <Play aria-hidden="true" className="w-2.5 h-2.5 fill-current" />}
                   <span>{stopsWorkspaceDoc() ? 'Stop' : 'Play'}</span>
                 </button>
+                {bookInteraction?.togglePause && <button
+                  type="button" aria-label={pauseLabel} title={pauseLabel}
+                  data-book-full-clear-pause
+                  disabled={disabled || !['playing', 'waiting', 'paused'].includes(cursor.state)}
+                  onClick={bookInteraction.togglePause}
+                  className={`inline-flex min-h-8 shrink-0 items-center rounded-lg border px-2 disabled:opacity-40 ${SHARED_CONTROL_TOKENS.secondaryButton} ${SHARED_CONTROL_TOKENS.focusRing}`}
+                >
+                  <PauseIcon aria-hidden="true" className="size-3.5" />
+                </button>}
               </div>
             )}
 
@@ -379,9 +390,8 @@ export const SharedBookPageView = ({
                             }`}
                           >
                             <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${cursor.state === 'paused' ? playbackTone.dot : 'bg-white'}`} />
-                            {!cursor.bookMedia && (cursor.state === 'paused' ? 'Paused ' : 'Playing ')}{channelBadge}
+                            {channelBadge}
                             {cursorAuthored.authoredLabel ? ` · ${cursorAuthored.authoredLabel}` : ''}
-                            <BookMediaStatus cursor={cursor} cardBlockType={card.blockType} />
                           </span>
                         )}
                         {hasSelectedSentence && !disabled && (
@@ -440,9 +450,8 @@ export const SharedBookPageView = ({
                             }`}
                           >
                             <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${cursor.state === 'paused' ? playbackTone.dot : 'bg-white'}`} />
-                            {!cursor.bookMedia && (cursor.state === 'paused' ? 'Paused ' : 'Playing ')}{channelBadge}
+                            {channelBadge}
                             {cursorAuthored.authoredLabel ? ` · ${cursorAuthored.authoredLabel}` : ''}
-                            <BookMediaStatus cursor={cursor} cardBlockType={card.blockType} />
                           </span>
                           {cursorAuthored.variationLabel && (
                             <span
@@ -957,9 +966,8 @@ export const SharedCardReadingSurface = ({
                 }`}
               >
                 <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${cursor.state === 'paused' ? playbackTone.dot : 'bg-white'}`} />
-                {!cursor.bookMedia && (cursor.state === 'paused' ? 'Paused ' : 'Playing ')}{channelBadge}
+                {channelBadge}
                 {cursorAuthored.authoredLabel ? ` · ${cursorAuthored.authoredLabel}` : ''}
-                            <BookMediaStatus cursor={cursor} />
               </span>
               {cursorAuthored.variationLabel && (
                 <span
@@ -1079,9 +1087,8 @@ export const SharedCardReadingSurface = ({
                       aria-hidden="true"
                       className={`h-1.5 w-1.5 rounded-full ${cursor.state === 'paused' ? playbackTone.dot : 'bg-white'}`}
                     />
-                    {!cursor.bookMedia && (cursor.state === 'paused' ? 'Paused ' : 'Playing ')}{channelBadge}
+                    {channelBadge}
                     {cursorAuthored.authoredLabel ? ` · ${cursorAuthored.authoredLabel}` : ''}
-                    <BookMediaStatus cursor={cursor} />
                   </span>
                   {cursorAuthored.variationLabel && (
                     <span

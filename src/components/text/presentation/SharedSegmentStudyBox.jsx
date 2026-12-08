@@ -69,6 +69,7 @@ export const SharedSegmentStudyBox = ({
   const [localSelectedChannel, setLocalSelectedChannel] = useState(null);
   const [classicReplacementSession, setClassicReplacementSession] = useState(null);
   const book = useContext(BookReaderInteractionContext);
+  const contextSelectOnly = !book || !book.tap || book.fullAudioLocked;
   const continueScope = book?.boundary ?? classicContinueScope;
   const setContinueScope = book?.setBoundary ?? setClassicContinueScope;
   const unitRailRef = useRef(null);
@@ -137,13 +138,10 @@ export const SharedSegmentStudyBox = ({
     allowIndent: false
   });
 
-  const contextLabel = bilingualResolution.effectiveRenderMode === 'interlinear'
-    ? (primaryChannel === 'meaning'
-        ? 'Reading Context (ID–EN Sentence Interlinear) · Tap any sentence to study'
-        : 'Reading Context (EN–ID Sentence Interlinear) · Tap any sentence to study')
-    : (primaryChannel === 'meaning'
-        ? 'Reading Context (ID) · Tap any sentence to study'
-        : 'Reading Context (EN) · Tap any sentence to study');
+  const contextLanguage = bilingualResolution.effectiveRenderMode === 'interlinear'
+    ? (primaryChannel === 'meaning' ? 'ID–EN Sentence Interlinear' : 'EN–ID Sentence Interlinear')
+    : primaryChannel === 'meaning' ? 'ID' : 'EN';
+  const contextLabel = `Reading Context (${contextLanguage}) · ${contextSelectOnly ? 'Tap any sentence to study' : 'Tap a sentence to play'}`;
 
   if (!units.length || !entries.length) {
     return (
@@ -164,7 +162,7 @@ export const SharedSegmentStudyBox = ({
               workspaceStyle={resolvedStyle}
               playbackCursor={cursor}
               focusSegmentId={focusSegmentId}
-              selectionOnly
+              selectionOnly={contextSelectOnly}
               playableSegmentIds={playableSegmentIds}
               audioCoverageMap={audioCoverageMap}
               disabled={disabled}
@@ -466,7 +464,7 @@ export const SharedSegmentStudyBox = ({
           playbackCursor={cursor}
           focusSegmentId={focusSegmentId}
           selectedSegmentId={segment?.id || null}
-          selectionOnly
+          selectionOnly={contextSelectOnly}
           playableSegmentIds={playableSegmentIds}
           audioCoverageMap={audioCoverageMap}
           disabled={disabled}

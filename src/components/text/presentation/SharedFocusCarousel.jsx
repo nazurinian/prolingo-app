@@ -153,10 +153,14 @@ export const SharedNestedFocusCarousel = ({
       const inner = slideEl.querySelector('.prolingo-focus-slide-inner');
       if (!inner) continue;
 
+      // Swiper's measured progress can leave a tiny residual tilt at rest.
+      const flatCenter = !vertical && i === fallbackActive && abs < 0.005;
       const scale = 1 - Math.min(abs, 1) * 0.14;
       const tz = reduced ? 0 : -Math.min(abs, 1.5) * 72;
       let transform;
-      if (reduced) {
+      if (flatCenter) {
+        transform = 'none';
+      } else if (reduced) {
         transform = `scale(${scale.toFixed(3)})`;
       } else if (vertical) {
         const rx = Math.max(-16, Math.min(16, rawProgress * 14));
@@ -187,7 +191,8 @@ export const SharedNestedFocusCarousel = ({
         inner.style.transitionDuration = '0ms';
       }
       inner.style.transform = transform;
-      inner.style.opacity = opacity.toFixed(3);
+      inner.style.opacity = flatCenter ? '1' : opacity.toFixed(3);
+      inner.toggleAttribute('data-focus-flat-center', flatCenter);
       slideEl.style.visibility = visibility;
       slideEl.style.pointerEvents = pointerEvents;
       slideEl.style.zIndex = String(Math.max(1, Math.round(10 - Math.min(abs, 5) * 2)));
@@ -484,6 +489,7 @@ export const SharedNestedFocusCarousel = ({
         initialSlide={activeIndex}
         runCallbacksOnInit={false}
         centeredSlides
+        roundLengths={!isVertical}
         slidesPerView="auto"
         spaceBetween={isVertical ? 14 : 12}
         autoHeight={!isVertical}
@@ -602,7 +608,7 @@ export const SharedNestedFocusCarousel = ({
                       })}
                     </div>
                     <div
-                      className="prolingo-focus-inner-scroll pr-1"
+                      className="prolingo-focus-inner-scroll custom-scrollbar pr-1"
                       data-shared-focus-inner-scroll="true"
                       onTouchStart={handleInnerTouchStart}
                       onTouchMove={handleInnerTouchMove}

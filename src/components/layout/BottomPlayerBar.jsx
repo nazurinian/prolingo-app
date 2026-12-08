@@ -94,7 +94,7 @@ const resolveDomainIdentity = ({ domain, cardKind, phase }) => {
   };
 };
 
-const resolvePlayerAccentClasses = ({ phase, channel }) => {
+const resolvePlayerAccentClasses = ({ phase, channel }, bookMode) => {
   if (phase === 'paused') {
     return {
       topBorder: 'border-t-2 border-t-amber-500/90 dark:border-t-amber-400/85',
@@ -136,7 +136,7 @@ const resolvePlayerAccentClasses = ({ phase, channel }) => {
     };
   }
   return {
-    topBorder: 'border-t border-slate-200/95 dark:border-slate-800',
+    topBorder: `${bookMode ? 'border-t-2' : 'border-t'} border-slate-200/95 dark:border-slate-800`,
     playButton: 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm',
     statusPill: 'bg-slate-100/90 dark:bg-slate-800/80 border-slate-200/90 dark:border-slate-700 text-slate-600 dark:text-slate-300',
     dot: 'bg-slate-400 dark:bg-slate-500',
@@ -230,7 +230,7 @@ export default function BottomPlayerBar({
   const fullSaved = textPlaybackRepresentationMode === 'full';
   const domainIdentity = resolveDomainIdentity(player);
   const DomainIcon = domainIdentity.Icon;
-  const accent = resolvePlayerAccentClasses(player);
+  const accent = resolvePlayerAccentClasses(player, snapshot.bookMode);
   const semanticTone = resolveGlobalPlayerSemanticTone(player);
   const localOrder = channel => {
     const profiles = textPlaybackOrder?.channels?.[channel];
@@ -292,6 +292,7 @@ export default function BottomPlayerBar({
   const hasNowPlayingBody = active && Boolean(
     player.workspaceTitle || player.cardTitle || player.context || player.speaker || player.segmentText || player.playedText || player.channelLabel
   );
+  const bookPlaybackStatus = player.mediaLabel && player.playbackStatus;
 
   return (
     <section
@@ -306,12 +307,6 @@ export default function BottomPlayerBar({
       }`}
     >
       <div className="mx-auto max-w-4xl">
-        {snapshot.bookOutcomeMessage && (
-          <p role="status" data-book-playback-outcome={snapshot.bookOutcome.status}
-            className="mb-1 text-xs font-medium text-amber-900 dark:text-amber-200">
-            {snapshot.bookOutcomeMessage}
-          </p>
-        )}
         {/* Compact Header Bar: Single horizontal strip on Desktop, full-width metadata + balanced transport on Mobile */}
         {isMobile ? (
           <div className="space-y-1.5">
@@ -339,8 +334,9 @@ export default function BottomPlayerBar({
                     <StatusGlyph phase={player.phase} betweenSteps={player.betweenSteps} dotClass={accent.dot} />
                     <span className="truncate" data-player-media-label={player.mediaLabel || undefined}>{player.compactStatus}</span>
                   </p>
+                  {snapshot.bookMode && variationPill}
                 </div>
-                {(player.context || variationPill) && (
+                {!snapshot.bookMode && (player.context || variationPill) && (
                   <div className="flex items-center gap-1.5 min-w-0">
                     {player.context && (
                       <p
@@ -439,7 +435,7 @@ export default function BottomPlayerBar({
                   </p>
                   {variationPill}
                 </div>
-                {player.context && (
+                {!snapshot.bookMode && player.context && (
                   <p
                     data-player-context
                     className="truncate text-xs font-medium leading-4 text-slate-600 dark:text-slate-300 tabular-nums"
@@ -505,7 +501,22 @@ export default function BottomPlayerBar({
           </div>
         )}
 
-        {player.playbackStatus && player.mediaLabel && (
+        {snapshot.bookMode ? (
+          <div className={`mt-1 flex items-center text-[11px] leading-4 ${isMobile ? 'min-h-8' : 'min-h-4'}`}>
+            <p role="status" data-player-book-status data-book-playback-outcome={snapshot.bookOutcomeMessage ? snapshot.bookOutcome?.status : undefined}
+              className={`min-w-0 ${
+                snapshot.bookOutcomeMessage
+                  ? 'break-words [overflow-wrap:anywhere] font-medium text-amber-900 dark:text-amber-200'
+                  : 'truncate tabular-nums text-slate-600 dark:text-slate-300'
+              }`}
+              title={snapshot.bookOutcomeMessage ? undefined : player.context}>
+              {snapshot.bookOutcomeMessage || <>
+                {bookPlaybackStatus}{bookPlaybackStatus && player.context && ' · '}
+                {player.context && <span data-player-context>{player.context}</span>}
+              </>}
+            </p>
+          </div>
+        ) : player.playbackStatus && player.mediaLabel && (
           <p role="status" data-player-book-status className="mt-0.5 text-right text-[10px] font-semibold text-slate-600 dark:text-slate-300">
             {player.playbackStatus}
           </p>

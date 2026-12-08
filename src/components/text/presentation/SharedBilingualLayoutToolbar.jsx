@@ -724,16 +724,8 @@ export const SharedBilingualLayoutToolbar = ({
   };
 
   const handleSelectBilingualStyle = nextStyle => {
-    if (!bilingualResolution.allowedBilingualStyles.includes(nextStyle)) return;
-    // Selecting a Reading Style while on single-language automatically promotes
-    // EN Only -> EN–ID or ID Only -> ID–EN so style choice applies in one click.
-    const nextReadingLanguage = bilingualResolution.isBilingual
-      ? activeState.readingLanguage
-      : (activeState.readingLanguage === 'id-only' ? 'id-en' : 'en-id');
-    emitPatch({
-      readingLanguage: nextReadingLanguage,
-      bilingualStyle: nextStyle
-    });
+    if (!bilingualResolution.isBilingual || !bilingualResolution.allowedBilingualStyles.includes(nextStyle)) return;
+    emitPatch({ bilingualStyle: nextStyle });
   };
 
   const handleChangeAppearance = patch => {
@@ -1101,11 +1093,12 @@ export const SharedBilingualLayoutToolbar = ({
             className={`grid grid-cols-2 sm:inline-flex w-full sm:w-auto items-center gap-0.5 ${SHARED_SURFACE_TOKENS.segmentedTrack}`}
           >
             {SHARED_BILINGUAL_STYLE_OPTIONS.map(option => {
-              const unavailable = !bilingualResolution.allowedBilingualStyles.includes(option.id);
+              const unavailable = !bilingualResolution.isBilingual || !bilingualResolution.allowedBilingualStyles.includes(option.id);
               const active = bilingualResolution.effectiveBilingualStyle === option.id;
               const savedRemembered = !active && activeState.bilingualStyle === option.id;
               const Icon = BILINGUAL_STYLE_ICONS[option.id] || Languages;
-              const unavailableTitle = option.id === 'contextual'
+              const unavailableTitle = !bilingualResolution.isBilingual ? 'Choose a bilingual reading language to change the style'
+                : option.id === 'contextual'
                 ? 'Contextual is unavailable in Segment Mode (represented by the Study Box); saved preference is preserved when you return'
                 : 'Separated is unavailable in Segment Mode; saved preference is preserved when you return';
               return (

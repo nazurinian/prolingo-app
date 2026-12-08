@@ -17,7 +17,7 @@ export const TEXT_APPEARANCE_TEXT_SPACINGS = Object.freeze(['compact', 'normal',
 
 export const DEFAULT_TEXT_READER_APPEARANCE_STATE = Object.freeze({
   primaryFontSize: 'md',
-  secondaryFontSize: 'sm',
+  secondaryFontSize: 'xs',
   fontFamily: 'sans',
   lineHeight: 'relaxed',
   translationContrast: 'balanced',
@@ -53,35 +53,42 @@ export const DEFAULT_TEXT_WORKSPACE_STYLE_STATE = Object.freeze({
 });
 const TEXT_WORKSPACE_STYLE_KEYS = Object.freeze(Object.keys(DEFAULT_TEXT_WORKSPACE_STYLE_STATE));
 
-export const normalizeTextReaderAppearanceState = candidate => Object.freeze({
-  primaryFontSize: TEXT_APPEARANCE_PRIMARY_FONT_SIZES.includes(candidate?.primaryFontSize)
+export const normalizeTextReaderAppearanceState = candidate => {
+  const primaryFontSize = TEXT_APPEARANCE_PRIMARY_FONT_SIZES.includes(candidate?.primaryFontSize)
     ? candidate.primaryFontSize
-    : DEFAULT_TEXT_READER_APPEARANCE_STATE.primaryFontSize,
-  secondaryFontSize: TEXT_APPEARANCE_SECONDARY_FONT_SIZES.includes(candidate?.secondaryFontSize)
-    ? candidate.secondaryFontSize
-    : DEFAULT_TEXT_READER_APPEARANCE_STATE.secondaryFontSize,
-  fontFamily: TEXT_APPEARANCE_FONT_FAMILIES.includes(candidate?.fontFamily)
-    ? candidate.fontFamily
-    : DEFAULT_TEXT_READER_APPEARANCE_STATE.fontFamily,
-  lineHeight: TEXT_APPEARANCE_LINE_HEIGHTS.includes(candidate?.lineHeight)
-    ? candidate.lineHeight
-    : DEFAULT_TEXT_READER_APPEARANCE_STATE.lineHeight,
-  translationContrast: TEXT_APPEARANCE_TRANSLATION_CONTRASTS.includes(candidate?.translationContrast)
-    ? candidate.translationContrast
-    : DEFAULT_TEXT_READER_APPEARANCE_STATE.translationContrast,
-  textSpacing: TEXT_APPEARANCE_TEXT_SPACINGS.includes(candidate?.textSpacing)
-    ? candidate.textSpacing
-    : DEFAULT_TEXT_READER_APPEARANCE_STATE.textSpacing,
-  notebookSpacing: TEXT_APPEARANCE_TEXT_SPACINGS.includes(candidate?.notebookSpacing)
-    ? candidate.notebookSpacing
-    : DEFAULT_TEXT_READER_APPEARANCE_STATE.notebookSpacing,
-  notebookGuideLines: typeof candidate?.notebookGuideLines === 'boolean'
-    ? candidate.notebookGuideLines
-    : DEFAULT_TEXT_READER_APPEARANCE_STATE.notebookGuideLines,
-  readingWidth: TEXT_APPEARANCE_READING_WIDTHS.includes(candidate?.readingWidth)
-    ? candidate.readingWidth
-    : DEFAULT_TEXT_READER_APPEARANCE_STATE.readingWidth
-});
+    : DEFAULT_TEXT_READER_APPEARANCE_STATE.primaryFontSize;
+  // XS is one position below S on the secondary scale. Clamp at XS.
+  const defaultSecondary = TEXT_APPEARANCE_SECONDARY_FONT_SIZES[
+    Math.max(0, TEXT_APPEARANCE_PRIMARY_FONT_SIZES.indexOf(primaryFontSize) - 1)
+  ];
+  return Object.freeze({
+    primaryFontSize,
+    secondaryFontSize: TEXT_APPEARANCE_SECONDARY_FONT_SIZES.includes(candidate?.secondaryFontSize)
+      ? candidate.secondaryFontSize
+      : defaultSecondary,
+    fontFamily: TEXT_APPEARANCE_FONT_FAMILIES.includes(candidate?.fontFamily)
+      ? candidate.fontFamily
+      : DEFAULT_TEXT_READER_APPEARANCE_STATE.fontFamily,
+    lineHeight: TEXT_APPEARANCE_LINE_HEIGHTS.includes(candidate?.lineHeight)
+      ? candidate.lineHeight
+      : DEFAULT_TEXT_READER_APPEARANCE_STATE.lineHeight,
+    translationContrast: TEXT_APPEARANCE_TRANSLATION_CONTRASTS.includes(candidate?.translationContrast)
+      ? candidate.translationContrast
+      : DEFAULT_TEXT_READER_APPEARANCE_STATE.translationContrast,
+    textSpacing: TEXT_APPEARANCE_TEXT_SPACINGS.includes(candidate?.textSpacing)
+      ? candidate.textSpacing
+      : DEFAULT_TEXT_READER_APPEARANCE_STATE.textSpacing,
+    notebookSpacing: TEXT_APPEARANCE_TEXT_SPACINGS.includes(candidate?.notebookSpacing)
+      ? candidate.notebookSpacing
+      : DEFAULT_TEXT_READER_APPEARANCE_STATE.notebookSpacing,
+    notebookGuideLines: typeof candidate?.notebookGuideLines === 'boolean'
+      ? candidate.notebookGuideLines
+      : DEFAULT_TEXT_READER_APPEARANCE_STATE.notebookGuideLines,
+    readingWidth: TEXT_APPEARANCE_READING_WIDTHS.includes(candidate?.readingWidth)
+      ? candidate.readingWidth
+      : DEFAULT_TEXT_READER_APPEARANCE_STATE.readingWidth
+  });
+};
 
 export const updateTextReaderAppearanceState = (current, patch) => {
   const base = normalizeTextReaderAppearanceState(current);
