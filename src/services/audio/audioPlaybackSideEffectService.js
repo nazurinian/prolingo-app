@@ -22,7 +22,9 @@ export const executeBrowserTtsPlaybackService = ({
   continuous = false,
   language = null,
   canStart = null,
-  resolveVoice = null
+  resolveVoice = null,
+  allowNativeDefault = false,
+  watchdog = continuous ? {} : null
 }) => {
     const session = playbackSessionRef?.current;
     const isCurrent = () => !stopSignalRef.current && playbackSessionRef?.current === session;
@@ -42,15 +44,48 @@ export const executeBrowserTtsPlaybackService = ({
       let settled = false;
       let utteranceGeneration = 0;
       let ownedUtterance = null;
+      let watchdogTimer;
+      let resetWatchClock = () => {};
 
       const finish = () => {
           if (settled) return;
           settled = true;
+          clearInterval(watchdogTimer);
           if (playbackResolveRef.current === finish) playbackResolveRef.current = null;
           if (currentUtteranceRef.current === ownedUtterance) currentUtteranceRef.current = null;
           if (ttsReplayRef?.current?.finish === finish) ttsReplayRef.current = null;
           onNowPlaying?.(null);
           resolve();
+      };
+
+      const watch = (utterance, generation) => {
+          clearInterval(watchdogTimer);
+          if (!watchdog) return () => {};
+          const terminalMs = watchdog.terminalMs ?? Math.max(20000, textToRead.length * 200 / utterance.rate + 10000);
+          let remaining = watchdog.startMs ?? 8000;
+          let started = false;
+          let last = performance.now();
+          resetWatchClock = () => { last = performance.now(); };
+          watchdogTimer = setInterval(() => {
+              if (settled || generation !== utteranceGeneration) { clearInterval(timer); return; }
+              if (!isCurrent()) { finish(); return; }
+              const now = performance.now();
+              if (!pauseStateRef?.current && !ttsReplayRef?.current?.suspended && !synth.paused) remaining -= now - last;
+              last = now;
+              if (remaining > 0) return;
+              // Invalidate before cancelling since some engines report a
+              // terminal event synchronously from cancel().
+              utteranceGeneration++;
+              onError?.(started ? 'speech-terminal-timeout' : 'speech-start-timeout');
+              finish();
+              try { synth.cancel?.(); } catch { /* already settled */ }
+          }, watchdog.pollMs ?? 250);
+          const timer = watchdogTimer;
+          return () => {
+              started = true;
+              remaining = terminalMs;
+              last = performance.now();
+          };
       };
 
       const handleUtteranceDone = (event, generation) => {
@@ -75,7 +110,7 @@ export const executeBrowserTtsPlaybackService = ({
           }
 
           const voice = resolveVoice ? resolveVoice() : targetVoice;
-          if (resolveVoice && !voice) {
+          if (resolveVoice && !voice && !allowNativeDefault) {
               onError?.('voice-unavailable');
               finish();
               return false;
@@ -90,12 +125,17 @@ export const executeBrowserTtsPlaybackService = ({
           utterance.pitch = Number(pitch) || 1;
           utterance.onend = event => handleUtteranceDone(event, generation);
           utterance.onerror = event => handleUtteranceDone(event, generation);
-          if (onNowPlaying) utterance.onstart = () => {
+          const trackProgress = watch(utterance, generation);
+          utterance.onstart = () => {
             if (settled || !isCurrent() || generation !== utteranceGeneration || ttsReplayRef?.current?.suspended) return;
-            onNowPlaying({
+            trackProgress();
+            onNowPlaying?.({
               source: 'tts', provider: 'browser-tts',
               voice: utterance.voice?.name || null, rate: utterance.rate
             });
+          };
+          if (watchdog) utterance.onboundary = () => {
+              if (isCurrent() && generation === utteranceGeneration && !ttsReplayRef?.current?.suspended) trackProgress();
           };
 
           if (synth.paused && typeof synth.resume === 'function') synth.resume();
@@ -114,6 +154,7 @@ export const executeBrowserTtsPlaybackService = ({
           ttsReplayRef.current = {
               finish,
               suspended: false,
+              resetWatchClock: () => resetWatchClock(),
               restart: () => {
                   const replayState = ttsReplayRef.current;
                   if (settled || !isCurrent() || replayState?.finish !== finish) {
@@ -123,6 +164,7 @@ export const executeBrowserTtsPlaybackService = ({
                   // Invalidate the cancelled native utterance before unsuspending:
                   // its delayed event can arrive before the replacement starts.
                   const generation = ++utteranceGeneration;
+                  clearInterval(watchdogTimer);
                   replayState.suspended = false;
                   // Startup already owns the first utterance if Pause happened before speak().
                   if (!ownedUtterance) return true;

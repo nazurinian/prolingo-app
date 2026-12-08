@@ -206,3 +206,33 @@ export const getBookContentStamp = (snapshot, workspaceId) => {
     select('segments', ['id', 'uid', 'blockId', 'unitId', 'order', 'text', 'meaning', 'joinAfter'])
   ]);
 };
+const playbackIssueMessages = {
+  'policy-skip': 'The missing-audio policy skipped this selection.',
+  'unpaired': 'The Package has no matching recording or paired Browser voice.',
+  'ambiguous': 'More than one Browser voice matches the saved choice.',
+  'voice-unavailable': 'The saved Browser voice is unavailable on this device.',
+  'voice-inventory-timeout': 'The browser did not load its voice list in time.',
+  'missing': 'No eligible audio source is available.',
+  'other-profile': 'The stored recording belongs to a different profile.',
+  'legacy-unverified': 'The stored recording has no verified byte proof.',
+  'metadata-only': 'The recording reference has no stored audio bytes.',
+  'corrupt': 'The recording could not be verified.',
+  'reconciliation-required': 'An audio receipt needs reconciliation.',
+  'busy': 'Another audio operation is still running.',
+  'stale': 'The saved playback source has changed.',
+  'media-error': 'The browser could not play the recording.',
+  'speech-error': 'Browser speech could not play this selection.',
+  'speech-timeout': 'Browser speech stopped responding.',
+  'speech-unsupported': 'Browser speech is unavailable on this device.',
+  'read-failed': 'The recording could not be read.'
+};
+
+export const presentBookPlaybackOutcome = outcome => {
+  if (!outcome || outcome.status === 'completed') return null;
+  if (outcome.status === 'rejected') return 'Playback could not start from this selection.';
+  if (outcome.status === 'stale') return 'Playback stopped because the Book or its audio settings changed.';
+  const channel = outcome.issue?.channel === 'text' ? 'EN' : outcome.issue?.channel === 'meaning' ? 'ID' : null;
+  const reason = playbackIssueMessages[outcome.issue?.reason] ?? 'No eligible audio source is available.';
+  const lead = outcome.status === 'partial' ? 'Some audio did not play.' : outcome.status === 'failed' ? 'Playback failed.' : 'No audio played.';
+  return [lead, channel && `(${channel})`, reason].filter(Boolean).join(' ');
+};

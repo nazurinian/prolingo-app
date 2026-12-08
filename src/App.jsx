@@ -104,7 +104,7 @@ import { buildTableAudioStagingVariantInventory, filterTableAudioBatchSessionsFo
 import { clearTableAudioFolderRuntimeCache, executeAudioFolderSelectService, executeRememberedAudioFolderOpenService, executeRememberedAudioFolderRestoreService, forgetRememberedAudioFolderHandle, getTableAudioFolderVariantObjectUrl } from './services/audio/audioFolderLifecycleService';
 import { clearTableAudioZipRuntimeCache, getTableAudioZipVariantObjectUrl, readTableAudioZipVariantBlob, scanTableAudioZipFiles } from './services/audio/tableAudioZipArchiveService.js';
 import { executeAudioSourcePlaybackService, executeBrowserTtsPlaybackService, isBrowserTtsSpeechSupported } from './services/audio/audioPlaybackSideEffectService';
-import { executeBrowserTtsVoiceLifecycleEffect, executeSilentAudioAnchorEffect } from './services/audio/audioRuntimeLifecycleService';
+import { executeBrowserTtsVoiceLifecycleEffect, executeSilentAudioAnchorEffect, readBrowserVoices, waitForBrowserVoices } from './services/audio/audioRuntimeLifecycleService';
 import { executeGlobalPlaybackSessionService } from './services/playback/globalPlaybackSessionService';
 import { bindNowPlayingRuntime, matchesStructuredPlaybackControl, readBookReadyIdentity, readOwnedNowPlaying, readOwnedNowPlayingMedia, seekOwnedNowPlayingMedia } from './domain/playback/nowPlayingDomain.js';
 import { resolveGlobalPlayerTransport } from './domain/playback/globalPlayerPresentationDomain.js';
@@ -120,7 +120,7 @@ import { executeApplyChangeRevert, executeBatchRangeBlur, executeConfirmDeleteSt
 import { executePlaylistContentSyncEffect, executeResetFullState, executeResetTextState, executeSystemLogAppend } from './services/app/mainAppStateLifecycleService';
 import { executeAddTextItem, executeClearStudyQueue, executeCloseManualEditor, executeDeleteStructuredItemPrompt, executeDeleteTextItem, executeInsertTab, executeMenuToggle, executeOpenManualAdd, executeOpenManualEdit, executeToggleStudyItem } from './services/dataset/manualTextStudyInteractionService';
 import { executePausePlayback, executeResumePlayback, executeSafePlayTransition, executeSettlePlaybackPromise, executeWaitPlaybackDelay, executeWaitWhilePaused, navigateOwnedPlayback, readOwnedPlaybackSession } from './services/playback/playbackRuntimeControlService';
-import { getBookContentStamp, getBookUnitSettingsStamp, normalizeBookInteraction, normalizeBookTiming, resolveBookPlaybackIntent, resolveBookTextClick } from './domain/text/bookPlaybackDomain.js';
+import { getBookContentStamp, getBookUnitSettingsStamp, normalizeBookInteraction, normalizeBookTiming, presentBookPlaybackOutcome, resolveBookPlaybackIntent, resolveBookTextClick } from './domain/text/bookPlaybackDomain.js';
 import { executeApplyPlaybackPreset, executeChangeVocabularyPlayOrder, executeMovePlaybackSequencePart, executeResetPlaybackDelays, executeResetPlaybackSequence, executeReshuffleVocabularyPlayback, executeSetPlaybackDelay, executeSetPlaybackSequencePartRepeat, executeShufflePlaybackSequence, executeTogglePlaybackSequencePart, resolvePlaybackSequencePartAvailable } from './services/playback/playbackConfigurationService';
 import { executeCsvImportFileService, executeFullPackImportService, executeSourceLayerImportService } from './services/persistence/datasetImportFileService';
 import { executeExportMergedDatasetService, executeExportTableCsvService, executeRemoveSourceLayerService, executeSaveUpdatedCsvService, executeSaveUpdatedSourceService } from './services/persistence/datasetPersistenceService';
@@ -404,6 +404,7 @@ const MainApp = ({
   // Keep their session runtime handles separate so existing Split pruning cannot discard them.
   const [structuredTextFullAudioRuntimeUrls, setStructuredTextFullAudioRuntimeUrls] = useState({});
   const [structuredTextPlaybackSourceStatus, setStructuredTextPlaybackSourceStatus] = useState(null);
+  const [bookPlaybackOutcome, setBookPlaybackOutcome] = useState(null);
   const structuredTextAudioRuntimeUrlsRef = useRef({});
   const structuredTextFullAudioRuntimeUrlsRef = useRef({});
   // HF4-D: Text-only cursor and shuffled card order survive Stop, while
@@ -2101,7 +2102,10 @@ const MainApp = ({
       transport.canNext = false;
     }
     const media = readOwnedNowPlayingMedia(nowPlayingRefs);
-    return { nowPlaying, transport, media, seek: seconds => seekOwnedNowPlayingMedia(nowPlayingRefs, media, seconds) };
+    const bookOutcome = bookQaMode && bookPlaybackOutcome?.connection === bookQaConnection
+      && bookPlaybackOutcome.workspaceUid === activeTextDocumentTree?.uid ? bookPlaybackOutcome.outcome : null;
+    return { nowPlaying, transport, media, bookOutcome, bookOutcomeMessage: presentBookPlaybackOutcome(bookOutcome),
+      seek: seconds => seekOwnedNowPlayingMedia(nowPlayingRefs, media, seconds) };
   };
   const visiblePlaybackView = useRef({ mode, tableViewMode, activeTextDocumentId });
   useLayoutEffect(() => {
@@ -2232,9 +2236,15 @@ const MainApp = ({
 
   const safePlayTransition = async (actionCallback, pendingSession) => executeSafePlayTransition({
     forceStopAll, playbackSessionRef, playbackContextRef, stopSignalRef, pauseStateRef, actionCallback, pendingSession,
-    onPending: refreshNowPlaying,
+    onPending: () => {
+      if (pendingSession?.book) setBookPlaybackOutcome(null);
+      refreshNowPlaying();
+    },
     onStarted: refreshNowPlaying,
-    onError: error => addLog('Playback', error?.message || 'Playback failed.')
+    onError: error => {
+      if (pendingSession?.book) recordBookOutcome(pendingSession.book.plan, { status: 'failed', issue: { reason: 'read-failed' } });
+      addLog('Playback', error?.message || 'Playback failed.');
+    }
   });
 
   const continueBookPlayback = async (action, next, previous) => {
@@ -2252,7 +2262,7 @@ const MainApp = ({
       await execution;
     } catch (error) {
       if (token !== playbackSessionRef.current) return;
-      forceStopAll();
+      finishBookPlayback(next.book.plan, { status: 'failed', issue: { reason: 'read-failed' } });
       addLog('Playback', error?.message || 'Playback failed.');
     }
   };
@@ -2374,6 +2384,7 @@ const MainApp = ({
     const hadOwner = Boolean(playbackContextRef.current);
     const book = playbackContextRef.current?.book;
     book?.unitWork?.controller.abort();
+    book?.cancel.abort();
     if (book && book.stamp === readBookContentStamp(book.plan.workspaceId)) {
       bookReadyRef.current = {
         connection: book.connection, plan: book.plan, stamp: book.stamp, completed: book.completed === true,
@@ -2389,11 +2400,28 @@ const MainApp = ({
     if (hadOwner) refreshNowPlaying();
   };
 
+  const recordBookOutcome = (plan, outcome) => setBookPlaybackOutcome({
+    connection: bookQaConnection, workspaceUid: plan.workspaceUid, outcome
+  });
+  const finishBookPlayback = (plan, outcome) => {
+    forceStopAll();
+    recordBookOutcome(plan, outcome);
+  };
+  const noteBookPlaybackIssue = (token, channel, reason, failure = false) => {
+    const book = playbackContextRef.current?.book;
+    if (!book?.attempt || token !== playbackSessionRef.current || stopSignalRef.current) return;
+    if (book.attemptIssue && !failure
+      && (book.attemptIssue.failure || ['corrupt', 'metadata-only', 'reconciliation-required', 'busy', 'read-failed'].includes(book.attemptIssue.reason))) return;
+    book.attemptIssue = { reason, channel, failure };
+  };
+
   const stopOnPlaybackUnmount = useRef(forceStopAll);
   useLayoutEffect(() => { stopOnPlaybackUnmount.current = forceStopAll; });
+  const finishBookPlaybackRef = useRef(finishBookPlayback);
+  useLayoutEffect(() => { finishBookPlaybackRef.current = finishBookPlayback; });
   const stopInvalidBookAuthority = useCallback(() => {
     const book = playbackContextRef.current?.book;
-    if (book?.isAuthorityCurrent && !book.isAuthorityCurrent()) stopOnPlaybackUnmount.current();
+    if (book?.isAuthorityCurrent && !book.isAuthorityCurrent()) finishBookPlaybackRef.current(book.plan, { status: 'stale' });
   }, [playbackContextRef]);
   useLayoutEffect(() => {
     stopInvalidBookAuthority();
@@ -2422,7 +2450,8 @@ const MainApp = ({
     } else if (owner.sourceData) {
       replaced = owner.sourceData !== tableContent;
     }
-    if (replaced) stopOnPlaybackUnmount.current();
+    if (replaced && owner.book) finishBookPlaybackRef.current(owner.book.plan, { status: 'stale' });
+    else if (replaced) stopOnPlaybackUnmount.current();
   }, [activeTextDocumentId, playbackContextRef, readBookContentStamp, tableContent, textContent, textLibrarySnapshot]);
 
   const rememberStructuredTextStagingRecord = useCallback((record, { deferUi = false } = {}) => {
@@ -4198,12 +4227,12 @@ const MainApp = ({
     });
   };
 
-  const getBookPlaybackReadStamp = () => {
+  const getBookPlaybackReadStamp = onError => {
     try { return bookQaConnection.audio.getPlaybackReadStamp(); }
-    catch { return null; }
+    catch (error) { onError?.(error); return null; }
   };
 
-  const prepareBookSplitStep = (item, channel, givenBlock) => {
+  const prepareBookSplitStep = (item, channel, givenBlock, onUnavailable) => {
     if (packageContext) return null;
     const block = givenBlock || activeTextDocumentTree.blocks.find(candidate => candidate.id === item?.blockId);
     const segment = block?.segments.find(candidate => candidate.id === (item?.segmentId || item?.id));
@@ -4213,7 +4242,7 @@ const MainApp = ({
       globalTtsOnly: textStructuredPreferences.audioSourceMode === TEXT_STRUCTURED_AUDIO_SOURCE_MODES.TTS_ONLY
     }).enabled) return null;
     return findBookBodyRuntime(bookQaConnection.audio, snapshot,
-      getBookSplitPlaybackRequests(activeTextDocumentTree, block, segment, channel, bookBodyOptionsForChannel(channel)));
+      getBookSplitPlaybackRequests(activeTextDocumentTree, block, segment, channel, bookBodyOptionsForChannel(channel)), onUnavailable);
   };
 
   const bindStructuredRuntime = (target, token, prepareFollowing, fallbackReason) => {
@@ -4228,10 +4257,15 @@ const MainApp = ({
     return publish && (runtime => publish(runtime && fallbackReason ? { ...runtime, fallbackReason } : runtime));
   };
 
-  const playStructuredRecording = options => executeStructuredTextRuntimeAudioPlaybackService({
-    ...options,
-    onInterrupted: bookQaMode ? () => pausePlayback() : null
-  });
+  const playStructuredRecording = async options => {
+    const token = playbackSessionRef.current;
+    const result = await executeStructuredTextRuntimeAudioPlaybackService({
+      ...options,
+      onInterrupted: bookQaMode ? () => pausePlayback() : null
+    });
+    if (result.status === 'error') noteBookPlaybackIssue(token, playbackContextRef.current?.book?.attempt?.step.channel, 'media-error', true);
+    return result;
+  };
 
   const playBookFullUnitStep = async (step, { signal, isCurrent, prepareFollowing }) => {
     const playbackSessionId = playbackSessionRef.current;
@@ -4278,6 +4312,7 @@ const MainApp = ({
     prepareFollowing = null,
     canStart = null,
     resolveVoice = null,
+    allowNativeDefault = false,
     onSpeechError = null
   }) => {
     const resolvedDocumentId = documentId || activeTextDocumentTree?.id || item?.documentId || null;
@@ -4299,6 +4334,7 @@ const MainApp = ({
       ...(representation !== 'full' ? { syncedToFirstSpeaker: Boolean(voiceState?.syncedToFirstSpeaker) } : {})
     };
     if (!speechSupported) {
+      noteBookPlaybackIssue(resolvedSessionId, normalizedChannel, 'speech-unsupported');
       setStructuredTextPlaybackSourceStatus({
         documentId: resolvedDocumentId,
         sessionId: resolvedSessionId,
@@ -4360,8 +4396,12 @@ const MainApp = ({
       continuous: bookQaMode,
       canStart: bookQaMode ? () => isCurrentBookPlayback(resolvedSessionId) && (canStart?.() ?? true) : canStart,
       resolveVoice,
+      allowNativeDefault,
       language: bookQaMode ? (normalizedChannel === 'meaning' ? activeTextDocumentTree?.meaningLanguage : activeTextDocumentTree?.textLanguage) : null,
       onError: bookQaMode ? error => {
+        const reason = error === 'voice-unavailable' ? error
+          : ['speech-start-timeout', 'speech-terminal-timeout'].includes(error) ? 'speech-timeout' : 'speech-error';
+        noteBookPlaybackIssue(resolvedSessionId, normalizedChannel, reason, reason !== 'voice-unavailable');
         onSpeechError?.(error);
         addLog('Warn', `Browser TTS could not play: ${error}. Check available system voices or use verified recordings.`);
       } : null,
@@ -4377,7 +4417,10 @@ const MainApp = ({
     const options = bookBodyOptionsForChannel(channel, true);
     const slot = resolveBookPackageSlot(document, block, segment, channel, heading ? 'heading' : 'split', options);
     const current = () => isCurrentBookPlayback(playbackSessionId) && (!isPlaybackCurrent || isPlaybackCurrent());
-    if (!slot || !current()) return;
+    if (!current()) return;
+    const note = reason => noteBookPlaybackIssue(playbackSessionId, channel, reason);
+    if (!slot) { note('stale'); return; }
+    const book = playbackContextRef.current?.book;
     const target = { cardId: block?.id ?? null, segmentId: segment?.id ?? null, channel,
       representation: heading ? 'heading' : 'split', ...(heading ? { heading } : {}) };
     const requests = heading ? planBookAtomicPlayback(document, block, heading.slot, channel, options)
@@ -4385,9 +4428,12 @@ const MainApp = ({
     const playLocal = async candidates => {
       for (const request of candidates) {
         if (!current()) return false;
-        const stamp = getBookPlaybackReadStamp();
+        const stamp = getBookPlaybackReadStamp(error => note(error.code === 'AUDIO_BUSY' ? 'busy' : 'reconciliation-required'));
         if (!stamp) return false;
-        const recorded = await findBookBodyRuntime(bookQaConnection.audio, stamp, [request]);
+        const recorded = await findBookBodyRuntime(bookQaConnection.audio, stamp, [request], result => {
+          // A different-profile recording is not an eligible alternative.
+          if (!['missing', 'other-profile'].includes(result.status)) note(result.status);
+        });
         if (!recorded || !current()) continue;
         const result = await playStructuredRecording({
           url: recorded.runtime.url, currentAudioObjRef, playbackResolveRef, stopSignalRef, playbackSessionRef, waitWhilePaused,
@@ -4406,26 +4452,40 @@ const MainApp = ({
     if (await playLocal(exact)) return;
     for (const step of slot.policy) {
       if (!current()) return;
-      if (step === 'skip') break;
+      if (step === 'skip') {
+        if (slot.policy[0] === 'skip' && !playbackContextRef.current?.book?.attemptIssue) note('policy-skip');
+        break;
+      }
       if (step === 'alternative-local') {
         if (await playLocal(requests.slice(exact.length))) return;
         continue;
       }
       const audition = getPackageAuditionOptions({ block, segment, channel, heading: Boolean(heading) });
       const language = channel === 'meaning' ? document.meaningLanguage : document.textLanguage;
-      const resolveTts = () => {
-        let inventory;
-        try { inventory = synth?.getVoices?.() ?? []; } catch { inventory = []; }
-        return resolveBookPackageTts(slot, step, inventory, { ...audition, language, loaded: inventory.length > 0 });
-      };
-      const { voice, rate: effectiveRate } = resolveTts();
-      if (!voice || !isBrowserTtsSpeechSupported({ synth })) continue;
+      if (!isBrowserTtsSpeechSupported({ synth })) { note('speech-unsupported'); continue; }
+      const resolveTts = (inventory, loaded) => resolveBookPackageTts(slot, step, inventory, { ...audition, language, loaded });
+      let tts = resolveTts(readBrowserVoices(synth), false);
+      if (tts.status === 'checking') {
+        book.voiceInventoryWait ??= waitForBrowserVoices(synth, { signal: book.cancel.signal });
+        const initial = await book.voiceInventoryWait;
+        await waitWhilePaused();
+        if (!current()) return;
+        const refreshed = readBrowserVoices(synth);
+        const inventory = refreshed.length ? refreshed : initial;
+        tts = resolveTts(inventory, true);
+        if (!inventory.length && tts.status !== 'available') { note('voice-inventory-timeout'); continue; }
+      }
+      if (tts.status !== 'available') {
+        note(tts.status === 'unavailable' ? 'voice-unavailable' : tts.status);
+        continue;
+      }
       let failed = false;
       await speakStructuredTextBrowserTts({
-        textToRead: content, voiceState: { ttsVoice: voice, requestedVoiceId: voice.name }, channel,
+        textToRead: content, voiceState: { ttsVoice: tts.voice, requestedVoiceId: tts.voice?.name }, channel,
         blockId: target.cardId, segmentId: target.segmentId, heading, documentId: document.id, playbackSessionId,
-        rateOverride: effectiveRate, prepareFollowing, canStart: current,
-        resolveVoice: () => resolveTts().voice, onSpeechError: () => { failed = true; }
+        rateOverride: tts.rate, prepareFollowing, canStart: current,
+        resolveVoice: () => resolveTts(readBrowserVoices(synth), true).voice,
+        allowNativeDefault: tts.usesNativeDefault, onSpeechError: () => { failed = true; }
       });
       if (!failed) return;
     }
@@ -4434,7 +4494,6 @@ const MainApp = ({
         documentId: document.id, sessionId: playbackSessionId, channel, blockId: target.cardId, segmentId: target.segmentId,
         source: 'unavailable', mode: 'unavailable', effectiveSourceLabel: 'No permitted audio available', updatedAt: Date.now()
       });
-      addLog('Text Player', 'No permitted package audio was available. Skipped.');
     }
   };
 
@@ -4446,7 +4505,8 @@ const MainApp = ({
     const current = () => isCurrentBookPlayback(playbackSessionId);
     const options = bookBodyOptionsForChannel(channel);
     const recorded = await findBookBodyRuntime(bookQaConnection.audio, textLibrarySnapshot,
-      planBookAtomicPlayback(document, block, slot, channel, options));
+      planBookAtomicPlayback(document, block, slot, channel, options),
+      result => noteBookPlaybackIssue(playbackSessionId, channel, result.status));
     if (!current()) return;
     await waitWhilePaused();
     if (!current()) return;
@@ -4654,7 +4714,8 @@ const MainApp = ({
         const step = options.step;
         bookRuntime = options.preparedRuntime !== undefined ? options.preparedRuntime
           : step?.bookReadStamp && step.bookReadStamp === getBookPlaybackReadStamp() ? step.bookRuntime
-            : await prepareBookSplitStep(item, normalizedChannel, block);
+            : await prepareBookSplitStep(item, normalizedChannel, block,
+              result => noteBookPlaybackIssue(playbackSessionId, normalizedChannel, result.status));
       }
       const runtimeAudio = bookQaMode ? (bookRuntime ? {
         url: bookRuntime.runtime.url, runtime: bookRuntime.runtime,
@@ -4815,8 +4876,12 @@ const MainApp = ({
     if (mode !== 'text' || activeTextEditorModel !== 'structured-v1' || !activeTextDocumentTree) return false;
     const owned = readNowPlaying();
     const fullOwner = readStudyBoxFullOwner(owned);
+    const reject = () => {
+      if (bookQaMode) recordBookOutcome({ workspaceUid: activeTextDocumentTree.uid }, { status: 'rejected' });
+      return false;
+    };
     if (fullOwner && fullOwner !== bookReplacementGrant
-      && [TEXT_STRUCTURED_PLAYBACK_SCOPES.SEGMENT, TEXT_STRUCTURED_PLAYBACK_SCOPES.FROM_HERE].includes(scope)) return false;
+      && [TEXT_STRUCTURED_PLAYBACK_SCOPES.SEGMENT, TEXT_STRUCTURED_PLAYBACK_SCOPES.FROM_HERE].includes(scope)) return reject();
     if (toggle && owned.workspace?.id === activeTextDocumentTree.id && owned.workspace.uid === activeTextDocumentTree.uid
       && (workspaceId === undefined || workspaceId === owned.workspace.id)
       && (workspaceUid === undefined || workspaceUid === owned.workspace.uid)
@@ -4831,7 +4896,7 @@ const MainApp = ({
       command: { workspaceId, workspaceUid, startSegmentId, blockId, unitId, virtualUnit,
         scope, boundary, channel, cardChannel, documentChannel, playbackChannelMode, atomicOnly }
     }) : null;
-    if (bookQaMode && !bookPlan) return false;
+    if (bookQaMode && !bookPlan) return reject();
     const standardSettings = bookPlan && !packageContext ? readBookUnitSettingsStamp(bookPlan.workspaceId, false) : null;
     // Playback callbacks retain the launching Book. Subscription callbacks
     // recheck that Book's authority even while another Workspace is visible.
@@ -4938,6 +5003,8 @@ const MainApp = ({
       readBookContentStamp: () => readBookContentStamp(activeTextDocumentTree.id),
       isBookAuthorityCurrent,
       bookConnection: bookQaConnection,
+      onBookOutcome: recordBookOutcome,
+      finishBookPlayback,
       onBookLaunch: continuing => {
         if (!continuing) {
           setBookReplacementGrant(null);

@@ -51,7 +51,7 @@ const save = (book, doc, update) => book.session.dispatch({
   type: 'document.update', payload: { id: doc.id, ...update }
 }, { expectedRevision: book.session.getState().revision }).then(requireResult);
 
-export async function write(name, tone, { highWater = null, policy = 'auto', browser = null, nativeDefaults = false } = {}) {
+export async function write(name, tone, { highWater = null, policy = 'auto', browser = null, nativeDefaults = false, missingPrimary = false } = {}) {
   checkName(name);
   const snapshot = createPersistentBookQaDemo();
   if (highWater !== null) snapshot.counters.audioVariant = highWater;
@@ -77,6 +77,11 @@ export async function write(name, tone, { highWater = null, policy = 'auto', bro
       name: 'F4 persisted Package', policy, ...captureBookBodyPackageProfiles(doc, byChannel, approve),
       heading: captureBookHeadingPackageProfiles(doc, byChannel, approve)
     };
+    if (missingPrimary) {
+      const split = recipe.narrator.text.split;
+      split.profile = { ...split.profile, voiceId: 'en-US-AnaNeural' };
+      if (split.browser) split.browser = { ...split.browser, providerVoiceId: split.profile.voiceId };
+    }
     await save(book, doc, { audioPackage: { action: 'create', workspaceUid: doc.uid, packageId, recipe } });
     await save(book, doc, { audioPackage: {
       action: 'update', workspaceUid: doc.uid, packageId, expectedRecipeRevision: 1, recipe: { ...recipe, name: 'F4 saved revision 2' }
@@ -200,10 +205,17 @@ export async function checkAudioWithNoLocks(name, entry) {
 export async function verifyJournalIsolation(name, healthy) {
   checkName(name);
   const book = await open(name);
+  const peer = await open(name);
+  try {
+    peer.session.navigate({ workspaceId: healthy.target.documentId });
+    await save(peer, { id: healthy.target.documentId }, { title: 'F4 peer changed the durable snapshot' });
+  } finally { peer.session.dispose(); }
   const job = { id: crypto.randomUUID(), connectionId: crypto.randomUUID(), library: name, mode: 'book-qa',
     entries: [healthy], status: 'committed-unaccepted' };
   const db = await existing(book.audio.name);
   try {
+    const stale = (await book.audio.readRuntime(healthy, { withUrl: false })).status;
+    await book.refresh();
     const tx = db.transaction('batchSessions', 'readwrite');
     const done = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = reject; });
     tx.objectStore('batchSessions').add(job);
@@ -213,11 +225,12 @@ export async function verifyJournalIsolation(name, healthy) {
     try { await book.refresh({ recoverAudio: true }); }
     catch (error) { problem = error.code; }
     const after = (await book.audio.readRuntime(healthy, { withUrl: false })).status;
+    const archive = await book.audio.exportPortable({ ...options, workspaceId: healthy.target.documentId });
     const untouched = (await request(db.transaction('batchSessions', 'readonly').objectStore('batchSessions').get(job.id))).status;
     let writeCode;
     try { await book.audio.submit([{ ...healthy, blob: new Blob(['unused'], { type: 'audio/mpeg' }) }]); }
     catch (error) { writeCode = error.code; }
-    return { before, after, problem, untouched, writeCode };
+    return { stale, before, after, problem, untouched, writeCode, exported: archive.manifest.references.length > 0 };
   } finally { db.close(); book.session.dispose(); }
 }
 
@@ -277,17 +290,31 @@ export async function checkSpeechWithoutTerminalEvent() {
   const state = { selectedVoiceRef: { current: null }, stopSignalRef: { current: false },
     playbackSessionRef: { current: 1 }, pauseStateRef: { current: false }, currentUtteranceRef: {},
     ttsReplayRef: {}, playbackResolveRef: {} };
-  let submitted = 0, settled = false;
+  let submitted = 0, cancelled = 0, settled = false, error;
   const task = executeBrowserTtsPlaybackService({
     ...state, textToRead: 'F4 diagnostic sentence.', continuous: true,
-    synth: { speak(utterance) { submitted++; utterance.onstart(); } }, onNowPlaying() {}
+    watchdog: { pollMs: 10, terminalMs: 120 },
+    synth: { speak(utterance) { submitted++; utterance.onstart(); }, cancel() { cancelled++; } },
+    onError: code => { error = code; }
   }).then(() => { settled = true; });
+  state.pauseStateRef.current = true;
   await new Promise(resolve => setTimeout(resolve, 250));
-  const pending = !settled && Boolean(state.playbackResolveRef.current);
-  state.stopSignalRef.current = true;
-  state.playbackResolveRef.current?.();
+  const pendingWhilePaused = !settled && Boolean(state.playbackResolveRef.current);
+  state.pauseStateRef.current = false;
   await task;
-  return { submitted, pending, stopped: settled };
+  return { submitted, pendingWhilePaused, cancelled, error };
+}
+
+export async function installOrderedAlternatives(book, workspaceId) {
+  const doc = paragraph(book.session.getSnapshot());
+  if (doc.id !== workspaceId) throw Error('Unexpected fixture Workspace');
+  const existing = book.packages.list(doc.uid)[0];
+  const { name, narrator, heading, speakers, exceptions } = structuredClone(existing);
+  const split = narrator.text.split;
+  split.alternatives = ['en-GB-RyanNeural', 'en-GB-SoniaNeural'].map(voiceId => ({ ...split.profile, voiceId }));
+  await save(book, doc, { audioPackage: { action: 'update', workspaceUid: doc.uid,
+    packageId: existing.packageId, expectedRecipeRevision: existing.revision,
+    recipe: { name, narrator, heading, speakers, exceptions, policy: ['alternative-local', 'skip'] } } });
 }
 
 export async function checkResolver(name, evidence, explicitRecovery = false) {

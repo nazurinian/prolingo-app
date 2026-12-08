@@ -53,7 +53,7 @@ const WORKSPACE_MISSING_OPTIONS = Object.freeze([
   { id: 'auto', label: 'Auto-Matched Browser TTS', value: 'auto', desc: 'Speak missing lines with the package’s paired Browser voice and aligned speed.' },
   { id: 'custom-tts', label: 'Custom Browser TTS', value: 'custom-tts', desc: 'Use your own unlocked Browser voice and speed when a recording is missing.' },
   { id: 'alternative-local', label: 'Alternative Local Recording', value: 'alternative-local', desc: 'Fall back to the package’s ordered Alternative Local Recordings before skipping.' },
-  { id: 'skip', label: 'Skip Missing', value: 'skip', desc: 'Play verified exact recordings only and silently skip missing items.' },
+  { id: 'skip', label: 'Skip Missing', value: 'skip', desc: 'Play verified exact recordings and skip missing items.' },
   { id: 'chain-auto-alt', label: 'Chain: Auto TTS → Alt Local → Skip', value: ['auto', 'alternative-local', 'skip'], desc: 'Try Auto-Matched Browser TTS first, then Alternative Local Recordings, then skip.' },
   { id: 'chain-alt-custom', label: 'Chain: Alt Local → Custom TTS → Skip', value: ['alternative-local', 'custom-tts', 'skip'], desc: 'Try Alternative Local Recordings first, then Custom Browser TTS, then skip.' }
 ]);
@@ -519,11 +519,16 @@ export default function BookQaPackageWorkspacePanel({
     let compatBadge = { label: 'Skip Missing', tone: 'slate' };
     if (effectiveStep === 'auto') {
       if (autoTts.status === 'checking') compatBadge = { label: 'Checking voices…', tone: 'slate' };
-      else if (autoTts.status === 'unavailable') compatBadge = { label: 'Auto TTS Unavailable', tone: 'amber' };
+      else if (autoTts.status !== 'available') compatBadge = {
+        label: { unpaired: 'No paired Browser voice', ambiguous: 'Ambiguous Browser voice' }[autoTts.status] ?? 'Auto TTS Unavailable', tone: 'amber'
+      };
       else compatBadge = { label: `Matched · ~${autoTts.rate.toFixed(2)}×`, tone: 'emerald' };
     } else if (effectiveStep === 'custom-tts') {
       if (customTts.status === 'checking') compatBadge = { label: 'Checking voices…', tone: 'slate' };
-      else if (customTts.status === 'unavailable') compatBadge = { label: 'Custom TTS Unavailable', tone: 'amber' };
+      else if (customTts.status !== 'available') compatBadge = {
+        label: customTts.status === 'ambiguous' ? 'Ambiguous Browser voice' : 'Custom TTS Unavailable', tone: 'amber'
+      };
+      else if (customTts.usesNativeDefault) compatBadge = { label: 'Browser language default', tone: 'indigo' };
       else if (customTts.matched) compatBadge = { label: 'Matched (Custom)', tone: 'emerald' };
       else compatBadge = { label: `Differs: ${customTts.differences.join(', ') || 'Custom'}`, tone: 'indigo' };
     } else if (controls.policy[0] === 'alternative-local') {
@@ -764,18 +769,19 @@ export default function BookQaPackageWorkspacePanel({
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  disabled={disabled || !matchedCustomNativeVoice}
+                  disabled={disabled || (!matchedCustomNativeVoice && !customTts.usesNativeDefault)}
                   data-book-qa-audition-btn={channel}
                   onClick={() => {
                     const spoke = auditionBrowserSpeech({
                       text: AUDITION_SAMPLE[channel],
                       voice: matchedCustomNativeVoice,
+                      language: customTts.usesNativeDefault ? language : undefined,
                       rate: effectiveCustomRate
                     });
                     setFeedback({
                       tone: spoke ? 'ok' : 'error',
                       message: spoke
-                        ? `Auditioning ${matchedCustomNativeVoice.name} at ${formatBookSpeed(effectiveCustomRate)} (saved package untouched).`
+                        ? `Auditioning ${matchedCustomNativeVoice?.name ?? 'Browser language default'} at ${formatBookSpeed(effectiveCustomRate)}.`
                         : 'Selected Browser TTS voice is unavailable on this device.'
                     });
                   }}
@@ -784,7 +790,7 @@ export default function BookQaPackageWorkspacePanel({
                   <Volume2 className="w-3 h-3" aria-hidden="true" />
                   <span>Audition</span>
                 </button>
-                {!matchedCustomNativeVoice && (
+                {!matchedCustomNativeVoice && !customTts.usesNativeDefault && (
                   <span className="text-[10px] text-amber-700 dark:text-amber-300 font-semibold">
                     {activeTtsRes.status === 'checking' ? 'Checking voice inventory…' : 'Voice unavailable on device'}
                   </span>
@@ -812,7 +818,7 @@ export default function BookQaPackageWorkspacePanel({
       })
       : { status: 'unavailable', voice: null };
     const customTts = resolveAudition(slot, audition, deviceVoices);
-    const canFollowTts = !browserLocked && customTts.status === 'available'
+    const canFollowTts = !browserLocked && customTts.voice && customTts.status === 'available'
       && readBookPackageBrowserVoice(null, [customTts.voice], { name: customTts.voice.name, language, loaded: true }).status === 'available';
 
     const draftAssignment = getDraftRoleAssignment(effectiveRecipe, activeScope, channel);

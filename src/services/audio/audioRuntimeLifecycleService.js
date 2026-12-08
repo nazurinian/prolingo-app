@@ -1,5 +1,5 @@
-import { encodeWAV } from '../../utils/audioUtils';
-import { resolveBrowserTtsVoiceState } from '../../domain/audio/browserTtsVoiceDecisionDomain';
+import { encodeWAV } from '../../utils/audioUtils.js';
+import { resolveBrowserTtsVoiceState } from '../../domain/audio/browserTtsVoiceDecisionDomain.js';
 
 export const executeSilentAudioAnchorEffect = ({ silentWavUrlRef, silentAudioRef }) => {
   const sampleRate = 24000;
@@ -87,3 +87,27 @@ export const executeBrowserTtsVoiceLifecycleEffect = ({
         clearTimeout(timeoutId);
     };
 };
+export const readBrowserVoices = synth => {
+  try { return Array.from(synth?.getVoices?.() ?? []); }
+  catch { return []; }
+};
+
+export const waitForBrowserVoices = (synth, { signal, timeoutMs = 750 } = {}) => new Promise(resolve => {
+  if (signal?.aborted) { resolve([]); return; }
+  let timer;
+  const finish = voices => {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
+    synth?.removeEventListener?.('voiceschanged', check);
+    resolve(voices);
+  };
+  const check = () => {
+    const voices = readBrowserVoices(synth);
+    if (voices.length) finish(voices);
+  };
+  const cancel = () => finish([]);
+  timer = setTimeout(() => finish(readBrowserVoices(synth)), timeoutMs);
+  signal?.addEventListener('abort', cancel, { once: true });
+  synth?.addEventListener?.('voiceschanged', check);
+  check();
+});

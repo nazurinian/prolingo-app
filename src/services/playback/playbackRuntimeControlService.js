@@ -83,6 +83,7 @@ export const executeResumePlayback = ({
 
       let restartedTtsPart = false;
       const replayState = ttsReplayRef?.current;
+      replayState?.resetWatchClock?.();
       if (!activeLocalAudio && replayState?.suspended && typeof replayState.restart === 'function') {
           restartedTtsPart = replayState.restart() !== false;
       } else if (!activeLocalAudio) {

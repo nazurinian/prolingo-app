@@ -419,7 +419,7 @@ export default function BookQaPackagesPanel({
       let exactKind = 'missing';
       if (genStatus === 'ready') exactKind = 'exact';
       else if (blocker === 'unassigned') exactKind = 'unassigned';
-      else if (blocker || ['corrupt', 'metadata-only', 'conflict', 'unverified-composition'].includes(genStatus)) exactKind = 'repair';
+      else if (blocker || ['corrupt', 'metadata-only', 'conflict', 'unverified-composition', 'reconciliation-required'].includes(genStatus)) exactKind = 'repair';
       else exactKind = 'missing';
 
       if (isSplit) {
@@ -464,12 +464,11 @@ export default function BookQaPackagesPanel({
           }).status
         ]));
         const speechStates = [...speech.values()];
-        ttsStatus = speechStates.includes('available') ? 'available' : speechStates.includes('checking') ? 'checking'
-          : speechStates.length ? 'unavailable' : null;
+        ttsStatus = ['available', 'checking', 'ambiguous', 'unpaired', 'unavailable'].find(state => speechStates.includes(state)) ?? null;
         const readyExact = resolved?.mode !== 'tts-only' && exactKind === 'exact';
         const firstUsable = policySteps.find(step => step === 'alternative-local' ? hasAltReady : speech.get(step) === 'available');
         playCategory = readyExact ? 'exact' : firstUsable === 'alternative-local' ? 'alt' : firstUsable ? 'tts'
-          : ttsStatus === 'checking' ? 'checking' : ttsStatus === 'unavailable' ? 'unavailable-tts' : 'skip';
+          : ttsStatus === 'checking' ? 'checking' : ttsStatus ? 'unavailable-tts' : 'skip';
 
         if (isSplit) {
           if (playCategory === 'exact') empty.playExactReady += 1;
@@ -2643,7 +2642,8 @@ export default function BookQaPackagesPanel({
                                       <span data-book-qa-package-play-category={entry.playCategory} data-book-qa-package-tts-status={entry.ttsStatus ?? 'disabled'}
                                         className="text-[10px] text-slate-600 dark:text-slate-300">
                                         {{ exact: 'Exact Local', alt: 'Alt Local', tts: 'Usable TTS', checking: 'Checking TTS',
-                                          'unavailable-tts': 'TTS Unavailable', skip: 'Skip' }[entry.playCategory]}
+                                          'unavailable-tts': { unpaired: 'No Paired Voice', ambiguous: 'Ambiguous Voice' }[entry.ttsStatus]
+                                            ?? 'TTS Unavailable', skip: 'Skip' }[entry.playCategory]}
                                       </span>
                                     </li>
                                   );

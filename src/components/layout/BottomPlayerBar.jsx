@@ -306,6 +306,12 @@ export default function BottomPlayerBar({
       }`}
     >
       <div className="mx-auto max-w-4xl">
+        {snapshot.bookOutcomeMessage && (
+          <p role="status" data-book-playback-outcome={snapshot.bookOutcome.status}
+            className="mb-1 text-xs font-medium text-amber-900 dark:text-amber-200">
+            {snapshot.bookOutcomeMessage}
+          </p>
+        )}
         {/* Compact Header Bar: Single horizontal strip on Desktop, full-width metadata + balanced transport on Mobile */}
         {isMobile ? (
           <div className="space-y-1.5">

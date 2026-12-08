@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { resolveBookPackageTts } from '../../../src/domain/text/bookQaAudioPackageDomain.js';
+import { waitForBrowserVoices } from '../../../src/services/audio/audioRuntimeLifecycleService.js';
 import {
   applyAutoMatchBrowserPairings, buildExactPackageProfile, copyNarratorSplitToFull,
   matchBrowserVoiceToEdge, matchEdgeVoiceToBrowser, narratorFullFollowsSplit
@@ -9,6 +11,38 @@ const sonia = 'en-GB-SoniaNeural';
 const online = { voiceURI: 'fixture:sonia', name: 'Microsoft Sonia Online (Natural) - English (United Kingdom)', lang: 'en-GB' };
 const local = { voiceURI: 'fixture:local', name: 'Microsoft Sonia Desktop', lang: 'en-GB', localService: true };
 const check = (voices, loaded = true) => matchEdgeVoiceToBrowser(sonia, 'text', { voices, loaded });
+
+test('Package Auto keeps exact pairing while Custom can inherit a same-language voice or the language default', () => {
+  const slot = { browser: online, customTts: { voice: null, rate: 1.25 }, autoRate: 1 };
+  const american = { ...online, lang: 'en-US' };
+  const resolve = (step, voices, options = {}, source = slot) => resolveBookPackageTts(source, step, voices,
+    { loaded: true, language: 'en-GB', rate: 1, ...options });
+  assert.equal(resolve('auto', [american], { name: american.name }).status, 'unavailable');
+  assert.equal(resolve('auto', [online, online]).status, 'ambiguous');
+  assert.equal(resolve('auto', [], {}, { ...slot, browser: null }).status, 'unpaired');
+  assert.equal(resolve('custom-tts', [american], { name: american.name }).voice, american);
+  assert.equal(resolve('custom-tts', [], {}).usesNativeDefault, true);
+  assert.equal(resolve('custom-tts', [], { name: american.name }).status, 'unavailable');
+  assert.equal(resolve('custom-tts', [american], {}, { ...slot, customTts: { voice: online } }).status, 'unavailable');
+  assert.equal(resolve('custom-tts', [online], { language: 'id' }, { ...slot, customTts: { voice: online } }).status, 'unavailable');
+});
+
+test('voice discovery resolves on inventory, abort, or timeout without depending on a nonempty event', async () => {
+  const synth = new EventTarget();
+  let voices = [];
+  synth.getVoices = () => voices;
+  const pending = waitForBrowserVoices(synth, { timeoutMs: 100 });
+  synth.dispatchEvent(new Event('voiceschanged'));
+  voices = [online];
+  synth.dispatchEvent(new Event('voiceschanged'));
+  assert.deepEqual(await pending, [online]);
+  voices = [];
+  const controller = new AbortController();
+  const cancelled = waitForBrowserVoices(synth, { signal: controller.signal, timeoutMs: 100 });
+  controller.abort();
+  assert.deepEqual(await cancelled, []);
+  assert.deepEqual(await waitForBrowserVoices(synth, { timeoutMs: 5 }), []);
+});
 
 test('Auto-Match requires an exact provider identity or one corresponding online voice in the same locale', () => {
   const exact = { voiceURI: sonia, name: 'Provider Sonia', lang: 'en_GB' };

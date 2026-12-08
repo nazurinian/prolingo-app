@@ -19,7 +19,7 @@ const q = JSON.stringify;
 const tone = (await readFile(join(root, 'scripts/fixtures/a1b-1a/tone-440.mp3'))).toString('base64');
 const ownerProbe = await readFile(new URL('./inspect-book-qa-readonly.js', import.meta.url), 'utf8');
 const historical = {};
-const historyRoot = process.argv[2];
+const historyRoot = process.argv.slice(2).find(arg => !arg.startsWith('--'));
 let legacyWriter;
 if (historyRoot) {
   const source = await readFile(new URL('./persistence-probe.js', import.meta.url), 'utf8');
@@ -187,7 +187,7 @@ const verifyWrite = (value, label) => {
   assert.equal(value.requested.length, 10, label);
 };
 
-const checkPlayback = async (page, value, { scope = 'segment', channel = 'text', stop = false, silent = false } = {}) => {
+const checkPlayback = async (page, value, { scope = 'segment', channel = 'text', stop = false, silent = false, both = false } = {}) => {
   const { evaluate, wait } = page;
   const props = await evaluate(`(() => {
     const doc = f4Reader('documentTree');
@@ -196,7 +196,7 @@ const checkPlayback = async (page, value, { scope = 'segment', channel = 'text',
       block: block.id, segment: block.segments[0].id };
   })()`);
   await evaluate('f4Events.length = 0');
-  const action = scope === 'card'
+  const action = both ? `f4Reader('onPlayCard')(${q(props.block)})` : scope === 'card'
     ? `f4Reader('onPlayCard')(${q(props.block)}, { playbackChannelMode: ${q(channel + '-only')} })`
     : `f4Reader('onPlaySegmentChannel')(${q(props.segment)}, ${q(channel)})`;
   const accepted = await evaluate(action).catch(error => { throw Error(q(props) + ' ' + error.message); });
@@ -207,7 +207,9 @@ const checkPlayback = async (page, value, { scope = 'segment', channel = 'text',
   await wait("f4Player()?.transport.phase === 'idle'", 'idle transport', 12000);
   const events = await evaluate('f4Events');
   assert.equal(events.some(entry => entry[0] === 'rejection'), false, q(events));
-  return { workspaceId: value.workspaceId, accepted, events };
+  const outcome = await evaluate(`({ value: f4Player()?.bookOutcome,
+    message: document.querySelector('[data-book-playback-outcome]')?.textContent || null })`);
+  return { workspaceId: value.workspaceId, accepted, events, outcome };
 };
 
 const verifyMedia = (observed, event) => assert(observed.events.some(([kind, type]) =>
@@ -274,6 +276,10 @@ try {
   }
   const noRecordingForMeaning = await page.probe('write', fixtureName('partial'), tone, { nativeDefaults: true });
   assert.equal(noRecordingForMeaning.results[0].status, 'committed');
+  const ownerShape = await page.probe('write', fixtureName('owner_shape'), tone, { missingPrimary: true });
+  verifyWrite(ownerShape, 'owner-shaped Library');
+  const inventory = await page.wait("speechSynthesis.getVoices().find(voice => /^en[-_]/i.test(voice.lang) && voice.localService) ? speechSynthesis.getVoices().filter(voice => /^en[-_]/i.test(voice.lang) && voice.localService).map(({ lang, name, voiceURI }) => ({ lang, name, voiceURI }))[0] : null", 'a local English native voice');
+  const paired = await page.probe('write', fixtureName('paired'), tone, { missingPrimary: true, browser: { text: inventory } });
   const edgeCase = await page.probe('write', fixtureName('id_boundary'), tone, { highWater: 999998 });
   assert.equal(edgeCase.results[0].status, 'committed');
   assert.equal(edgeCase.results[1].status, 'committed');
@@ -334,6 +340,8 @@ try {
   await page.connect(fixtureName('partial'), noRecordingForMeaning.workspaceId);
   const packageSkip = await checkPlayback(page, noRecordingForMeaning, { channel: 'meaning', silent: true });
   assert.deepEqual(packageSkip.events, []);
+  assert.equal(packageSkip.outcome.value.status, 'zero-start');
+  assert.match(packageSkip.outcome.message, /no matching recording or paired Browser voice/i);
   report('same durable library Package Auto', packageSkip);
   await page.evaluate(`f4Book().packages.updatePlayback(${q(noRecordingForMeaning.workspaceUid)}, { packageId: null })`);
   const native = await checkPlayback(page, noRecordingForMeaning, { channel: 'meaning' });
@@ -360,13 +368,65 @@ try {
   assert.deepEqual(noLocks, { binding: 'bound', coverage: 'ready', selected: true, writeCode: 'AUDIO_LOCK_UNAVAILABLE', unchanged: true });
   report('cold exact recording with Web Locks disabled', noLocks);
   const isolation = await page.probe('verifyJournalIsolation', fixtureName('current'), entry);
-  assert.deepEqual(isolation, { before: 'ready', after: 'ready', problem: 'AUDIO_RECONCILIATION_REQUIRED',
-    untouched: 'committed-unaccepted', writeCode: 'AUDIO_RECONCILIATION_REQUIRED' });
+  assert.deepEqual(isolation, { stale: 'stale', before: 'ready', after: 'ready', problem: 'AUDIO_RECONCILIATION_REQUIRED',
+    untouched: 'committed-unaccepted', writeCode: 'AUDIO_RECONCILIATION_REQUIRED', exported: true });
   report('unrelated unresolved journal isolation', isolation);
   const stalled = await page.probe('checkSpeechWithoutTerminalEvent');
-  assert.deepEqual(stalled, { submitted: 1, pending: true, stopped: true });
+  assert.deepEqual(stalled, { submitted: 1, pendingWhilePaused: true, cancelled: 1, error: 'speech-terminal-timeout' });
   report('speech callback fault', stalled);
+  await page.connect(fixtureName('owner_shape'), ownerShape.workspaceId);
+  const ana = await checkPlayback(page, ownerShape, { silent: true });
+  assert.equal(ana.outcome.value.status, 'zero-start');
+  assert.equal(ana.outcome.value.issue.reason, 'unpaired');
+  report('Ana-style zero-start with durable status', ana);
+  const gadis = await checkPlayback(page, ownerShape, { channel: 'meaning' });
+  verifyMedia(gadis, 'ended');
+  assert.equal(gadis.outcome.value.status, 'completed');
+  report('Gadis-style exact ID with no pairing', gadis);
+  await page.evaluate("f4Reader('onPlaybackFeelChange')({ manualCardPlaybackChannelMode: 'text-meaning' })");
+  await page.wait("f4Reader('playbackPreferences').manualCardPlaybackChannelMode === 'text-meaning'", 'bilingual Card sequence');
+  const bilingual = await checkPlayback(page, ownerShape, { scope: 'card', both: true });
+  assert.equal(bilingual.outcome.value.status, 'partial');
+  assert(bilingual.outcome.value.startedCount > 0 && bilingual.outcome.value.missedCount > 0);
+  report('partial bilingual Card', bilingual);
+  await page.evaluate(`f4Book().packages.updatePlayback(${q(ownerShape.workspaceUid)}, { policy: 'skip' })`);
+  const skipped = await checkPlayback(page, ownerShape, { silent: true });
+  assert.deepEqual(skipped.events, []);
+  assert.equal(skipped.outcome.value.status, 'skipped');
+  report('intentional Skip Missing outcome', skipped);
+  await page.evaluate(`f4Book().packages.updatePlayback(${q(ownerShape.workspaceUid)}, { policy: null })`);
+  await page.evaluate(`import(${q(probeUrl)}).then(m => m.installOrderedAlternatives(f4Book(), ${q(ownerShape.workspaceId)}))`);
+  const alt = await checkPlayback(page, ownerShape);
+  verifyMedia(alt, 'ended');
+  assert.equal(alt.outcome.value.status, 'completed');
+  report('ordered alternatives skip unavailable Ryan and use Sonia', alt);
+  await page.connect(fixtureName('paired'), paired.workspaceId);
+  await page.evaluate(`(() => {
+    const native = speechSynthesis.getVoices.bind(speechSynthesis);
+    speechSynthesis.getVoices = () => [];
+    setTimeout(() => {
+      speechSynthesis.getVoices = native;
+      speechSynthesis.dispatchEvent(new Event('voiceschanged'));
+    }, 450);
+  })()`);
+  const delayedSpeech = await checkPlayback(page, paired);
+  assert(delayedSpeech.events.some(([kind, type]) => kind === 'speech' && type === 'end'));
+  assert.equal(delayedSpeech.outcome.value.status, 'completed');
+  report('delayed inventory with native paired speech', delayedSpeech);
   console.log('F4 investigation observations:', results.length, 'profile:', profile);
+  const regressions = process.argv.includes('--browser-regressions')
+    ? [['--f3-a1'], ['--f3-a2'], ['--f3-c-drafts-preview'], ['--a6'], []]
+    : process.argv.includes('--transfer-regression') ? [['--a5-d'], []] : [];
+  if (regressions.length) {
+    await shutdownBrowser();
+    for (const flags of regressions) {
+      const child = spawn(process.execPath, ['scripts/fixtures/book-qa/check-a41-c2-browser.mjs', ...flags], {
+        cwd: root, windowsHide: true, stdio: 'inherit', env: { ...process.env, PROLINGO_QA_ORIGIN: origin }
+      });
+      const [code] = await once(child, 'exit');
+      assert.equal(code, 0, `Browser regression failed ${flags[0] ?? 'C2'}`);
+    }
+  }
 } finally {
   try { await shutdownBrowser(); }
   finally { await server.close(); }

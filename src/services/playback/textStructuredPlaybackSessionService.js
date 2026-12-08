@@ -89,12 +89,15 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
     setCurrentIndex, setSpeakingPart, playStructuredChannel, playHeadingStep, playStructuredFullStep,
     resolveBlockChannelPlaybackPlan, prepareSplitStep, getPreparationStamp, playFullUnit, readUnitView, unitLaunchView, readUnitSettingsStamp, unitLaunchSettings,
     bookContentStamp, readBookContentStamp, isBookAuthorityCurrent = () => true, bookConnection,
-    onBookCompleted, onBookLaunch, addLog
+    onBookCompleted, onBookLaunch, finishBookPlayback = () => args.forceStopAll()
   } = args;
   const hasCurrentAuthority = () => readBookContentStamp() === bookContentStamp && isBookAuthorityCurrent();
-  if (!plan.entries.length || !bookContentStamp || !hasCurrentAuthority()) return false;
+  if (!plan.entries.length || !bookContentStamp || !hasCurrentAuthority()) {
+    args.onBookOutcome?.(plan, { status: plan.entries.length && bookContentStamp ? 'stale' : 'rejected' });
+    return false;
+  }
   const book = { plan, stamp: bookContentStamp, connection: bookConnection, isAuthorityCurrent: isBookAuthorityCurrent,
-    cursor: previous?.book.cursor ?? start, navigation: start, expanded };
+    cursor: previous?.book.cursor ?? start, navigation: start, expanded, cancel: new AbortController() };
   const context = {
     kind: 'text-structured', context: TEXT_STRUCTURED_PLAYBACK_CONTEXT, documentTree, documentId: plan.workspaceId,
     documentTitle: documentTree.title, scope: plan.scope, boundary: plan.target?.boundary, commandTarget: plan.target,
@@ -109,11 +112,13 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
       const owner = playbackContextRef.current;
       if (!next || owner?.book !== book) return false;
       book.unitWork?.controller.abort();
+      book.cancel.abort();
       return executeBookPlan(args, plan, next, owner, expanded);
     },
     acceptStarted() {
       if (!book.attempt) return;
       book.cursor = book.attempt;
+      book.attemptIssue = null;
       book.navigation = null;
       const { step, pass } = book.cursor;
       const owner = playbackContextRef.current;
@@ -130,7 +135,7 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
     const token = playbackSessionRef.current;
     const owner = playbackContextRef.current;
     if (!hasCurrentAuthority()) {
-      args.forceStopAll();
+      finishBookPlayback(plan, { status: 'stale' });
       return;
     }
     owner.pending = false;
@@ -188,6 +193,14 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
       return current() && getPreparationStamp?.() === stamp ? result : undefined;
     };
     let last = null;
+    let startedCount = 0;
+    let missedCount = 0;
+    let issue = null;
+    const recordMiss = (step, attemptedIssue) => {
+      missedCount++;
+      const reason = attemptedIssue ?? { reason: 'missing', channel: step.channel };
+      if (!issue || issue.reason === 'policy-skip') issue = reason;
+    };
     for (let pass = start?.pass ?? 0; pass < plan.repeatLimit && current(); pass++) {
       const passStarted = Date.now();
       let played = false;
@@ -196,6 +209,7 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
         const entry = plan.entries[index];
         let steps = (entry.kind === 'full' ? await take(entry, index) : undefined) ?? await resolve(entry);
         if (!current()) break;
+        if (!steps.length) recordMiss(entry);
         expanded.set(index, steps);
         if (start && pass === start.pass && index === start.index) {
           const offset = steps.findIndex(step => bookStepIdentity(step) === bookStepIdentity(start.step) && step.channel === start.step.channel);
@@ -222,6 +236,7 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
           consumedEdge = false;
           if (!await pause()) break;
           book.attempt = bookCursor(pass, index, step);
+          book.attemptIssue = null;
           resumeSilentAnchor({ silentAudioRef });
           const following = steps[offset + 1] ?? plan.entries[index + 1];
           const prepareFollowing = () => prepare(following, steps[offset + 1] ? index : index + 1);
@@ -232,7 +247,7 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
               ? await playFullUnit(step, { signal: unitWork.controller.signal, isCurrent: unitWork.isCurrent, prepareFollowing })
               : { status: 'discarded' };
             if (result.status === 'discarded' || (result.status === 'fallback' && !unitWork.isCurrent())) {
-              if (current()) args.forceStopAll();
+              if (current()) finishBookPlayback(plan, { status: 'stale' });
               return;
             }
             if (result.status === 'fallback') {
@@ -240,6 +255,8 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
               expanded.set(index, steps);
               consumedEdge = true;
               offset = -1;
+              if (!steps.length) recordMiss(step, book.attemptIssue);
+              continue;
             }
           }
           else if (step.kind === 'full') {
@@ -250,19 +267,20 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
               expanded.set(index, steps);
               consumedEdge = true;
               offset--;
+              continue;
             }
           } else {
             if (step.unitFallback) {
               unitWork ??= beginUnitWork();
               if (!unitWork.isCurrent()) {
-                if (current()) args.forceStopAll();
+                if (current()) finishBookPlayback(plan, { status: 'stale' });
                 return;
               }
             }
             const preparedRuntime = await take(step, index);
             if (!await pause()) break;
             if (step.unitFallback && !unitWork.isCurrent()) {
-              if (current()) args.forceStopAll();
+              if (current()) finishBookPlayback(plan, { status: 'stale' });
               return;
             }
             await playStructuredChannel(step.content, step.item, step.channel, {
@@ -274,7 +292,9 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
           if (book.cursor === book.attempt) {
             last = book.cursor;
             played = true;
+            startedCount++;
           }
+          if (book.cursor !== book.attempt || book.attemptIssue) recordMiss(step, book.attemptIssue);
         }
       }
       if (!played) break;
@@ -284,14 +304,15 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
     }
     if (token !== playbackSessionRef.current || stopSignalRef.current) return;
     if (!hasCurrentAuthority()) {
-      args.forceStopAll();
+      finishBookPlayback(plan, { status: 'stale' });
       return;
     }
-    book.completed = true;
-    onBookCompleted?.(book);
+    book.completed = startedCount > 0;
+    if (book.completed) onBookCompleted?.(book);
     setPlayingIndex(null);
-    addLog?.('Text Player', 'Structured Text playback finished.');
-    args.forceStopAll();
+    const status = startedCount ? (missedCount ? 'partial' : 'completed')
+      : issue?.reason === 'policy-skip' ? 'skipped' : issue?.failure ? 'failed' : 'zero-start';
+    finishBookPlayback(plan, { status, issue, startedCount, missedCount });
   }, context, previous);
   return true;
 };

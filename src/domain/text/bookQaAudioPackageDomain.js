@@ -150,12 +150,20 @@ export const updateBookAudioPackageMetadata = (document, payload) => {
   return { ...document.metadata, [BOOK_AUDIO_PACKAGES]: value };
 };
 
-export const readBookPackageBrowserVoice = (identity, inventory, { loaded = false, name, language } = {}) => {
+const sameSpokenLanguage = (first, second) => {
+  const [left, right] = [first, second].map(value => String(value ?? '').toLowerCase().split(/[-_]/u));
+  const script = parts => parts.slice(1).find(part => /^[a-z]{4}$/u.test(part));
+  return Boolean(left[0] && left[0] === right[0] && (!script(left) || !script(right) || script(left) === script(right)));
+};
+
+export const readBookPackageBrowserVoice = (identity, inventory, { loaded = false, name, language, inherited = false } = {}) => {
   if (!identity && !name) return { status: 'unavailable', voice: null };
   const matches = (inventory ?? []).filter(voice => identity
     ? voice.voiceURI === identity.voiceURI && voice.name === identity.name && sameLocale(voice.lang, identity.lang)
-    : voice.name === name && token(voice.voiceURI, 512) && token(voice.lang) && matchingLanguage(voice.lang, language));
+    : voice.name === name && token(voice.voiceURI, 512) && token(voice.lang)
+      && (inherited ? sameSpokenLanguage : matchingLanguage)(voice.lang, language));
   if (matches.length === 1) return { status: 'available', voice: matches[0] };
+  if (matches.length > 1) return { status: 'ambiguous', voice: null };
   return { status: !loaded && !inventory?.length ? 'checking' : 'unavailable', voice: null };
 };
 
@@ -176,9 +184,19 @@ export const resolveBookPackageControls = (recipe, playback, scopedPolicy = null
 
 export const resolveBookPackageTts = (slot, step, inventory, { loaded, name, language, rate }) => {
   const auto = step === 'auto';
-  const selected = readBookPackageBrowserVoice(auto ? slot.browser : slot.customTts.voice, inventory,
-    { loaded, name: auto ? null : name, language });
+  const identity = auto ? slot.browser : slot.customTts.voice;
   const effectiveRate = auto ? slot.autoRate : slot.customTts.rate ?? rate;
+  if (auto && !identity) return { status: 'unpaired', voice: null, rate: effectiveRate, differences: [] };
+  if (!auto && identity && !sameSpokenLanguage(identity.lang, language)) {
+    return { status: 'unavailable', voice: null, rate: effectiveRate, differences: [] };
+  }
+  const selected = readBookPackageBrowserVoice(identity, inventory, { loaded, name: auto ? null : name, language, inherited: !auto });
+  // Only an unassigned Custom slot can use the browser's language-directed
+  // default. A named choice or confirmed identity must resolve uniquely.
+  if (!auto && !identity && !name) {
+    if (!loaded && !inventory?.length) return { status: 'checking', voice: null, rate: effectiveRate, differences: [] };
+    return { status: 'available', voice: null, usesNativeDefault: true, rate: effectiveRate, differences: ['voice'], matched: false };
+  }
   if (!selected.voice) return { ...selected, rate: effectiveRate, differences: [] };
   const differences = [];
   if (selected.voice.voiceURI !== slot.browser?.voiceURI || selected.voice.name !== slot.browser?.name

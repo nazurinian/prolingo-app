@@ -1,5 +1,5 @@
 // ProLingo V6 F4-HF1 — Zero-Input Read-Only Runtime Eligibility Diagnostic
-// Paste into Microsoft Edge DevTools Console on the Book QA origin (disconnected gate or connected view).
+// Paste into Microsoft Edge DevTools Console on the disconnected Book QA gate.
 // Strictly read-only: guards opens, aborts version upgrades, uses only 'readonly' IDB transactions and
 // localStorage reads. Never mutates DBs, staging journals, or preferences. Never logs authored text or Blobs.
 (async function inspectBookQaRuntimeReadOnly(requestedLibrary = 'prolingo_text_library_d3b_qa_book_a2_manual') {
@@ -139,6 +139,8 @@
   const namespace = await hexDigest(library);
   const stagingName = 'prolingo_book_qa_audio_staging_v1__' + namespace;
   const stage = await openExisting(stagingName);
+  // A storage-only estimate of the baseline recovery checks. It cannot
+  // reproduce the live lock, transaction timing, full validators or playback.
   const journalAudit = {
     stagingPresent: Boolean(stage),
     totalJobs: 0,
@@ -393,7 +395,8 @@
 
     const slotDiagnostics = [];
     for (const { blockType, block, unit, segment } of sampleTargets) {
-      const speakerId = segment.metadata?.speakerIdentityV1?.speakerId ?? null;
+      // Console-paste build mirrors getTextStructuredSegmentSpeakerId.
+      const speakerId = String(segment.metadata?.speakerIdentityV1 ?? '').trim() || null;
       const role = blockType === 'paragraph' ? 'narrator' : 'speaker';
       for (const channel of ['text', 'meaning']) {
         const content = String(segment[channel] ?? '').replace(/\r\n?/g, '\n').trim();

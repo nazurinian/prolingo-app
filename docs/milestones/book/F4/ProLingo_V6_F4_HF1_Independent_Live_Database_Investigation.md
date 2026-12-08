@@ -1,5 +1,7 @@
 # ProLingo V6 — F4-HF1 Independent Live Database Investigation
 
+> **Evidence correction.** The original console probe read `speakerIdentityV1` as an object. Production stores and reads the speaker ID directly as a string. Any earlier Conversation registration or assignment result from that probe is withdrawn. The corrected standalone probe mirrors the production accessor. Its journal results are read-only estimates for the inspected state. Sampled audio and recipe checks do not establish playback for every target or the intent of previous sessions.
+
 **Date:** 8 December 2026  
 **Repository / Branch:** `nazurinian/prolingo-app` · `test/text-v2-uat`  
 **Base Checkpoint:** `fe42fff` (application runtime unchanged since `19fa7ad` / `92fccc1`)  

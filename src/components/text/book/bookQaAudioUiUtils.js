@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { canonicalJsonStringify } from '../../../domain/text/textCanonicalFingerprintDomain.js';
+import { waitForBrowserVoices } from '../../../services/audio/audioRuntimeLifecycleService.js';
 import {
   BOOK_BODY_CHANNELS,
   BOOK_BODY_PROFILES,
@@ -809,15 +810,20 @@ export const useDeviceBrowserVoiceInventory = () => {
   useEffect(() => {
     const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
     if (!synth || typeof synth.getVoices !== 'function') return undefined;
+    const lifetime = new AbortController();
     const sync = (markLoaded = false) => {
       setState(prev => readDeviceBrowserVoiceInventory(markLoaded || prev.loaded));
     };
-    const handleVoicesChanged = () => sync(true);
+    const handleVoicesChanged = () => sync(false);
     if (typeof synth.addEventListener === 'function') {
       synth.addEventListener('voiceschanged', handleVoicesChanged);
     }
     sync(false);
+    waitForBrowserVoices(synth, { signal: lifetime.signal }).then(() => {
+      if (!lifetime.signal.aborted) sync(true);
+    });
     return () => {
+      lifetime.abort();
       if (typeof synth.removeEventListener === 'function') {
         synth.removeEventListener('voiceschanged', handleVoicesChanged);
       }
@@ -1009,16 +1015,16 @@ export const removeScopedPrefEntry = (list = [], matcher) => {
   return (list || []).filter(item => buildScopedPrefKey(item) !== targetKey);
 };
 
-export const auditionBrowserSpeech = ({ text, voice, rate = 1 }) => {
+export const auditionBrowserSpeech = ({ text, voice, language, rate = 1 }) => {
   const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
-  if (!synth || typeof synth.speak !== 'function' || typeof window.SpeechSynthesisUtterance !== 'function' || !voice) {
+  if (!synth || typeof synth.speak !== 'function' || typeof window.SpeechSynthesisUtterance !== 'function' || (!voice && !language)) {
     return false;
   }
   try {
     synth.cancel();
     const utterance = new window.SpeechSynthesisUtterance(text);
-    utterance.voice = voice;
-    utterance.lang = voice.lang;
+    if (voice) utterance.voice = voice;
+    utterance.lang = voice?.lang || language;
     utterance.rate = Math.min(2, Math.max(0.5, Number(rate) || 1));
     synth.speak(utterance);
     return true;
