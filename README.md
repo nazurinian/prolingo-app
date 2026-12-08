@@ -9,7 +9,7 @@ Bilingual (**English ↔ Indonesian**) language-learning web application combini
 | Environment | Scope | Status |
 | :--- | :--- | :--- |
 | **Table (Vocabulary Study)** | Interactive vocabulary tables backed by CSV multi-source layers (`MAIN`, `SENTENCE`, `EXP`), `VOCAB_ID` identity, Memory Mode, spaced playback sequences, and batch Edge/Gemini audio generation. | **Production Stable (`main`)** (historical pre-V6 tag `v5.14.17`) |
-| **Book (Structured Text V2)** | Collection → Workspace → Card → Section/Turn → Sentence hierarchy across **Paragraph**, **Conversation**, and **Mixed** Workspaces; `Classic` & `Shared` bilingual readers (`Full Structured`, `Full Clear`, `Card`, 3D `Focus`, `Segment`); named **Audio Packages**; Browser TTS + Edge TTS rendering; Portable & Listening ZIP export. | **Isolated Book QA UAT (`test/text-v2-uat`)** — Engineering **PASS (F3-C/D, `80b0448`)**; awaiting **F4 Owner Experience Acceptance & UI Freeze**, **F5 Natural Usage & Video Feedback**, and **F6 Final Corrections & Acceptance**. Canonical V2 rehearsal/activation (**R0–R3**) remains **NO-GO**. |
+| **Book (Structured Text V2)** | Collection → Workspace → Card → Section/Turn → Sentence hierarchy across **Paragraph**, **Conversation**, and **Mixed** Workspaces; `Classic` & `Shared` bilingual readers (`Full Structured`, `Full Clear`, `Card`, 3D `Focus`, `Segment`); named **Audio Packages**; Browser TTS + Edge TTS rendering; Portable & Listening ZIP export. | **Isolated Book QA UAT (`test/text-v2-uat`)** — Engineering **PASS (F3-C/D `80b0448` + F4-HF1 `f1dc3fa`, GO in F4-HF1-D)**; ready for **F4 Desktop Functional Acceptance**, followed by **F5-A Desktop UI/UX**, **F5-B Mobile UI/UX**, and **F6 Final Corrections, Acceptance & UI Freeze**. Physical Android functional qualification and canonical V2 rehearsal/activation (**R0–R3**) remain **NO-GO**. |
 | **Legacy Text** | Original freeform text view retained for non-destructive backward compatibility during V2 transition. | **Preserved** |
 
 ---
@@ -30,7 +30,7 @@ Bilingual (**English ↔ Indonesian**) language-learning web application combini
 Start here for active project state, architecture, and the next authorized phase:
 
 1. **[Master Roadmap](docs/current/PROLINGO_V6_MASTER_ROADMAP.md)** — Completed milestones, distinct F4–F6 & R0–R3 release gates, canonical activation requirements, and Post-Stable tracks.
-2. **[Master Handoff](docs/current/PROLINGO_V6_MASTER_HANDOFF.md)** — Practical onboarding entry point, accepted F3-C/D engineering checkpoint (`80b0448`) vs. F3-E documentation checkpoint (`f443b3f`), D1–D5 outcomes, Owner RF01–RF18 ledger link, protected invariants, and F4/F5 checks.
+2. **[Master Handoff](docs/current/PROLINGO_V6_MASTER_HANDOFF.md)** — Practical onboarding entry point, active engineering checkpoint (`f1dc3fa`, F4-HF1 / F4-HF1-D GO for F4), D1–D5 & F4-HF1 outcomes, Owner RF01–RF18 ledger link, protected invariants, and F4 / F5-A / F5-B / F6 checks.
 3. **[Book Data & Audio Contract](docs/current/PROLINGO_V6_BOOK_DATA_AND_AUDIO_CONTRACT.md)** — Governing rules and **Precedence Map** for Book hierarchy, Audio Packages, Single Audio Authority, and Transfer.
 4. **[Architecture & Dev Guide](docs/current/PROLINGO_V6_ARCHITECTURE_AND_DEV_GUIDE.md)** — V6 Book + Table layering and source routing map.
 5. **[Development Workflow](docs/current/PROLINGO_DEVELOPMENT_WORKFLOW.md)** — Engineering standards, milestone review discipline, explicit release gates, and documentation maintenance rules.
@@ -42,7 +42,7 @@ Start here for active project state, architecture, and the next authorized phase
 - [`docs/README.md`](docs/README.md) — Full documentation index and precedence guide.
 - [`docs/current/`](docs/current/) — Authoritative roadmap, handoff, Book contract, architecture guide, and workflow.
 - [`docs/architecture/`](docs/architecture/) — Preserved v5.11.6 modularization guide, source index CSV, function wiring audit, and Structured Text UX audit.
-- [`docs/milestones/`](docs/milestones/) — Milestone records (`P9/`–`P15/` and `book/A1/`–`book/A4/`, `book/F1/`–`book/F3/`).
+- [`docs/milestones/`](docs/milestones/) — Milestone records (`P9/`–`P15/` and `book/A1/`–`book/A4/`, `book/F1/`–`book/F4/`).
 - [`docs/uat4/`](docs/uat4/) & [`docs/qa/`](docs/qa/) — Preserved UAT4 manual test packs, reference fixtures, owner handoff, and visual baselines.
 - [`docs/deployment/`](docs/deployment/) — Isolated `text-uat` Vercel deployment guide and UAT-2 release verification.
 - [`docs/releases/`](docs/releases/) — Release status and gated V6 Stable tracker.
