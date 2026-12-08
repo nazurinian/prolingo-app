@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ProLingo · Book audio design prototype</title>
+<style>
+  :root { color-scheme: light; --paper:#f4f3ed; --panel:#fffef9; --ink:#202a25; --muted:#555f58; --rule:#d9ded6; --green:#164a37; --soft:#e6efe6; --gold:#f6edd7; }
+  * { box-sizing:border-box; } body { margin:0; color:var(--ink); background:var(--paper); font:15px/1.5 system-ui,sans-serif; }
+  button,select,input { font:inherit; color:inherit; } button,select,input:not([type=checkbox]) { min-height:44px; padding:8px 13px; border:1px solid var(--rule); border-radius:8px; background:var(--panel); } button { cursor:pointer; font-weight:650; } button:hover { background:var(--soft); } select { width:100%; } :focus-visible { outline:3px solid #398066; outline-offset:2px; }
+  .primary { background:var(--green); color:white; border-color:var(--green); } .primary:hover { background:#24634c; } .action { background:transparent; border-color:transparent; }
+  header { background:var(--panel); border-bottom:1px solid var(--rule); } .frame { max-width:1120px; margin:auto; padding-inline:28px; } .bar { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:66px; } .brand { color:var(--green); font-size:21px; font-weight:770; letter-spacing:-.04em; }
+  nav { display:flex; gap:10px; } nav button { border:none; border-radius:0; background:none; border-bottom:3px solid transparent; } nav button[aria-current=page] { color:var(--green); border-bottom-color:var(--green); }
+  main { padding-block:32px 114px; } .intro { display:flex; align-items:end; justify-content:space-between; gap:18px; margin-bottom:24px; } h1,h2,h3,p { margin:0; } h1 { font:normal clamp(33px,6vw,52px)/1.04 Georgia,serif; letter-spacing:-.045em; } h2 { font-size:19px; } h3 { font-size:16px; } .intro p { margin-top:10px; } .muted, small { color:var(--muted); } .eyebrow { font-size:12px; font-weight:730; letter-spacing:.08em; text-transform:uppercase; color:var(--green); }
+  .layout { display:grid; grid-template-columns:minmax(0,2.2fr) minmax(260px,1fr); gap:20px; align-items:start; } .stack { display:grid; gap:12px; } .panel { padding:18px 20px; border:1px solid var(--rule); border-radius:14px; background:var(--panel); } .panel > * + * { margin-top:10px; } .row { display:flex; justify-content:space-between; align-items:center; gap:12px; } .actions { display:flex; gap:8px; flex-wrap:wrap; } .tag { display:inline-flex; padding:3px 9px; border-radius:6px; color:var(--green); background:var(--soft); font-size:13px; font-weight:700; } .warn { background:var(--gold); color:#654618; }
+  .sentence { padding:13px 0; border-top:1px solid var(--rule); } .quote { font:normal 20px/1.4 Georgia,serif; } .voice { display:grid; grid-template-columns:minmax(110px,1fr) repeat(2,minmax(0,1fr)); gap:12px; align-items:center; } label { display:grid; gap:4px; font-size:14px; font-weight:620; } details { padding-top:10px; border-top:1px solid var(--rule); } summary { min-height:32px; cursor:pointer; font-weight:650; } .check { display:flex; align-items:center; gap:9px; min-height:40px; } input[type=checkbox] { width:18px; height:18px; accent-color:var(--green); }
+  footer { position:fixed; inset:auto 0 0; background:var(--panel); border-top:1px solid var(--rule); z-index:1; padding:9px 0 max(9px,env(safe-area-inset-bottom)); } footer .bar { min-height:46px; } #status { display:block; min-height:1.4em; margin-top:3px; color:var(--green); } dialog { width:min(590px,calc(100% - 32px)); max-height:calc(100dvh - 28px); padding:0; border:1px solid var(--rule); border-radius:16px; background:var(--panel); color:var(--ink); } dialog::backdrop { background:#192c2390; } .dialog-head,.dialog-body,.dialog-foot { padding:16px 20px; } .dialog-head { border-bottom:1px solid var(--rule); } .dialog-foot { border-top:1px solid var(--rule); } .dialog-body { display:grid; gap:12px; } .inset { padding:12px; border-radius:8px; background:var(--soft); } .inset p+p { margin-top:5px; }
+  @media (max-width:740px) { .frame { padding-inline:16px; } .layout { grid-template-columns:1fr; gap:12px; } .intro { align-items:start; flex-direction:column; gap:12px; margin-bottom:16px; } main { padding-top:22px; } .bar { gap:7px; min-height:63px; } .brand { font-size:18px; } nav { gap:2px; } nav button { padding-inline:7px; } .panel { padding:14px; } .voice { grid-template-columns:repeat(2,minmax(0,1fr)); } .voice h3 { grid-column:1/-1; } .sentence .row { align-items:start; } }
+  @media (max-width:430px) { .dialog-head,.dialog-body,.dialog-foot { padding-inline:14px; } .dialog-foot .row { align-items:stretch; flex-direction:column; } .bar .muted { font-size:13px; } .row .actions { justify-content:flex-end; } }
+</style>
+<header><div class="frame bar"><span class="brand">ProLingo</span><nav aria-label="Book audio"><button data-page="listen" aria-current="page">Listen</button><button data-page="voices">Voices</button><button data-page="saved">Saved audio</button></nav></div></header>
+<main class="frame" id="main" tabindex="-1"></main>
+<footer><div class="frame bar"><div><strong id="playing">A Journey to London</strong><div id="source" class="muted">Ready · Prefer saved recordings</div></div><div class="actions"><button id="transport" class="primary">Play</button></div></div></footer>
+<dialog aria-labelledby="dialog-title"></dialog>
+<script>
+const main = document.querySelector('main');
+const dialog = document.querySelector('dialog');
+const nav = [...document.querySelectorAll('nav button')];
+const play = document.querySelector('#transport');
+const nowPlaying = document.querySelector('#playing');
+const playingSource = document.querySelector('#source');
+const state = { page:'listen', count:7, setup:'London study cast', savedName:'', playback:'Prefer saved recordings', fallback:'Use this role’s device voice', playing:false, saveScope:'Whole book', paragraphMode:'Read straight through', conversationMode:'Read each turn', roles:{ Narrator:['Sonia','Gadis'], James:['Ryan','Ardi'], 'Ticket Officer':['Libby','Gadis'], Emma:['Sonia','Gadis'], 'Title & headings':['Sonia','Gadis'] } };
+
+const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const options = (values, selected) => values.map(value => `<option${value===selected?' selected':''}>${esc(value)}</option>`).join('');
+const message = text => { document.querySelector('#status').textContent = text; };
+const intro = (section, title, subtitle, action='') => `<div class="intro"><div><div class="eyebrow">${section}</div><h1>${title}</h1><p class="muted">${subtitle}</p></div>${action}</div>`;
+const summary = () => `<h2>Saved on this device</h2><p><strong>${state.count} of 74</strong> sentence recordings for ${esc(state.setup)}.</p><p class="muted">English  ${state.count} of 37 · Indonesian 0 of 37</p>`;
+
+const listen = () => `${intro('Book · English + Indonesian','A Journey to London','Choose a passage to play or save a recording.','<button class="primary" data-save="Whole book">Save book audio</button>')}
+  <div class="layout"><div class="stack">
+    <article class="panel"><div class="row"><div><div class="eyebrow">Paragraph</div><h2>Preparing for the Journey</h2></div><button data-play="Narrator · Sonia">Play paragraph</button></div>
+      <div class="sentence"><p class="quote">James woke up earlier than usual because he was travelling to London that morning.</p><p class="muted">James bangun lebih awal dari biasanya karena pagi itu ia akan bepergian ke London.</p><div class="actions"><button data-play="Narrator · Sonia">Play sentence</button><button data-save="This sentence">Save audio</button><button data-override="Narrator">Change voice</button></div></div>
+    </article>
+    <article class="panel"><div class="row"><div><div class="eyebrow">Conversation</div><h2>Buying a Train Ticket</h2></div><button data-play="James · Ryan">Play conversation</button></div>
+      <div class="sentence"><p><strong>James</strong> <span class="tag">English turn saved</span></p><p class="quote">Good morning. I’d like to buy a ticket to London, please.</p><p class="muted">Selamat pagi. Saya ingin membeli tiket ke London.</p><div class="actions"><button data-play="James · Ryan">Play turn</button><button data-save="James’s first turn">Save turn audio</button></div></div>
+      <div class="sentence"><p><strong>Ticket Officer</strong> <span class="tag warn">Device voice when needed</span></p><p class="quote">Certainly. The next direct train leaves at nine fifteen from platform four.</p><div class="actions"><button data-play="Ticket Officer · Device English">Play sentence</button></div></div>
+    </article></div>
+    <aside class="stack"><section class="panel">${summary()}<button data-page="saved">See saved audio</button></section>
+      <section class="panel"><h2>How this book plays</h2><p><strong>${esc(state.setup)}</strong><br>${esc(state.playback)}</p><div class="actions"><button data-page="voices">Change voices and source</button></div>
+      <details><summary>Paragraph and conversation playback</summary><label>Paragraphs<select data-setting="paragraphMode">${options(['Read straight through','Read one sentence at a time'],state.paragraphMode)}</select></label><label>Conversations<select data-setting="conversationMode">${options(['Read each turn','Read one sentence at a time','Read straight through'],state.conversationMode)}</select></label></details></section></aside></div>`;
+
+const voiceRows = () => Object.entries(state.roles).map(([role, channels]) => `<div class="voice sentence"><h3>${role}</h3><label>English<select aria-label="${role}, English" data-role="${role}" data-index="0">${options(['Sonia','Ryan','Libby'],channels[0])}</select></label><label>Indonesian<select aria-label="${role}, Indonesian" data-role="${role}" data-index="1">${options(['Gadis','Ardi'],channels[1])}</select></label></div>`).join('');
+const voices = () => `${intro('A Journey to London','Voices','Choose who reads each language, then choose where the sound comes from.','<button class="primary" data-action="keep">Save as a setup</button>')}
+  <div class="layout"><section class="panel"><label>Voice setup<select data-setting="setup">${options(['Book defaults','London study cast',...(state.savedName?[state.savedName]:[])],state.setup)}</select></label>${voiceRows()}
+    <details><summary>Voice exceptions and playback speed</summary><div class="actions"><button data-override="Narrator">Narrator options</button><button data-override="James">James options</button><button data-override="This sentence">Sentence exception</button></div></details></section>
+  <aside class="panel"><h2>Playback source</h2><label>Play using<select data-setting="playback">${options(['Prefer saved recordings','Saved recordings only','Device voices only'],state.playback)}</select></label><label>When a recording is missing<select data-setting="fallback">${options(['Use this role’s device voice','Try other saved voices in order','Skip this part'],state.fallback)}</select></label><details><summary>Choose backup voices</summary><label>English backup order<select><option>Libby, then Ryan</option><option>Ryan, then Libby</option></select></label></details><p class="muted">Changes apply the next time you start playback.</p></aside></div>`;
+
+const saved = () => `${intro('A Journey to London','Saved audio','Check which recordings are available and where you can use them.','<button class="primary" data-save="Whole book">Save missing audio</button>')}
+  <div class="layout"><div class="stack"><section class="panel">${summary()}<label>Show recordings for<select><option>Whole book</option><option>Preparing for the Journey</option><option>Buying a Train Ticket</option></select></label></section>
+  <section class="panel"><h2>English recordings</h2>
+    <div class="row sentence"><div><h3>Sonia · UK English</h3><p class="muted">Original speed and pitch · 4 of 37 sentences</p></div><button data-play="Sample · Sonia">Play sample</button></div>
+    <div class="row sentence"><div><h3>Ryan · UK English</h3><p class="muted">Original speed and pitch · 3 of 37 sentences</p></div><button data-play="Sample · Ryan">Play sample</button></div>
+    <div class="row sentence"><div><h3>Ryan · UK English</h3><p class="muted">5% faster · +2 Hz · 1 of 37 sentences</p></div><button data-play="Sample · Ryan 5% faster">Play sample</button></div></section>
+  <section class="panel"><h2>Listen straight through</h2><p><span class="tag">Available</span> Preparing for the Journey · Section 1 · English</p><p><span class="tag">Available</span> James’s first turn · English</p><p><span class="tag warn">More audio needed</span> Full paragraphs and conversations</p></section></div>
+  <aside class="panel"><h2>Take your audio with you</h2><p class="muted">Open the book in ProLingo elsewhere or listen in a music player.</p><button data-action="backup">Back up for ProLingo</button><button data-action="restore">Restore a setup and recordings</button><button data-action="export">Export listening files</button></aside></div>`;
+
+function show(page, focus=true) {
+  state.page = page;
+  nav.forEach(button => button.toggleAttribute('aria-current',button.dataset.page===page));
+  nav.find(button=>button.dataset.page===page).setAttribute('aria-current','page');
+  main.innerHTML = ({listen,voices,saved}[page])() + '<small id="status" role="status"></small>';
+  if (focus) { main.focus({preventScroll:true}); window.scrollTo(0,0); }
+}
+
+function modal(title, body, action='', label='') {
+  dialog.innerHTML = `<div class="dialog-head row"><h2 id="dialog-title">${title}</h2><button data-action="close" aria-label="Close">Close</button></div><div class="dialog-body">${body}</div>${action?`<div class="dialog-foot"><div class="row"><span class="muted">Interactive design example</span><button class="primary" data-action="${action}">${label}</button></div></div>`:''}`;
+  if (!dialog.open) dialog.showModal();
+}
+
+function savePreview(scope, draft) {
+  state.saveScope=scope;
+  modal('Save audio on this device', `<label>Part of the book<select id="save-scope">${options(['Whole book','This sentence','James’s first turn','Title & headings'],scope)}</select></label><label>Languages<select id="save-lang"><option>English + Indonesian</option><option>English</option><option>Indonesian</option></select></label><label>Voices<select id="save-voice"><option>Use ${esc(state.setup)}</option><option>Another voice for this download</option></select></label><div hidden id="variant"><label>Alternate English voice<select id="variant-en">${options(['Sonia','Libby','Ryan'],'Ryan')}</select></label><label>Alternate Indonesian voice<select id="variant-id">${options(['Gadis','Ardi'],'Ardi')}</select></label><label>Recording speed<select id="variant-rate"><option>Original speed</option><option>5% faster</option></select></label><label>Recording pitch<select id="variant-pitch"><option>Original pitch</option><option>+2 Hz</option></select></label></div><details><summary>Also save continuous tracks or headings</summary><label class="check"><input type="checkbox" data-extra value="Full paragraphs">Full paragraphs</label><label class="check"><input type="checkbox" data-extra value="Full conversations">Full conversations</label><label class="check"><input type="checkbox" data-extra value="Title and headings">Title and headings</label></details><div class="inset" id="plan-summary" role="status"></div>`, 'complete', 'Save audio');
+  if (draft) {
+    dialog.querySelectorAll('select').forEach(select=>{ select.value=draft.fields[select.id]; });
+    dialog.querySelectorAll('[data-extra]').forEach(input=>{ input.checked=draft.extras.includes(input.value); });
+  }
+  renderPlan();
+}
+
+function renderPlan() {
+  const scope = document.querySelector('#save-scope').value;
+  const language = document.querySelector('#save-lang').value;
+  const alternate = document.querySelector('#save-voice').selectedIndex===1;
+  const includeEnglish = language!=='Indonesian';
+  const includeIndonesian = language!=='English';
+  const passage = ({'Whole book':[37,7,['Narrator','James','Ticket Officer','Emma']], 'This sentence':[1,1,['Narrator']], 'James’s first turn':[3,3,['James']], 'Title & headings':[5,0,['Title & headings']]})[scope];
+  const [perLanguage, savedInEnglish, roles] = passage;
+  const alreadySaved = includeEnglish && !alternate ? savedInEnglish : 0;
+  const toSave = perLanguage*(Number(includeEnglish)+Number(includeIndonesian))-alreadySaved;
+  const variant = document.querySelector('#variant');
+  variant.hidden = !alternate;
+  const voiceText = (index,enabled,channel) => {
+    if (!enabled) return '';
+    const chosen = alternate ? document.querySelector(`#variant-${index===0?'en':'id'}`).value : [...new Set(roles.map(role=>state.roles[role][index]))].join(', ');
+    return `${channel} · ${esc(chosen)}`;
+  };
+  const voices = [voiceText(0,includeEnglish,'English'),voiceText(1,includeIndonesian,'Indonesian')].filter(Boolean).join(' / ');
+  const render = alternate ? ` · ${document.querySelector('#variant-rate').value} · ${document.querySelector('#variant-pitch').value}` : '';
+  const extras = [...dialog.querySelectorAll('[data-extra]:checked')].map(input=>input.value).join(' · ');
+  document.querySelector('#plan-summary').innerHTML = `<p><strong>${toSave} to save</strong> · ${alreadySaved} already saved</p><p>${voices}${render}</p>${extras?`<p>Also requested · ${extras}</p>`:''}<p class="muted">Your listening setup stays selected.</p>`;
+}
+
+function startPlayback(label) {
+  state.playing = true;
+  nowPlaying.textContent = label.startsWith('Sample') ? 'Recording preview' : 'A Journey to London';
+  const origin = label.includes('Device') || state.playback==='Device voices only' ? 'Device voice' : 'Saved recording';
+  playingSource.textContent = `${label} · English · ${origin}`;
+  play.textContent = 'Pause';
+}
+
+document.addEventListener('click',event=>{
+  const button = event.target.closest('button');
+  if (!button) return;
+  const {page, save, play:label, override, action} = button.dataset;
+  if (page) show(page);
+  if (save) savePreview(save);
+  if (label) startPlayback(label);
+  if (override) modal(`${override} · voice options`, `<label>Change applies to<select><option>English sentences</option><option>Indonesian sentences</option><option>Full paragraph · English</option><option>Full paragraph · Indonesian</option></select></label><label>Voice<select><option>Follow the book setup</option><option>Sonia · UK English</option><option>Ryan · UK English</option><option>Gadis · Indonesian</option></select></label><label>Listening speed<select><option>Follow the book setup</option><option>0.85×</option><option>1.0×</option></select></label><p class="muted">Set recording speed and pitch separately when saving a recording.</p>`, 'apply', 'Apply change');
+  if (action==='keep') modal('Save this voice setup','<label>Setup name<input id="setup-name" value="London practice"></label><p class="muted">Use this setup again in this book or take it to another device with a backup.</p>','keep-confirm','Save setup');
+  if (action==='backup') modal('Back up for ProLingo','<p>Take this book’s text, voice setup and verified recordings to another device.</p><label class="check"><input type="checkbox" checked>Include saved recordings</label><p class="muted">If only the setup and audio are exported, the destination needs the original book or a verified Book JSON copy.</p>','download','Prepare backup');
+  if (action==='restore') modal('Restore in ProLingo','<label>Book backup<input type="file" accept=".json,.zip"></label><label>Voice setup and audio ZIP<input type="file" accept=".zip"></label><div class="inset"><p>Match the book before adding recordings.</p><p>Imported setups start inactive. Existing recordings stay available.</p></div>','download','Review restore');
+  if (action==='export') modal('Export listening files','<label>Languages<select><option>English</option><option>English + Indonesian</option></select></label><label class="check"><input type="checkbox" checked>Include complete sections and turns when available</label><p class="inset">This example has 7 sentence clips and 2 continuous tracks. Other parts are still missing.</p>','download','Prepare listening ZIP');
+  if (action==='complete') {
+    state.saveDraft={fields:Object.fromEntries([...dialog.querySelectorAll('select')].map(select=>[select.id,select.value])),extras:[...dialog.querySelectorAll('[data-extra]:checked')].map(input=>input.value)};
+    modal('Save audio interrupted', '<div class="inset"><p><strong>Your saved recordings are still on this device.</strong></p><p>You can review and finish the same download.</p></div>', 'remaining', 'Review remaining audio');
+  }
+  if (action==='remaining') savePreview(state.saveScope,state.saveDraft);
+  if (action==='keep-confirm') { state.savedName=document.querySelector('#setup-name').value.trim() || 'London practice'; state.setup=state.savedName; dialog.close(); show('voices',false); message(`Saved ${state.savedName}.`); }
+  if (action==='apply' || action==='download') { dialog.close(); message(action==='apply'?'Example voice change applied.':'Example reviewed. No files were written.'); }
+  if (action==='close') dialog.close();
+  if (button===play) {
+    if (state.playing) { state.playing=false; play.textContent='Resume'; playingSource.textContent=`Paused · ${playingSource.textContent}`; }
+    else if (play.textContent==='Resume') { state.playing=true; play.textContent='Pause'; playingSource.textContent=playingSource.textContent.replace(/^Paused · /,''); }
+    else startPlayback('Narrator · Sonia');
+  }
+});
+
+document.addEventListener('change',event=>{
+  const {setting, role, index} = event.target.dataset;
+  if (setting) state[setting]=event.target.value;
+  if (role) { state.roles[role][Number(index)]=event.target.value; message(`${role} updated for the next playback start.`); }
+  if (event.target.id==='save-scope') state.saveScope=event.target.value;
+  if (document.querySelector('#plan-summary') && dialog.contains(event.target)) renderPlan();
+  if (setting==='playback' && !state.playing) playingSource.textContent=`Ready · ${state.playback}`;
+});
+
+show('listen',false);
+</script>
+</html>
