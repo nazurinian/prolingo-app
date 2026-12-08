@@ -277,7 +277,8 @@ export async function checkA5Player({ evaluate, wait, call, responsiveOnly = fal
     };
   })()`);
   const audible = await sample();
-  assert.match(audible.status, /EN.*Split.*(?:Local|Generated) Audio.*Sonia \(UK\)/u);
+  assert.match(audible.status, /EN.*Split.*Local Audio.*Sonia \(UK\)/u);
+  assert(!audible.status.includes('Generated Audio'));
   assert.equal(audible.status, audible.reader);
   await wait("bookPlayback().transport.phase === 'waiting'", 'intentional gap');
   const waiting = await sample();

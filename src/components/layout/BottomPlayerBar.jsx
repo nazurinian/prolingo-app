@@ -335,15 +335,15 @@ export default function BottomPlayerBar({
                     <span className="truncate" data-player-media-label={player.mediaLabel || undefined}>{player.compactStatus}</span>
                   </p>
                 </div>
-                {(player.context || variationPill) && (
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    {player.context && (
+                {(player.context || variationPill || snapshot.bookMode) && (
+                  <div className="flex items-center gap-1.5 min-w-0 min-h-4">
+                    {(player.context || snapshot.bookMode) && (
                       <p
                         data-player-context
                         className="min-w-0 flex-1 truncate text-[11px] font-medium leading-4 text-slate-600 dark:text-slate-300 tabular-nums"
-                        title={player.context}
+                        title={player.context || undefined}
                       >
-                        {player.context}
+                        {player.context || '\u00A0'}
                       </p>
                     )}
                     {variationPill}
@@ -434,13 +434,13 @@ export default function BottomPlayerBar({
                   </p>
                   {variationPill}
                 </div>
-                {player.context && (
+                {(player.context || snapshot.bookMode) && (
                   <p
                     data-player-context
-                    className="truncate text-xs font-medium leading-4 text-slate-600 dark:text-slate-300 tabular-nums"
-                    title={player.context}
+                    className="min-h-4 truncate text-xs font-medium leading-4 text-slate-600 dark:text-slate-300 tabular-nums"
+                    title={player.context || undefined}
                   >
-                    {player.context}
+                    {player.context || '\u00A0'}
                   </p>
                 )}
               </div>

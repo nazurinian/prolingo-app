@@ -48,6 +48,34 @@ const value = input => typeof input === 'string' && input.trim() ? input : null;
 const indexed = (list, index) => index >= 0 ? { ordinal: index + 1, total: list.length } : {};
 const identity = record => ({ id: record.id, uid: record.uid ?? null, title: value(record.title) });
 
+const resolveSpeakerName = (registry, speakerId, fallbackName) => {
+  const registered = speakerId && registry.find(item => item.id === speakerId);
+  return value(registered?.label) || value(fallbackName);
+};
+
+const readConversationCardSpeakers = (tree, block) => {
+  const registry = getTextStructuredSpeakerRegistry(tree);
+  const units = block.units || [];
+  const entries = units.length ? units : (block.segments || []);
+  const seen = new Map();
+  let hasUnassigned = false;
+  for (const entry of entries) {
+    const speakerId = entry.speakerId || getTextStructuredSegmentSpeakerId(entry) || null;
+    const speakerName = resolveSpeakerName(registry, speakerId, entry.speaker);
+    if (speakerId || speakerName) {
+      const key = speakerId || speakerName.toLowerCase();
+      if (!seen.has(key)) seen.set(key, { id: speakerId, name: speakerName });
+    } else {
+      hasUnassigned = true;
+    }
+  }
+  const speakers = [...seen.values()];
+  if (speakers.length === 1 && !hasUnassigned) {
+    return { speaker: Object.freeze({ id: speakers[0].id ?? null, name: speakers[0].name }), multiSpeaker: false };
+  }
+  return { speaker: null, multiSpeaker: speakers.length > 1 || (speakers.length === 1 && hasUnassigned) };
+};
+
 const readStructuredIdentity = (tree, target) => {
   if (!tree) return {};
   const workspace = Object.freeze({ ...identity(tree), collectionId: tree.collectionId ?? null });
@@ -61,16 +89,26 @@ const readStructuredIdentity = (tree, target) => {
     kindOrdinal: blocks.slice(0, index + 1).filter(candidate => candidate.blockType === block.blockType).length });
   if (heading) return { workspace, card, heading, precision: 'heading' };
   // Full artifacts/utterances carry no sentence timing in the audited paths.
-  if (target.representation === 'full') return { workspace, card, precision: 'card' };
+  if (target.representation === 'full') {
+    if (block.blockType === 'conversation') {
+      const { speaker, multiSpeaker } = readConversationCardSpeakers(tree, block);
+      return { workspace, card, precision: 'card', speaker, ...(multiSpeaker ? { multiSpeaker: true } : {}) };
+    }
+    return { workspace, card, precision: 'card' };
+  }
   if (target.representation === 'full-unit') {
     const units = block.units || [];
     const unitIndex = units.findIndex(unit => unit.id === target.unitId);
     const unit = units[unitIndex];
     if (!unit) return { workspace, card };
-    const speaker = unit.speakerId && getTextStructuredSpeakerRegistry(tree).find(item => item.id === unit.speakerId);
+    const registry = getTextStructuredSpeakerRegistry(tree);
+    const speaker = unit.speakerId && registry.find(item => item.id === unit.speakerId);
+    const speakerName = value(speaker?.label) || value(unit.speaker);
     return { workspace, card, precision: 'unit',
       unit: Object.freeze({ ...identity(unit), ...indexed(units, unitIndex), kind: unit.kind ?? null }),
-      speaker: speaker ? Object.freeze({ id: speaker.id, uid: speaker.uid ?? null, name: speaker.label }) : null };
+      speaker: speaker || speakerName
+        ? Object.freeze({ id: speaker?.id ?? unit.speakerId ?? null, uid: speaker?.uid ?? null, name: speakerName })
+        : null };
   }
   const segments = block.segments || [];
   const segment = segments.find(candidate => candidate.id === target.segmentId);
@@ -80,7 +118,7 @@ const readStructuredIdentity = (tree, target) => {
   const unit = units[unitIndex];
   const siblings = unit ? (unit.segments || segments.filter(candidate => candidate.unitId === unit.id)) : segments;
   const speakerId = unit?.speakerId || getTextStructuredSegmentSpeakerId(segment);
-  const speakerName = value(unit?.speaker) || value(segment.speaker);
+  const speakerName = resolveSpeakerName(getTextStructuredSpeakerRegistry(tree), speakerId, value(unit?.speaker) || value(segment.speaker));
   return {
     workspace, card, precision: 'segment',
     unit: unit ? Object.freeze({ ...identity(unit), ...indexed(units, unitIndex), kind: unit.kind ?? null }) : null,

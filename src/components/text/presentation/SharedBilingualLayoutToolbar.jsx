@@ -612,6 +612,7 @@ export const SharedBilingualLayoutToolbar = ({
   rightSlot = null,
   workspaceHeaderSlot = null,
   cardVisibilitySlot = null,
+  desktopLayoutSlot = null,
   headingVisibilitySlot = null,
   divergedBannerSlot = null
 }) => {
@@ -1194,6 +1195,7 @@ export const SharedBilingualLayoutToolbar = ({
 
         {/* Card Visibility Controls (Card / Focus / Segment modes) */}
         {cardVisibilitySlot}
+        {desktopLayoutSlot}
         {headingVisibilitySlot}
 
         {/* Appearance / Typography Panel (mounted only while Reading Settings is open) */}

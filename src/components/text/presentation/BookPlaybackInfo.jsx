@@ -3,8 +3,10 @@ import { presentBookPlaybackInformation } from '../../../domain/playback/globalP
 
 export default function BookPlaybackInfo({ snapshot = {}, workspaceUid, reader = false }) {
   const { nowPlaying, transport, media, bookOutcome, bookOutcomeMessage } = snapshot;
+  const ownerUid = nowPlaying?.workspace?.uid
+    ?? (transport?.phase && transport.phase !== 'idle' ? transport.workspace?.uid : null);
   // The Global Player follows its owner. The Reader follows the visible Workspace.
-  const visible = !reader || (workspaceUid && nowPlaying?.workspace?.uid === workspaceUid);
+  const visible = !reader || Boolean(workspaceUid && ownerUid === workspaceUid);
   const sourceMedia = visible ? media : null;
   const [bufferingMedia, setBufferingMedia] = useState(null);
   useEffect(() => {

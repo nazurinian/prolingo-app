@@ -408,7 +408,7 @@ const StructuredPlayerCard = ({
         </div>
         <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0 pl-10 sm:pl-0" data-text-card-quick-actions="true">
           {bookInteraction && !useEmbeddedSharedParagraph && (cardHasText || cardHasMeaning) && (
-            <BookPlaybackButton action="continue" disabled={generationBusy}
+            <BookPlaybackButton action="continue" tag="Card" hint="Play from this Card" disabled={generationBusy}
               aria-label="From Here, this Card" onClick={() => bookInteraction.unitFrom({
                 blockId: block.id, workspaceId: documentTree.id, workspaceUid: documentTree.uid
               })} />
@@ -1237,6 +1237,26 @@ export const TextStructuredPlayer = ({
     return { label: 'Local First', shortLabel: 'LOCAL FIRST', isPackage: false, isTtsOnly: false };
   }, [bookActiveAudioPackage, bookPackagePlaybackState, playbackPreferences?.audioSourceMode, isGlobalTtsOnly]);
 
+  const desktopLayoutControl = bookDesktopLayout && (
+    <div className="flex flex-wrap items-center justify-between gap-2 text-left" data-book-desktop-layout-row="true">
+      <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+        <span className="uppercase tracking-wider text-slate-500 dark:text-slate-400">Desktop Layout</span>
+        <select
+          data-book-desktop-layout
+          value={bookDesktopLayout}
+          className={`min-h-8 sm:min-h-7 rounded-lg px-2 text-xs font-semibold ${SHARED_CONTROL_TOKENS.secondaryButton} ${SHARED_CONTROL_TOKENS.focusRing}`}
+          onChange={event => onBookDesktopLayoutChange?.(event.target.value)}
+        >
+          <option value="standard">Standard</option>
+          <option value="expanded">Expanded</option>
+        </select>
+      </label>
+      <span className="text-[11px] text-slate-400 dark:text-slate-500">
+        Expands the Reader container independently of Reading Width
+      </span>
+    </div>
+  );
+
   const bookReaderControls = bookInteraction && (
         <>
         <div
@@ -1247,15 +1267,6 @@ export const TextStructuredPlayer = ({
         >
           <BookReaderInteractionControls settings={bookInteraction} onChange={onBookInteractionChange} />
           <div className="flex flex-wrap items-center gap-1.5">
-            {bookDesktopLayout && <label className="inline-flex items-center gap-1.5 font-medium">
-              Desktop layout
-              <select data-book-desktop-layout value={bookDesktopLayout}
-                className={`min-h-8 px-2 text-[11px] ${SHARED_CONTROL_TOKENS.secondaryButton} ${SHARED_CONTROL_TOKENS.focusRing}`}
-                onChange={event => onBookDesktopLayoutChange?.(event.target.value)}>
-                <option value="standard">Standard</option>
-                <option value="expanded">Expanded</option>
-              </select>
-            </label>}
             <button
               type="button"
               disabled={!bookTarget && !bookMainTitlePlaying}
@@ -1265,7 +1276,7 @@ export const TextStructuredPlayer = ({
             >
               Return to Playing
             </button>
-            <BookPlaybackButton action="continue" hint="Play from selected Sentence"
+            <BookPlaybackButton action="continue" size="toolbar" tag="From selected" hint="Play from selected Sentence"
               disabled={!bookInteraction.selected || bookInteraction.fullAudioLocked}
               data-book-selection-from
               onClick={() => bookInteraction.fromSelection()}
@@ -1313,6 +1324,7 @@ export const TextStructuredPlayer = ({
         {bookReaderControls}
         <details className="mx-2 mb-2 text-sm">
           <summary className="cursor-pointer">Title and Heading visibility</summary>
+          {desktopLayoutControl}
           {headingVisibilityControls}
         </details>
       </>}
@@ -1541,6 +1553,7 @@ export const TextStructuredPlayer = ({
               </div>
             )}
             readerInteractionSlot={bookReaderControls}
+            desktopLayoutSlot={desktopLayoutControl}
             headingVisibilitySlot={headingVisibilityControls}
             cardVisibilitySlot={!showSharedBookPage ? (
               <div

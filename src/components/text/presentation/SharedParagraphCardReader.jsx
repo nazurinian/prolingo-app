@@ -396,7 +396,7 @@ export const SharedBookPageView = ({
                           </span>
                         )}
                         {hasSelectedSentence && !disabled && (
-                          <BookPlaybackButton action="continue" hint="Play from selected Sentence"
+                          <BookPlaybackButton action="continue" tag="Sentence" hint="Play from selected Sentence"
                             type="button"
                             data-shared-clear-from-here={card.id}
                             onClick={() => bookInteraction.fromSelection(card.id)}
@@ -406,7 +406,7 @@ export const SharedBookPageView = ({
                           </BookPlaybackButton>
                         )}
                         {bookInteraction && !disabled && cardPlayable && (isSpeakingCard || hasSelectedSentence) && (
-                          <BookPlaybackButton action="continue" hint="Play from this Card"
+                          <BookPlaybackButton action="continue" tag="Card" hint="Play from this Card"
                             type="button"
                             data-shared-clear-card-from-here={card.id}
                             onClick={() => bookInteraction.unitFrom({

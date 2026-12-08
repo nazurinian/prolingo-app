@@ -16,6 +16,8 @@ const scopes = { segment: 'Segment', unit: 'Section / Turn', card: 'Card', docum
 const queueLabels = { card: 'card', unit: 'audio step', segment: 'sentence', item: 'item' };
 const unitLabel = kind => kind === 'turn' ? 'Full Turn' : 'Full Section';
 const stateLabels = { idle: 'Ready', pending: 'Starting playback…', waiting: 'Waiting for audio…', paused: 'Paused', playing: 'Playing' };
+const bookBadgeLabels = { idle: 'Ready', pending: 'Starting', waiting: 'Waiting', paused: 'Paused', playing: 'Playing' };
+const BOOK_LOCAL_AUDIO_LABEL = 'Local Audio';
 
 const channelLabel = channel => ({ text: 'EN', meaning: 'ID' })[channel];
 
@@ -54,9 +56,19 @@ export const describeAuthoredPlayback = ({ card, precision, unit: activeUnit, se
 };
 
 export const describeBookMedia = ({ source, voice, recordingProfiles } = {}) => ({
-  source: source === 'tts' ? 'Browser TTS' : sources[source] ?? source,
+  source: !source ? null : source === 'tts' ? 'Browser TTS' : BOOK_LOCAL_AUDIO_LABEL,
   voice: recordingProfiles?.length > 1 ? 'Multiple recording profiles' : voice
 });
+
+const resolveBookPlaybackRole = (nowPlaying, speaker) => {
+  if (nowPlaying.heading) return 'Narrator';
+  if (speaker) return speaker;
+  if (nowPlaying.speaker?.name) return nowPlaying.speaker.name;
+  if (nowPlaying.card?.kind === 'conversation') {
+    return nowPlaying.multiSpeaker ? 'Multi-speaker' : 'Unassigned speaker';
+  }
+  return 'Narrator';
+};
 
 export const presentBookPlaybackInformation = (nowPlaying, phase) => {
   if (!nowPlaying?.playbackPolicy || !nowPlaying.source) {
@@ -67,10 +79,10 @@ export const presentBookPlaybackInformation = (nowPlaying, phase) => {
   }
   const { cardCode, unitCode, segmentCode, speaker } = describeAuthoredPlayback(nowPlaying);
   const { source, voice, actualRepresentation, heading } = nowPlaying;
-  const who = speaker || (nowPlaying.card?.kind === 'conversation' ? 'Multi-speaker' : 'Narrator');
+  const who = resolveBookPlaybackRole(nowPlaying, speaker);
   const actual = heading && BOOK_HEADING_LABELS[heading.key]
     || (actualRepresentation?.startsWith('full') ? 'Full' : representation[actualRepresentation]);
-  const sourceLabel = source === 'tts' ? 'Browser TTS' : source === 'generated' ? 'Generated Audio' : 'Local Audio';
+  const sourceLabel = source === 'tts' ? 'Browser TTS' : BOOK_LOCAL_AUDIO_LABEL;
   let voiceLabel;
   if (nowPlaying.recordingProfiles?.length > 1) voiceLabel = 'Multiple voices';
   else if (source === 'tts') voiceLabel = voice
@@ -174,13 +186,13 @@ export const presentGlobalPlayer = ({ nowPlaying = {}, transport, bookMode = fal
     ready.identity.precision === 'unit' && unitLabel(ready.identity.unit?.kind), channelLabel(ready.channel)) : null;
   const title = workspace?.title ?? ready?.identity.workspace?.title ?? (item?.title ? (table ? capitalizeDisplayText(item.title) : item.title) : null)
     ?? (bookMode ? transport.workspace?.title : null);
-  const context = authored || readyContext || join(itemContext, partLabel) || (bookMode ? stateLabels[transport.phase] : null);
+  const context = authored || readyContext || join(itemContext, partLabel) || null;
   const badgePhase = bookMode && betweenSteps ? 'playing' : transport.phase;
   return {
     title,
     context,
     status: join(state, channel, actual, labeledSource, variation),
-    compactStatus: bookMode ? stateLabels[badgePhase] : book && source ? join(channel, actual, source) : join(state, channel, actual, labeledSource),
+    compactStatus: bookMode ? bookBadgeLabels[badgePhase] : book && source ? join(channel, actual, source) : join(state, channel, actual, labeledSource),
     badgePhase,
     mediaLabel: book && source ? join(channel, actual, source, voice) : null,
     playbackStatus: book ? (betweenSteps ? 'Waiting for next audio' : stateLabels[transport.phase]) : null,

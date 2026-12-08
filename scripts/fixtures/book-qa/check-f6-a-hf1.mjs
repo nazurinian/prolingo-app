@@ -207,9 +207,9 @@ export async function checkOwnerCorrections({ evaluate, wait, call }) {
   const readingSettings = `${toolbar} [data-shared-reading-settings-toggle]`;
   await click(readingSettings);
   await click('[data-shared-appearance-width=comfortable]');
-  await click(readingSettings);
   await setField(readerLayout, 'expanded');
   await wait("Boolean(document.querySelector('[data-book-reader-content=expanded]'))", 'Expanded layout');
+  await click(readingSettings);
   const expanded = await readLayout();
   assert(expanded.width > standard.width && expanded.fullViewport && expanded.overflow === standard.overflow, JSON.stringify(expanded));
   assert(await evaluate("Boolean(document.querySelector('[data-shared-reading-width=comfortable]'))"));

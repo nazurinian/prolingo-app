@@ -144,7 +144,7 @@ export async function checkA6({ evaluate, wait, call }) {
   const paused = await state();
   assert.match(paused.metadata.title, /P1.*Narrator.*SC1.*SG1/);
   assert(paused.metadata.artist.includes(targets.workspace) && paused.metadata.artist.includes(first.card.title) && paused.metadata.artist.endsWith('EN'));
-  assert.match(paused.metadata.album, /Generated.*SoniaNeural/);
+  assert.match(paused.metadata.album, /Local Audio.*SoniaNeural/);
   assert.equal(paused.playback, 'paused');
   assert(paused.seek);
   assert.equal(await evaluate('a6Anchor().duration'), 30);
