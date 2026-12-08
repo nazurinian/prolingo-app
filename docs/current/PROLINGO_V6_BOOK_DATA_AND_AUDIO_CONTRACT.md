@@ -43,4 +43,5 @@ When historical Book contracts conflict, apply the following **strict precedence
   - **Listening ZIP (`Export for Phone, Car & Music Players`):** Accepts optional validated `packageContext` (`exportNormal`), failing closed on `STALE_AUDIO_PACKAGE`. Defaults to the Active Audio Package for individual clips and `1×` Full Section/Turn WAVs, while retaining an explicit `Standard Mode` option. Explicit user `Voice Source` choices stay pinned across unrelated snapshot updates (`ab09002`).
 
 ### E. Canonical Migration & Release Safety
-- Canonical V2 migration (`R0–R3`) remains **gated (NO-GO)** until F4 Owner Experience Acceptance, F5 UI Freeze, and F6 Release Readiness pass.
+- UI Freeze, physical-device acceptance, canonical V2 activation, and Stable release remain **pending**.
+- Canonical V2 migration proceeds only through distinct gates: **F4** (Owner Experience Acceptance & UI Freeze) → **F5** (Natural Usage & Video Feedback on desktop and physical Android) → **F6** (Final Corrections & Acceptance) → **R0** (Canonical V2 Migration Rehearsal) → **R1** (Canonical V2 Activation, requiring successful R0 rehearsal and separate explicit owner authorization) → **R2** (Release Hardening) → **R3** (Stable Release).

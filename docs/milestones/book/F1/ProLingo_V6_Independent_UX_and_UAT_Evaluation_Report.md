@@ -3,7 +3,7 @@
 **Evaluation Date:** 2026-12-07
 **Repository / Branch:** `prolingo-app` (`prolingo-p12-integration-qa`) · `test/text-v2-uat`
 **Verified Baseline HEAD:** `a5a11daeed7cc1497c49ead1803fc1243625ba66` (clean working tree; zero production source modifications)
-**Interactive Redesign Prototype:** [ProLingo_V6_UX_Redesign_Proposal_Prototype.html](file:///C:/Users/HikamSeif/.gemini/antigravity/brain/3fc853c2-8fc0-468d-a2d7-474aa604ec9a/ProLingo_V6_UX_Redesign_Proposal_Prototype.html)
+**Interactive Redesign Prototype:** [ProLingo_V6_UX_Redesign_Proposal_Prototype.html](../F2/ProLingo_V6_UX_Redesign_Proposal_Prototype.html)
 
 ---
 
@@ -54,32 +54,32 @@ All automated checks below were executed fresh against an isolated Book QA v2 da
 ### Verified Findings Catalog (Prioritized by User Impact)
 
 #### UX-01 · P0 (Critical) — Split-Brain `Workspace Audio`: Two Competing Audio Systems Stacked Vertically
-- **Sources:** [BookQaWorkspaceAudioSection.jsx](file:///c:/Users/HikamSeif/Documents/@%20Lain-Lain/2000%20Most%20Frequently%20Used%20Words/prolingo-p12-integration-qa/src/components/text/book/BookQaWorkspaceAudioSection.jsx#L723-L759), [BookQaPackageWorkspacePanel.jsx](file:///c:/Users/HikamSeif/Documents/@%20Lain-Lain/2000%20Most%20Frequently%20Used%20Words/prolingo-p12-integration-qa/src/components/text/book/BookQaPackageWorkspacePanel.jsx#L536-L550)
+- **Sources:** [BookQaWorkspaceAudioSection.jsx](https://github.com/nazurinian/prolingo-app/blob/a5a11daeed7cc1497c49ead1803fc1243625ba66/src/components/text/book/BookQaWorkspaceAudioSection.jsx#L723-L759), [BookQaPackageWorkspacePanel.jsx](https://github.com/nazurinian/prolingo-app/blob/a5a11daeed7cc1497c49ead1803fc1243625ba66/src/components/text/book/BookQaPackageWorkspacePanel.jsx#L536-L550)
 - **What happens:**
   1. When an Audio Package is active, `Workspace Audio` mounts `BookQaPackageWorkspacePanel` **and leaves all three Standard A4 sections (`1. Global Defaults`, `2. Workspace Narrator`, `3. Workspace Speakers`) fully visible, full contrast, and interactive directly below it** (`2,316 px` / `3.23×` desktop viewport; `3,050 px` / `4.39×` mobile viewport). There is zero visual lock, dim, or collapse telling the user those bottom sections are ignored for active package playback.
   2. Even worse, inside the **Active Package** panel's own green `Recording · Edge Targets` card (`BookQaPackageWorkspacePanel.jsx:683–693`), the `Edge Recording Target` dropdown writes to **Standard A4 settings** (`onSaveNarratorEdge` / `onSaveSpeakerEdge`), NOT the Active Package! Directly below it, 10 px gray text quietly says `Saved package target: Sonia (en-GB)`. Meanwhile, `Follow Browser TTS` in that *same green card* edits the Package draft in another tab!
 - **User Impact:** A user trying to change a Speaker's voice encounters **8 different places** across 4 tabs, 4 of which silently have zero effect while a package is active. This is the single biggest driver of the owner's confusion.
 
 ````carousel
-![Active Package Workspace Audio Top — 5 modes, 5 scope tabs, Listening + Recording](C:/Users/HikamSeif/.gemini/antigravity/brain/3fc853c2-8fc0-468d-a2d7-474aa604ec9a/screenshots/09-studio-ws-with-pkg-top.png)
+> *Archived F1-A screenshot (09-studio-ws-with-pkg-top.png): Active Package Workspace Audio Top — 5 modes, 5 scope tabs, Listening + Recording — captured in the original F1-A local browser session and not committed to Git.*
 <!-- slide -->
-![Scrolling down the SAME tab reveals full-brightness Standard A4 Global Defaults, Narrator & Speakers stacked right underneath!](C:/Users/HikamSeif/.gemini/antigravity/brain/3fc853c2-8fc0-468d-a2d7-474aa604ec9a/screenshots/10-studio-ws-with-pkg-scrolled.png)
+> *Archived F1-A screenshot (10-studio-ws-with-pkg-scrolled.png): Scrolling down the SAME tab reveals full-brightness Standard A4 Global Defaults, Narrator & Speakers stacked right underneath! — captured in the original F1-A local browser session and not committed to Git.*
 ````
 
 ---
 
 #### UX-02 · P0 (Critical Visual / Accessibility Defect) — `Book Player Settings` Unreadable in Dark Mode + Overwhelming Flat Wall
-- **Source:** [BookPlaybackSettings.jsx](file:///c:/Users/HikamSeif/Documents/@%20Lain-Lain/2000%20Most%20Frequently%20Used%20Words/prolingo-p12-integration-qa/src/components/text/BookPlaybackSettings.jsx#L15-L171)
+- **Source:** [BookPlaybackSettings.jsx](https://github.com/nazurinian/prolingo-app/blob/a5a11daeed7cc1497c49ead1803fc1243625ba66/src/components/text/BookPlaybackSettings.jsx#L15-L171)
 - **What happens:**
   1. **Dark Mode Contrast Failure:** In Dark Mode, all `<legend>` headings, `<label>` captions, `<select>` option text, and the `Reset playback profiles` button render as **near-black text on a dark navy background** (unreadable without squinting).
   2. **Cognitive Overload:** Exposes **9 flat raw HTML `<fieldset>` boxes, 22 `<select>` dropdowns, and 1,302 px of scrolling** at once — including 5 separate playback profile groups and 7 separate 101-option millisecond delay dropdowns (`0..5000 ms`).
 
-![Book Player Settings in Dark Mode — legends, labels, and select text are near-black on dark navy](C:/Users/HikamSeif/.gemini/antigravity/brain/3fc853c2-8fc0-468d-a2d7-474aa604ec9a/screenshots/04-desktop-player-settings.png)
+> *Archived F1-A screenshot (04-desktop-player-settings.png): Book Player Settings in Dark Mode — legends, labels, and select text are near-black on dark navy — captured in the original F1-A local browser session and not committed to Git.*
 
 ---
 
 #### UX-03 · P0 (High) — Selecting Existing Recordings for Package Narrators & Speakers Is Broken by Omission
-- **Sources:** [BookQaPackagesPanel.jsx](file:///c:/Users/HikamSeif/Documents/@%20Lain-Lain/2000%20Most%20Frequently%20Used%20Words/prolingo-p12-integration-qa/src/components/text/book/BookQaPackagesPanel.jsx#L892-L1085), [BookQaExactProfilePicker.jsx](file:///c:/Users/HikamSeif/Documents/@%20Lain-Lain/2000%20Most%20Frequently%20Used%20Words/prolingo-p12-integration-qa/src/components/text/book/BookQaExactProfilePicker.jsx#L27-L60)
+- **Sources:** [BookQaPackagesPanel.jsx](https://github.com/nazurinian/prolingo-app/blob/a5a11daeed7cc1497c49ead1803fc1243625ba66/src/components/text/book/BookQaPackagesPanel.jsx#L892-L1085), [BookQaExactProfilePicker.jsx](https://github.com/nazurinian/prolingo-app/blob/a5a11daeed7cc1497c49ead1803fc1243625ba66/src/components/text/book/BookQaExactProfilePicker.jsx#L27-L60)
 - **Direct Answer to Owner's Question (*"Why is selecting existing recordings for individual Package Narrators and Speakers so difficult?"*):**
   1. **`BookQaExactProfilePicker` is NEVER wired into `Edit Package`!** Standard A4 scopes (`Workspace Audio` & `Cards`) each have a 1-click **"Choose Recorded Profile"** picker that scans verified stored recordings. Inside `Edit Package`, that picker does not exist at all — users must manually hunt through a 300-voice Edge dropdown and blindly match the exact baked `Render Rate` (`-50%..+50%`) and `Render Pitch` (`-20..+20 Hz`) sliders from memory!
   2. **`Create from Existing` (Adoption) only creates brand-new packages:** Users cannot use it to pick an existing recording for one Narrator or Speaker inside an *existing* package. Its UI also shows raw ungrouped slot keys (`narrator · EN · split`, `James · EN · split`) in a cramped 224 px box.
@@ -87,28 +87,28 @@ All automated checks below were executed fresh against an isolated Book QA v2 da
   4. **Massive Flat Form:** `Edit Package` dumps **23 `<select>` dropdowns and 8 sliders (`1,479 px`)** simultaneously — including separate EN/ID cards for `Narrator · Full Paragraph Card` even when users simply want Full Paragraph to follow Split Narrator, plus a redundant second `Exact Edge Voice` dropdown when `Heading Authority` is already set to `Unassigned`.
 
 ````carousel
-![Create from Existing (Adoption) — creation-only, flat ungrouped slot list](C:/Users/HikamSeif/.gemini/antigravity/brain/3fc853c2-8fc0-468d-a2d7-474aa604ec9a/screenshots/06-studio-pkg-adopt.png)
+> *Archived F1-A screenshot (06-studio-pkg-adopt.png): Create from Existing (Adoption) — creation-only, flat ungrouped slot list — captured in the original F1-A local browser session and not committed to Git.*
 <!-- slide -->
-![Edit Package — 23 dropdowns, 8 sliders, ZERO Existing Recording Picker, ZERO Alternative Local editor](C:/Users/HikamSeif/.gemini/antigravity/brain/3fc853c2-8fc0-468d-a2d7-474aa604ec9a/screenshots/08-studio-pkg-edit.png)
+> *Archived F1-A screenshot (08-studio-pkg-edit.png): Edit Package — 23 dropdowns, 8 sliders, ZERO Existing Recording Picker, ZERO Alternative Local editor — captured in the original F1-A local browser session and not committed to Git.*
 ````
 
 ---
 
 #### UX-04 · P1 (High) — Day-1 `Auto (Matched TTS)` Fails Out of the Box (`Unavailable TTS: 69`)
-- **Sources:** [bookQaAudioPackageDomain.js](file:///c:/Users/HikamSeif/Documents/@%20Lain-Lain/2000%20Most%20Frequently%20Used%20Words/prolingo-p12-integration-qa/src/domain/text/bookQaAudioPackageDomain.js#L248-L254), [BookQaPackagesPanel.jsx](file:///c:/Users/HikamSeif/Documents/@%20Lain-Lain/2000%20Most%20Frequently%20Used%20Words/prolingo-p12-integration-qa/src/components/text/book/BookQaPackagesPanel.jsx#L531-L542)
+- **Sources:** [bookQaAudioPackageDomain.js](https://github.com/nazurinian/prolingo-app/blob/a5a11daeed7cc1497c49ead1803fc1243625ba66/src/domain/text/bookQaAudioPackageDomain.js#L248-L254), [BookQaPackagesPanel.jsx](https://github.com/nazurinian/prolingo-app/blob/a5a11daeed7cc1497c49ead1803fc1243625ba66/src/components/text/book/BookQaPackagesPanel.jsx#L531-L542)
 - **What happens:** Creating a package via **From Current Settings** or **Create from Existing** leaves `assignment.browser` unset (`undefined`), while defaulting the package to **`Auto (Matched Browser TTS, otherwise Skip)`**. Even on Microsoft Edge with `Microsoft Sonia Online` and `Microsoft Gadis Online` installed, Predicted Playability immediately reports **`Usable TTS: 0` / `Unavailable TTS: 69`**, shows an alarming amber `Missing w/o Usable TTS (39)` button, and **silently skips every unrecorded sentence** unless the user manually assigns `Confirmed Browser Voice` across 10+ dropdowns in `Edit Package`.
 
-![Packages Overview immediately after Create from Existing — shows Usable TTS: 0 and Unavailable TTS: 69 even with Edge voices installed](C:/Users/HikamSeif/.gemini/antigravity/brain/3fc853c2-8fc0-468d-a2d7-474aa604ec9a/screenshots/07-studio-packages-overview.png)
+> *Archived F1-A screenshot (07-studio-packages-overview.png): Packages Overview immediately after Create from Existing — shows Usable TTS: 0 and Unavailable TTS: 69 even with Edge voices installed — captured in the original F1-A local browser session and not committed to Git.*
 
 ---
 
 #### UX-05 · P1 (High) — Barren `Cards` Stub Tab & Unexpected Tab Teleports
-- **Sources:** [BookQaCardsAudioSection.jsx](file:///c:/Users/HikamSeif/Documents/@%20Lain-Lain/2000%20Most%20Frequently%20Used%20Words/prolingo-p12-integration-qa/src/components/text/book/BookQaCardsAudioSection.jsx#L1124-L1147), [BookQaPackageWorkspacePanel.jsx](file:///c:/Users/HikamSeif/Documents/@%20Lain-Lain/2000%20Most%20Frequently%20Used%20Words/prolingo-p12-integration-qa/src/components/text/book/BookQaPackageWorkspacePanel.jsx#L580-L582)
+- **Sources:** [BookQaCardsAudioSection.jsx](https://github.com/nazurinian/prolingo-app/blob/a5a11daeed7cc1497c49ead1803fc1243625ba66/src/components/text/book/BookQaCardsAudioSection.jsx#L1124-L1147), [BookQaPackageWorkspacePanel.jsx](https://github.com/nazurinian/prolingo-app/blob/a5a11daeed7cc1497c49ead1803fc1243625ba66/src/components/text/book/BookQaPackageWorkspacePanel.jsx#L580-L582)
 - **What happens:**
   - While a package is active, the entire `Cards` tab turns into a nearly empty redirect stub (*"Use the X recipe draft... Legacy Card audio controls are inactive"*), stripping all Card voice summaries from the left list.
   - Clicking either `Edit Package Card Exception` (from `Cards`) OR `Follow Browser TTS → Confirm Capture` (from `Workspace Audio`) **teleports the user across tabs** into `Packages & Library` in unsaved draft mode (locking them from leaving until Save/Discard). This unexpected tab jump even broke `check-a41-c2-browser.mjs` at line 340.
 
-![Cards tab with Active Package — whole top-level tab becomes an empty redirect stub](C:/Users/HikamSeif/.gemini/antigravity/brain/3fc853c2-8fc0-468d-a2d7-474aa604ec9a/screenshots/11-studio-cards-with-pkg.png)
+> *Archived F1-A screenshot (11-studio-cards-with-pkg.png): Cards tab with Active Package — whole top-level tab becomes an empty redirect stub — captured in the original F1-A local browser session and not committed to Git.*
 
 ---
 
@@ -121,20 +121,20 @@ All automated checks below were executed fresh against an isolated Book QA v2 da
   4. **Sidebar Below-the-Fold Clipping (`01b`):** On 1440×900 desktop, `Audio Control Center` sits at the bottom edge of the sidebar, pushing `Packages & Library`, `Book Data`, and `System` off-screen.
 
 ````carousel
-![Desktop Shared UI Full Clear — clean reading body, but 6 stacked toolbar rows and raw Book Player Settings button above it](C:/Users/HikamSeif/.gemini/antigravity/brain/3fc853c2-8fc0-468d-a2d7-474aa604ec9a/screenshots/02-desktop-reader-full-clear.png)
+> *Archived F1-A screenshot (02-desktop-reader-full-clear.png): Desktop Shared UI Full Clear — clean reading body, but 6 stacked toolbar rows and raw Book Player Settings button above it — captured in the original F1-A local browser session and not committed to Git.*
 <!-- slide -->
-![Mobile 390px Reader — defaults to Tampilan Lama, shows stale LOCAL FIRST badge even while a Package is active](C:/Users/HikamSeif/.gemini/antigravity/brain/3fc853c2-8fc0-468d-a2d7-474aa604ec9a/screenshots/14-mobile-reader.png)
+> *Archived F1-A screenshot (14-mobile-reader.png): Mobile 390px Reader — defaults to Tampilan Lama, shows stale LOCAL FIRST badge even while a Package is active — captured in the original F1-A local browser session and not committed to Git.*
 ````
 
 ---
 
 #### UX-07 · P2 (Medium) — Overloaded `Transfer` Tab & Package/Listening ZIP Mismatch
-- **Source:** [BookQaTransferSection.jsx](file:///c:/Users/HikamSeif/Documents/@%20Lain-Lain/2000%20Most%20Frequently%20Used%20Words/prolingo-p12-integration-qa/src/components/text/book/BookQaTransferSection.jsx#L142-L201)
+- **Source:** [BookQaTransferSection.jsx](https://github.com/nazurinian/prolingo-app/blob/a5a11daeed7cc1497c49ead1803fc1243625ba66/src/components/text/book/BookQaTransferSection.jsx#L142-L201)
 - **What happens (`13-studio-transfer.png`):**
   - Displays **4 transfer blocks and 3 different ZIP types** (`Portable Package ZIP`, `Portable Audio ZIP`, `Listening Audio ZIP`) decorated with internal developer badges (`prolingo-book-audio-packages.json · Schema v1`, `PL_PORTABLE · Manifest v3`, `PL_LISTENING · 1× WAV Contract`).
   - **Silent Functional Mismatch (carried from §19 / verified in A5-D):** `Listening Audio ZIP` warns *"Unit WAVs use current workspace recording profiles, even with an active package"* — meaning a learner who configured an Audio Package can export a Listening ZIP with completely different (hidden A4) voices!
 
-![Transfer tab — 4 sections and 3 overlapping ZIP formats with internal schema jargon](C:/Users/HikamSeif/.gemini/antigravity/brain/3fc853c2-8fc0-468d-a2d7-474aa604ec9a/screenshots/13-studio-transfer.png)
+> *Archived F1-A screenshot (13-studio-transfer.png): Transfer tab — 4 sections and 3 overlapping ZIP formats with internal schema jargon — captured in the original F1-A local browser session and not committed to Git.*
 
 ---
 
@@ -144,18 +144,18 @@ All automated checks below were executed fresh against an isolated Book QA v2 da
 - **Generate Audio Modal (`12-studio-generate-modal.png`):** Opens with all **6 representations checked by default** (including Full Cards & Headings) and a giant blank bottom area requiring an extra manual click on `Preview Generation` before `Confirm & Generate` enables — even when launched from a 1-click `Complete Missing` button.
 
 ````carousel
-![Mobile Quick Audio Popover — calls Studio "Audio Studio", 5 modes in 2-column grid leaves orphan button](C:/Users/HikamSeif/.gemini/antigravity/brain/3fc853c2-8fc0-468d-a2d7-474aa604ec9a/screenshots/15-mobile-quick-audio.png)
+> *Archived F1-A screenshot (15-mobile-quick-audio.png): Mobile Quick Audio Popover — calls Studio "Audio Studio", 5 modes in 2-column grid leaves orphan button — captured in the original F1-A local browser session and not committed to Git.*
 <!-- slide -->
-![Generate Audio Modal — all 6 representations checked by default and blank empty area until manual Preview click](C:/Users/HikamSeif/.gemini/antigravity/brain/3fc853c2-8fc0-468d-a2d7-474aa604ec9a/screenshots/12-studio-generate-modal.png)
+> *Archived F1-A screenshot (12-studio-generate-modal.png): Generate Audio Modal — all 6 representations checked by default and blank empty area until manual Preview click — captured in the original F1-A local browser session and not committed to Git.*
 ````
 
 ---
 
 #### UX-09 · P2 (Low-Medium) — Permanent 56–64 px Empty Dead Void in Studio Tabs
-- **Source:** [BookQaSaveStatus.jsx](file:///c:/Users/HikamSeif/Documents/@%20Lain-Lain/2000%20Most%20Frequently%20Used%20Words/prolingo-p12-integration-qa/src/components/text/book/BookQaSaveStatus.jsx#L4-L23)
+- **Source:** [BookQaSaveStatus.jsx](https://github.com/nazurinian/prolingo-app/blob/a5a11daeed7cc1497c49ead1803fc1243625ba66/src/components/text/book/BookQaSaveStatus.jsx#L4-L23)
 - **What happens (`16-mobile-studio-ws-pkg.png`, `17-mobile-studio-packages.png`):** Always renders an `h-8` (32 px) container inside a `space-y-4` stack even when `pending` is false and `notice` is empty, creating a noticeable ~56–64 px blank gap at the top of `Workspace Audio`, `Cards`, and `Packages`. Moving save feedback into a compact inline status pill inside the Studio header preserves zero layout shift while reclaiming vertical screen space.
 
-![Mobile Studio Packages — noticeable ~60px blank dark void between sub-tabs and Audio Packages card](C:/Users/HikamSeif/.gemini/antigravity/brain/3fc853c2-8fc0-468d-a2d7-474aa604ec9a/screenshots/17-mobile-studio-packages.png)
+> *Archived F1-A screenshot (17-mobile-studio-packages.png): Mobile Studio Packages — noticeable ~60px blank dark void between sub-tabs and Audio Packages card — captured in the original F1-A local browser session and not committed to Git.*
 
 ---
 
@@ -233,7 +233,7 @@ flowchart LR
 | **Global Naming & Layout Polish** | `Audio Control Center` vs `Audio Studio`; `Package` vs `Recipe`; 60 px empty `BookQaSaveStatus` gap. | Standardize on **`Audio Control Center`** and **`Audio Package`** everywhere; move save status into an inline header badge. |
 
 > [!TIP]
-> **Explore the Clickable Proposal:** Open [ProLingo_V6_UX_Redesign_Proposal_Prototype.html](file:///C:/Users/HikamSeif/.gemini/antigravity/brain/3fc853c2-8fc0-468d-a2d7-474aa604ec9a/ProLingo_V6_UX_Redesign_Proposal_Prototype.html) in any browser to test Desktop vs. Mobile (`390 px`), Dark vs. Light mode, the single-authority `Cast & Playback` tab, the wired `Pick Existing Recording` modal, the fixed `Book Player Settings`, and the 2-row Reader bar.
+> **Explore the Clickable Proposal:** Open [ProLingo_V6_UX_Redesign_Proposal_Prototype.html](../F2/ProLingo_V6_UX_Redesign_Proposal_Prototype.html) in any browser to test Desktop vs. Mobile (`390 px`), Dark vs. Light mode, the single-authority `Cast & Playback` tab, the wired `Pick Existing Recording` modal, the fixed `Book Player Settings`, and the 2-row Reader bar.
 
 ---
 
@@ -290,3 +290,6 @@ Instead of checking 50+ spreadsheet rows, simply use ProLingo naturally for **2�
 ---
 
 *Evaluation completed with zero modifications to production application source, databases, or git history (`HEAD a5a11daeed7cc1497c49ead1803fc1243625ba66`, clean working tree).*
+---
+
+> *Reference maintenance note (F3-E-HF1): Local machine ile:/// links converted to immutable commit permalinks (5a11da) and relative prototype paths, and local screenshot embeds replaced with archival captions; original findings and conclusions are unchanged.*

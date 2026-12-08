@@ -1,42 +1,35 @@
-# ProLingo Development Workflow & Agent Collaboration Policy
+# ProLingo Development Workflow & Engineering Standards
 
 **Last Updated:** 2026-12-08
-**Applies To:** Owner, future contributors, and AI engineering agents (`Neon` & `Codex`)
+**Applies To:** Owner, contributors, and AI engineering agents
 
 ---
 
-## 1. Agent Collaboration Model (Neon-Led + Codex-Verified)
+## 1. Milestone Assignment & Independent Review
 
-ProLingo follows the unified engineering workflow shared with *AI Image Studio* and *FL Cheat Table*:
+Agent assignment, role allocation, and model selection are determined by the **owner and project coordinator** per milestone according to task scope, risk, and verification needs.
 
-### Gemini Neon — Primary Implementation Agent
-- Default agent for implementation, codebase exploration, feature development, UI/UX, workflow improvements, core logic, and relevant architectural changes.
-- Receives clear objectives and acceptance outcomes while retaining professional engineering freedom to determine effective implementation methods (not artificially restricted to presentation-layer changes).
+Across every milestone, ProLingo follows a consistent two-stage quality model:
 
-### Codex — Independent Engineering Assurance
-- Follows Neon implementation to perform focused independent review, integration verification, regression analysis, and direct correction of confirmed defects.
-- Evaluates the actual implementation and evidence rather than mechanically enforcing historical implementation assumptions.
-- Preserves successful Neon solutions wherever they satisfy product goals and system invariants.
-
-### Specialist Escalation
-- When Neon encounters an unresolved problem requiring particularly complex core logic, architecture, migration, or deep technical investigation, a dedicated Codex implementation session (`Codex Sol` or `Codex Astra` according to complexity and demonstrated need) may be authorized. Neither model is mandatory for every core task.
+1. **Objective-Driven Implementation:** Implementers receive clear product objectives, acceptance outcomes, and protected invariants while exercising professional engineering judgment on architecture, implementation details, and UX ergonomics rather than being constrained to mechanical micro-instructions.
+2. **Independent Review & Focused Verification:** Significant engineering milestones are reviewed independently against actual code, runtime behavior, and product invariants—preserving effective solutions while fixing confirmed defects directly and honestly recording what was verified versus what remains open.
 
 ---
 
-## 2. Engineering Operating Principles
+## 2. Engineering Operating Standards
 
-- **Objective-driven scope:** Clear outcomes and invariants over overly prescriptive step-by-step micro-instructions.
-- **Evidence-driven changes:** Verify actual file state, runtime behavior, and diffs; avoid redundant repository-wide audits.
-- **Atomic, recoverable commits:** Group logical units into clean local commits with passing verification checks.
-- **Preserve invariants, not accidental rigidity:** Protect data integrity, schema isolation, backward compatibility, and RF/audio guarantees while removing unnecessary UX friction.
-- **Explicit owner approval gates:** Never push, deploy, run destructive database operations, or activate canonical V2 / Stable releases without explicit owner authorization.
+- **Evidence-driven verification:** Verify actual file state, runtime behavior, tests, and diffs; distinguish automated/simulated checks from physical-device or live-provider confirmation.
+- **Focused, targeted checks:** Run relevant automated tests, builds, and browser checks proportional to the change; avoid redundant repository-wide churn when scope is narrow.
+- **Atomic, recoverable commits:** Group logical units into clean local commits with clear messages and passing verification checks.
+- **Preserve invariants, not accidental rigidity:** Protect data integrity, schema isolation, backward compatibility, and `RF`/audio guarantees while eliminating unnecessary UX complexity.
+- **Explicit owner authorization for release actions:** Never push, deploy, run destructive database migrations, or activate canonical V2 / Stable releases without explicit owner authorization.
 
 ---
 
 ## 3. Documentation Maintenance Standard
 
-1. **Keep the repository root clean:** Root holds `README.md`, app source directories, configuration, and genuinely required operational files only.
-2. **Place new milestone reports in `docs/milestones/`:** File new Book QA reports under `docs/milestones/book/<phase>/` (e.g. `F4/`, `F5/`, `F6/`, `R0/`) and Table/Core reports under their milestone folder.
-3. **Update `docs/current/` when baseline changes:** Keep `PROLINGO_V6_MASTER_ROADMAP.md`, `PROLINGO_V6_MASTER_HANDOFF.md`, and `PROLINGO_V6_BOOK_DATA_AND_AUDIO_CONTRACT.md` synchronized so future contributors can resume without reconstructing history.
-4. **Preserve historical evidence intact:** Never rewrite historical reports or UAT evidence packs to match later phases; mark superseded contracts clearly in the Precedence Map and `docs/archive/`.
-5. **Keep links valid:** Use relative repository links and verify they resolve before committing.
+1. **Keep the repository root clean:** Root holds `README.md`, application source directories, configuration, and genuinely required operational files only.
+2. **Place new milestone reports in `docs/milestones/`:** File new Book QA reports under `docs/milestones/book/<phase>/` (e.g., `F4/`, `F5/`, `F6/`, `R0/`) and Table/Core reports under their milestone folder.
+3. **Synchronize `docs/current/` when baseline changes:** Keep `PROLINGO_V6_MASTER_ROADMAP.md`, `PROLINGO_V6_MASTER_HANDOFF.md`, and `PROLINGO_V6_BOOK_DATA_AND_AUDIO_CONTRACT.md` aligned with the current engineering and documentation checkpoints.
+4. **Preserve historical evidence intact:** Never rewrite historical test conclusions or UAT evidence packs to match later phases; mark superseded contracts in the Precedence Map and `docs/archive/`.
+5. **Keep links valid and portable:** Use relative repository links (or immutable commit permalinks for historical source snapshots) rather than local machine paths, and verify links before committing.

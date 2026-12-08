@@ -3,7 +3,8 @@
 **Last Updated:** 2026-12-08
 **Repository:** `nazurinian/prolingo-app`
 **Active Branch / Worktree:** `test/text-v2-uat` (`prolingo-p12-integration-qa`)
-**Latest Accepted Code/Verification Checkpoint:** `80b0448e0e731e5c91c9d348565359977ea58065` (**F3-C/D Independent Integration Review**)
+**Latest Accepted Engineering Checkpoint:** `80b0448e0e731e5c91c9d348565359977ea58065` (**F3-C/D Independent Integration Review**)
+**Documentation Organization Checkpoint:** `f443b3f9bd7a6e2c1407217f68fc2ca33d860ef2` (**F3-E**, followed by **F3-E-HF1** documentation accuracy & reference closure — no runtime source changes)
 **Production Canonical Activation:** **NO-GO** (Canonical Text remains schema v1; Book QA runs isolated in schema v2)
 
 ---
@@ -14,8 +15,8 @@ ProLingo is a bilingual (English ↔ Indonesian) language-learning web applicati
 
 | Environment | Purpose | Current Status |
 | :--- | :--- | :--- |
-| **Table (Vocabulary Study)** | High-density CSV-backed vocabulary tables, `VOCAB_ID` multi-source layers (`MAIN`, `SENTENCE`, `EXP`), Memory Mode, spaced playback sequences, and batch Edge/Gemini audio export. | **Stable (v5.14.17+)** — preserved untouched on `main` and `v6-beta`. |
-| **Book (Structured Text V2)** | Collection → Workspace → Card → Section/Turn → Sentence hierarchy across **Paragraph**, **Conversation**, and **Mixed** Workspaces; `Classic` & `Shared` readers (`Full Structured`, `Full Clear`, `Card`, 3D `Focus`, `Segment`); named **Audio Packages**; Browser TTS + Edge TTS generation; Portable & Listening ZIP transfer. | **Isolated UAT (`test/text-v2-uat`)** — F3-C/D engineering PASS; awaiting **F4 Owner Experience Acceptance** & **UI Freeze**. |
+| **Table (Vocabulary Study)** | High-density CSV-backed vocabulary tables, `VOCAB_ID` multi-source layers (`MAIN`, `SENTENCE`, `EXP`), Memory Mode, spaced playback sequences, and batch Edge/Gemini audio export. | **Production Stable (`main`)** — preserved untouched on `main` and `v6-beta` (historical pre-V6 tag `v5.14.17`). |
+| **Book (Structured Text V2)** | Collection → Workspace → Card → Section/Turn → Sentence hierarchy across **Paragraph**, **Conversation**, and **Mixed** Workspaces; `Classic` & `Shared` readers (`Full Structured`, `Full Clear`, `Card`, 3D `Focus`, `Segment`); named **Audio Packages**; Browser TTS + Edge TTS generation; Portable & Listening ZIP transfer. | **Isolated UAT (`test/text-v2-uat`)** — F3-C/D engineering PASS (`80b0448`); awaiting **F4 Owner Experience Acceptance & UI Freeze**. |
 | **Legacy Text** | Original freeform/legacy text reader preserved for backward compatibility during V2 transition. | **Preserved** — non-destructive co-existence until canonical V2 migration. |
 
 ---
@@ -39,24 +40,34 @@ ProLingo is a bilingual (English ↔ Indonesian) language-learning web applicati
 - **F3-A (`867492a`, `c86f5dc`):** Web-Locked cross-tab package preferences, TTS-Only lock reconciliation, and owner-bound playback authority.
 - **F3-B (`f34d232` .. `339f36e`):** Full D1–D5 implementation across 6 units (Reader/Dark-mode Player Settings, Pick Existing + Alternatives + Auto-Match + Role Tabs, Single Audio Authority + 3 Calm Studio Tabs + Inline Exceptions, Automatic Generation Preview, Package-aware Listening ZIP + 2-Card Transfer, and suite alignment).
 - **F3-C/D (`d3f3ec0` .. `80b0448`):** Independent Codex verification & 4 targeted corrections (strict same-locale/unique Auto-Match, scoped inline drafts & preview fences, explicit Listening ZIP authority retention, duplicate native voice rejection). **78 Node tests PASS, 11 Edge suites PASS, both builds PASS.**
-- **F3-E (Current):** Repository documentation consolidation & README overhaul.
+- **F3-E (`f443b3f` + F3-E-HF1):** Repository Documentation Organization & reference closure (zero runtime changes).
 
 ---
 
 ## 3. Remaining Gates to Book Stable
 
+UI Freeze, physical-device acceptance, canonical V2 activation, and Stable release are **not yet achieved**. Each gate below requires explicit completion before proceeding to the next:
+
 | Gate | Scope | Status | Entry / Exit Criteria |
 | :--- | :--- | :--- | :--- |
-| **F4 · Owner Experience Acceptance** | 10–15 min natural daily usage walkthrough on corrected QA build (`text-uat` + physical Android + Desktop Edge/Chrome) | **NEXT** | Owner verifies real device voices, Android notification/lock-screen playback, Package Listening ZIP, and UX comfort. |
-| **F5 · UI Freeze** | Freeze Book Reader & Audio Control Center layout/controls upon F4 pass | Pending F4 | No further layout/control churn before canonical migration. |
-| **F6 · Release Readiness & Residual Closure** | Physical-device latency/audio checks, real Edge TTS smoke test, final `build` & `build:uat` sign-off | Pending F5 | Written evidence of physical desktop/Android + live Edge TTS pass. |
-| **R0–R3 · Canonical V2 Migration & Activation** | Schema v1 → v2 migration, canonical startup wiring, `v6-beta` / `main` promotion, Vercel production & PWA manifest promotion | **LOCKED (NO-GO)** | Requires explicit owner authorization after F4–F6 pass; zero silent DB overwrites. |
+| **F4 · Owner Experience Acceptance & UI Freeze** | Owner review and experience acceptance of the F3-C/D QA build (`80b0448`), followed by freezing Book Reader & Audio Control Center UI structure | **NEXT** | **Entry:** F3-C/D engineering PASS (`80b0448`) & F3-E/F3-E-HF1 documentation closure. **Exit:** Owner accepts UX/controls and explicitly authorizes UI Freeze. |
+| **F5 · Natural Usage & Video Feedback** | Natural daily usage and video-based feedback across desktop (Edge/Chrome) and physical Android (real device voices, touch, lock-screen/notification controls, live Edge TTS, Listening ZIP) | Pending F4 | **Entry:** F4 UI Freeze. **Exit:** Recorded desktop + physical Android usage evidence and prioritized defect/polish list (if any). |
+| **F6 · Final Corrections & Acceptance** | Targeted resolution of confirmed F5 defects, verification of any remaining open Owner RF items, and final Book QA acceptance sign-off | Pending F5 | **Entry:** F5 feedback log. **Exit:** Verified fixes on desktop/Android and owner Book QA acceptance. |
+| **R0 · Canonical V2 Migration Rehearsal** | Non-destructive rehearsal of IndexedDB schema v1 → v2 migration, rollback/recovery checks, and Table/Legacy Text regression checks | **LOCKED (NO-GO)** | **Entry:** F6 acceptance. **Exit:** Repeatable rehearsal evidence with zero silent data loss or overwrites. |
+| **R1 · Canonical V2 Activation** | Enable canonical V2 startup wiring and schema activation on target integration branch | **LOCKED (NO-GO)** | **Entry:** Successful **R0** rehearsal **and separate explicit owner authorization**. **Exit:** Canonical V2 active and verified without breaking Table or Legacy Text. |
+| **R2 · Release Hardening** | Final cross-environment verification, build/PWA/manifest checks, live Edge/Gemini smoke checks, and release notes | **LOCKED (NO-GO)** | **Entry:** R1 activation pass. **Exit:** Clean production build, passing smoke checks, and release readiness sign-off. |
+| **R3 · Stable Release** | Production promotion to `main` and Stable release publication | **LOCKED (NO-GO)** | **Entry:** R2 sign-off and explicit owner release authorization. **Exit:** Production deployment verified live and release tagged. |
 
 ---
 
 ## 4. Agreed Post-Stable Tracks
 
-The following items are explicitly deferred until **after** Book V6 reaches Stable:
-1. **AI Voice Local Engines (Kokoro / Piper):** Multi-engine voice identity integration following existing `RF` profile principles.
-2. **Comprehensive Provider Reliability Investigation:** Deep upstream Edge TTS timeout/latency diagnostics beyond existing `A6-HF3` stream-truncation protection.
-3. **Additional ProLingo Workspace Tracks:** Planned tracks outside Book Stable scope (e.g., FL Cheat Table / AI Face remain independent sibling repositories).
+The following ProLingo tracks are explicitly deferred until **after** Book V6 completes **R3 (Stable Release)**:
+
+1. **Book Memory Mode:** Spaced recall and memory-oriented study workflows for Structured Book Workspaces.
+2. **AI Voice Integration:** Expanded AI voice synthesis options following ProLingo's exact `RF` profile and non-destructive storage contracts.
+3. **Kokoro / Piper Local or Offline Voice Research:** Feasibility and architecture research for local/offline neural TTS engines.
+4. **Offline Android APK via Capacitor:** Packaged offline-capable Android distribution using Capacitor.
+5. **Separate Download, Request, Provider, and Server Reliability Investigation:** Dedicated deep investigation into upstream TTS provider timeouts, request lifecycle, downloads, and server reliability (distinct from the existing `A6-HF3` stream-truncation protection).
+
+*Note: AI Image Studio and FL Cheat Table are independent projects and are not ProLingo roadmap milestones.*
