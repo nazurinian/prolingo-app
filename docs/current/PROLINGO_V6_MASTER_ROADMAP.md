@@ -3,7 +3,8 @@
 **Last Updated:** 2026-12-08
 **Repository:** `nazurinian/prolingo-app`
 **Active Branch / Worktree:** `test/text-v2-uat` (`prolingo-p12-integration-qa`)
-**Latest Accepted Engineering Checkpoint:** `f1dc3fae69f0fdd7756395fbd338673be009085b` (**F4-HF1 Consolidated Corrections** — `caf1799`, `41aa032`, `93c1e0b`, reviewed in **F4-HF1-D**; built on **F3-C/D** `80b0448`)
+**Latest Accepted Engineering Checkpoint:** `63ae6a5` (**F4-HF1-D** independent review of the F4-HF1 correction build `f1dc3fa`)
+**Current Correction Candidate:** **F6-A Desktop Polish**, built on `63ae6a5`. [F6-A report](../milestones/book/F6/ProLingo_V6_F6_A_Consolidated_Report.md)
 **Documentation Organization Checkpoint:** `f443b3f9bd7a6e2c1407217f68fc2ca33d860ef2` (**F3-E**, followed by **F3-E-HF1** and **F4-HF1-D** roadmap alignment)
 **Production Canonical Activation:** **NO-GO** (Canonical Text remains schema v1; Book QA runs isolated in schema v2)
 
@@ -16,7 +17,7 @@ ProLingo is a bilingual (English ↔ Indonesian) language-learning web applicati
 | Environment | Purpose | Current Status |
 | :--- | :--- | :--- |
 | **Table (Vocabulary Study)** | High-density CSV-backed vocabulary tables, `VOCAB_ID` multi-source layers (`MAIN`, `SENTENCE`, `EXP`), Memory Mode, spaced playback sequences, and batch Edge/Gemini audio export. | **Production Stable (`main`)** — preserved untouched on `main` and `v6-beta` (historical pre-V6 tag `v5.14.17`). |
-| **Book (Structured Text V2)** | Collection → Workspace → Card → Section/Turn → Sentence hierarchy across **Paragraph**, **Conversation**, and **Mixed** Workspaces; `Classic` & `Shared` readers (`Full Structured`, `Full Clear`, `Card`, 3D `Focus`, `Segment`); named **Audio Packages**; Browser TTS + Edge TTS generation; Portable & Listening ZIP transfer. | **Isolated UAT (`test/text-v2-uat`)** — F3-C/D (`80b0448`) + F4-HF1 (`caf1799`..`93c1e0b`) engineering **PASS (F4-HF1-D)**; ready for **F4 Desktop Functional Acceptance**. UI Freeze moves to **F6**. |
+| **Book (Structured Text V2)** | Collection → Workspace → Card → Section/Turn → Sentence hierarchy across **Paragraph**, **Conversation**, and **Mixed** Workspaces; `Classic` & `Shared` readers (`Full Structured`, `Full Clear`, `Card`, 3D `Focus`, `Segment`); named **Audio Packages**; Browser TTS + Edge TTS generation; Portable & Listening ZIP transfer. | **Isolated UAT (`test/text-v2-uat`)**. F4 Desktop Functional Acceptance passed the owner retest (3/3). F6-A Desktop Polish awaits review. F5-B and UI Freeze are pending. |
 | **Legacy Text** | Original freeform/legacy text reader preserved for backward compatibility during V2 transition. | **Preserved** — non-destructive co-existence until canonical V2 migration. |
 
 ---
@@ -42,6 +43,7 @@ ProLingo is a bilingual (English ↔ Indonesian) language-learning web applicati
 - **F3-C/D (`d3f3ec0` .. `80b0448`):** Independent Codex verification & 4 targeted corrections (strict same-locale/unique Auto-Match, scoped inline drafts & preview fences, explicit Listening ZIP authority retention, duplicate native voice rejection). **78 Node tests PASS, 11 Edge suites PASS, both builds PASS.**
 - **F3-E (`f443b3f` + F3-E-HF1):** Repository Documentation Organization & reference closure (zero runtime changes).
 - **F4-HF1 (`fe42fff` .. `f1dc3fa` + F4-HF1-D):** Live persistence & playback investigation and consolidated remediation of all 10 findings (`caf1799` authoritative write integrity, `41aa032` verified read & journal isolation, `93c1e0b` playback outcome reporting, voice wait/locale rules & speech watchdog). Independently reviewed (**GO for F4 Desktop Functional Acceptance**).
+- **F4 Desktop Functional Acceptance** passed the owner's latest F4-A retest (3/3).
 
 ---
 
@@ -51,14 +53,19 @@ UI Freeze, physical Android functional qualification, canonical V2 activation, a
 
 | Gate | Scope | Status | Entry / Exit Criteria |
 | :--- | :--- | :--- | :--- |
-| **F4 · Desktop Functional Acceptance** | Owner desktop functional verification of the corrected QA build (`f1dc3fa`). Existing and newly initialized QA Libraries may be mixed as appropriate. Focuses on **functional correctness** (not UI Freeze). | **NEXT (GO from F4-HF1-D)** | **Entry:** F3-C/D (`80b0448`) + F4-HF1 (`f1dc3fa`) engineering PASS and F4-HF1-D independent review GO. **Exit:** Owner confirms core desktop Book workflows function correctly. |
-| **F5-A · Desktop UI/UX Evaluation** | Desktop natural daily usage and recorded video feedback evaluating **comfort, clarity, and intuitiveness** across Reader, Global Player, and Audio Studio. | Pending F4 | **Entry:** F4 Desktop Functional Acceptance. **Exit:** Recorded desktop usage evidence and prioritized UX/polish feedback log. |
-| **F5-B · Mobile UI/UX Evaluation** | Mobile natural usage and recorded video feedback evaluating **comfort, layout ergonomics, and intuitiveness** on mobile screens. *(UI/UX evaluation only — does not substitute for physical Android functional playback/background-media qualification.)* | Pending F4 / F5-A | **Entry:** F4 acceptance (sequenced with or after F5-A). **Exit:** Recorded mobile usage evidence and prioritized UX/polish feedback log. |
-| **F6 · Final Corrections, Acceptance & UI Freeze** | Consolidated final corrections from accepted F5-A/F5-B feedback (plus any approved minor polish), regression verification, final owner acceptance, and **UI Freeze**. | Pending F5-A & F5-B | **Entry:** Accepted F5-A & F5-B feedback logs. **Exit:** Verified fixes, final owner Book QA acceptance, and explicit **UI Freeze** authorization. |
+| **F4 · Desktop Functional Acceptance** | Owner desktop functional verification of the corrected QA build (`f1dc3fa`). | **Accepted (3/3)** | Owner confirmed core desktop Book workflows in the F4-A retest. |
+| **F5-A · Desktop UI/UX Evaluation** | Recorded desktop usage across Reader, Global Player, and Audio Studio. | Desktop video feedback received | Localized findings moved to F6-A. Notebook wrapping and Audio Control Center v2 await separate design decisions. |
+| **F5-B · Mobile UI/UX Evaluation** | Natural mobile usage and recorded feedback on comfort, layout, and interaction. | **Pending** | Recorded mobile usage and prioritized feedback. Physical Android audio and background media have a separate functional gate. |
+| **F6-A · Desktop Polish & Interaction Fixes** | Localized Reader, Global Player, and Book Data fixes plus the F4-HF1-D Reader coverage label. | **Implemented, pending review** | Review the consolidated report and confirm the desktop experience. [F6-A report](../milestones/book/F6/ProLingo_V6_F6_A_Consolidated_Report.md) |
+| **F6 · Final Corrections, Acceptance & UI Freeze** | Final corrections from approved feedback, regression verification, and owner sign-off. | **Pending** | F5-B feedback, accepted final fixes, final Book QA acceptance, and explicit UI Freeze authorization. |
 | **R0 · Canonical V2 Migration Rehearsal** | Non-destructive rehearsal of IndexedDB schema v1 → v2 migration, rollback/recovery checks, and Table/Legacy Text regression checks. | **LOCKED (NO-GO)** | **Entry:** F6 acceptance & UI Freeze. **Exit:** Repeatable rehearsal evidence with zero silent data loss or overwrites. |
 | **R1 · Canonical V2 Activation** | Enable canonical V2 startup wiring and schema activation on target integration branch. | **LOCKED (NO-GO)** | **Entry:** Successful **R0** rehearsal **and separate explicit owner authorization**. **Exit:** Canonical V2 active and verified without breaking Table or Legacy Text. |
 | **R2 · Release Hardening & Physical Android Qualification** | Final cross-environment verification, **mandatory physical Android playback & background-media qualification** (real device voices, touch/scroll, screen-off pause/resume, lock-screen/notification MediaSession, live Edge TTS, Listening ZIP), PWA/manifest checks, and release notes. | **LOCKED (NO-GO)** | **Entry:** R1 activation pass. **Exit:** Clean production build, passing physical Android playback & background-media qualification, live provider smoke checks, and release readiness sign-off. |
 | **R3 · Stable Release** | Production promotion to `main` and Stable release publication. | **LOCKED (NO-GO)** | **Entry:** R2 sign-off (including physical Android functional qualification) and explicit owner release authorization. **Exit:** Production deployment verified live and release tagged. |
+
+---
+
+F5A-04 Notebook wrapping remains a Reader design question. F5A-18 Audio Control Center v2 remains a separate architecture and UX discussion covering Standard/Package authority, voice and download policy, storage management, and the audio-specific controls. F6-A is limited to the approved local polish and interaction work.
 
 ---
 
