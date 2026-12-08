@@ -31,9 +31,11 @@ const readerInteractionOptions = [
 export function BookReaderInteractionControls({ settings, onChange, detailed = false }) {
   return <div className={detailed ? 'grid gap-1.5 sm:grid-cols-3' : 'flex flex-wrap items-center gap-1.5'}>
     {readerInteractionOptions.map(([key, label, help]) => (
-      <label key={key} title={help} className={`min-w-0 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+      <label key={key} title={help} className={`min-w-0 cursor-pointer rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
         detailed ? 'block' : 'inline-flex items-center min-h-8 sm:min-h-7'
-      } ${settings[key] ? SHARED_CONTROL_TOKENS.segmentActiveNeutral : SHARED_CONTROL_TOKENS.segmentInactive}`}>
+      } ${settings[key]
+        ? 'border-indigo-300 bg-indigo-50/90 text-indigo-800 dark:border-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-200'
+        : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:border-indigo-700'}`}>
         <span className="flex items-center gap-1.5">
           <input type="checkbox" checked={Boolean(settings[key])}
             className={`shrink-0 accent-indigo-600 dark:accent-indigo-400 [color-scheme:light] dark:[color-scheme:dark] ${SHARED_CONTROL_TOKENS.focusRing}`}

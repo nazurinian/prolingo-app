@@ -1,3 +1,4 @@
+import BookPlaybackButton from './presentation/BookPlaybackButton.jsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { matchesStructuredPlaybackControl } from '../../domain/playback/nowPlayingDomain.js';
@@ -406,14 +407,14 @@ const StructuredPlayerCard = ({
         </div>
         <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0 pl-10 sm:pl-0" data-text-card-quick-actions="true">
           {bookInteraction && !useEmbeddedSharedParagraph && (cardHasText || cardHasMeaning) && (
-            <button type="button" disabled={generationBusy} className="min-h-8 rounded-full border px-2.5 text-[11px] font-semibold"
+            <BookPlaybackButton action="continue" disabled={generationBusy}
               aria-label="From Here, this Card" onClick={() => bookInteraction.unitFrom({
                 blockId: block.id, workspaceId: documentTree.id, workspaceUid: documentTree.uid
-              })}>From Here</button>
+              })} />
           )}
           {useEmbeddedSharedParagraph && (
             <>
-              <button
+              <BookPlaybackButton compact={Boolean(bookInteraction)} channel="text"
                 type="button"
                 disabled={generationBusy || !cardHasText}
                 onClick={() => onPlayCard?.(block.id, { playbackChannelMode: 'text-only' })}
@@ -429,8 +430,8 @@ const StructuredPlayerCard = ({
               >
                 {stopsCard('text-only') ? <Square aria-hidden="true" className="w-2.5 h-2.5 fill-current" /> : <Play aria-hidden="true" className="w-2.5 h-2.5 fill-current" />}
                 <span>{stopsCard('text-only') ? 'Stop EN' : 'EN'}</span>
-              </button>
-              <button
+              </BookPlaybackButton>
+              <BookPlaybackButton compact={Boolean(bookInteraction)} channel="meaning"
                 type="button"
                 disabled={generationBusy || !cardHasMeaning}
                 onClick={() => onPlayCard?.(block.id, { playbackChannelMode: 'meaning-only' })}
@@ -446,7 +447,7 @@ const StructuredPlayerCard = ({
               >
                 {stopsCard('meaning-only') ? <Square aria-hidden="true" className="w-2.5 h-2.5 fill-current" /> : <Play aria-hidden="true" className="w-2.5 h-2.5 fill-current" />}
                 <span>{stopsCard('meaning-only') ? 'Stop ID' : 'ID'}</span>
-              </button>
+              </BookPlaybackButton>
             </>
           )}
           <button
@@ -467,7 +468,7 @@ const StructuredPlayerCard = ({
             <SlidersHorizontal className="w-3.5 h-3.5"/>
             <span className="hidden sm:inline">Audio</span>
           </button>
-          <button
+          <BookPlaybackButton compact={Boolean(bookInteraction)}
             type="button"
             disabled={!cardHasPlayableSegment || generationBusy}
             onClick={() => onPlayCard?.(block.id)}
@@ -479,7 +480,7 @@ const StructuredPlayerCard = ({
           >
             {stopsCard() ? <Square className="w-2.5 h-2.5 fill-current"/> : <Play className="w-3 h-3 fill-current"/>}
             <span className="sr-only sm:not-sr-only">{stopsCard() ? 'Stop' : 'Play'}</span>
-          </button>
+          </BookPlaybackButton>
         </div>
       </div>
 
@@ -610,9 +611,9 @@ const StructuredPlayerCard = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    <button type="button" disabled={generationBusy} onClick={() => onStartFromSegment?.(segment.id)} className="min-h-8 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 text-slate-600 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-indigo-300 text-[10px] font-bold inline-flex items-center gap-1 transition-colors" title="Start playback from this sentence and continue through workspace">
+                    <BookPlaybackButton compact={Boolean(bookInteraction)} action="continue" disabled={generationBusy} onClick={() => onStartFromSegment?.(segment.id)} className="min-h-8 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 text-slate-600 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-indigo-300 text-[10px] font-bold inline-flex items-center gap-1 transition-colors" title="Start playback from this sentence and continue through workspace">
                       <SkipForward className="w-3 h-3"/><span>From here</span>
-                    </button>
+                    </BookPlaybackButton>
                     <button type="button" disabled={bookQaAudioDisabled} onClick={() => setSegmentToolsId(current => current === segment.id ? null : segment.id)} className={`min-h-8 px-2.5 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${segmentToolsId === segment.id ? 'border-violet-400 bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300' : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-300 hover:border-slate-300'}`} aria-expanded={segmentToolsId === segment.id} title={bookQaAudioDisabled ? 'Audio authoring is unavailable in A1a' : 'Sentence audio tools & single MP3 export'}>
                       <Volume2 className="w-3 h-3"/><span>Audio</span>
                     </button>
@@ -1251,15 +1252,11 @@ export const TextStructuredPlayer = ({
             >
               Return to Playing
             </button>
-            <button
-              type="button"
+            <BookPlaybackButton action="continue" hint="Play from selected Sentence"
               disabled={!bookInteraction.selected || bookInteraction.fullAudioLocked}
               data-book-selection-from
-              className={`min-h-8 sm:min-h-7 rounded-lg px-2.5 py-0.5 text-[11px] font-semibold disabled:opacity-40 disabled:cursor-not-allowed ${SHARED_CONTROL_TOKENS.secondaryButton} ${SHARED_CONTROL_TOKENS.focusRing}`}
               onClick={() => bookInteraction.fromSelection()}
-            >
-              From selected Sentence
-            </button>
+            />
             <button
               type="button"
               data-book-open-player-settings

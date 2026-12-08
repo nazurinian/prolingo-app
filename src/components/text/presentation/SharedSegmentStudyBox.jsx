@@ -1,3 +1,4 @@
+import BookPlaybackButton from './BookPlaybackButton.jsx';
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { BookReaderInteractionContext } from './BookReaderInteractionContext.js';
 import TextSegmentInteraction from './TextSegmentInteraction.jsx';
@@ -771,8 +772,8 @@ export const SharedSegmentStudyBox = ({
           data-study-box-playback-bar="true"
         >
           {/* Row 1: Play EN / Play ID / Play Segment */}
-          <div className="grid grid-cols-[minmax(0,0.82fr)_minmax(0,0.82fr)_minmax(0,1.36fr)] sm:flex sm:flex-wrap items-center gap-1.5" data-study-box-primary-actions="true">
-            <button
+          <div className={`items-center gap-1.5 ${book ? 'flex' : 'grid grid-cols-[minmax(0,0.82fr)_minmax(0,0.82fr)_minmax(0,1.36fr)] sm:flex sm:flex-wrap'}`} data-study-box-primary-actions="true">
+            <BookPlaybackButton compact={Boolean(book)} channel="text"
               type="button"
               disabled={playEnDisabled}
               onClick={() => supportsChannelPlay && segment && onPlaySegmentChannel(segment.id, 'text')}
@@ -790,8 +791,8 @@ export const SharedSegmentStudyBox = ({
             >
               <EnIcon aria-hidden="true" className="w-3 h-3 fill-current shrink-0" />
               <span>{stopsEn ? 'Stop EN' : 'Play EN'}</span>
-            </button>
-            <button
+            </BookPlaybackButton>
+            <BookPlaybackButton compact={Boolean(book)} channel="meaning"
               type="button"
               disabled={playIdDisabled}
               onClick={() => supportsChannelPlay && segment && onPlaySegmentChannel(segment.id, 'meaning')}
@@ -809,8 +810,8 @@ export const SharedSegmentStudyBox = ({
             >
               <IdIcon aria-hidden="true" className="w-3 h-3 fill-current shrink-0" />
               <span>{stopsId ? 'Stop ID' : 'Play ID'}</span>
-            </button>
-            <button
+            </BookPlaybackButton>
+            <BookPlaybackButton compact={Boolean(book)}
               type="button"
               disabled={playSegmentDisabled}
               onClick={() => segment && onPlaySegment?.(segment.id)}
@@ -826,7 +827,7 @@ export const SharedSegmentStudyBox = ({
             >
               <SegmentIcon aria-hidden="true" className="w-3 h-3 fill-current shrink-0" />
               <span>{stopsSegment ? 'Stop Segment' : 'Play Segment'}</span>
-            </button>
+            </BookPlaybackButton>
           </div>
 
           {/* Row 2: Continue through [Boundary] / Play & Continue */}
@@ -852,7 +853,7 @@ export const SharedSegmentStudyBox = ({
                 </select>
               </label>
             )}
-            <button
+            <BookPlaybackButton compact={Boolean(book)} action={stopsContinue ? 'stop' : 'continue'}
               type="button"
               disabled={playContinueDisabled}
               onClick={() => supportsContinuePlay && onPlayContinueFromSegment(stopsContinue ? continueStart : segment.id, { scope: continueScope })}
@@ -870,7 +871,7 @@ export const SharedSegmentStudyBox = ({
             >
               <ContinueIcon aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">{stopsContinue ? 'Stop Continue' : 'Play & Continue'}</span>
-            </button>
+            </BookPlaybackButton>
           </div>
 
           {(!supportsChannelPlay || !supportsContinuePlay) && (

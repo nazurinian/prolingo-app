@@ -1,3 +1,4 @@
+import BookPlaybackButton from './BookPlaybackButton.jsx';
 import React, { useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { BookReaderInteractionContext } from './BookReaderInteractionContext.js';
 import { ChevronRight, Pause, Play, Radio, SlidersHorizontal, Square } from 'lucide-react';
@@ -395,17 +396,17 @@ export const SharedBookPageView = ({
                           </span>
                         )}
                         {hasSelectedSentence && !disabled && (
-                          <button
+                          <BookPlaybackButton action="continue" hint="Play from selected Sentence"
                             type="button"
                             data-shared-clear-from-here={card.id}
                             onClick={() => bookInteraction.fromSelection(card.id)}
                             className={`min-h-7 px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 text-[10px] font-semibold ${SHARED_CONTROL_TOKENS.focusRing}`}
                           >
                             From selected Sentence
-                          </button>
+                          </BookPlaybackButton>
                         )}
                         {bookInteraction && !disabled && cardPlayable && (isSpeakingCard || hasSelectedSentence) && (
-                          <button
+                          <BookPlaybackButton action="continue" hint="Play from this Card"
                             type="button"
                             data-shared-clear-card-from-here={card.id}
                             onClick={() => bookInteraction.unitFrom({
@@ -416,7 +417,7 @@ export const SharedBookPageView = ({
                             className={`min-h-7 px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-800/90 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:border-indigo-300 hover:text-indigo-700 dark:hover:text-indigo-200 transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
                           >
                             From this Card
-                          </button>
+                          </BookPlaybackButton>
                         )}
                       </div>
                     </div>
@@ -496,7 +497,7 @@ export const SharedBookPageView = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1 shrink-0 sm:pt-0.5">
-                    <button
+                    <BookPlaybackButton compact={Boolean(bookInteraction)} channel="text"
                       type="button"
                       disabled={disabled || !hasText}
                       onClick={() => onPlayCard?.(card.id, { playbackChannelMode: 'text-only' })}
@@ -512,8 +513,8 @@ export const SharedBookPageView = ({
                     >
                       {stopsCard('text-only') ? <Square aria-hidden="true" className="w-2.5 h-2.5 fill-current" /> : <Play aria-hidden="true" className="w-2.5 h-2.5 fill-current" />}
                       <span>{stopsCard('text-only') ? "Stop EN" : "EN"}</span>
-                    </button>
-                    <button
+                    </BookPlaybackButton>
+                    <BookPlaybackButton compact={Boolean(bookInteraction)} channel="meaning"
                       type="button"
                       disabled={disabled || !hasMeaning}
                       onClick={() => onPlayCard?.(card.id, { playbackChannelMode: 'meaning-only' })}
@@ -529,8 +530,8 @@ export const SharedBookPageView = ({
                     >
                       {stopsCard('meaning-only') ? <Square aria-hidden="true" className="w-2.5 h-2.5 fill-current" /> : <Play aria-hidden="true" className="w-2.5 h-2.5 fill-current" />}
                       <span>{stopsCard('meaning-only') ? "Stop ID" : "ID"}</span>
-                    </button>
-                    <button
+                    </BookPlaybackButton>
+                    <BookPlaybackButton compact={Boolean(bookInteraction)}
                       type="button"
                       disabled={disabled || !cardPlayable}
                       onClick={() => onPlayCard?.(card.id)}
@@ -545,7 +546,7 @@ export const SharedBookPageView = ({
                     >
                       {stopsCard() ? <Square aria-hidden="true" className="w-2.5 h-2.5 fill-current" /> : <Play aria-hidden="true" className="w-2.5 h-2.5 fill-current" />}
                       <span className="sr-only sm:not-sr-only">{stopsCard() ? 'Stop' : 'Play'}</span>
-                    </button>
+                    </BookPlaybackButton>
                     {renderCardActions?.(card, cardIndex)}
                   </div>
                 </div>
@@ -922,7 +923,7 @@ export const SharedCardReadingSurface = ({
       >
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800/80">
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
+            <BookPlaybackButton compact={Boolean(bookInteraction)} channel="text"
               type="button"
               disabled={disabled || !hasText}
               onClick={() => onPlayCard?.(card.id, { playbackChannelMode: 'text-only' })}
@@ -938,8 +939,8 @@ export const SharedCardReadingSurface = ({
             >
               {stopsCard('text-only') ? <Square aria-hidden="true" className="w-3 h-3 fill-current" /> : <Play aria-hidden="true" className="w-3 h-3 fill-current" />}
               <span>{stopsCard('text-only') ? "Stop EN" : "EN"}</span>
-            </button>
-            <button
+            </BookPlaybackButton>
+            <BookPlaybackButton compact={Boolean(bookInteraction)} channel="meaning"
               type="button"
               disabled={disabled || !hasMeaning}
               onClick={() => onPlayCard?.(card.id, { playbackChannelMode: 'meaning-only' })}
@@ -955,7 +956,7 @@ export const SharedCardReadingSurface = ({
             >
               {stopsCard('meaning-only') ? <Square aria-hidden="true" className="w-3 h-3 fill-current" /> : <Play aria-hidden="true" className="w-3 h-3 fill-current" />}
               <span>{stopsCard('meaning-only') ? "Stop ID" : "ID"}</span>
-            </button>
+            </BookPlaybackButton>
           </div>
           {isSpeakingCard && (
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1131,7 +1132,7 @@ export const SharedCardReadingSurface = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-          <button
+          <BookPlaybackButton compact={Boolean(bookInteraction)} channel="text"
             type="button"
             disabled={disabled || !hasText}
             onClick={() => onPlayCard?.(card.id, { playbackChannelMode: 'text-only' })}
@@ -1147,8 +1148,8 @@ export const SharedCardReadingSurface = ({
           >
             {stopsCard('text-only') ? <Square aria-hidden="true" className="w-3 h-3 fill-current" /> : <Play aria-hidden="true" className="w-3 h-3 fill-current" />}
             <span>{stopsCard('text-only') ? "Stop EN" : "EN"}</span>
-          </button>
-          <button
+          </BookPlaybackButton>
+          <BookPlaybackButton compact={Boolean(bookInteraction)} channel="meaning"
             type="button"
             disabled={disabled || !hasMeaning}
             onClick={() => onPlayCard?.(card.id, { playbackChannelMode: 'meaning-only' })}
@@ -1164,8 +1165,8 @@ export const SharedCardReadingSurface = ({
           >
             {stopsCard('meaning-only') ? <Square aria-hidden="true" className="w-3 h-3 fill-current" /> : <Play aria-hidden="true" className="w-3 h-3 fill-current" />}
             <span>{stopsCard('meaning-only') ? "Stop ID" : "ID"}</span>
-          </button>
-          <button
+          </BookPlaybackButton>
+          <BookPlaybackButton compact={Boolean(bookInteraction)}
             type="button"
             disabled={disabled || !cardPlayable}
             onClick={() => onPlayCard?.(card.id)}
@@ -1179,7 +1180,7 @@ export const SharedCardReadingSurface = ({
           >
             {stopsCard() ? <Square aria-hidden="true" className="w-3 h-3 fill-current" /> : <Play aria-hidden="true" className="w-3 h-3 fill-current" />}
             <span className="sr-only sm:not-sr-only">{stopsCard() ? 'Stop' : 'Play'}</span>
-          </button>
+          </BookPlaybackButton>
           {headerActionsSlot}
         </div>
       </header>

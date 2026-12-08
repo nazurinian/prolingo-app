@@ -1,4 +1,5 @@
 import React, { useContext, useMemo } from 'react';
+import BookPlaybackButton from './BookPlaybackButton.jsx';
 import { BookReaderInteractionContext } from './BookReaderInteractionContext.js';
 import { Languages, Play, Radio, Square, X } from 'lucide-react';
 import './sharedReaderTypography.css';
@@ -1020,8 +1021,15 @@ export const SharedBilingualUnitsBody = ({
     };
     const stop = matchesStructuredPlaybackControl(cursor, { ...target, scope: 'unit' });
     const unitKindLabel = unit.kind === 'turn' ? 'Turn' : 'Section';
+    const label = `${stop ? 'Stop' : 'Play'} ${unitKindLabel}`;
+    if (book) return <span className="inline-flex flex-nowrap items-center gap-1">
+      <BookPlaybackButton hint={label} data-shared-unit-play={unit.viewKey}
+        data-reader-playback-action={stop ? 'stop' : 'play'} onClick={() => onPlayUnit(target)} />
+      {unit.id && <BookPlaybackButton action="continue" data-book-unit-from={unit.id}
+        hint={`Continue from this ${unitKindLabel.toLowerCase()}`} onClick={() => book.unitFrom(target)} />}
+    </span>;
     const activeStopTone = resolvePlaybackSemanticTone({ state: cursor.state, channel: cursor.channel });
-    const play = (
+    return (
       <button
         type="button"
         data-shared-unit-play={unit.viewKey}
@@ -1039,10 +1047,6 @@ export const SharedBilingualUnitsBody = ({
         <span>{stop ? 'Stop' : 'Play'} {unitKindLabel}</span>
       </button>
     );
-    return book && unit.id ? <span className="inline-flex flex-wrap items-center gap-1">{play}
-      <button type="button" className="min-h-8 rounded-full border px-2 text-[11px]"
-        data-book-unit-from={unit.id} aria-label={`From Here, this ${unitKindLabel.toLowerCase()}`} onClick={() => book.unitFrom(target)}>From Here</button>
-    </span> : play;
   };
   const contextualDiverged = Boolean(renderMode === 'contextual' && contextualState?.divergedFromAudible);
   const contextualAudibleTarget = renderMode === 'contextual' ? (contextualState?.audibleTarget || null) : null;
