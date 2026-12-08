@@ -2090,6 +2090,7 @@ const MainApp = ({
       savedRepresentation: textStructuredPreferences.playbackRepresentationMode
     });
     if (bookQaMode && !owner) {
+      transport.workspace = activeTextDocumentTree;
       const pending = getExplicitBookTarget();
       const ready = getBookReady();
       const item = pending && structuredTextActivePlaybackList.find(row => row.id === pending.segmentId);

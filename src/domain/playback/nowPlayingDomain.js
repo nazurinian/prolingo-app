@@ -221,6 +221,7 @@ export const readOwnedNowPlaying = (refs, owner, { isPlaying = false, current = 
       ? commandRepresentation === 'full' && actualRepresentation === 'split' : null,
     boundary: context.boundary ?? null,
     source: source?.source ?? null, provider: source?.provider ?? null, voice: source?.voice ?? null,
+    ...(context.book && source?.voiceLocale ? { voiceLocale: source.voiceLocale } : {}),
     ...(source?.profiles ? { recordingProfiles: Object.freeze(source.profiles.map(profile => Object.freeze({ ...profile }))) } : {}),
     fallbackReason: source?.fallbackReason ?? null,
     rate: Number.isFinite(rate) && rate > 0 ? rate : null,

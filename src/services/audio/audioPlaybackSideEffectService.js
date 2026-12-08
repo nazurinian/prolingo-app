@@ -131,7 +131,8 @@ export const executeBrowserTtsPlaybackService = ({
             trackProgress();
             onNowPlaying?.({
               source: 'tts', provider: 'browser-tts',
-              voice: utterance.voice?.name || null, rate: utterance.rate
+              voice: utterance.voice?.name || null, rate: utterance.rate,
+              ...(continuous && utterance.voice?.lang ? { voiceLocale: utterance.voice.lang } : {})
             });
           };
           if (watchdog) utterance.onboundary = () => {

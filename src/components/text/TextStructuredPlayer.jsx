@@ -1,4 +1,5 @@
 import BookPlaybackButton from './presentation/BookPlaybackButton.jsx';
+import BookPlaybackInfo from './presentation/BookPlaybackInfo.jsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { matchesStructuredPlaybackControl } from '../../domain/playback/nowPlayingDomain.js';
@@ -621,13 +622,13 @@ const StructuredPlayerCard = ({
                 </div>
 
                 {display.showText && <div className={`rounded-lg transition ${textSpeaking ? 'bg-indigo-100/80 dark:bg-indigo-900/35 px-3 py-2 ring-1 ring-indigo-300 dark:ring-indigo-700' : 'px-1 py-0.5'}`} data-text-channel="text">
-                  {textSpeaking && <p className="text-[9px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-0.5">Playing EN (Text)</p>}
+                  {textSpeaking && !bookInteraction && <p className="text-[9px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-0.5">Playing EN (Text)</p>}
                   <p className="text-sm sm:text-[15px] leading-relaxed font-semibold text-slate-800 dark:text-slate-100">{bookInteraction && segment.text ? <TextSegmentInteraction segmentId={segment.id} channel="text" interactive disabled={generationBusy}
                     accessibleLabel="Activate EN sentence">{segment.text}</TextSegmentInteraction> : segment.text || <span className="italic text-slate-400">No Text</span>}</p>
                 </div>}
 
                 {display.showMeaning && <div className={`rounded-lg px-3 py-2 transition ${meaningSpeaking ? 'bg-emerald-100/80 dark:bg-emerald-900/35 ring-1 ring-emerald-300 dark:ring-emerald-700' : 'bg-slate-50 dark:bg-slate-800/70'}`} data-text-channel="meaning">
-                  <p className={`text-[9px] font-black uppercase tracking-wider mb-0.5 ${meaningSpeaking ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-400'}`}>{meaningSpeaking ? 'Playing ID (Meaning)' : 'Meaning (ID)'}</p>
+                  <p className={`text-[9px] font-black uppercase tracking-wider mb-0.5 ${meaningSpeaking ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-400'}`}>{meaningSpeaking && !bookInteraction ? 'Playing ID (Meaning)' : 'Meaning (ID)'}</p>
                   <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-slate-300">{bookInteraction && segment.meaning ? <TextSegmentInteraction segmentId={segment.id} channel="meaning" interactive disabled={generationBusy}
                     accessibleLabel="Activate ID sentence">{segment.meaning}</TextSegmentInteraction> : segment.meaning || <span className="italic text-slate-400">No Meaning</span>}</p>
                 </div>}
@@ -1235,6 +1236,7 @@ export const TextStructuredPlayer = ({
   }, [bookActiveAudioPackage, bookPackagePlaybackState, playbackPreferences?.audioSourceMode, isGlobalTtsOnly]);
 
   const bookReaderControls = bookInteraction && (
+        <>
         <div
           className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-2.5 py-1.5 text-xs"
           role="group"
@@ -1272,6 +1274,8 @@ export const TextStructuredPlayer = ({
             </button>
           </div>
         </div>
+        <BookPlaybackInfo reader snapshot={readPlayer?.()} workspaceUid={documentTree.uid} />
+        </>
   );
 
   return (

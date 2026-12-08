@@ -233,6 +233,7 @@ const resolveBrowserVoiceMeta = voiceLike => {
     rawName,
     langLike,
     compactName: compactName || rawName,
+    child,
     regionInfo,
     language: getBrowserVoiceSortLanguage(regionInfo.code),
     countryName: regionInfo.code
@@ -290,6 +291,12 @@ export const formatBrowserTtsVoiceLabel = (voiceLike, { fallbackLabel = 'Browser
   const meta = resolveBrowserVoiceMeta(voiceLike);
   if (!meta.rawName) return fallbackLabel;
   return includeEngineHint ? `${meta.baseLabel} · Browser TTS` : meta.baseLabel;
+};
+
+export const formatCompactBrowserTtsVoiceLabel = voiceLike => {
+  const { compactName, regionInfo, child } = resolveBrowserVoiceMeta(voiceLike);
+  const qualifier = [regionInfo.code, child && 'Child'].filter(Boolean).join('-');
+  return compactName && (qualifier ? `${compactName} (${qualifier})` : compactName);
 };
 
 export const groupBrowserTtsVoicesByRegion = (voiceList, context = 'general') => {

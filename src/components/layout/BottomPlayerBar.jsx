@@ -21,6 +21,7 @@ import {
   Table2
 } from 'lucide-react';
 import { presentGlobalPlayer } from '../../domain/playback/globalPlayerPresentationDomain.js';
+import BookPlaybackInfo from '../text/presentation/BookPlaybackInfo.jsx';
 import {
   SHARED_CONTROL_TOKENS,
   SHARED_SEMANTIC_COLORS,
@@ -292,7 +293,6 @@ export default function BottomPlayerBar({
   const hasNowPlayingBody = active && Boolean(
     player.workspaceTitle || player.cardTitle || player.context || player.speaker || player.segmentText || player.playedText || player.channelLabel
   );
-  const bookPlaybackStatus = player.mediaLabel && player.playbackStatus;
 
   return (
     <section
@@ -331,12 +331,11 @@ export default function BottomPlayerBar({
                     className={`inline-flex shrink-0 max-w-[58%] items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-snug ${accent.statusPill}`}
                     title={player.status}
                   >
-                    <StatusGlyph phase={player.phase} betweenSteps={player.betweenSteps} dotClass={accent.dot} />
+                    <StatusGlyph phase={player.badgePhase} betweenSteps={!snapshot.bookMode && player.betweenSteps} dotClass={accent.dot} />
                     <span className="truncate" data-player-media-label={player.mediaLabel || undefined}>{player.compactStatus}</span>
                   </p>
-                  {snapshot.bookMode && variationPill}
                 </div>
-                {!snapshot.bookMode && (player.context || variationPill) && (
+                {(player.context || variationPill) && (
                   <div className="flex items-center gap-1.5 min-w-0">
                     {player.context && (
                       <p
@@ -430,12 +429,12 @@ export default function BottomPlayerBar({
                     className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold leading-snug ${accent.statusPill}`}
                     title={player.status}
                   >
-                    <StatusGlyph phase={player.phase} betweenSteps={player.betweenSteps} dotClass={accent.dot} />
+                    <StatusGlyph phase={player.badgePhase} betweenSteps={!snapshot.bookMode && player.betweenSteps} dotClass={accent.dot} />
                     <span data-player-media-label={player.mediaLabel || undefined}>{player.compactStatus}</span>
                   </p>
                   {variationPill}
                 </div>
-                {!snapshot.bookMode && player.context && (
+                {player.context && (
                   <p
                     data-player-context
                     className="truncate text-xs font-medium leading-4 text-slate-600 dark:text-slate-300 tabular-nums"
@@ -501,22 +500,7 @@ export default function BottomPlayerBar({
           </div>
         )}
 
-        {snapshot.bookMode ? (
-          <div className={`mt-1 flex items-center text-[11px] leading-4 ${isMobile ? 'min-h-8' : 'min-h-4'}`}>
-            <p role="status" data-player-book-status data-book-playback-outcome={snapshot.bookOutcomeMessage ? snapshot.bookOutcome?.status : undefined}
-              className={`min-w-0 ${
-                snapshot.bookOutcomeMessage
-                  ? 'break-words [overflow-wrap:anywhere] font-medium text-amber-900 dark:text-amber-200'
-                  : 'truncate tabular-nums text-slate-600 dark:text-slate-300'
-              }`}
-              title={snapshot.bookOutcomeMessage ? undefined : player.context}>
-              {snapshot.bookOutcomeMessage || <>
-                {bookPlaybackStatus}{bookPlaybackStatus && player.context && ' · '}
-                {player.context && <span data-player-context>{player.context}</span>}
-              </>}
-            </p>
-          </div>
-        ) : player.playbackStatus && player.mediaLabel && (
+        {snapshot.bookMode ? <BookPlaybackInfo snapshot={snapshot} /> : player.playbackStatus && player.mediaLabel && (
           <p role="status" data-player-book-status className="mt-0.5 text-right text-[10px] font-semibold text-slate-600 dark:text-slate-300">
             {player.playbackStatus}
           </p>

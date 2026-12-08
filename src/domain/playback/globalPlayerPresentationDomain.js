@@ -1,5 +1,8 @@
 import { capitalizeDisplayText } from '../../utils/displayTextUtils.js';
 import { BOOK_HEADING_LABELS } from '../text/bookQaHeadingAudioDomain.js';
+import { formatCompactBrowserTtsVoiceLabel } from '../audio/browserTtsVoicePresentationDomain.js';
+import { extractEdgeVoiceLocaleInfo, extractEdgeVoiceShortName } from '../audio/voicePresentationDomain.js';
+import { initialEdgeVoices } from '../../constants/voiceConstants.js';
 
 const join = (...parts) => parts.filter(Boolean).join(' · ');
 const numbers = item => Number.isInteger(item?.ordinal) && item.ordinal > 0
@@ -55,7 +58,39 @@ export const describeBookMedia = ({ source, voice, recordingProfiles } = {}) => 
   voice: recordingProfiles?.length > 1 ? 'Multiple recording profiles' : voice
 });
 
-export const presentGlobalPlayer = ({ nowPlaying = {}, transport }) => {
+export const presentBookPlaybackInformation = (nowPlaying, phase) => {
+  if (!nowPlaying?.playbackPolicy || !nowPlaying.source) {
+    return {
+      label: phase === 'pending' || phase === 'waiting' ? stateLabels[phase] : 'Ready to play',
+      title: null
+    };
+  }
+  const { cardCode, unitCode, segmentCode, speaker } = describeAuthoredPlayback(nowPlaying);
+  const { source, voice, actualRepresentation, heading } = nowPlaying;
+  const who = speaker || (nowPlaying.card?.kind === 'conversation' ? 'Multi-speaker' : 'Narrator');
+  const actual = heading && BOOK_HEADING_LABELS[heading.key]
+    || (actualRepresentation?.startsWith('full') ? 'Full' : representation[actualRepresentation]);
+  const sourceLabel = source === 'tts' ? 'Browser TTS' : source === 'generated' ? 'Generated Audio' : 'Local Audio';
+  let voiceLabel;
+  if (nowPlaying.recordingProfiles?.length > 1) voiceLabel = 'Multiple voices';
+  else if (source === 'tts') voiceLabel = voice
+    ? formatCompactBrowserTtsVoiceLabel({ name: voice, lang: nowPlaying.voiceLocale })
+    : 'System default';
+  else if (voice) {
+    const known = initialEdgeVoices.find(entry => entry.id === voice);
+    const locale = extractEdgeVoiceLocaleInfo(known ?? voice);
+    const name = locale.language ? extractEdgeVoiceShortName({ id: voice }) : voice;
+    const qualifier = [locale.regionCode, locale.isChild && 'Child'].filter(Boolean).join('-');
+    voiceLabel = qualifier ? `${name} (${qualifier})` : name;
+  }
+  const position = join(cardCode, unitCode, segmentCode);
+  return {
+    label: join(who, channelLabel(nowPlaying.channel), actual, sourceLabel, voiceLabel, position),
+    title: join(who, channelLabel(nowPlaying.channel), actual, sourceLabel, describeBookMedia(nowPlaying).voice, position, nowPlaying.fallbackReason)
+  };
+};
+
+export const presentGlobalPlayer = ({ nowPlaying = {}, transport, bookMode = false }) => {
   const { workspace, card, precision, item, queue, heading, unit } = nowPlaying;
   const { cardCode, cardPosition, unitCode, segmentCode, speaker, segment } = describeAuthoredPlayback(nowPlaying);
   const headingLabel = heading && BOOK_HEADING_LABELS[heading.key];
@@ -137,13 +172,16 @@ export const presentGlobalPlayer = ({ nowPlaying = {}, transport }) => {
     readyPosition.cardCode, readyPosition.unitCode, readyPosition.segmentCode,
     ready.identity.precision === 'card' && 'Full Card',
     ready.identity.precision === 'unit' && unitLabel(ready.identity.unit?.kind), channelLabel(ready.channel)) : null;
-  const title = workspace?.title ?? ready?.identity.workspace?.title ?? (item?.title ? (table ? capitalizeDisplayText(item.title) : item.title) : null);
-  const context = authored || readyContext || join(itemContext, partLabel);
+  const title = workspace?.title ?? ready?.identity.workspace?.title ?? (item?.title ? (table ? capitalizeDisplayText(item.title) : item.title) : null)
+    ?? (bookMode ? transport.workspace?.title : null);
+  const context = authored || readyContext || join(itemContext, partLabel) || (bookMode ? stateLabels[transport.phase] : null);
+  const badgePhase = bookMode && betweenSteps ? 'playing' : transport.phase;
   return {
     title,
     context,
     status: join(state, channel, actual, labeledSource, variation),
-    compactStatus: book && source ? join(channel, actual, source) : join(state, channel, actual, labeledSource),
+    compactStatus: bookMode ? stateLabels[badgePhase] : book && source ? join(channel, actual, source) : join(state, channel, actual, labeledSource),
+    badgePhase,
     mediaLabel: book && source ? join(channel, actual, source, voice) : null,
     playbackStatus: book ? (betweenSteps ? 'Waiting for next audio' : stateLabels[transport.phase]) : null,
     details,
