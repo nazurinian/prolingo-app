@@ -558,7 +558,7 @@ const StructuredPlayerCard = ({
             </button>
           </div>
         </>}
-        {(!useEmbeddedSharedParagraph || isParagraphCard) && (!isParagraphCard || paragraphSentenceDetailsOpen) && segments.map((segment, segmentIndex) => {
+        {((useEmbeddedSharedParagraph || isParagraphCard) ? paragraphSentenceDetailsOpen : true) && segments.map((segment, segmentIndex) => {
           const active = playingContext === TEXT_STRUCTURED_PLAYBACK_CONTEXT && segment.id === playingIndex && (isPlaying || isPaused);
           const display = resolveStructuredTextDisplayState({ displayMode, isActive: active });
           const textSpeaking = active && speakingPart === 'text';
@@ -707,6 +707,8 @@ const StructuredPlayerCard = ({
 export const TextStructuredPlayer = ({
   documentTree,
   readPlayer,
+  bookDesktopLayout = null,
+  onBookDesktopLayoutChange = null,
   isPlaying,
   isPaused,
   speakingPart,
@@ -1245,6 +1247,15 @@ export const TextStructuredPlayer = ({
         >
           <BookReaderInteractionControls settings={bookInteraction} onChange={onBookInteractionChange} />
           <div className="flex flex-wrap items-center gap-1.5">
+            {bookDesktopLayout && <label className="inline-flex items-center gap-1.5 font-medium">
+              Desktop layout
+              <select data-book-desktop-layout value={bookDesktopLayout}
+                className={`min-h-8 px-2 text-[11px] ${SHARED_CONTROL_TOKENS.secondaryButton} ${SHARED_CONTROL_TOKENS.focusRing}`}
+                onChange={event => onBookDesktopLayoutChange?.(event.target.value)}>
+                <option value="standard">Standard</option>
+                <option value="expanded">Expanded</option>
+              </select>
+            </label>}
             <button
               type="button"
               disabled={!bookTarget && !bookMainTitlePlaying}
@@ -1278,6 +1289,7 @@ export const TextStructuredPlayer = ({
         </>
   );
 
+  const ReaderContent = bookDesktopLayout ? 'div' : React.Fragment;
   return (
     <BookReaderInteractionContext.Provider value={readerBookInteraction}>
     <SharedUnitPlaybackContext.Provider value={useSharedCardReader ? onPlayUnit : null}>
@@ -1293,6 +1305,10 @@ export const TextStructuredPlayer = ({
       data-text-segment-auto-follow="true"
       data-text-auto-follow-user-grace-ms="1800"
     >
+      <ReaderContent {...(bookDesktopLayout ? {
+        className: bookDesktopLayout === 'expanded' ? 'w-full px-6 xl:px-8' : 'mx-auto w-full max-w-4xl px-4',
+        'data-book-reader-content': bookDesktopLayout
+      } : {})}>
       {!isSharedShellActive && bookReaderControls && <>
         {bookReaderControls}
         <details className="mx-2 mb-2 text-sm">
@@ -1761,6 +1777,7 @@ export const TextStructuredPlayer = ({
           onResetSegmentAudioPreferences={onResetSegmentAudioPreferences}
         />, document.body)}
       </div>
+      </ReaderContent>
     </section>
     </WorkspaceReaderScrollContext.Provider>
     </SharedUnitPlaybackContext.Provider>

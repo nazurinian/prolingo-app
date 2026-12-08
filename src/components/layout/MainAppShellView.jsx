@@ -417,7 +417,7 @@ export const renderMainAppShellView = (props) => {
 
             <div className={`${mobileTab === 'player' ? 'block' : 'hidden'} md:block ${isMobile ? '' : 'flex-1 overflow-hidden p-0'}`}>
                  {/* 5. SPACER OTOMATIS */}
-                 <div className={`max-w-4xl mx-auto px-2 md:px-4 ${isMobile ? 'h-auto' : 'h-full pt-2 md:pt-4'}`}
+                 <div className={`${bookQaMode && !isMobile && mode === 'text' && structuredTextModeActive ? 'h-full w-full' : `max-w-4xl mx-auto px-2 md:px-4 ${isMobile ? 'h-auto' : 'h-full pt-2 md:pt-4'}`}`}
                       style={{ 
                           paddingTop: isMobile ? `${getMobilePlayerTopOffset(mode) + uatTabHeight}px` : '0'
                       }}

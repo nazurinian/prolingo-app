@@ -119,6 +119,7 @@ export const normalizeTextMainReaderPreference = candidate => {
     view: normalizeTextCardPresentationState(isV1 ? candidate.view : null),
     workspaceStyle: normalizeTextWorkspaceStyleState(isV1 ? candidate.workspaceStyle : null),
     workspaceStyleOverrides: normalizeWorkspaceStyleOverridesMap(isV1 ? candidate.workspaceStyleOverrides : null),
+    ...(isV1 && candidate.bookDesktopLayout === 'expanded' ? { bookDesktopLayout: 'expanded' } : {}),
     ...(Object.keys(headingVisibility).length ? { workspaceHeadingVisibility: Object.freeze(headingVisibility) } : {})
   });
 };

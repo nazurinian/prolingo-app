@@ -154,7 +154,7 @@ export const SharedNestedFocusCarousel = ({
       if (!inner) continue;
 
       // Swiper's measured progress can leave a tiny residual tilt at rest.
-      const flatCenter = !vertical && i === fallbackActive && abs < 0.005;
+      const flatCenter = i === fallbackActive && abs < 0.005;
       const scale = 1 - Math.min(abs, 1) * 0.14;
       const tz = reduced ? 0 : -Math.min(abs, 1.5) * 72;
       let transform;
@@ -164,10 +164,10 @@ export const SharedNestedFocusCarousel = ({
         transform = `scale(${scale.toFixed(3)})`;
       } else if (vertical) {
         const rx = Math.max(-16, Math.min(16, rawProgress * 14));
-        transform = `translate3d(0, 0, ${tz.toFixed(1)}px) rotateX(${rx.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+        transform = `perspective(1100px) translate3d(0, 0, ${tz.toFixed(1)}px) rotateX(${rx.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
       } else {
         const ry = Math.max(-18, Math.min(18, rawProgress * -16));
-        transform = `translate3d(0, 0, ${tz.toFixed(1)}px) rotateY(${ry.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+        transform = `perspective(1100px) translate3d(0, 0, ${tz.toFixed(1)}px) rotateY(${ry.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
       }
 
       let opacity;
@@ -489,7 +489,7 @@ export const SharedNestedFocusCarousel = ({
         initialSlide={activeIndex}
         runCallbacksOnInit={false}
         centeredSlides
-        roundLengths={!isVertical}
+        roundLengths
         slidesPerView="auto"
         spaceBetween={isVertical ? 14 : 12}
         autoHeight={!isVertical}

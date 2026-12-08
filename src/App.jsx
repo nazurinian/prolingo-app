@@ -8696,6 +8696,8 @@ const MainApp = ({
         sharedPresentationState={textMainReaderPreference.view}
         onSharedPresentationStateChange={view => updateTextMainReaderPreference({ view })}
         sharedReaderMode={textMainReaderPreference.readerMode}
+        bookDesktopLayout={bookQaMode && !isMobile ? textMainReaderPreference.bookDesktopLayout ?? 'standard' : null}
+        onBookDesktopLayoutChange={bookQaMode ? bookDesktopLayout => updateTextMainReaderPreference({ bookDesktopLayout }) : null}
         onSharedReaderModeChange={readerMode => updateTextMainReaderPreference({ readerMode })}
         sharedWorkspaceStyle={activeTextWorkspaceStyleResolution.effectiveStyle}
         sharedWorkspaceStyleControlValue={

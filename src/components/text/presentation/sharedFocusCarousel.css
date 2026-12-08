@@ -10,7 +10,6 @@
   width: 100%;
   max-width: 100%;
   overflow: hidden;
-  perspective: 1100px;
 }
 
 .prolingo-focus-swiper {
@@ -70,6 +69,7 @@
 .prolingo-focus-swiper-vertical .swiper-slide {
   width: 100%;
   height: 64% !important;
+  height: round(down, 64%, 1px) !important;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -91,7 +91,7 @@
   min-height: 0;
 }
 
-.prolingo-focus-swiper-horizontal .prolingo-focus-slide-inner[data-focus-flat-center] {
+.prolingo-focus-slide-inner[data-focus-flat-center] {
   transform-style: flat;
   backface-visibility: visible;
   will-change: auto;
