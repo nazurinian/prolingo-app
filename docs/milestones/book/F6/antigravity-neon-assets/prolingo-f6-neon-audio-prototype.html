@@ -1,0 +1,1412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ProLingo V6 — Proposed Audio Experience Prototype (Antigravity / Gemini 4 Neon)</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --surface: #11182c;
+    --surface-2: #172038;
+    --surface-3: #1e2947;
+    --border: rgba(148, 163, 184, 0.16);
+    --border-strong: rgba(129, 140, 248, 0.42);
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --dim: #64748b;
+    --indigo: #6366f1;
+    --indigo-soft: rgba(99, 102, 241, 0.16);
+    --emerald: #10b981;
+    --emerald-soft: rgba(16, 185, 129, 0.15);
+    --sky: #38bdf8;
+    --sky-soft: rgba(56, 189, 248, 0.15);
+    --amber: #f59e0b;
+    --amber-soft: rgba(245, 158, 11, 0.15);
+    --rose: #f43f5e;
+    --rose-soft: rgba(244, 63, 94, 0.14);
+    --radius: 14px;
+    --radius-sm: 10px;
+    --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font);
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  .proto-bar {
+    position: sticky; top: 0; z-index: 100;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 20px;
+    background: rgba(11, 16, 32, 0.96);
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(12px);
+  }
+  body.capture-mode .proto-bar { display: none; }
+  .proto-brand { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; }
+  .proto-pill {
+    font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
+    padding: 3px 8px; border-radius: 999px; background: var(--indigo-soft); color: #a5b4fc; border: 1px solid var(--border-strong);
+  }
+  .proto-nav { display: flex; flex-wrap: wrap; gap: 6px; }
+  .proto-btn {
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+    padding: 6px 12px; border-radius: 9px; font-size: 12px; font-weight: 600; cursor: pointer; transition: .15s;
+  }
+  .proto-btn:hover { color: var(--text); border-color: rgba(148,163,184,.35); }
+  .proto-btn.active { background: var(--indigo); color: #fff; border-color: var(--indigo); }
+
+  .scene { display: none; }
+  .scene.active { display: block; }
+
+  /* Shared UI atoms */
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 7px; white-space: nowrap;
+  }
+  .badge-emerald { background: var(--emerald-soft); color: #6ee7b7; border: 1px solid rgba(16,185,129,.3); }
+  .badge-indigo { background: var(--indigo-soft); color: #c7d2fe; border: 1px solid rgba(99,102,241,.35); }
+  .badge-sky { background: var(--sky-soft); color: #7dd3fc; border: 1px solid rgba(56,189,248,.3); }
+  .badge-amber { background: var(--amber-soft); color: #fcd34d; border: 1px solid rgba(245,158,11,.32); }
+  .badge-rose { background: var(--rose-soft); color: #fda4af; border: 1px solid rgba(244,63,94,.32); }
+  .badge-slate { background: rgba(148,163,184,.12); color: #cbd5e1; border: 1px solid var(--border); }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
+    font-family: inherit; font-size: 12px; font-weight: 600;
+    padding: 8px 13px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text); cursor: pointer; transition: .15s;
+  }
+  .btn:hover { border-color: rgba(148,163,184,.4); background: var(--surface-3); }
+  .btn-primary { background: var(--indigo); border-color: var(--indigo); color: #fff; }
+  .btn-primary:hover { background: #5558e6; }
+  .btn-emerald { background: #059669; border-color: #10b981; color: #fff; }
+  .btn-emerald:hover { background: #047857; }
+  .btn-ghost { background: transparent; border-color: transparent; color: var(--muted); }
+  .btn-ghost:hover { background: rgba(148,163,184,.1); color: var(--text); }
+  .btn-sm { padding: 5px 10px; font-size: 11px; border-radius: 8px; }
+  .btn-xs { padding: 4px 8px; font-size: 11px; border-radius: 7px; }
+
+  .seg {
+    display: inline-flex; padding: 3px; border-radius: 10px;
+    background: rgba(15, 23, 42, 0.85); border: 1px solid var(--border); gap: 2px;
+  }
+  .seg button {
+    border: none; background: transparent; color: var(--muted);
+    font-family: inherit; font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 8px; cursor: pointer;
+  }
+  .seg button.active { background: var(--indigo); color: #fff; }
+  .seg-subtle button.active { background: var(--surface-3); color: #fff; box-shadow: inset 0 0 0 1px var(--border-strong); }
+
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px;
+  }
+  .card-muted {
+    background: rgba(23, 32, 56, 0.55); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+  }
+  .select {
+    font-family: inherit; font-size: 12px; font-weight: 600;
+    background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 9px; padding: 7px 10px; outline: none;
+  }
+  .select:focus { border-color: var(--indigo); }
+  .muted { color: var(--muted); }
+  .dim { color: var(--dim); }
+
+  /* DESKTOP SHELL */
+  .desktop-shell {
+    max-width: 1440px; margin: 0 auto; min-height: 860px;
+    display: grid; grid-template-columns: 276px 1fr; grid-template-rows: 58px 1fr 78px;
+    background: var(--bg);
+  }
+  .topbar {
+    grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 20px; background: var(--surface); border-bottom: 1px solid var(--border);
+  }
+  .sidebar {
+    background: #0e1528; border-right: 1px solid var(--border);
+    padding: 16px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto;
+  }
+  .side-label { font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+  .book-item {
+    padding: 10px 12px; border-radius: 11px; border: 1px solid transparent; cursor: pointer;
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .book-item.active { background: var(--indigo-soft); border-color: var(--border-strong); }
+  .book-item:not(.active):hover { background: rgba(148,163,184,.06); }
+  .book-item-title { font-size: 13px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .book-item-meta { font-size: 11px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+
+  .quick-box {
+    margin-top: auto; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; padding: 13px; display: flex; flex-direction: column; gap: 11px;
+  }
+  .slider-row { display: flex; flex-direction: column; gap: 4px; }
+  .slider-head { display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; }
+  input[type="range"] { width: 100%; accent-color: var(--indigo); cursor: pointer; }
+
+  .reader-main {
+    padding: 22px 34px 28px; overflow-y: auto; max-width: 980px; width: 100%; margin: 0 auto;
+    display: flex; flex-direction: column; gap: 18px;
+  }
+  .reader-toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 12px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  }
+  .book-header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; padding: 4px 2px; }
+  .book-title { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+  .book-sub { font-size: 15px; color: var(--muted); margin-top: 2px; }
+
+  .content-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden;
+  }
+  .content-card-head {
+    padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    border-bottom: 1px solid var(--border); background: rgba(23,32,56,.45);
+  }
+  .content-card-body { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+  .unit-box {
+    border-left: 3px solid rgba(99,102,241,.55); padding: 8px 14px; background: rgba(15,23,42,.45); border-radius: 0 11px 11px 0;
+  }
+  .unit-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-size: 11px; }
+  .sentence-row {
+    padding: 11px 13px; border-radius: 11px; border: 1px solid var(--border); background: rgba(15,23,42,.5);
+    display: flex; flex-direction: column; gap: 6px; position: relative;
+  }
+  .sentence-row.playing { border-color: var(--indigo); background: rgba(99,102,241,.11); box-shadow: 0 0 0 1px rgba(99,102,241,.25); }
+  .sentence-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .sentence-en { font-size: 14px; font-weight: 600; color: #f8fafc; }
+  .sentence-id { font-size: 13px; color: var(--muted); }
+
+  .sentence-popover {
+    margin-top: 8px; padding: 12px; border-radius: 11px;
+    background: #141d35; border: 1px solid var(--border-strong);
+    display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end;
+  }
+
+  /* BOTTOM PLAYER */
+  .player-bar {
+    grid-column: 1 / -1; background: #0f172a; border-top: 1px solid var(--border);
+    padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  }
+  .play-circle {
+    width: 42px; height: 42px; border-radius: 50%; border: none; background: var(--indigo); color: #fff;
+    font-size: 16px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+    box-shadow: 0 6px 20px rgba(99,102,241,.35);
+  }
+  .icon-btn {
+    width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface-2);
+    color: var(--text); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 13px;
+  }
+
+  /* AUDIO STUDIO MODAL */
+  .studio-backdrop {
+    min-height: 100vh; padding: 24px 32px;
+    background: radial-gradient(circle at top right, rgba(99,102,241,.12), transparent 45%), var(--bg);
+    display: flex; justify-content: center; align-items: flex-start;
+  }
+  .studio-shell {
+    width: 100%; max-width: 1180px; background: var(--surface); border: 1px solid rgba(148,163,184,.22);
+    border-radius: 20px; overflow: hidden; box-shadow: 0 28px 80px rgba(0,0,0,.55);
+  }
+  .studio-header {
+    padding: 18px 24px 0; background: #0e1528; border-bottom: 1px solid var(--border);
+  }
+  .studio-header-top {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px;
+  }
+  .studio-tabs { display: flex; gap: 6px; }
+  .studio-tab {
+    border: none; background: transparent; color: var(--muted); font-family: inherit;
+    font-size: 13px; font-weight: 700; padding: 10px 16px; cursor: pointer;
+    border-bottom: 2.5px solid transparent; display: inline-flex; align-items: center; gap: 7px;
+  }
+  .studio-tab.active { color: #fff; border-bottom-color: var(--indigo); }
+  .studio-body { padding: 22px 24px 26px; display: flex; flex-direction: column; gap: 18px; }
+  .studio-pane { display: none; flex-direction: column; gap: 18px; }
+  .studio-pane.active { display: flex; }
+
+  /* Role cards */
+  .role-grid { display: flex; flex-direction: column; gap: 12px; }
+  .role-card {
+    background: rgba(15,23,42,.55); border: 1px solid var(--border); border-radius: 14px; padding: 15px 16px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .role-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+  .role-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .lang-slot {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 11px; padding: 11px 12px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .slot-row { display: flex; align-items: center; gap: 8px; }
+  .sample-btn {
+    border: 1px solid rgba(16,185,129,.38); background: var(--emerald-soft); color: #6ee7b7;
+    border-radius: 8px; padding: 6px 10px; font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  }
+  .sample-btn.playing { background: #10b981; color: #052e16; }
+
+  /* Coverage matrix & recordings */
+  .matrix-grid {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px;
+  }
+  .metric-tile {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 12px;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .metric-val { font-size: 20px; font-weight: 800; }
+  .voice-lib-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .voice-item {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 13px;
+    display: flex; flex-direction: column; gap: 9px;
+  }
+  .progress-track { height: 7px; border-radius: 999px; background: rgba(148,163,184,.16); overflow: hidden; }
+  .progress-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #10b981, #34d399); }
+  .progress-fill-indigo { background: linear-gradient(90deg, #6366f1, #818cf8); }
+  .progress-fill-amber { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+
+  /* Download voice breakdown */
+  .breakdown-list { display: flex; flex-direction: column; gap: 8px; }
+  .breakdown-row {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 10px 12px; border-radius: 10px; background: rgba(15,23,42,.55); border: 1px solid var(--border); font-size: 12px;
+  }
+
+  /* Two-column layout */
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+
+  /* MOBILE SHOWCASE */
+  .mobile-showcase {
+    padding: 28px 24px 36px; display: flex; flex-wrap: wrap; justify-content: center; gap: 28px;
+    background: radial-gradient(circle at center, rgba(99,102,241,.1), transparent 60%), var(--bg);
+  }
+  .phone-wrap { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .phone-caption { font-size: 12px; font-weight: 700; color: #cbd5e1; letter-spacing: .02em; }
+  .phone {
+    width: 390px; height: 844px; border-radius: 36px; overflow: hidden;
+    border: 6px solid #1e293b; background: var(--bg);
+    box-shadow: 0 24px 60px rgba(0,0,0,.6);
+    display: flex; flex-direction: column; position: relative;
+  }
+  .phone-top {
+    padding: 12px 14px; background: var(--surface); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .phone-body { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+  .phone-bottom {
+    padding: 10px 14px 14px; background: #0f172a; border-top: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .m-tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; background: #0e1528; border-bottom: 1px solid var(--border); padding: 6px 6px 0; }
+  .m-tab { font-size: 10.5px; font-weight: 700; color: var(--muted); text-align: center; padding: 7px 2px; border-bottom: 2px solid transparent; }
+  .m-tab.active { color: #fff; border-bottom-color: var(--indigo); }
+</style>
+</head>
+<body>
+
+<div class="proto-bar">
+  <div class="proto-brand">
+    <span>ProLingo V6 · Proposed Audio Experience</span>
+    <span class="proto-pill">Interactive Prototype · Antigravity (Gemini 4 Neon)</span>
+  </div>
+  <div class="proto-nav">
+    <button class="proto-btn active" onclick="showScene('reader', this)">1. Desktop Reader</button>
+    <button class="proto-btn" onclick="showScene('studio-voices', this)">2. Studio · Voices</button>
+    <button class="proto-btn" onclick="showScene('studio-download', this)">3. Studio · Download</button>
+    <button class="proto-btn" onclick="showScene('studio-recordings', this)">4. Studio · Recordings</button>
+    <button class="proto-btn" onclick="showScene('studio-playback-export', this)">5. Studio · Playback & Export</button>
+    <button class="proto-btn" onclick="showScene('mobile', this)">6. Mobile Showcase (390px)</button>
+  </div>
+</div>
+
+<!-- ==================== SCENE 1: DESKTOP READER ==================== -->
+<section id="scene-reader" class="scene active">
+  <div class="desktop-shell">
+    <header class="topbar">
+      <div style="display:flex; align-items:center; gap:12px;">
+        <div style="width:32px; height:32px; border-radius:10px; background:linear-gradient(135deg,#6366f1,#8b5cf6); display:flex; align-items:center; justify-content:center; font-weight:800;">P</div>
+        <div>
+          <div style="font-size:14px; font-weight:800;">ProLingo</div>
+          <div style="font-size:10px; color:var(--muted);">Book Library · Mixed Workspace</div>
+        </div>
+      </div>
+      <div style="display:flex; align-items:center; gap:10px;">
+        <select class="select" style="min-width:230px;">
+          <option>A Journey to London (Mixed)</option>
+          <option>Paragraph · A morning by the river</option>
+          <option>Conversation · At the information desk</option>
+        </select>
+        <button class="btn btn-primary" onclick="showScene('studio-voices')">🎛 Audio Studio · 74/74 Ready</button>
+        <button class="btn">📚 Book Data</button>
+      </div>
+    </header>
+
+    <aside class="sidebar">
+      <div class="side-label">My Books (4)</div>
+      <div class="book-item active">
+        <div class="book-item-title">
+          <span>A Journey to London</span>
+          <span class="badge badge-indigo">Mixed</span>
+        </div>
+        <div class="book-item-meta">
+          <span>4 Cards · 37 Sentences</span>
+          <span style="color:#6ee7b7; font-weight:700;">● Offline Ready</span>
+        </div>
+      </div>
+      <div class="book-item">
+        <div class="book-item-title">
+          <span>A morning by the river</span>
+          <span class="badge badge-slate">Para</span>
+        </div>
+        <div class="book-item-meta"><span>2 Cards · 6 Sentences</span><span>Device voice</span></div>
+      </div>
+      <div class="book-item">
+        <div class="book-item-title">
+          <span>At the information desk</span>
+          <span class="badge badge-slate">Conv</span>
+        </div>
+        <div class="book-item-meta"><span>2 Cards · 6 Sentences</span><span>Device voice</span></div>
+      </div>
+
+      <!-- Compact, never-clipped Quick Audio widget -->
+      <div class="quick-box">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span class="side-label">Book Voice Cast</span>
+          <button class="btn btn-xs btn-ghost" onclick="showScene('studio-voices')" style="color:#a5b4fc; padding:2px 6px;">Edit Cast →</button>
+        </div>
+        <select class="select" style="width:100%;">
+          <option>British Study Cast (Active)</option>
+          <option>Fast American Review</option>
+          <option>+ Save Current as Preset…</option>
+        </select>
+        <div style="display:flex; flex-direction:column; gap:5px;">
+          <span style="font-size:11px; color:var(--muted); font-weight:600;">Audio Source</span>
+          <div class="seg seg-subtle" style="width:100%; display:grid; grid-template-columns:1fr 1fr 1fr;">
+            <button class="active" style="padding:5px 4px; font-size:10.5px;">Downloaded</button>
+            <button style="padding:5px 4px; font-size:10.5px;">Offline Only</button>
+            <button style="padding:5px 4px; font-size:10.5px;">Device Voice</button>
+          </div>
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>English Speed</span><span style="color:#a5b4fc;">1.0×</span></div>
+          <input type="range" min="0.5" max="2" step="0.1" value="1" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>Indonesian Speed</span><span style="color:#a5b4fc;">1.0×</span></div>
+          <input type="range" min="0.5" max="2" step="0.1" value="1" />
+        </div>
+        <button class="btn btn-emerald btn-sm" style="width:100%;" onclick="showScene('studio-download')">⬇ Download Audio / Add Voice</button>
+      </div>
+    </aside>
+
+    <main class="reader-main">
+      <!-- Single consolidated toolbar (replaces 6 stacked control rows!) -->
+      <div class="reader-toolbar">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <div class="seg">
+            <button class="active">Classic</button>
+            <button>Focus</button>
+          </div>
+          <div class="seg seg-subtle">
+            <button class="active">EN → ID</button>
+            <button>EN only</button>
+            <button>ID only</button>
+          </div>
+          <span class="badge badge-emerald">✓ Full &amp; Split Offline Ready</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button class="btn btn-sm" onclick="showScene('studio-playback-export')">⚙ Reading &amp; Playback</button>
+          <button class="btn btn-primary btn-sm">▶ Play All</button>
+        </div>
+      </div>
+
+      <div class="book-header">
+        <div>
+          <div class="book-title">A Journey to London</div>
+          <div class="book-sub">Perjalanan ke London · <span style="color:#a5b4fc; font-size:12px; font-weight:600;">Title voice: Sonia (UK) · Offline Ready</span></div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-sm">Expand All</button>
+        </div>
+      </div>
+
+      <!-- Card #1 Paragraph with Section inline readiness -->
+      <article class="content-card">
+        <div class="content-card-head">
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <span class="badge badge-emerald">PARAGRAPH</span>
+            <strong style="font-size:15px;">1. Preparing for the Journey</strong>
+            <span class="badge badge-slate">Narrator · Sonia (UK) / Gadis (ID)</span>
+            <span class="badge badge-emerald">✓ Full Paragraph &amp; 2 Sections Ready</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <button class="btn btn-sm" onclick="showScene('studio-voices')">🎙 Card Voice</button>
+            <button class="btn btn-primary btn-sm">▶ Play Card</button>
+          </div>
+        </div>
+        <div class="content-card-body">
+          <div class="unit-box">
+            <div class="unit-head">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <strong style="color:#a5b4fc; letter-spacing:.08em;">SECTION 1</strong>
+                <span class="badge badge-emerald" style="font-size:10px;">✓ Complete Section Ready (4 sentences)</span>
+              </div>
+              <button class="btn btn-xs">▶ Play Section</button>
+            </div>
+            <p style="font-size:14px; color:#e2e8f0;">James woke up earlier than usual because he was travelling to London that morning. He had packed his suitcase the night before, but he still needed to check a few things.</p>
+          </div>
+        </div>
+      </article>
+
+      <!-- Card #2 Conversation with ACCURATE speaker voice badges & WORKING Sentence Audio popover! -->
+      <article class="content-card">
+        <div class="content-card-head">
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <span class="badge badge-indigo">CONVERSATION</span>
+            <strong style="font-size:15px;">2. Buying a Train Ticket</strong>
+            <span class="badge badge-sky">James · Ryan (UK)</span>
+            <span class="badge badge-amber">Ticket Officer · Libby (UK)</span>
+            <span class="badge badge-emerald">✓ Full Conversation &amp; 4 Turns Ready</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <button class="btn btn-sm" onclick="showScene('studio-voices')">🎙 Card Voices</button>
+            <button class="btn btn-primary btn-sm">▶ Play Scene</button>
+          </div>
+        </div>
+        <div class="content-card-body">
+          <!-- Sentence 1: Playing with accurate Ryan badge -->
+          <div class="sentence-row playing">
+            <div class="sentence-top">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <button class="btn btn-xs btn-primary" style="border-radius:999px;">⏸</button>
+                <span class="badge badge-sky">JAMES</span>
+                <span class="badge badge-slate">Ryan (UK) · Ardi (ID)</span>
+                <span class="badge badge-emerald">● Downloaded</span>
+              </div>
+              <div style="display:flex; gap:6px;">
+                <button class="btn btn-xs">⏭ From here</button>
+                <button class="btn btn-xs" style="border-color:var(--indigo); color:#c7d2fe;">🎙 Voice</button>
+              </div>
+            </div>
+            <div class="sentence-en">Good morning. I'd like to buy a ticket to London, please.</div>
+            <div class="sentence-id">Selamat pagi. Saya ingin membeli tiket ke London.</div>
+          </div>
+
+          <!-- Sentence 4: Ticket Officer with OPEN inline Sentence Voice Override Popover! -->
+          <div class="sentence-row">
+            <div class="sentence-top">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <button class="btn btn-xs" style="border-radius:999px;">▶</button>
+                <span class="badge badge-amber">TICKET OFFICER</span>
+                <span class="badge badge-slate">Libby (UK) · Gadis (ID)</span>
+                <span class="badge badge-emerald">● Downloaded</span>
+              </div>
+              <div style="display:flex; gap:6px;">
+                <button class="btn btn-xs">⏭ From here</button>
+                <button class="btn btn-xs btn-primary">🎙 Voice ▾</button>
+              </div>
+            </div>
+            <div class="sentence-en">Certainly. The next direct train leaves at nine fifteen from platform four.</div>
+            <div class="sentence-id">Tentu. Kereta langsung berikutnya berangkat pukul sembilan lewat lima belas dari peron empat.</div>
+
+            <!-- Re-enabled Sentence Audio Override Popover (replaces broken disabled A1a button!) -->
+            <div class="sentence-popover">
+              <div>
+                <div style="font-size:10px; font-weight:700; color:var(--muted); margin-bottom:4px;">ENGLISH VOICE FOR THIS SENTENCE</div>
+                <select class="select" style="width:100%;">
+                  <option>Use Ticket Officer default (Libby UK)</option>
+                  <option>✓ Aria (US) · +15% speed, +6 Hz (Downloaded)</option>
+                  <option>Thomas (UK) · Downloadable</option>
+                </select>
+              </div>
+              <div>
+                <div style="font-size:10px; font-weight:700; color:var(--muted); margin-bottom:4px;">INDONESIAN VOICE FOR THIS SENTENCE</div>
+                <select class="select" style="width:100%;">
+                  <option>Use Ticket Officer default (Gadis ID)</option>
+                  <option>Ardi (ID) · Downloaded</option>
+                </select>
+              </div>
+              <div style="display:flex; gap:6px;">
+                <button class="sample-btn" onclick="playTone(520, this)">▶ Sample</button>
+                <button class="btn btn-emerald btn-xs">⬇ Download Sentence</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+    </main>
+
+    <!-- Upgraded Bottom Player preserving strong provenance + live speed & quick actions -->
+    <footer class="player-bar">
+      <div style="display:flex; align-items:center; gap:12px; min-width:300px;">
+        <div style="width:40px; height:40px; border-radius:11px; background:var(--indigo-soft); border:1px solid var(--border-strong); display:flex; align-items:center; justify-content:center; font-size:18px;">🎧</div>
+        <div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <strong style="font-size:13.5px;">A Journey to London</strong>
+            <span class="badge badge-emerald" style="font-size:10px;">● Playing · Downloaded</span>
+          </div>
+          <div style="font-size:11.5px; color:var(--muted);">James · EN · Ryan (UK) · Card 2/4, Sentence 1/12</div>
+        </div>
+      </div>
+      <div style="display:flex; align-items:center; gap:10px;">
+        <button class="icon-btn">⏮</button>
+        <button class="play-circle">⏸</button>
+        <button class="icon-btn">⏭</button>
+        <button class="icon-btn">⏹</button>
+      </div>
+      <div style="display:flex; align-items:center; gap:10px;">
+        <button class="btn btn-sm">1.0× Speed</button>
+        <button class="btn btn-sm" onclick="showScene('studio-download')">⬇ Download Voice</button>
+        <button class="btn btn-sm">Details ⌃</button>
+      </div>
+    </footer>
+  </div>
+</section>
+
+<!-- ==================== SCENE 2..5: UNIFIED AUDIO STUDIO ==================== -->
+<section id="scene-studio" class="scene">
+  <div class="studio-backdrop">
+    <div class="studio-shell">
+      <div class="studio-header">
+        <div class="studio-header-top">
+          <div style="display:flex; align-items:center; gap:12px;">
+            <h1 style="font-size:19px; font-weight:800;">Audio Studio</h1>
+            <span class="badge badge-indigo">A Journey to London · Mixed</span>
+            <span class="badge badge-emerald">✓ 74/74 Sentences Ready</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span style="font-size:11px; color:var(--muted); font-weight:600;">Active Cast:</span>
+            <select class="select" style="min-width:205px;">
+              <option>British Study Cast (Active)</option>
+              <option>Fast American Review</option>
+              <option>Default Book Cast</option>
+            </select>
+            <button class="btn btn-sm">💾 Save Preset</button>
+            <button class="btn btn-sm" onclick="showScene('reader')">✕ Done</button>
+          </div>
+        </div>
+        <div class="studio-tabs">
+          <button class="studio-tab active" id="tab-voices" onclick="showStudioTab('voices')">🎙 Voices</button>
+          <button class="studio-tab" id="tab-download" onclick="showStudioTab('download')">⬇ Download</button>
+          <button class="studio-tab" id="tab-recordings" onclick="showStudioTab('recordings')">🎵 Recordings (9)</button>
+          <button class="studio-tab" id="tab-playback" onclick="showStudioTab('playback')">▶ Playback</button>
+          <button class="studio-tab" id="tab-export" onclick="showStudioTab('export')">📦 Export &amp; Transfer</button>
+        </div>
+      </div>
+
+      <div class="studio-body">
+        <!-- TAB 1: VOICES -->
+        <div id="pane-voices" class="studio-pane active">
+          <!-- Plain-English Source & Preset Strip -->
+          <div class="card-muted" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px;">
+            <div style="display:flex; flex-direction:column; gap:6px;">
+              <span style="font-size:11px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:var(--muted);">How audio plays for this book</span>
+              <div class="seg">
+                <button class="active">Downloaded First (Recommended)</button>
+                <button>Downloaded Only</button>
+                <button>Device Voice Only</button>
+              </div>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:5px; min-width:250px;">
+              <span style="font-size:11px; font-weight:700; color:var(--muted);">If a sentence isn't downloaded yet:</span>
+              <select class="select">
+                <option>Read with device voice automatically</option>
+                <option>Try my backup downloaded voice first, then device voice</option>
+                <option>Skip un-downloaded sentences</option>
+              </select>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:5px;">
+              <span style="font-size:11px; font-weight:700; color:var(--muted);">Reuse across other books:</span>
+              <button class="btn btn-sm">⭐ Save as Library Cast Template</button>
+            </div>
+          </div>
+
+          <div class="role-grid">
+            <!-- Narrator Role Card -->
+            <div class="role-card">
+              <div class="role-top">
+                <div style="display:flex; align-items:center; gap:10px;">
+                  <span class="badge badge-emerald">NARRATOR</span>
+                  <strong>Paragraph Narrator</strong>
+                  <span class="muted" style="font-size:12px;">Reads all paragraph cards (13 sentences · 2 complete paragraphs)</span>
+                </div>
+                <label style="display:flex; align-items:center; gap:7px; font-size:12px; color:#c7d2fe; cursor:pointer; font-weight:600;">
+                  <input type="checkbox" checked style="accent-color:var(--indigo);" />
+                  Use a separate voice for Complete Paragraphs
+                </label>
+              </div>
+              <div class="role-cols">
+                <div class="lang-slot">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span class="badge badge-indigo">English (EN) · Sentences</span>
+                    <span class="badge badge-emerald">✓ 13/13 Ready</span>
+                  </div>
+                  <div class="slot-row">
+                    <select class="select" style="flex:1;">
+                      <optgroup label="Downloaded (Ready Offline)">
+                        <option selected>Sonia (UK) · Normal — 13/13 ready</option>
+                        <option>Aria (US) · +15% speed, +6 Hz — 8/13 ready</option>
+                        <option>Aria (US) · Normal — 4/13 ready</option>
+                      </optgroup>
+                      <optgroup label="Downloadable Neural Voices (EN)">
+                        <option>Libby (UK) · Not downloaded</option>
+                        <option>Ryan (UK) · Not downloaded</option>
+                        <option>Guy (US) · Not downloaded</option>
+                      </optgroup>
+                    </select>
+                    <button class="sample-btn" onclick="playTone(440, this)">▶ Sample</button>
+                  </div>
+                  <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; color:var(--muted); margin-top:2px;">
+                    <span>Complete Paragraph voice: <strong style="color:#e2e8f0;">Sonia (UK) · 2/2 ready</strong></span>
+                    <button class="btn btn-xs btn-ghost" style="color:#a5b4fc; padding:2px 6px;">Speed 1.0× · Tone 0Hz ▾</button>
+                  </div>
+                </div>
+                <div class="lang-slot">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span class="badge badge-indigo">Indonesian (ID) · Sentences</span>
+                    <span class="badge badge-emerald">✓ 13/13 Ready</span>
+                  </div>
+                  <div class="slot-row">
+                    <select class="select" style="flex:1;">
+                      <optgroup label="Downloaded (Ready Offline)">
+                        <option selected>Gadis (Indonesia) · Normal — 13/13 ready</option>
+                      </optgroup>
+                      <optgroup label="Downloadable Neural Voices (ID)">
+                        <option>Ardi (Indonesia) · Not downloaded</option>
+                      </optgroup>
+                    </select>
+                    <button class="sample-btn" onclick="playTone(392, this)">▶ Sample</button>
+                  </div>
+                  <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; color:var(--muted); margin-top:2px;">
+                    <span>Complete Paragraph voice: <strong style="color:#e2e8f0;">Gadis (ID) · 2/2 ready</strong></span>
+                    <button class="btn btn-xs btn-ghost" style="color:#a5b4fc; padding:2px 6px;">Speed 1.0× · Tone 0Hz ▾</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Conversation Characters -->
+            <div class="role-card">
+              <div class="role-top">
+                <div style="display:flex; align-items:center; gap:10px;">
+                  <span class="badge badge-sky">CHARACTERS (3)</span>
+                  <strong>Conversation Speakers</strong>
+                  <span class="muted" style="font-size:12px;">Each speaker keeps an independent voice, speed, pitch, and backup order</span>
+                </div>
+                <button class="btn btn-xs">Backup Voice Order…</button>
+              </div>
+              <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:12px;">
+                <div class="lang-slot">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <strong style="font-size:13px;">James</strong>
+                    <span class="badge badge-emerald">12/12 Ready</span>
+                  </div>
+                  <div class="slot-row">
+                    <select class="select" style="flex:1; font-size:11.5px;"><option>EN: Ryan (UK)</option><option>EN: Sonia (UK)</option></select>
+                    <button class="sample-btn" onclick="playTone(330, this)">▶</button>
+                  </div>
+                  <div class="slot-row">
+                    <select class="select" style="flex:1; font-size:11.5px;"><option>ID: Ardi (Indonesia)</option><option>ID: Gadis (Indonesia)</option></select>
+                    <button class="sample-btn" onclick="playTone(310, this)">▶</button>
+                  </div>
+                  <div style="font-size:11px; color:var(--muted); display:flex; justify-content:space-between;">
+                    <span>Speed 1.0× · Pitch 0 Hz</span>
+                    <a style="color:#a5b4fc; cursor:pointer;">Tune…</a>
+                  </div>
+                </div>
+                <div class="lang-slot">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <strong style="font-size:13px;">Ticket Officer</strong>
+                    <span class="badge badge-emerald">6/6 Ready</span>
+                  </div>
+                  <div class="slot-row">
+                    <select class="select" style="flex:1; font-size:11.5px;"><option>EN: Libby (UK)</option><option>EN: Sonia (UK)</option></select>
+                    <button class="sample-btn" onclick="playTone(494, this)">▶</button>
+                  </div>
+                  <div class="slot-row">
+                    <select class="select" style="flex:1; font-size:11.5px;"><option>ID: Gadis (Indonesia)</option></select>
+                    <button class="sample-btn" onclick="playTone(420, this)">▶</button>
+                  </div>
+                  <div style="font-size:11px; color:var(--muted); display:flex; justify-content:space-between;">
+                    <span>Speed 0.9× · Pitch -2 Hz</span>
+                    <a style="color:#a5b4fc; cursor:pointer;">Tune…</a>
+                  </div>
+                </div>
+                <div class="lang-slot">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <strong style="font-size:13px;">Emma</strong>
+                    <span class="badge badge-emerald">6/6 Ready</span>
+                  </div>
+                  <div class="slot-row">
+                    <select class="select" style="flex:1; font-size:11.5px;"><option>EN: Sonia (UK)</option><option>EN: Aria (US)</option></select>
+                    <button class="sample-btn" onclick="playTone(587, this)">▶</button>
+                  </div>
+                  <div class="slot-row">
+                    <select class="select" style="flex:1; font-size:11.5px;"><option>ID: Gadis (Indonesia)</option></select>
+                    <button class="sample-btn" onclick="playTone(466, this)">▶</button>
+                  </div>
+                  <div style="font-size:11px; color:var(--muted); display:flex; justify-content:space-between;">
+                    <span>Speed 1.0× · Pitch 0 Hz</span>
+                    <a style="color:#a5b4fc; cursor:pointer;">Tune…</a>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Titles & Headings + Card Exceptions compact row -->
+            <div class="two-col">
+              <div class="role-card">
+                <div class="role-top">
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <span class="badge badge-amber">TITLES &amp; HEADINGS</span>
+                    <strong style="font-size:13.5px;">Book Title &amp; Section Headings</strong>
+                  </div>
+                  <span class="badge badge-emerald">✓ 10/10 Ready</span>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center;">
+                  <select class="select" style="flex:1;"><option>Same as Narrator (Sonia UK / Gadis ID)</option><option>Choose a dedicated narrator for titles…</option></select>
+                  <button class="sample-btn" onclick="playTone(440, this)">▶ Sample</button>
+                </div>
+              </div>
+              <div class="role-card">
+                <div class="role-top">
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <span class="badge badge-slate">EXCEPTIONS (1)</span>
+                    <strong style="font-size:13.5px;">Specific Card or Sentence Overrides</strong>
+                  </div>
+                  <button class="btn btn-xs">+ Add Override</button>
+                </div>
+                <div style="font-size:12px; color:var(--muted); display:flex; justify-content:space-between; align-items:center;">
+                  <span>Card 2 · Sentence #4 (Ticket Officer) → <strong style="color:#e2e8f0;">Aria (US) +15%</strong></span>
+                  <button class="btn btn-xs btn-ghost">Reset</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: DOWNLOAD -->
+        <div id="pane-download" class="studio-pane">
+          <div class="two-col">
+            <!-- Step 1 & 2: Scope + Voices -->
+            <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+              <div>
+                <div class="side-label" style="margin-bottom:6px;">Step 1 · What to download</div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                  <div>
+                    <label style="font-size:11px; color:var(--muted); display:block; margin-bottom:4px;">Part of book</label>
+                    <select class="select" style="width:100%;">
+                      <option>Entire Book (A Journey to London)</option>
+                      <option>Only Missing Audio</option>
+                      <option>Specific Character (James / Ticket Officer / Emma)</option>
+                      <option>Single Card / Section / Sentence</option>
+                      <option>Book Title &amp; Headings Only</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style="font-size:11px; color:var(--muted); display:block; margin-bottom:4px;">Languages</label>
+                    <select class="select" style="width:100%;">
+                      <option>English + Indonesian (Both)</option>
+                      <option>English only</option>
+                      <option>Indonesian only</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <div>
+                <label style="font-size:11px; color:var(--muted); display:block; margin-bottom:6px;">Audio Formats</label>
+                <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                  <label class="badge badge-emerald" style="cursor:pointer;"><input type="checkbox" checked /> Individual Sentences</label>
+                  <label class="badge badge-emerald" style="cursor:pointer;"><input type="checkbox" checked /> Complete Paragraphs</label>
+                  <label class="badge badge-emerald" style="cursor:pointer;"><input type="checkbox" checked /> Complete Conversations</label>
+                  <label class="badge badge-emerald" style="cursor:pointer;"><input type="checkbox" checked /> Titles &amp; Headings</label>
+                </div>
+              </div>
+              <hr style="border:none; border-top:1px solid var(--border);" />
+              <div>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                  <span class="side-label">Step 2 · Voices to download</span>
+                  <button class="btn btn-xs btn-emerald">+ Download Extra Voice</button>
+                </div>
+                <div class="card-muted" style="display:flex; flex-direction:column; gap:8px;">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <strong style="font-size:12.5px;">Job 1 · Current Book Cast</strong>
+                    <span class="badge badge-emerald">Already complete (92/92)</span>
+                  </div>
+                  <div style="display:flex; flex-wrap:wrap; gap:6px; font-size:11px;">
+                    <span class="badge badge-slate">Narrator: Sonia UK / Gadis ID</span>
+                    <span class="badge badge-sky">James: Ryan UK / Ardi ID</span>
+                    <span class="badge badge-amber">Ticket Officer: Libby UK / Gadis ID</span>
+                    <span class="badge badge-slate">Emma: Sonia UK / Gadis ID</span>
+                  </div>
+                </div>
+                <div class="card-muted" style="margin-top:10px; border-color:rgba(16,185,129,.35); display:flex; flex-direction:column; gap:8px;">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <strong style="font-size:12.5px; color:#6ee7b7;">Job 2 · Extra Voice (won't change current playback)</strong>
+                    <button class="btn btn-xs btn-ghost">Remove</button>
+                  </div>
+                  <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                    <select class="select"><option>EN: Aria (US)</option><option>EN: Guy (US)</option></select>
+                    <select class="select"><option>ID: Ardi (Indonesia)</option><option>ID: Skip ID</option></select>
+                  </div>
+                  <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:11px;">
+                    <div>Recorded Speed: <strong style="color:#6ee7b7;">+15% (Faster)</strong><input type="range" value="65" /></div>
+                    <div>Voice Pitch: <strong style="color:#6ee7b7;">+6 Hz (Higher)</strong><input type="range" value="65" /></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Step 3: Clear Pre-Download Voice Summary + Progress / Recovery -->
+            <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <span class="side-label">Step 3 · Pre-Download Summary (Exact Voices)</span>
+                <span class="badge badge-indigo">Only missing clips will download</span>
+              </div>
+
+              <div class="breakdown-list">
+                <div class="breakdown-row">
+                  <div><strong>Aria (US) · +15% speed, +6 Hz</strong> <span class="muted">· English Sentences</span></div>
+                  <div style="display:flex; gap:6px;"><span class="badge badge-emerald">8 already saved</span><span class="badge badge-indigo">29 to download</span></div>
+                </div>
+                <div class="breakdown-row">
+                  <div><strong>Ardi (Indonesia) · Normal</strong> <span class="muted">· Indonesian Sentences</span></div>
+                  <div style="display:flex; gap:6px;"><span class="badge badge-emerald">12 already saved</span><span class="badge badge-indigo">25 to download</span></div>
+                </div>
+                <div class="breakdown-row">
+                  <div><strong>Current Book Cast (4 voices)</strong> <span class="muted">· All 6 formats</span></div>
+                  <span class="badge badge-emerald">✓ 92/92 already saved (skipped)</span>
+                </div>
+              </div>
+
+              <!-- Real Progress Bar + Background Queue + Clean Partial Recovery! -->
+              <div class="card-muted" style="border-color:rgba(245,158,11,.4); background:rgba(245,158,11,.07); display:flex; flex-direction:column; gap:10px;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <strong style="font-size:13px; color:#fcd34d;">⚠ 5 of 54 clips couldn't finish (network interrupted)</strong>
+                  <span style="font-size:12px; font-weight:700; color:#6ee7b7;">49 saved safely</span>
+                </div>
+                <div class="progress-track"><div class="progress-fill progress-fill-amber" style="width:90%;"></div></div>
+                <div style="font-size:11.5px; color:var(--muted);">Already-downloaded clips are kept on your device. Click Retry to download only the 5 remaining clips — you can also keep reading while it runs in the background.</div>
+                <div style="display:flex; gap:8px; justify-content:flex-end;">
+                  <button class="btn btn-sm">Keep Reading (Background)</button>
+                  <button class="btn btn-emerald btn-sm">↻ Retry 5 Missing Clips</button>
+                </div>
+              </div>
+
+              <div style="margin-top:auto; display:flex; justify-content:space-between; align-items:center; padding-top:8px; border-top:1px solid var(--border);">
+                <span style="font-size:12px; color:var(--muted);">Free Neural TTS · 54 new clips (~1.4 MB)</span>
+                <button class="btn btn-emerald">⬇ Download 54 Missing Clips</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: RECORDINGS LIBRARY -->
+        <div id="pane-recordings" class="studio-pane">
+          <!-- Full Book Coverage Matrix (replaces hidden Export check + 1-by-1 Unit check!) -->
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+              <span class="side-label">Book Offline Readiness · A Journey to London</span>
+              <span class="badge badge-emerald">✓ Ready for full offline listening</span>
+            </div>
+            <div class="matrix-grid">
+              <div class="metric-tile">
+                <span class="muted" style="font-size:11px; font-weight:600;">Individual Sentences</span>
+                <span class="metric-val" style="color:#6ee7b7;">74 / 74</span>
+                <span style="font-size:11px; color:var(--muted);">EN 37/37 · ID 37/37</span>
+              </div>
+              <div class="metric-tile">
+                <span class="muted" style="font-size:11px; font-weight:600;">Complete Paragraphs</span>
+                <span class="metric-val" style="color:#6ee7b7;">4 / 4</span>
+                <span style="font-size:11px; color:var(--muted);">EN 2/2 · ID 2/2</span>
+              </div>
+              <div class="metric-tile">
+                <span class="muted" style="font-size:11px; font-weight:600;">Complete Conversations</span>
+                <span class="metric-val" style="color:#6ee7b7;">4 / 4</span>
+                <span style="font-size:11px; color:var(--muted);">EN 2/2 · ID 2/2</span>
+              </div>
+              <div class="metric-tile">
+                <span class="muted" style="font-size:11px; font-weight:600;">Sections &amp; Turns</span>
+                <span class="metric-val" style="color:#7dd3fc;">11 / 11</span>
+                <span style="font-size:11px; color:var(--muted);">3 Sections · 8 Turns ready</span>
+              </div>
+              <div class="metric-tile">
+                <span class="muted" style="font-size:11px; font-weight:600;">Titles &amp; Headings</span>
+                <span class="metric-val" style="color:#6ee7b7;">10 / 10</span>
+                <span style="font-size:11px; color:var(--muted);">Main Title + 4 Card Headings</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Voice-Grouped Recordings with ROLE-AWARE denominators, Tone chips & Sample Play! -->
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+              <span class="side-label">Downloaded Voices in This Book (Grouped by Voice &amp; Tone)</span>
+              <span class="muted" style="font-size:11.5px;">Click ▶ Sample to listen before assigning any voice</span>
+            </div>
+            <div class="voice-lib-grid">
+              <div class="voice-item">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                  <div>
+                    <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+                      <strong style="font-size:14px;">Sonia (UK)</strong>
+                      <span class="badge badge-indigo">EN</span>
+                      <span class="badge badge-slate">Normal (0% · 0 Hz)</span>
+                    </div>
+                    <div style="font-size:11.5px; color:#6ee7b7; margin-top:3px; font-weight:600;">Whole Book · 37/37 sentences · 2/2 Complete Paragraphs · Titles</div>
+                  </div>
+                  <button class="sample-btn" onclick="playTone(440, this)">▶ Sample</button>
+                </div>
+                <div class="progress-track"><div class="progress-fill" style="width:100%;"></div></div>
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span class="badge badge-emerald">Active for Narrator, Emma &amp; Titles</span>
+                  <button class="btn btn-xs">Use for…</button>
+                </div>
+              </div>
+
+              <div class="voice-item">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                  <div>
+                    <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+                      <strong style="font-size:14px;">Ryan (UK)</strong>
+                      <span class="badge badge-indigo">EN</span>
+                      <span class="badge badge-slate">Normal (0% · 0 Hz)</span>
+                    </div>
+                    <div style="font-size:11.5px; color:#6ee7b7; margin-top:3px; font-weight:600;">✓ 12/12 of James's lines (100%) <span class="muted" style="font-weight:400;">· 12/37 of full book</span></div>
+                  </div>
+                  <button class="sample-btn" onclick="playTone(330, this)">▶ Sample</button>
+                </div>
+                <div class="progress-track"><div class="progress-fill" style="width:100%;"></div></div>
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span class="badge badge-sky">Active for James</span>
+                  <div style="display:flex; gap:6px;"><button class="btn btn-xs">Download Rest of Book</button><button class="btn btn-xs">Use for…</button></div>
+                </div>
+              </div>
+
+              <div class="voice-item">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                  <div>
+                    <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+                      <strong style="font-size:14px;">Aria (US)</strong>
+                      <span class="badge badge-indigo">EN</span>
+                      <span class="badge badge-amber">Fast +15% · Higher +6 Hz</span>
+                    </div>
+                    <div style="font-size:11.5px; color:#fcd34d; margin-top:3px; font-weight:600;">Partial · Card 1 complete (8/8), 8/37 of book</div>
+                  </div>
+                  <button class="sample-btn" onclick="playTone(540, this)">▶ Sample</button>
+                </div>
+                <div class="progress-track"><div class="progress-fill progress-fill-amber" style="width:22%;"></div></div>
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span class="muted" style="font-size:11px;">Alternate voice · Not assigned yet</span>
+                  <div style="display:flex; gap:6px;"><button class="btn btn-xs btn-emerald">⬇ Download 29 Missing</button><button class="btn btn-xs">Use for…</button></div>
+                </div>
+              </div>
+
+              <div class="voice-item">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                  <div>
+                    <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+                      <strong style="font-size:14px;">Aria (US)</strong>
+                      <span class="badge badge-indigo">EN</span>
+                      <span class="badge badge-slate">Normal (0% · 0 Hz)</span>
+                    </div>
+                    <div style="font-size:11.5px; color:var(--muted); margin-top:3px;">Partial · Card 1 Section 1 only (4/8), 4/37 of book</div>
+                  </div>
+                  <button class="sample-btn" onclick="playTone(460, this)">▶ Sample</button>
+                </div>
+                <div class="progress-track"><div class="progress-fill progress-fill-indigo" style="width:11%;"></div></div>
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span class="muted" style="font-size:11px;">Alternate voice · Distinct from +15% / +6 Hz variant</span>
+                  <div style="display:flex; gap:6px;"><button class="btn btn-xs">⬇ Complete Card 1</button><button class="btn btn-xs btn-ghost">Delete</button></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: PLAYBACK -->
+        <div id="pane-playback" class="studio-pane">
+          <div class="two-col">
+            <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+              <span class="side-label">Independent Play Style (Paragraphs vs Conversations vs Sentences)</span>
+              <div>
+                <label style="font-size:12px; font-weight:600; display:block; margin-bottom:5px;">Complete Paragraphs</label>
+                <div class="seg" style="width:100%; display:grid; grid-template-columns:1fr 1fr;">
+                  <button class="active">Play as Complete Paragraph</button>
+                  <button>Play Sentence by Sentence</button>
+                </div>
+              </div>
+              <div>
+                <label style="font-size:12px; font-weight:600; display:block; margin-bottom:5px;">Conversations</label>
+                <div class="seg" style="width:100%; display:grid; grid-template-columns:1fr 1fr;">
+                  <button>Play Complete Scene</button>
+                  <button class="active">Play Turn / Sentence by Sentence</button>
+                </div>
+              </div>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <div>
+                  <label style="font-size:11px; color:var(--muted); display:block; margin-bottom:4px;">Language Order</label>
+                  <select class="select" style="width:100%;"><option>English → Indonesian</option><option>English only</option><option>Indonesian only</option><option>Indonesian → English</option></select>
+                </div>
+                <div>
+                  <label style="font-size:11px; color:var(--muted); display:block; margin-bottom:4px;">Repeat</label>
+                  <select class="select" style="width:100%;"><option>Once</option><option>Repeat 2×</option><option>Loop</option></select>
+                </div>
+              </div>
+            </div>
+            <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+              <span class="side-label">Titles, Reader Behaviour &amp; Timing</span>
+              <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                <label class="badge badge-indigo"><input type="checkbox" checked /> Read Book Title</label>
+                <label class="badge badge-slate"><input type="checkbox" /> Read Paragraph Headings</label>
+                <label class="badge badge-indigo"><input type="checkbox" checked /> Read Scene Headings</label>
+              </div>
+              <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                <label class="badge badge-indigo"><input type="checkbox" checked /> Tap sentence to play</label>
+                <label class="badge badge-indigo"><input type="checkbox" checked /> Scroll with audio</label>
+                <label class="badge badge-slate"><input type="checkbox" /> Continue after tapped sentence</label>
+              </div>
+              <div class="card-muted" style="font-size:12px; color:var(--muted);">
+                <strong style="color:#e2e8f0;">Switching books while listening:</strong> Playback keeps running in the background with a <em>Return to Playing</em> button in the player bar.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 5: EXPORT & TRANSFER -->
+        <div id="pane-export" class="studio-pane">
+          <div class="two-col">
+            <div class="card" style="border-color:var(--border-strong); display:flex; flex-direction:column; gap:13px;">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <strong style="font-size:15px;">📱 Transfer to Another ProLingo Device</strong>
+                <span class="badge badge-indigo">1-Step Bundle</span>
+              </div>
+              <p class="muted" style="font-size:12.5px;">Move your book, voice cast settings, and downloaded recordings together so everything works offline immediately on your phone or second computer.</p>
+              <div style="display:flex; flex-direction:column; gap:8px; font-size:12.5px;">
+                <label style="display:flex; gap:8px; align-items:center;"><input type="checkbox" checked /> <strong>Book Text &amp; Speakers</strong> <span class="muted">(so the other device doesn't need a separate import)</span></label>
+                <label style="display:flex; gap:8px; align-items:center;"><input type="checkbox" checked /> <strong>Voice Casts &amp; Settings</strong> <span class="muted">(British Study Cast + active speeds)</span></label>
+                <label style="display:flex; gap:8px; align-items:center;"><input type="checkbox" checked /> <strong>Downloaded Audio Files</strong> <span class="muted">(92 verified clips · 2.4 MB)</span></label>
+              </div>
+              <div style="display:flex; gap:10px; margin-top:auto;">
+                <button class="btn btn-primary" style="flex:1;">⬇ Export Complete Bundle (.zip)</button>
+                <button class="btn" style="flex:1;">⬆ Import Bundle…</button>
+              </div>
+            </div>
+
+            <div class="card" style="border-color:rgba(16,185,129,.35); display:flex; flex-direction:column; gap:13px;">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <strong style="font-size:15px;">🚗 Listen Outside ProLingo (Phone / Car / MP3)</strong>
+                <span class="badge badge-emerald">Organized Folders</span>
+              </div>
+              <p class="muted" style="font-size:12.5px;">Exports clean, numbered audio folders playable in any music app, USB car stereo, or podcast player.</p>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <div>
+                  <label style="font-size:11px; color:var(--muted); display:block; margin-bottom:4px;">Voices to export</label>
+                  <select class="select" style="width:100%;">
+                    <option>British Study Cast (Active)</option>
+                    <option>Sonia (UK) · Normal</option>
+                    <option>Aria (US) · +15% speed, +6 Hz</option>
+                  </select>
+                </div>
+                <div>
+                  <label style="font-size:11px; color:var(--muted); display:block; margin-bottom:4px;">Languages</label>
+                  <select class="select" style="width:100%;">
+                    <option>English + Indonesian</option>
+                    <option>English only</option>
+                    <option>Indonesian only</option>
+                  </select>
+                </div>
+              </div>
+              <div class="card-muted" style="font-family:ui-monospace,Consolas,monospace; font-size:11px; color:#cbd5e1; line-height:1.6;">
+                📁 A-Journey-to-London/<br/>
+                &nbsp;&nbsp;├── 00-Main-Title/ (EN + ID)<br/>
+                &nbsp;&nbsp;├── 01-Preparing-for-the-Journey/ (Full + 2 Sections + 8 Sentences)<br/>
+                &nbsp;&nbsp;└── 02-Buying-a-Train-Ticket/ (Full + 4 Turns + 12 Sentences)
+              </div>
+              <button class="btn btn-emerald" style="margin-top:auto;">⬇ Export Listening ZIP (MP3 / WAV)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== SCENE 6: MOBILE SHOWCASE (3 x 390px) ==================== -->
+<section id="scene-mobile" class="scene">
+  <div class="mobile-showcase">
+    <!-- PHONE 1: CLEAN MOBILE READER (TEXT IMMEDIATELY VISIBLE ABOVE THE FOLD!) -->
+    <div class="phone-wrap">
+      <div class="phone-caption">Mobile 1 · Clean Reader (Content Visible Immediately)</div>
+      <div class="phone">
+        <div class="phone-top">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <button class="icon-btn" style="width:32px; height:32px;">☰</button>
+            <strong style="font-size:14px;">A Journey to London ▾</strong>
+          </div>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <button class="btn btn-xs btn-primary">🎛 Audio</button>
+            <button class="icon-btn" style="width:32px; height:32px;">⋯</button>
+          </div>
+        </div>
+        <div class="phone-body">
+          <!-- Compact single strip instead of 665px chrome stack! -->
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <span class="badge badge-emerald">✓ 74/74 Offline Ready</span>
+            <button class="btn btn-xs btn-primary">▶ Play All</button>
+          </div>
+          <div>
+            <div style="font-size:21px; font-weight:800; letter-spacing:-.02em;">A Journey to London</div>
+            <div style="font-size:13px; color:var(--muted);">Perjalanan ke London</div>
+          </div>
+          <!-- Card 1 immediately visible! -->
+          <div class="card" style="padding:12px; display:flex; flex-direction:column; gap:8px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <div style="display:flex; align-items:center; gap:6px;">
+                <span class="badge badge-emerald" style="font-size:10px;">PARA</span>
+                <strong style="font-size:13.5px;">1. Preparing for the Journey</strong>
+              </div>
+              <button class="btn btn-xs btn-primary" style="border-radius:999px;">▶</button>
+            </div>
+            <div style="font-size:11px; color:var(--muted);">Sonia (UK) · Full &amp; 8 sentences ready</div>
+            <p style="font-size:13.5px; color:#f1f5f9;">James woke up earlier than usual because he was travelling to London that morning.</p>
+            <p style="font-size:12.5px; color:var(--muted);">James bangun lebih awal dari biasanya karena ia akan pergi ke London pagi itu.</p>
+          </div>
+          <!-- Card 2 peeking right below! -->
+          <div class="card" style="padding:12px; display:flex; flex-direction:column; gap:8px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <div style="display:flex; align-items:center; gap:6px;">
+                <span class="badge badge-indigo" style="font-size:10px;">CONV</span>
+                <strong style="font-size:13.5px;">2. Buying a Train Ticket</strong>
+              </div>
+              <button class="btn btn-xs" style="border-radius:999px;">▶</button>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <span class="badge badge-sky" style="font-size:10px;">James · Ryan</span>
+              <span class="badge badge-amber" style="font-size:10px;">Ticket Officer · Libby</span>
+            </div>
+            <p style="font-size:13.5px; color:#f1f5f9;">Good morning. I'd like to buy a ticket to London, please.</p>
+          </div>
+        </div>
+        <div class="phone-bottom">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div>
+              <div style="font-size:12.5px; font-weight:700;">A Journey to London · <span style="color:#6ee7b7;">Downloaded</span></div>
+              <div style="font-size:11px; color:var(--muted);">James · EN · Ryan (UK) · 1.0×</div>
+            </div>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <button class="icon-btn" style="width:32px; height:32px;">1.0×</button>
+              <button class="play-circle" style="width:38px; height:38px; font-size:14px;">⏸</button>
+              <button class="icon-btn" style="width:32px; height:32px;">⌃</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PHONE 2: MOBILE AUDIO STUDIO -> VOICES (ZERO TRUNCATION!) -->
+    <div class="phone-wrap">
+      <div class="phone-caption">Mobile 2 · Voices Sheet (Clear, Non-Truncated)</div>
+      <div class="phone">
+        <div class="phone-top">
+          <div>
+            <strong style="font-size:14.5px;">Audio Studio</strong>
+            <div style="font-size:11px; color:#6ee7b7;">British Study Cast · 74/74 Ready</div>
+          </div>
+          <button class="btn btn-xs">Done</button>
+        </div>
+        <div class="m-tabs">
+          <div class="m-tab active">Voices</div>
+          <div class="m-tab">Download</div>
+          <div class="m-tab">Library</div>
+          <div class="m-tab">Play</div>
+          <div class="m-tab">Export</div>
+        </div>
+        <div class="phone-body">
+          <div style="display:flex; gap:6px; align-items:center;">
+            <select class="select" style="flex:1;"><option>British Study Cast (Active)</option><option>Fast American Review</option></select>
+            <button class="btn btn-xs">💾 Save</button>
+          </div>
+          <div class="seg" style="width:100%; display:grid; grid-template-columns:1fr 1fr 1fr;">
+            <button class="active" style="font-size:11px; padding:6px 4px;">Downloaded</button>
+            <button style="font-size:11px; padding:6px 4px;">Offline Only</button>
+            <button style="font-size:11px; padding:6px 4px;">Device Voice</button>
+          </div>
+          <div class="seg seg-subtle" style="width:100%; display:grid; grid-template-columns:1fr 1fr;">
+            <button class="active" style="font-size:11.5px;">English (EN)</button>
+            <button style="font-size:11.5px;">Indonesian (ID)</button>
+          </div>
+          <!-- Narrator -->
+          <div class="lang-slot">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="font-size:13px;">Paragraph Narrator</strong>
+              <span class="badge badge-emerald" style="font-size:10px;">13/13 Ready</span>
+            </div>
+            <div class="slot-row">
+              <select class="select" style="flex:1; font-size:12px;"><option>Sonia (UK) · Normal</option></select>
+              <button class="sample-btn" onclick="playTone(440, this)">▶ Sample</button>
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><span class="muted">Speed</span><span style="color:#a5b4fc;">1.0×</span></div>
+              <input type="range" value="50" />
+            </div>
+          </div>
+          <!-- Character with full non-truncated speed/pitch badge! -->
+          <div class="lang-slot">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="font-size:13px;">James (Speaker)</strong>
+              <span class="badge badge-sky" style="font-size:10px;">12/12 Ready</span>
+            </div>
+            <div class="slot-row">
+              <select class="select" style="flex:1; font-size:12px;"><option>Ryan (UK) · Normal</option></select>
+              <button class="sample-btn" onclick="playTone(330, this)">▶ Sample</button>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:2px;">
+              <span class="badge badge-slate" style="font-size:10px;">Backup: Aria (US)</span>
+              <span class="badge badge-amber" style="font-size:10px;">+15% speed · +6 Hz pitch</span>
+            </div>
+          </div>
+          <!-- Ticket Officer -->
+          <div class="lang-slot">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="font-size:13px;">Ticket Officer</strong>
+              <span class="badge badge-emerald" style="font-size:10px;">6/6 Ready</span>
+            </div>
+            <div class="slot-row">
+              <select class="select" style="flex:1; font-size:12px;"><option>Libby (UK) · -2 Hz</option></select>
+              <button class="sample-btn" onclick="playTone(494, this)">▶ Sample</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PHONE 3: MOBILE RECORDINGS & DOWNLOAD RECOVERY -->
+    <div class="phone-wrap">
+      <div class="phone-caption">Mobile 3 · Recordings &amp; Sample Playback</div>
+      <div class="phone">
+        <div class="phone-top">
+          <div>
+            <strong style="font-size:14.5px;">Audio Studio</strong>
+            <div style="font-size:11px; color:#6ee7b7;">My Recordings · A Journey to London</div>
+          </div>
+          <button class="btn btn-xs">Done</button>
+        </div>
+        <div class="m-tabs">
+          <div class="m-tab">Voices</div>
+          <div class="m-tab">Download</div>
+          <div class="m-tab active">Library</div>
+          <div class="m-tab">Play</div>
+          <div class="m-tab">Export</div>
+        </div>
+        <div class="phone-body">
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div class="metric-tile" style="padding:10px;">
+              <span class="muted" style="font-size:10.5px;">Sentences</span>
+              <strong style="font-size:16px; color:#6ee7b7;">74 / 74</strong>
+            </div>
+            <div class="metric-tile" style="padding:10px;">
+              <span class="muted" style="font-size:10.5px;">Full &amp; Units</span>
+              <strong style="font-size:16px; color:#7dd3fc;">19 / 19 Ready</strong>
+            </div>
+          </div>
+          <!-- Clear partial retry banner -->
+          <div class="card-muted" style="padding:10px; border-color:rgba(245,158,11,.4); background:rgba(245,158,11,.08); display:flex; flex-direction:column; gap:7px;">
+            <div style="font-size:11.5px; font-weight:700; color:#fcd34d;">⚠ Aria (US) download paused · 8/37 saved</div>
+            <div class="progress-track"><div class="progress-fill progress-fill-amber" style="width:22%;"></div></div>
+            <button class="btn btn-emerald btn-xs" style="width:100%;">↻ Download 29 Missing Clips</button>
+          </div>
+          <!-- Voice cards with Sample button and full tone labels -->
+          <div class="voice-item" style="padding:11px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <strong style="font-size:13px;">Ryan (UK)</strong> <span class="badge badge-indigo" style="font-size:9.5px;">EN</span>
+                <div style="font-size:11px; color:#6ee7b7; font-weight:600;">✓ 12/12 of James's lines (100%)</div>
+              </div>
+              <button class="sample-btn" onclick="playTone(330, this)">▶ Sample</button>
+            </div>
+            <div class="progress-track"><div class="progress-fill" style="width:100%;"></div></div>
+          </div>
+          <div class="voice-item" style="padding:11px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <strong style="font-size:13px;">Aria (US)</strong> <span class="badge badge-indigo" style="font-size:9.5px;">EN</span>
+                <div style="margin-top:3px;"><span class="badge badge-amber" style="font-size:10px;">Fast +15% · Higher +6 Hz</span></div>
+                <div style="font-size:11px; color:var(--muted); margin-top:2px;">Card 1 complete (8/37 of book)</div>
+              </div>
+              <button class="sample-btn" onclick="playTone(540, this)">▶ Sample</button>
+            </div>
+            <div class="progress-track"><div class="progress-fill progress-fill-amber" style="width:22%;"></div></div>
+          </div>
+          <div class="voice-item" style="padding:11px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <strong style="font-size:13px;">Aria (US)</strong> <span class="badge badge-indigo" style="font-size:9.5px;">EN</span>
+                <div style="margin-top:3px;"><span class="badge badge-slate" style="font-size:10px;">Normal (0% · 0 Hz)</span></div>
+                <div style="font-size:11px; color:var(--muted); margin-top:2px;">Card 1 Section 1 (4/37 of book)</div>
+              </div>
+              <button class="sample-btn" onclick="playTone(460, this)">▶ Sample</button>
+            </div>
+            <div class="progress-track"><div class="progress-fill progress-fill-indigo" style="width:11%;"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  function showScene(id, btn) {
+    document.querySelectorAll('.scene').forEach(s => s.classList.remove('active'));
+    document.querySelectorAll('.proto-btn').forEach(b => b.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+    if (id === 'reader') {
+      document.getElementById('scene-reader').classList.add('active');
+    } else if (id === 'mobile') {
+      document.getElementById('scene-mobile').classList.add('active');
+    } else {
+      document.getElementById('scene-studio').classList.add('active');
+      if (id === 'studio-voices') showStudioTab('voices');
+      if (id === 'studio-download') showStudioTab('download');
+      if (id === 'studio-recordings') showStudioTab('recordings');
+      if (id === 'studio-playback-export') showStudioTab('export');
+      if (id === 'studio-playback') showStudioTab('playback');
+    }
+  }
+  function showStudioTab(tab) {
+    document.querySelectorAll('.studio-tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.studio-pane').forEach(p => p.classList.remove('active'));
+    document.getElementById('tab-' + tab)?.classList.add('active');
+    document.getElementById('pane-' + tab)?.classList.add('active');
+  }
+  // Web Audio gentle chime so reviewers clicking ▶ Sample hear immediate interactive feedback
+  let ctx;
+  function playTone(freq, el) {
+    try {
+      ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine'; osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(); osc.stop(ctx.currentTime + 0.36);
+    } catch {}
+    if (el) {
+      const orig = el.textContent;
+      el.classList.add('playing'); el.textContent = '♫ Playing';
+      setTimeout(() => { el.classList.remove('playing'); el.textContent = orig; }, 650);
+    }
+  }
+  // Support clean ?capture=scene query param for headless screenshot rendering
+  const q = new URLSearchParams(location.search);
+  const cap = q.get('capture');
+  if (cap) {
+    document.body.classList.add('capture-mode');
+    showScene(cap);
+  }
+</script>
+</body>
+</html>
