@@ -154,20 +154,27 @@ const openExistingDisposableDb = async (safeName, version = null) => {
 
 // Only the realm observing oldVersion=0 may initialize. Aborting a versionchange
 // on an existing DB preserves even empty/incompatible schemas without an upgrade.
-const openFreshDisposableDb = (safeName, version) => new Promise((resolve, reject) => {
+const openFreshDisposableDb = (safeName, version, seed) => new Promise((resolve, reject) => {
   let fresh = false, protection = null;
   const request = indexedDB.open(safeName, version);
   request.onupgradeneeded = event => {
     fresh = event.oldVersion === 0;
     if (!fresh) { protection = new TextDataManagementError('EXISTING_DB_PROTECTED', 'Initialize cannot modify an existing database'); request.transaction.abort(); return; }
-    if (version === TEXT_LIBRARY_V2_DB_VERSION) createTextLibraryContentUnitStores(request.result, request.transaction);
-    else createV1BaseStores(request.result);
+    try {
+      if (version === TEXT_LIBRARY_V2_DB_VERSION) createTextLibraryContentUnitStores(request.result, request.transaction);
+      else createV1BaseStores(request.result);
+      seed(request.transaction);
+    } catch (error) {
+      protection = error;
+      try { request.transaction.abort(); } catch { /* already aborted */ }
+    }
   };
   request.onsuccess = () => {
     if (!fresh) { request.result.close(); reject(new TextDataManagementError('EXISTING_DB_PROTECTED', 'Database already exists; Initialize never overwrites it')); }
     else resolve(request.result);
   };
-  request.onerror = () => reject(protection || request.error);
+  request.onerror = () => reject(protection || (request.error?.name === 'VersionError'
+    ? new TextDataManagementError('EXISTING_DB_PROTECTED', 'Initialize cannot modify an existing database') : request.error));
 });
 
 const resolveStoreNames = db => {
@@ -502,45 +509,26 @@ export const seedDisposableTextManagementDatabase = async ({
   const release = acquireWriteLock(safeName);
   let db;
   try {
-    db = createOnly ? await openFreshDisposableDb(safeName, targetVersion)
-      : await openDisposableTextLibraryV2Database({ dbName: safeName, version: targetVersion });
-    const { hasUnitsStore, storeNames } = resolveStoreNames(db);
-    const tx = db.transaction(storeNames, 'readwrite');
-    const completion = txDonePromise(tx);
-    try {
-      const stage = () => { stageFullReplaceOnTx({
-        tx,
-        hasUnitsStore,
-        snapshot: validatedSnapshot,
-        metaRecords: effectiveMetaRecords,
-        now
-      });
-      onBeforeCommit?.({ tx, snapshot: validatedSnapshot, metaRecords: effectiveMetaRecords }); };
-      if (createOnly) {
-        // Stage synchronously from the final count callback, inside the SAME
-        // readwrite transaction that will write all stores, including meta.
-        await new Promise((resolve, reject) => {
-          let remaining = storeNames.length, occupied = false;
-          for (const name of storeNames) {
-            const request = tx.objectStore(name).count();
-            request.onerror = () => reject(request.error);
-            request.onsuccess = () => {
-              occupied ||= request.result !== 0;
-              if (--remaining) return;
-              try {
-                if (occupied) typedFail('EXISTING_DB_PROTECTED', 'Another writer populated the database before Initialize');
-                stage(); resolve();
-              } catch (error) { reject(error); }
-            };
-          }
-        });
-      } else stage();
-    } catch (error) {
-      try { tx.abort(); } catch { /* ignore abort error */ }
-      await completion.catch(() => {});
-      throw error;
+    const stage = (tx, hasUnitsStore) => {
+      stageFullReplaceOnTx({ tx, hasUnitsStore, snapshot: validatedSnapshot, metaRecords: effectiveMetaRecords, now });
+      onBeforeCommit?.({ tx, snapshot: validatedSnapshot, metaRecords: effectiveMetaRecords });
+    };
+    if (createOnly) {
+      db = await openFreshDisposableDb(safeName, targetVersion,
+        tx => stage(tx, targetVersion === TEXT_LIBRARY_V2_DB_VERSION));
+    } else {
+      db = await openDisposableTextLibraryV2Database({ dbName: safeName, version: targetVersion });
+      const { hasUnitsStore, storeNames } = resolveStoreNames(db);
+      const tx = db.transaction(storeNames, 'readwrite');
+      const completion = txDonePromise(tx);
+      try { stage(tx, hasUnitsStore); }
+      catch (error) {
+        try { tx.abort(); } catch { /* already aborted */ }
+        await completion.catch(() => {});
+        throw error;
+      }
+      await completion;
     }
-    await completion;
     return freezeTextManagementView({
       ok: true,
       dbName: safeName,
@@ -733,7 +721,7 @@ export const executeDisposableTextManagementTransaction = async ({
             const key = bookAudioCommitKey(audio.id);
             if (beforeState.metaRecords.some(record => record.key === key)) typedFail('AUDIO_OPERATION_EXISTS', 'Audio operation previously committed');
             outcome = applyBookQaAudioOperation(beforeState.snapshot, audio.entries, now);
-            validateTextManagementSnapshot(outcome.snapshot);
+            outcome.snapshot = validateTextManagementSnapshot(outcome.snapshot);
             marker = { key, value: { id: audio.id, connectionId: audio.connectionId, library: safeName }, updatedAt: now };
           } catch (error) {
             error.audioPrecommitFailure = true;

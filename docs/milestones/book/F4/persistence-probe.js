@@ -166,14 +166,15 @@ export async function abortInitialize(name) {
   const snapshot = createPersistentBookQaDemo();
   const outcome = async action => {
     try { await action(); return 'ok'; }
-    catch (error) { return error.code || error.name; }
+    catch (error) { return typeof error.code === 'string' ? error.code : error.name; }
   };
   const initialized = await outcome(() => seedDisposableTextManagementDatabase({
     dbName: name, snapshot, createOnly: true, onBeforeCommit({ tx }) { tx.abort(); }
   }));
   const opened = await outcome(() => adapter(name).loadState());
   const retried = await outcome(() => seedDisposableTextManagementDatabase({ dbName: name, snapshot, createOnly: true }));
-  return { initialized, opened, retried };
+  const protectedExisting = await outcome(() => seedDisposableTextManagementDatabase({ dbName: name, snapshot, createOnly: true }));
+  return { initialized, opened, retried, protectedExisting };
 }
 
 export async function checkAudioWithNoLocks(name, entry) {
@@ -205,23 +206,28 @@ export async function changeLanguage(name, value) {
     const key = 'prolingo-book-package-playback-v1:' + JSON.stringify([name, doc.uid]);
     const preferencesBefore = localStorage.getItem(key);
     const selectionBefore = book.packages.getPlayback(doc.uid).value.packageId;
-    await save(book, doc, { textLanguage: 'fr' });
+    const rejected = await book.session.dispatch({ type: 'document.update', payload: { id: doc.id, textLanguage: 'fr' } });
     const loaded = await adapter(name).loadState();
     const stored = paragraph(loaded.snapshot);
-    const failed = await book.session.dispatch({ type: 'document.update', payload: { id: doc.id,
-      audioPackage: { action: 'delete', workspaceUid: doc.uid, packageId: value.packageId, expectedRecipeRevision: 2 }
-    } }, { confirmed: true, expectedRevision: book.session.getState().revision });
     const reopened = await open(name);
     const activeOnReopen = Boolean(reopened.packages.getPlayback(doc.uid).value.packageId);
     reopened.session.dispose();
+    const preferencesPreserved = preferencesBefore === localStorage.getItem(key);
+    const activeAfterRejection = Boolean(book.packages.getPlayback(doc.uid).value.packageId);
+    const deleted = await book.session.dispatch({ type: 'document.update', payload: { id: doc.id,
+      audioPackage: { action: 'delete', workspaceUid: doc.uid, packageId: value.packageId, expectedRecipeRevision: 2 }
+    } }, { confirmed: true, expectedRevision: book.session.getState().revision });
+    await save(book, doc, { textLanguage: 'fr' });
+    const after = await adapter(name).loadState();
     return {
+      rejection: rejected.error?.code,
       language: stored.textLanguage, selectionBefore: Boolean(selectionBefore),
       storedRecipes: stored.metadata.bookAudioPackagesV1.packages.length,
       readableRecipes: readBookAudioPackages(stored).length,
-      activeAfter: Boolean(book.packages.getPlayback(doc.uid).value.packageId), activeOnReopen,
-      preferencesPreserved: preferencesBefore === localStorage.getItem(key),
+      activeAfterRejection, activeOnReopen, preferencesPreserved,
       originalBinding: readBookAudioBinding(loaded.snapshot, value.requested[0]).status,
-      packageCommand: failed.error?.code
+      packageDeleted: deleted.ok, languageAfterDelete: paragraph(after.snapshot).textLanguage,
+      variantRowsPreserved: canonicalJsonStringify(loaded.snapshot.audioVariants) === canonicalJsonStringify(after.snapshot.audioVariants)
     };
   } finally { book.session.dispose(); }
 }

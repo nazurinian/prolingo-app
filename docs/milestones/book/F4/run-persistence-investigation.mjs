@@ -241,8 +241,8 @@ try {
   assert(aborted.code && aborted.unchanged);
   report('current content abort', aborted);
   const failedInit = await page.probe('abortInitialize', fixtureName('aborted_init'));
-  assert.equal(failedInit.opened, 'METADATA_REQUIRED');
-  assert.equal(failedInit.retried, 'EXISTING_DB_PROTECTED');
+  assert.deepEqual(failedInit, { initialized: 'AbortError', opened: 'UNINITIALIZED',
+    retried: 'ok', protectedExisting: 'EXISTING_DB_PROTECTED' });
   report('initialization data transaction abort', failedInit);
   let legacyEntries;
   if (legacyWriter) {
@@ -276,8 +276,8 @@ try {
   assert.equal(noRecordingForMeaning.results[0].status, 'committed');
   const edgeCase = await page.probe('write', fixtureName('id_boundary'), tone, { highWater: 999998 });
   assert.equal(edgeCase.results[0].status, 'committed');
-  assert.equal(edgeCase.results[1].code, 'INVALID_AUDIO_RECEIPT');
-  assert.equal(edgeCase.results[1].status, 'committed-unaccepted');
+  assert.equal(edgeCase.results[1].status, 'committed');
+  assert(edgeCase.loadedFingerprint);
   report('ID ordering receipt', edgeCase.results);
   await shutdownBrowser();
   page = await launchBrowser();
@@ -348,9 +348,10 @@ try {
   verifyMedia(standardFull, 'ended');
   report('same durable library Standard Full Card', standardFull);
   const languageChange = await page.probe('changeLanguage', fixtureName('partial'), noRecordingForMeaning);
-  assert.deepEqual(languageChange, { language: 'fr', selectionBefore: true, storedRecipes: 1, readableRecipes: 0,
-    activeAfter: false, activeOnReopen: false, preferencesPreserved: true, originalBinding: 'stale', packageCommand: 'INVALID_AUDIO_PACKAGE' });
-  report('accepted language change and retained recipe', languageChange);
+  assert.deepEqual(languageChange, { rejection: 'INCOMPATIBLE_PACKAGE_LANGUAGE', language: 'en',
+    selectionBefore: true, storedRecipes: 1, readableRecipes: 1, activeAfterRejection: true, activeOnReopen: true,
+    preferencesPreserved: true, originalBinding: 'bound', packageDeleted: true, languageAfterDelete: 'fr', variantRowsPreserved: true });
+  report('guarded language change and retained recipe', languageChange);
   const missing = await page.probe('dropFixtureBlob', fixtureName('id_boundary'), edgeCase.requested[0]);
   assert.deepEqual(missing, { binding: 'bound', coverage: 'metadata-only', runtime: 'metadata-only' });
   report('simulated missing Blob', missing);

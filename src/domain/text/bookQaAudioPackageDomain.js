@@ -100,6 +100,7 @@ const readRecords = document => {
 };
 
 const cachedRecords = new WeakMap();
+export const hasCompatibleBookAudioPackages = document => readRecords(document).valid;
 export const readBookAudioPackages = document => {
   if (!document) return [];
   if (!Object.isFrozen(document.metadata) || !document.metadata) return readRecords(document).packages;

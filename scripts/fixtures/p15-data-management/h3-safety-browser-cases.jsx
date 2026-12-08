@@ -45,7 +45,7 @@ export async function runP15A2BrowserCases() {
         assert((await read({ dbName: n })).snapshotFingerprint === winner.snapshotFingerprint, 'Winner overwritten');
       } finally { iframe.remove(); }
     });
-    await test('A racing writer between schema creation and initialization cannot be cleared', async () => {
+    await test('A writer opening after schema creation sees initialized records and keeps its own data', async () => {
       const n = name('writer'), original = indexedDB.open.bind(indexedDB);
       let intercepted = false;
       indexedDB.open = (...args) => {
@@ -56,9 +56,8 @@ export async function runP15A2BrowserCases() {
         });
         return req;
       };
-      let error;
-      try { await seed({ dbName: n, snapshot, createOnly: true }); } catch (e) { error = e; } finally { indexedDB.open = original; }
-      assert(intercepted && error?.code === 'EXISTING_DB_PROTECTED', 'Racing rows were cleared');
+      try { await seed({ dbName: n, snapshot, createOnly: true }); } finally { indexedDB.open = original; }
+      assert(intercepted && (await read({ dbName: n })).snapshot.initialized, 'Schema published without initialized records');
       assert((await describe(n)).includes('external-writer'), 'Lost racing writer');
     });
     await test('Missing read aborts creation; explicit destructive reseed remains available', async () => {

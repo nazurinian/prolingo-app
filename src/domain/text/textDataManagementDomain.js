@@ -1,4 +1,4 @@
-import { normalizeTextLibraryRuntimeSnapshot, resolveTextLibraryCatalog, resolveTextLibraryDocumentTree } from './textLibraryDomain.js';
+import { createTextDocumentRecord, normalizeTextLibraryRuntimeSnapshot, resolveTextLibraryCatalog, resolveTextLibraryDocumentTree } from './textLibraryDomain.js';
 import { inspectTextContentUnitMigrationState } from './textContentUnitDomain.js';
 import { collectTextGlobalUidDiagnostics } from './textGlobalIdentityDomain.js';
 import { selectTextCardPresentation } from './textCardPresentationDomain.js';
@@ -10,7 +10,7 @@ import { buildTextStructuredAudioCoverageMap } from './textStructuredAudioCovera
 import { getBookAuthoringField, prepareBookAuthoringCommand } from './textBookHeadingDomain.js';
 import { updateBookBodyProfileMetadata, updateBookCardAudioMetadata, updateBookSegmentAudioMetadata, updateBookSpeakerSyncMetadata } from './bookQaAudioOverrideDomain.js';
 import { applyBookJsonImport, validateBookJsonImport } from './bookQaTransferDomain.js';
-import { updateBookAudioPackageMetadata } from './bookQaAudioPackageDomain.js';
+import { hasCompatibleBookAudioPackages, updateBookAudioPackageMetadata } from './bookQaAudioPackageDomain.js';
 
 export class TextDataManagementError extends Error {
   constructor(code, message) { super(message); this.name = 'TextDataManagementError'; this.code = code; }
@@ -56,6 +56,8 @@ export const validateTextManagementSnapshot = candidate => {
     if (inspection.status === 'partial-upgrade') fail('MIGRATION_REQUIRED', 'Incomplete Content Unit upgrade; no automatic migration or repair');
     if (inspection.status === 'corrupted') fail('INVALID_SNAPSHOT', inspection.errors.join('; '));
     const snapshot = normalizeTextLibraryRuntimeSnapshot(structuredClone(candidate));
+    // Match IndexedDB primary-key order. Variant rows have no authored order.
+    snapshot.audioVariants.sort((left, right) => left.id === right.id ? 0 : left.id < right.id ? -1 : 1);
     if (snapshot.schemaVersion === 2 && (inspection.status !== 'migrated-v2' || !collectTextGlobalUidDiagnostics(snapshot).valid)) {
       fail('INVALID_SNAPSHOT', 'Persistent snapshots require complete Units and unique global UIDs');
     }
@@ -183,6 +185,16 @@ export const validateAndScopeTextDataManagementCommand = (candidate, command, { 
     const doc = snapshot.documents.find(d => d.id === selected.workspaceId);
     if (type.startsWith('collection.') && ['collection.update', 'collection.delete'].includes(type) && payload.id !== collection.id) fail('OUT_OF_SCOPE', 'Collection must match current scope');
     if (['document.update', 'document.delete'].includes(type) && payload.id !== doc.id) fail('OUT_OF_SCOPE', 'Workspace must match current scope');
+    if (type === 'document.update' && bookAuthoring && (payload.textLanguage !== undefined || payload.meaningLanguage !== undefined)) {
+      const prospective = createTextDocumentRecord({ ...doc,
+        textLanguage: payload.textLanguage === undefined ? doc.textLanguage : payload.textLanguage,
+        meaningLanguage: payload.meaningLanguage === undefined ? doc.meaningLanguage : payload.meaningLanguage
+      });
+      if ((prospective.textLanguage !== doc.textLanguage || prospective.meaningLanguage !== doc.meaningLanguage)
+        && !hasCompatibleBookAudioPackages(prospective)) {
+        fail('INCOMPATIBLE_PACKAGE_LANGUAGE', 'This language would make a saved Audio Package incompatible. Keep the current language or remove the incompatible Package before changing it.');
+      }
+    }
     if (bookAuthoring && type === 'collection.delete' && snapshot.documents.some(record => record.collectionId === payload.id)) {
       fail('COLLECTION_NOT_EMPTY', 'Move its Workspaces before deleting this Collection');
     }
@@ -245,7 +257,7 @@ export const applyTextDataManagementCommand = (candidate, command, { selection =
     const outcome = scoped.type === 'bookPack.import'
       ? applyBookJsonImport(snapshot, scoped.payload, now)
       : applyTextLibraryCommand(snapshot, scoped, now);
-    validateTextManagementSnapshot(outcome.snapshot);
+    outcome.snapshot = validateTextManagementSnapshot(outcome.snapshot);
     // Validate every supported resulting Workspace, including speakers and projection.
     for (const doc of outcome.snapshot.documents.filter(d => supported(outcome.snapshot, d))) selectTextDataManagementState(outcome.snapshot, { selection: { workspaceId: doc.id } });
     return outcome;
