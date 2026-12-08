@@ -387,14 +387,14 @@ export default function DataManagementStructuredEditor({
                   key={card.id}
                   data-dm-card-id={card.id}
                   data-dm-card-kind={card.blockType}
-                  className={`rounded-2xl border p-3.5 space-y-3 ${
+                  className={`rounded-2xl border space-y-3 ${book ? 'p-2.5 sm:p-3.5' : 'p-3.5'} ${
                     isCardSelected
                       ? 'border-indigo-500 bg-indigo-50/20 dark:bg-indigo-950/15 ring-1 ring-indigo-500/20'
                       : 'border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/30'
                   }`}
                 >
                   {/* Card Header */}
-                  <div className="flex items-start justify-between gap-2 flex-wrap">
+                  <div className={`flex flex-wrap justify-between gap-2 ${book ? 'flex-col sm:flex-row sm:items-start' : 'items-start'}`}>
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="text-[11px] font-black text-slate-500 dark:text-slate-400">
@@ -783,14 +783,14 @@ export default function DataManagementStructuredEditor({
                             data-dm-unit-id={unit.id || undefined}
                             data-dm-virtual-unit={isVirtualUnit ? unit.viewKey : undefined}
                             data-dm-unit-kind={unit.kind}
-                            className={`rounded-xl border p-3 space-y-2.5 ${
+                            className={`rounded-xl border space-y-2.5 ${book ? 'p-2.5 sm:p-3' : 'p-3'} ${
                               isUnitSelected
                                 ? 'border-sky-500 bg-sky-50/40 dark:bg-sky-950/25 ring-1 ring-sky-500/20'
                                 : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/80'
                             }`}
                           >
                             {/* Unit Header */}
-                            <div className="flex items-start justify-between gap-2 flex-wrap">
+                            <div className={`flex flex-wrap justify-between gap-2 ${book ? 'flex-col sm:flex-row sm:items-start' : 'items-start'}`}>
                               <div className="min-w-0 flex-1 space-y-1">
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                   <span className="text-[11px] font-black text-slate-700 dark:text-slate-200">
