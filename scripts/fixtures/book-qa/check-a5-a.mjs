@@ -261,6 +261,7 @@ export async function checkA5Player({ evaluate, wait, call, responsiveOnly = fal
   await click('[data-book-selection-from]');
   const recording = await started(`p.segment?.id === ${q(targets.middle)} && p.channel === 'text' && p.source && p.source !== 'tts'`, 'package EN recording');
   await wait("Boolean(bookPlayback().media && bookPlayback().nowPlaying.timeline)", 'actual recorded media timeline');
+  await evaluate(`window.bookStatusNodes = ['[data-reader-book-status]', '[data-player-book-status]'].map(selector => document.querySelector(selector)); true`);
   const sample = () => evaluate(`(() => {
     const {nowPlaying: p, media} = bookPlayback();
     const label = name => document.querySelector(name)?.textContent.trim();
@@ -268,30 +269,42 @@ export async function checkA5Player({ evaluate, wait, call, responsiveOnly = fal
       source: p.source, voice: p.voice, timeline: Boolean(p.timeline), media: Boolean(media),
       player: document.querySelector('[data-player-media-label]')?.dataset.playerMediaLabel,
       card: label('[data-shared-card-status-pill]'), status: label('[data-player-book-status]'),
-      repeatedStatus: Boolean(document.querySelector('[data-book-workspace-status], [data-book-reader-media]'))
+      reader: label('[data-reader-book-status]'), badge: label('[data-player-status]'),
+      sameNodes: bookStatusNodes.every(node => node.isConnected),
+      repeatedStatus: Boolean(document.querySelector('[data-book-workspace-status], [data-book-reader-media]')),
+      contextAboveDetails: document.querySelector('[data-player-context]').getBoundingClientRect().bottom <
+        document.querySelector('[data-player-book-status]').getBoundingClientRect().top
     };
   })()`);
   const audible = await sample();
-  await wait("bookPlayback().transport.phase === 'waiting' && document.querySelector('[data-player-book-status]')?.textContent.includes('Waiting for next audio')", 'intentional gap');
+  assert.match(audible.status, /EN.*Split.*(?:Local|Generated) Audio.*Sonia \(UK\)/u);
+  assert.equal(audible.status, audible.reader);
+  await wait("bookPlayback().transport.phase === 'waiting'", 'intentional gap');
   const waiting = await sample();
-  for (const key of ['session', 'id', 'unit', 'channel', 'source', 'voice', 'player', 'card']) {
+  for (const key of ['session', 'id', 'unit', 'channel', 'source', 'voice', 'player', 'card', 'status', 'reader', 'badge']) {
     assert(audible[key], 'Missing active evidence ' + key);
     assert.equal(waiting[key], audible[key], 'Changed during wait: ' + key);
   }
   assert(!waiting.timeline && !waiting.media);
-  assert.match(waiting.status, /^Waiting for next audio/u);
+  assert(audible.sameNodes && waiting.sameNodes && audible.contextAboveDetails && waiting.contextAboveDetails);
   assert(!audible.repeatedStatus && !waiting.repeatedStatus);
   await click(`${player} [aria-label="Pause playback"]`);
   await wait("bookPlayback().transport.phase === 'paused'", 'pause keeps gap ownership');
   const paused = await sample();
   assert.equal(paused.player, waiting.player);
-  assert.match(paused.status, /^Paused/u);
+  assert.equal(paused.badge, 'Paused');
+  assert.equal(paused.status, audible.status);
+  assert.equal(paused.reader, audible.reader);
   assert(!paused.timeline && !paused.media);
   await click(`${player} [aria-label="Resume playback"]`);
   const tts = await started("p.channel === 'meaning' && p.source === 'tts'", 'ID starts on mapped Browser voice');
   assert.equal(tts.sessionId, recording.sessionId);
   assert.match(tts.voice, /Gadis/i);
   assert.equal(tts.timeline, null);
+  await wait("document.querySelector('[data-player-book-status]')?.textContent.includes('Gadis (ID)')", 'started ID voice in permanent status');
+  const spoken = await sample();
+  assert.match(spoken.status, /ID.*Split.*Browser TTS.*Gadis \(ID\)/u);
+  assert.equal(spoken.status, spoken.reader);
   await stop();
   assert(await evaluate("!bookPlayback().nowPlaying.segment && !bookPlayback().media && !document.querySelector('[data-player-media-label]')"));
   assert(await evaluate(`document.querySelector('[data-player-context]')?.textContent.includes('Ready') && bookPlayback().transport.ready.channel === 'meaning'`));
@@ -354,4 +367,24 @@ export async function checkA5Player({ evaluate, wait, call, responsiveOnly = fal
   console.log('PASS A5-A Full Card reports Card precision');
 
   await checkResponsive();
+  await readerMode('card');
+  await toggle(interaction, 'Tap to Play', true);
+  await toggle(interaction, 'Continue From Here', false);
+  const statusHeight = () => evaluate(`[...document.querySelectorAll('[data-reader-book-status], [data-player-book-status]')]
+    .map(node => node.getBoundingClientRect().height)`);
+  const readyHeight = await statusHeight();
+  await click(segment(targets.middle, 'meaning'));
+  await started("p.channel === 'meaning' && p.source === 'tts'", 'mobile direct ID Sentence');
+  assert.deepEqual(await statusHeight(), readyHeight);
+  await wait("bookPlayback().bookOutcome?.status === 'completed'", 'completed Sentence returns to Ready');
+  assert(await evaluate(`document.querySelector('[data-player-context]').textContent.includes('Ready')
+    && [...document.querySelectorAll('[data-reader-book-status], [data-player-book-status]')].every(node => node.textContent === 'Ready to play')`));
+  await evaluate('window.savedBookInventory = fixtureInventory; fixtureSetInventory([]); true');
+  await click(segment(targets.middle, 'meaning'));
+  await wait("Boolean(document.querySelector('[data-book-playback-outcome=zero-start]'))", 'typed no-audio outcome visible');
+  assert.deepEqual(await statusHeight(), readyHeight);
+  assert(await evaluate(`[...document.querySelectorAll('[data-reader-book-status], [data-player-book-status]')].every(node =>
+    node.textContent.includes('No audio played') && node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight)`));
+  await evaluate('fixtureSetInventory(savedBookInventory); true');
+  console.log('PASS A5-A mobile statuses stay mounted and fit Ready, started, completed and zero-start');
 }
