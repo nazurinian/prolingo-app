@@ -2241,6 +2241,7 @@ const MainApp = ({
   const bookSampleAuditionBridgeRef = useRef({
     isReaderPlaying: () => false,
     isReaderPaused: () => false,
+    isReaderPending: () => false,
     pauseReaderForSample: () => {},
     resumeReaderAfterSample: () => {}
   });
@@ -2251,6 +2252,7 @@ const MainApp = ({
         onStateChange: setBookSampleAuditionState,
         isReaderPlaying: () => bookSampleAuditionBridgeRef.current.isReaderPlaying(),
         isReaderPaused: () => bookSampleAuditionBridgeRef.current.isReaderPaused(),
+        isReaderPending: () => bookSampleAuditionBridgeRef.current.isReaderPending(),
         pauseReaderForSample: () => bookSampleAuditionBridgeRef.current.pauseReaderForSample(),
         resumeReaderAfterSample: () => bookSampleAuditionBridgeRef.current.resumeReaderAfterSample()
       });
@@ -2279,6 +2281,7 @@ const MainApp = ({
     bookSampleAuditionBridgeRef.current = {
       isReaderPlaying: () => Boolean(readOwnedPlaybackSession(nowPlayingRefs)),
       isReaderPaused: () => Boolean(readOwnedPlaybackSession(nowPlayingRefs)) && Boolean(pauseStateRef.current),
+      isReaderPending: () => Boolean(readOwnedPlaybackSession(nowPlayingRefs)?.pending),
       pauseReaderForSample: () => pausePlayback({ source: 'sample-audition' }),
       resumeReaderAfterSample: () => resumePlayback()
     };
@@ -2289,9 +2292,9 @@ const MainApp = ({
     bookSampleAuditionHostRef.current = null;
   }, []);
 
-  useEffect(() => {
-    bookSampleAuditionHostRef.current?.stop();
-  }, [bookQaConnection, activeTextDocumentTree?.uid]);
+  useLayoutEffect(() => {
+    bookSampleAuditionHostRef.current?.stop({ clearPausedReaderBanner: true });
+  }, [bookQaConnection, activeTextDocumentTree?.uid, bookQaSessionState?.disposed]);
 
   const bookSampleAuditionApi = useMemo(() => ({
     state: bookSampleAuditionState,

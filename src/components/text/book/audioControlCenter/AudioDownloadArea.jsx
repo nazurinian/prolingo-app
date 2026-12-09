@@ -106,6 +106,7 @@ export default function AudioDownloadArea({
   const [presetSaveBusy, setPresetSaveBusy] = useState(false);
 
   const abortRef = useRef(null);
+  const reviewRevision = useRef(0);
   const activeRouteRef = useRef(null);
   const prevWorkspaceUidRef = useRef(workspace?.uid);
   const latestPersistRef = useRef(null);
@@ -128,6 +129,7 @@ export default function AudioDownloadArea({
   };
 
   useEffect(() => () => {
+    reviewRevision.current++;
     onPersistState?.(latestPersistRef.current);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -147,6 +149,7 @@ export default function AudioDownloadArea({
   // Reset cleanly on Book switch (skip initial mount so persisted state restores intact)
   useEffect(() => {
     if (prevWorkspaceUidRef.current === workspace?.uid) return;
+    reviewRevision.current++;
     prevWorkspaceUidRef.current = workspace?.uid;
     setEditorOpen(false);
     setBatchCount(1);
@@ -167,6 +170,7 @@ export default function AudioDownloadArea({
   // Apply explicit validated contextual route (B7 §2 / HF1 describeNavigation)
   useEffect(() => {
     if (!contextualRoute || !workspace) return;
+    reviewRevision.current++;
     activeRouteRef.current = contextualRoute;
     setEditorOpen(true);
     setPreviewState(null);
@@ -258,6 +262,7 @@ export default function AudioDownloadArea({
   );
 
   const invalidatePreview = useCallback(() => {
+    reviewRevision.current++;
     setPreviewState(null);
     setPreviewError(null);
   }, []);
@@ -392,15 +397,17 @@ export default function AudioDownloadArea({
     }
   };
 
-  const makeStamp = useCallback(() => ({
+  const makeStamp = useCallback((review = reviewRevision.current) => ({
     expectedRevision: connection.session.getState().revision,
     expectedCoverageRevision: connection.audio.getCoverageRevision(),
-    isCurrent: () => connection.session.getState().view?.selection?.workspaceId === workspace?.id
+    isCurrent: () => review === reviewRevision.current
+      && connection.session.getState().view?.selection?.workspaceId === workspace?.id
   }), [connection, workspace?.id]);
 
   // Run authoritative C2-HF1 Preview (Default or Preset)
   const handleRunPreview = async () => {
     if (!connection?.presetDownloads || !workspace) return;
+    const stamp = makeStamp(++reviewRevision.current);
     setPreviewLoading(true);
     setPreviewError(null);
     setExecOutcome(null);
@@ -426,8 +433,9 @@ export default function AudioDownloadArea({
         const plan = await connection.presetDownloads.previewHolders({
           arrangement,
           holders: savedHolders.map(holder => byHolder.get(holder.id)),
-          ...makeStamp()
+          ...stamp
         });
+        if (!stamp.isCurrent()) return;
         const totals = plan.preview.totals;
         setPreviewState({ plan, kind: 'default', totals, jobs: plan.preview.jobs });
         if (totals.uniqueNewSynthesis === 0 && totals.reusable === 0 && totals.composable === 0 && totals.blocked === 0) {
@@ -461,8 +469,9 @@ export default function AudioDownloadArea({
           representations: presetReps,
           route: presetRoute ?? undefined,
           optionsByChannel,
-          ...makeStamp()
+          ...stamp
         });
+        if (!stamp.isCurrent()) return;
         setPreviewState({ plan: preview, kind: 'preset', totals: preview.totals, jobs: preview.jobs });
         if (preview.totals.uniqueNewSynthesis === 0 && preview.totals.reusable === 0 && preview.totals.composable === 0 && preview.totals.blocked === 0) {
           setExecOutcome({
@@ -476,7 +485,7 @@ export default function AudioDownloadArea({
         }
       }
     } catch (err) {
-      setPreviewError(formatBookQaError(err));
+      if (stamp.isCurrent()) setPreviewError(formatBookQaError(err));
     } finally {
       setPreviewLoading(false);
     }

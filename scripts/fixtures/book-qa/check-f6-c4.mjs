@@ -22,6 +22,7 @@ const SCREENSHOT_DIR = resolve('docs/milestones/book/F6/f6-c4-verification/scree
 export async function checkBookAudioControlCenterC4({ evaluate, wait, call }) {
   await mkdir(SCREENSHOT_DIR, { recursive: true });
   const capture = async filename => {
+    if (process.argv.includes('--no-screenshots')) return;
     const { data } = await call('Page.captureScreenshot', { format: 'png' });
     await writeFile(resolve(SCREENSHOT_DIR, filename), Buffer.from(data, 'base64'));
   };

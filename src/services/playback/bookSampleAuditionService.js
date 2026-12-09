@@ -100,6 +100,7 @@ export const createManagedBookSampleAuditionHost = ({
   onStateChange,
   isReaderPlaying,
   isReaderPaused,
+  isReaderPending,
   pauseReaderForSample,
   resumeReaderAfterSample
 }) => {
@@ -179,12 +180,18 @@ export const createManagedBookSampleAuditionHost = ({
       });
       return { status: 'unavailable' };
     }
+    if (isReaderPending?.()) {
+      emit({ ...INITIAL_SAMPLE_AUDITION_STATE, status: 'error', sampleId, profileKey, channel, label: label || null,
+        error: 'Wait for Reader to start, then try the sample again.' });
+      return { status: 'reader-pending' };
+    }
 
     // Safe pause-before-audition if Reader playback is actively producing audio.
     let pausedReaderNow = previouslyPausedReader;
     if (isReaderPlaying?.() && !isReaderPaused?.()) {
       pauseReaderForSample?.();
       pausedReaderNow = Boolean(isReaderPaused?.());
+      if (!pausedReaderNow && isReaderPlaying?.()) return { status: 'reader-playing' };
     }
 
     emit({
@@ -238,6 +245,7 @@ export const createManagedBookSampleAuditionHost = ({
 
     audio.onended = () => {
       if (myToken !== token) return;
+      token += 1;
       if (currentAudio === audio) currentAudio = null;
       detachAudio(audio);
       emit({
@@ -248,6 +256,7 @@ export const createManagedBookSampleAuditionHost = ({
 
     audio.onerror = () => {
       if (myToken !== token) return;
+      token += 1;
       if (currentAudio === audio) currentAudio = null;
       detachAudio(audio);
       emit({
@@ -305,8 +314,9 @@ export const createManagedBookSampleAuditionHost = ({
   };
 
   const resumePausedReader = () => {
+    const canResume = state.pausedReaderForSample && Boolean(isReaderPaused?.());
     stop({ clearPausedReaderBanner: true });
-    resumeReaderAfterSample?.();
+    if (canResume) resumeReaderAfterSample?.();
   };
 
   const dismissPausedReaderBanner = () => {
