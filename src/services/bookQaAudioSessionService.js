@@ -27,6 +27,8 @@ const markerFor = (loaded, job) => loaded.metaRecords.find(row => row.key === bo
 const checkCancelled = signal => {
   if (signal?.aborted) fail('AUDIO_CANCELLED', 'Audio operation was cancelled');
 };
+const BOOK_HOLDER_MAX_JOBS = 2048;
+const BOOK_HOLDER_MAX_ROWS = 16384;
 const errorCode = (error, status) => error?.code && typeof error.code === 'string' ? error.code
   : error?.name === 'QuotaExceededError' ? 'AUDIO_QUOTA'
     : status === 'uncertain' ? 'AUDIO_COMMIT_UNCERTAIN'
@@ -146,11 +148,11 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
     const proof = binding.status === 'bound' ? binding.binary : null;
     const staged = await staging.read(fingerprint, proof, { withOwnership: true });
     checkCancelled(signal);
+    const reuse = generationOwner?.reuseProofs.get(fingerprint);
     if (generationOwner) {
       generationOwner.assertScope();
-      const reuse = generationOwner.reuseProofs.get(fingerprint);
       if ((reuse && (staged.status !== 'ready' || !same(reuse, staged.binary)))
-        || (descriptor.engine === 'derived' && staged.status === 'ready' && !binding.trustedComposition)
+        || (descriptor.engine === 'derived' && staged.status === 'ready' && !binding.trustedComposition && !reuse)
         || (staged.status !== 'ready' && (staged.metadata || staged.status === 'corrupt'))) {
         fail('AUDIO_PLAN_STALE', 'The verified asset or staging ownership changed after confirmation');
       }
@@ -171,7 +173,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
       });
       return { blob, recovery };
     }
-    if (binding.trustedComposition && staged.status === 'ready') return { ...staged, trustedComposition: true };
+    if ((binding.trustedComposition || reuse) && staged.status === 'ready') return { ...staged, trustedComposition: true };
     const blobs = [];
     for (const input of owner.dependencies) {
       const checked = await staging.read(input.fingerprint, input.binary);
@@ -481,11 +483,21 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
       return createPackage(capture.scope, { action: 'create', packageId, recipe }, stamp.revision);
     });
   };
-  const previewGeneration = async (requests, { expectedRevision, expectedCoverageRevision, isCurrent, signal }, batch) => {
+  const previewGeneration = async (requests, { expectedRevision, expectedCoverageRevision, isCurrent, signal }, batch, holderBatch = false) => {
     if (!Number.isSafeInteger(expectedRevision) || !Number.isSafeInteger(expectedCoverageRevision) || typeof isCurrent !== 'function') {
       fail('INVALID_AUDIO_SCOPE', 'Capture both Book revisions and a current scope and settings predicate');
     }
-    if (!Array.isArray(requests) || !requests.length || requests.length > 8) fail('INVALID_AUDIO_PLAN', 'Approve between one and eight generation jobs');
+    if (!Array.isArray(requests) || !requests.length) fail('INVALID_AUDIO_PLAN', 'Choose audio to download.');
+    // B7 casts can have a different profile for every speaker in each language.
+    // Cap expansion independently of the UI holder count and bound all previews
+    // by the actual number of logical rows, including composition prerequisites.
+    if (!holderBatch && requests.length > 8) fail('INVALID_AUDIO_PLAN', 'Approve between one and eight generation jobs');
+    if (requests.length > BOOK_HOLDER_MAX_JOBS) fail('AUDIO_PLAN_LIMIT', 'This download is too large. Select a smaller audio scope.');
+    const captureSize = request => (Array.isArray(request?.scope?.selected) ? request.scope.selected.length : 1)
+      + (Array.isArray(request?.exactRequirement?.inputs) ? request.exactRequirement.inputs.length : 0);
+    if (holderBatch && requests.reduce((total, request) => total + captureSize(request), 0) > BOOK_HOLDER_MAX_ROWS) {
+      fail('AUDIO_PLAN_LIMIT', 'This download is too large. Select a smaller audio scope.');
+    }
     const captures = Array.from(requests, request => captureBookGenerateMissing(request ?? {}));
     const { workspaceId, workspaceUid } = captures[0].scope;
     if (captures.some(({ scope }) => scope.workspaceId !== workspaceId || scope.workspaceUid !== workspaceUid)) {
@@ -498,7 +510,11 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
     for (const capture of captures) assertBookGenerationPackage(stamp.snapshot, capture);
     const plans = await scopedGenerationRead({}, assertScope, async ({ snapshot, ...runtime }) => {
       const results = [];
-      for (const capture of captures) results.push(await planBookGenerateMissing({ ...capture, ...runtime, snapshot }));
+      let remainingRows = BOOK_HOLDER_MAX_ROWS;
+      const consumeRow = holderBatch ? () => {
+        if (--remainingRows < 0) fail('AUDIO_PLAN_LIMIT', 'This download is too large. Select a smaller audio scope.');
+      } : undefined;
+      for (const capture of captures) results.push(await planBookGenerateMissing({ ...capture, ...runtime, snapshot, consumeRow }));
       return results;
     }, combined);
     const jobs = captures.map(({ scope, channels, representations, packageContext, customProfilesByChannel, exactRequirement }, index) => ({
@@ -514,6 +530,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
   const previewGenerateMissing = ({ expectedRevision, expectedCoverageRevision, isCurrent, signal, ...request } = {}) =>
     previewGeneration([request], { expectedRevision, expectedCoverageRevision, isCurrent, signal }, false);
   const previewGenerationBatch = ({ jobs, ...stamp } = {}) => previewGeneration(jobs, stamp, true);
+  const previewHolderBatch = ({ jobs, ...stamp }) => previewGeneration(jobs, stamp, true, true);
 
   const checkReplannedJob = (approved, current, owner) => {
     if (same(approved, current)) return;
@@ -537,7 +554,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
         if (!proof || !same(readBookAudioBinding(owner.snapshot, next.request).binary, proof)) stale();
         continue;
       }
-      if (original && operation && row.action === 'synthesize' && next.action === 'bind-existing'
+      if (original && operation && ['synthesize', 'compose'].includes(row.action) && next.action === 'bind-existing'
         && same(operation.reuseProof, owner.physical.get(next.fingerprint))) continue;
       if (row.action !== next.action || row.reason !== next.reason
         || (row.status !== next.status && !(row.status === 'missing' && next.status === 'other-profile' && newAlternates.length))
@@ -557,11 +574,14 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
     const { captures, stamp, plans } = confirmed;
     const trackReceipts = batch || captures.some(capture => capture.packageContext || capture.customProfilesByChannel);
     const combined = signal ? AbortSignal.any([signal, stamp.signal]) : stamp.signal;
+    const work = new Set(plans.flatMap(plan => [...plan.edge, ...plan.compositions].map(({ entry }) => canonicalJsonStringify(entry))));
     const reports = [];
     let report;
     const progress = async phase => {
       report.phase = phase;
-      if (onProgress) await onProgress(structuredClone(batch ? { jobIndex: reports.length - 1, ...report } : report));
+      if (onProgress) await onProgress(structuredClone(batch ? { jobIndex: reports.length - 1, ...report,
+        totalCommitted: reports.reduce((sum, job) => sum + job.committed, 0), totalRemaining: work.size - owner.accepted.size
+      } : report));
     };
     const owner = {
       ...stamp, signal: combined, accepted: new Map(), physical: new Map(), reuseProofs: new Map(),
@@ -607,7 +627,8 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
       checkReplannedJob(approved, plan, owner);
       report.alreadyAvailable = plan.summary.alreadyAvailable;
       report.remainingPlanned = plan.edge.length + plan.compositions.length;
-      owner.reuseProofs = new Map(plan.edge.filter(item => item.reuseProof).map(item => [item.entry.fingerprint, item.reuseProof]));
+      owner.reuseProofs = new Map([...plan.edge, ...plan.compositions].filter(item => item.reuseProof)
+        .map(item => [item.entry.fingerprint, item.reuseProof]));
       const run = async (phase, operations) => {
         if (!operations.length) return true;
         await progress(phase);
@@ -635,15 +656,18 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
     };
     try {
       for (const [index, capture] of captures.entries()) {
+        checkCancelled(combined);
         await executeJob(capture, plans[index]);
         if (report.stopped) break;
       }
     } catch (error) {
+      report ??= { stopped: null };
       report.stopped = stopReport(error);
     } finally {
       confirmedGeneration = undefined;
     }
-    return batch ? { jobs: reports, committed: reports.reduce((count, job) => count + job.committed, 0), stopped: report.stopped } : report;
+    return batch ? { jobs: reports, committed: reports.reduce((count, job) => count + job.committed, 0),
+      remaining: work.size - owner.accepted.size, stopped: report.stopped } : report;
   };
   const executeGenerateMissing = (preview, options) => executeGeneration(preview, options, false);
   const executeGenerationBatch = (preview, options) => executeGeneration(preview, options, true);
@@ -904,6 +928,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
     previewGenerateMissing,
     executeGenerateMissing,
     previewGenerationBatch,
+    previewHolderBatch,
     executeGenerationBatch,
     previewPackageAdoption,
     confirmPackageAdoption,

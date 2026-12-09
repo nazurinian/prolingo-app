@@ -5,6 +5,7 @@ import path from 'node:path';
 const SHOT_DIR = 'docs/milestones/book/F6/f6-c3-b-verification/screenshots';
 
 async function capture(call, filename) {
+  if (process.argv.includes('--no-screenshots')) return;
   fs.mkdirSync(SHOT_DIR, { recursive: true });
   const { data } = await call('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(SHOT_DIR, filename), Buffer.from(data, 'base64'));

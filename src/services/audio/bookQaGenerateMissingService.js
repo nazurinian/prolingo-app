@@ -9,7 +9,7 @@ import { canonicalJsonStringify } from '../../domain/text/textCanonicalFingerpri
 import { resolveBookCardHeading, resolveBookMainTitle } from '../../domain/text/textBookHeadingDomain.js';
 import { getTextStructuredFullAudioArtifacts } from '../../domain/text/textStructuredSplitFullDomain.js';
 import { createBookAudioCoverageVerifier } from './bookQaAudioCoverageService.js';
-import { getBookPackageContext, isBookAudioPackageId, resolveBookPackageSlot } from '../../domain/text/bookQaAudioPackageDomain.js';
+import { bookPresetIncludesDownloadTarget, getBookPackageContext, isBookAudioPackageId, resolveBookPackageSlot } from '../../domain/text/bookQaAudioPackageDomain.js';
 import { getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry } from '../../domain/text/textStructuredSpeakerIdentityDomain.js';
 import { isEdgeVoiceUnavailable } from '../../constants/voiceConstants.js';
 import { getBookRecordedProfileFromDescriptor, getBookRecordedProfileKey, resolveBookRecordedProfile } from '../../domain/text/bookQaRecordedProfileDomain.js';
@@ -228,16 +228,19 @@ export const summarizeBookDownloadPlans = plans => {
   };
 };
 
-export const planBookGenerateMissing = async ({ snapshot, scope, channels, representations, optionsByChannel, packageContext, read, signal, assertCurrent }) => {
+export const planBookGenerateMissing = async ({ snapshot, scope, channels, representations, optionsByChannel, packageContext, read, signal,
+  assertCurrent, consumeRow }) => {
   assertBookGenerationPackage(snapshot, { scope, packageContext });
   const { all, targets, union } = selectBookAudioTargets(snapshot, scope, representations, channels);
+  const requestedFor = (target, channel) => union.get(target).has(channel) && (optionsByChannel[channel].generationRender
+    || bookPresetIncludesDownloadTarget(getBookPackageContext(target.doc, optionsByChannel[channel])?.recipe, target, channel));
   const segments = new Map(all.filter(target => target.segment).map(target => [target.segment.id, target]));
   const { verify } = createBookAudioCoverageVerifier(snapshot, read, signal);
   const physical = new Map(), rows = new Map(), rowsBySlot = new Map(), candidates = new Map();
   const inspect = entry => verify(entry, exactBinding(snapshot, entry));
   const scopedReferences = new Map();
   for (const channel of channels) {
-    const requestedTargets = targets.filter(target => union.get(target).has(channel));
+    const requestedTargets = targets.filter(target => requestedFor(target, channel));
     const needed = new Set(requestedTargets);
     for (const target of requestedTargets) if (target.representation === 'full-conversation') {
       for (const segment of target.block.segments) if (segment[channel]?.trim()) needed.add(segments.get(segment.id));
@@ -266,6 +269,18 @@ export const planBookGenerateMissing = async ({ snapshot, scope, channels, repre
     return physical.get(fingerprint);
   };
   const blockRow = (row, reason, status = row.status) => Object.assign(row, { status, action: 'blocked', reason });
+  const verifiedComposition = async (entry, binary) => {
+    for (const card of snapshot.blocks) {
+      if (card.blockType !== 'conversation' || card.id === entry.target.cardId
+        || !getTextStructuredFullAudioArtifacts(card).some(item => item.id === entry.fingerprint)) continue;
+      const doc = snapshot.documents.find(doc => doc.id === card.documentId);
+      const other = { ...entry, target: { documentId: doc.id, documentUid: doc.uid, cardId: card.id, cardUid: card.uid } };
+      const binding = exactBinding(snapshot, other);
+      if (binding.trustedComposition && canonicalJsonStringify(binding.binary) === canonicalJsonStringify(binary)
+        && await verify(other, binding) === 'ready') return true;
+    }
+    return false;
+  };
   const assessPhysical = async (row, entry, binding, derived = false, blocker = null) => {
     if (binding.status === 'bound' || row.status === 'corrupt' || row.status === 'unverified-composition') {
       return blockRow(row, row.status === 'unverified-composition' ? 'unverified-composition' : 'exact-byte-repair');
@@ -274,7 +289,9 @@ export const planBookGenerateMissing = async ({ snapshot, scope, channels, repre
     try {
       if (asset.status === 'ready') {
         assertBookAudioCompatibleBytes(snapshot, entry.fingerprint, asset.binary);
-        if (derived) return blockRow(row, 'unverified-composition', 'unverified-composition');
+        if (derived && !await verifiedComposition(entry, asset.binary)) {
+          return blockRow(row, 'unverified-composition', 'unverified-composition');
+        }
         return Object.assign(row, { action: 'bind-existing' });
       }
       assertBookAudioProvisionalUnbound(snapshot, entry.fingerprint);
@@ -298,6 +315,7 @@ export const planBookGenerateMissing = async ({ snapshot, scope, channels, repre
       existing.requested ||= requested;
       return existing;
     }
+    consumeRow?.();
     const row = { id, representation, ownerUid: owner.uid, cardId: block?.id ?? null, cardUid: block?.uid ?? null,
       segmentId: segment?.id ?? null, channel, fingerprint: entry?.fingerprint ?? null, request: entry ?? null, requested,
       prerequisiteFor: [], dependencies: [], otherVerifiedFingerprints: [], status: 'missing', action: 'none', reason: reason ?? null };
@@ -372,26 +390,27 @@ export const planBookGenerateMissing = async ({ snapshot, scope, channels, repre
       if (dependencies.some(input => input.action === 'blocked')) return blockRow(row, 'blocked-split-prerequisite');
       await assessPhysical(row, entry, binding, true);
     }
-    candidates.set(id, { entry, row, inputs });
+    candidates.set(id, { entry, row, inputs, ...(row.action === 'bind-existing' ? { reuseProof: physical.get(entry.fingerprint).binary } : {}) });
     return row;
   };
   for (const target of targets) {
-    for (const channel of channels) if (union.get(target).has(channel)) {
+    for (const channel of channels) if (requestedFor(target, channel)) {
       await makeRow(target, channel, describeTarget(target, channel, optionsByChannel[channel]), true);
     }
   }
   assertCurrent();
   const ordered = all.flatMap(target => channels.flatMap(channel =>
     rowsBySlot.get(canonicalJsonStringify([target.representation, target.owner.uid, channel])) ?? []));
-  const actionable = new Set(ordered.filter(row => row.action === 'compose').flatMap(row => row.dependencies));
+  const actionable = new Set(ordered.filter(row => row.action === 'compose' || row.action === 'bind-existing').flatMap(row => row.dependencies));
   for (const row of ordered) {
     if (!row.requested && !actionable.has(row.id) && ['synthesize', 'bind-existing'].includes(row.action)) {
       row.action = 'none';
       row.reason = 'dependent-composition-blocked';
     }
   }
-  const edge = ordered.filter(row => ['synthesize', 'bind-existing'].includes(row.action)).map(row => candidates.get(row.id));
-  const compositions = ordered.filter(row => row.action === 'compose').map(row => candidates.get(row.id));
+  const edge = ordered.filter(row => !row.dependencies.length && ['synthesize', 'bind-existing'].includes(row.action)).map(row => candidates.get(row.id));
+  const compositions = ordered.filter(row => row.action === 'compose' || row.action === 'bind-existing' && row.dependencies.length)
+    .map(row => candidates.get(row.id));
   const summary = {
     requested: ordered.filter(row => row.requested).length,
     noContent: ordered.filter(row => row.status === 'no-content').length,

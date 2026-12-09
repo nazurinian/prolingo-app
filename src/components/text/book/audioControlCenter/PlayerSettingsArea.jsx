@@ -8,6 +8,7 @@ import { getBookRecordedProfileKey } from '../../../../domain/text/bookQaRecorde
 import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
 import { formatBookQaError } from '../bookQaAudioUiUtils.js';
 import {
+  B7_ALL_REPRESENTATIONS,
   formatChannelShort,
   formatCompactVoiceName,
   formatPresetSourceLabel,
@@ -228,7 +229,7 @@ export default function PlayerSettingsArea({
       const preview = await connection.presetPlayback.previewActivation({
         scope: { workspaceId: workspace.id, workspaceUid: workspace.uid },
         channels: ['text', 'meaning'],
-        representations: ['main-title', 'paragraph-heading', 'scene-heading', 'split', 'full-paragraph'],
+        representations: B7_ALL_REPRESENTATIONS,
         packageContext: { workspaceUid: workspace.uid, packageId: recipe.packageId, revision: recipe.revision }
       });
       setModal({ type: 'activate', recipe, preview });

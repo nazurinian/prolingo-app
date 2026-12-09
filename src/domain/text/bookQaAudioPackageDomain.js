@@ -12,7 +12,8 @@ export const isBookAudioPackageId = value => typeof value === 'string' && uuid.t
 export const BOOK_PACKAGE_CHANNELS = ['text', 'meaning'];
 const slots = { narrator: ['split', 'full'], speaker: ['split'], heading: ['heading'] };
 const recipeFields = ['name', 'narrator', 'heading', 'speakers', 'exceptions', 'policy'];
-const intentFields = ['recipeVersion', 'arrangement', 'unassignedPolicy', 'mainTitle'];
+const intentFields = ['recipeVersion', 'arrangement', 'unassignedPolicy', 'mainTitle', 'downloadScope'];
+const downloadRepresentations = ['main-title', 'paragraph-heading', 'scene-heading', 'split', 'full-paragraph', 'full-conversation'];
 const policies = ['auto', 'custom-tts', 'alternative-local', 'skip'];
 const plain = (value, fields) => isBookProfileObject(value) && Object.keys(value).every(field => fields.includes(field));
 const token = (value, max = 128) => typeof value === 'string' && value.length > 0 && value.length <= max && value === value.trim();
@@ -102,6 +103,27 @@ const singleVoiceKey = intent => intent?.source === 'live' ? canonicalJsonString
 const validSingle = recipe => recipe.speakers.length === 0 && BOOK_PACKAGE_CHANNELS.every(channel =>
   uniqueOrSameVoice({ ...recipe.narrator[channel], ...recipe.heading[channel] }));
 const uniqueOrSameVoice = channel => new Set(Object.values(channel).map(singleVoiceKey).filter(Boolean)).size <= 1;
+const validDownloadScope = (scope, document, strictOwners) => plain(scope, BOOK_PACKAGE_CHANNELS)
+  && Object.keys(scope).length > 0 && Object.values(scope).every(value =>
+    plain(value, ['representations', 'selected']) && array(value.representations, downloadRepresentations.length)
+    && value.representations.length > 0 && unique(value.representations)
+    && value.representations.every(rep => downloadRepresentations.includes(rep))
+    && (value.selected === undefined || (array(value.selected, 1024)
+      && unique(value.selected.map(row => canonicalJsonStringify([row?.representation, row?.ownerUid])))
+      && value.selected.every(row => plain(row, ['representation', 'ownerUid'])
+        && value.representations.includes(row.representation) && token(row.ownerUid)
+        && (!strictOwners || (row.representation === 'main-title' ? row.ownerUid === document.uid
+          : row.representation === 'split' ? document.blocks.some(block => block.segments?.some(segment => segment.uid === row.ownerUid))
+            : document.blocks.some(block => block.uid === row.ownerUid && (block.blockType === 'conversation'
+              ? ['scene-heading', 'full-conversation'].includes(row.representation)
+              : block.blockType === 'paragraph' && ['paragraph-heading', 'full-paragraph'].includes(row.representation)))))))));
+
+export const bookPresetIncludesDownloadTarget = (recipe, row, channel) => {
+  if (!recipe?.downloadScope) return true;
+  const scope = recipe.downloadScope[channel];
+  return Boolean(scope?.representations.includes(row.representation)
+    && (!scope.selected || scope.selected.some(target => target.representation === row.representation && target.ownerUid === row.owner.uid)));
+};
 
 const validateRecipe = (recipe, document, strictOwners = false) => {
   const intent = recipe?.recipeVersion === 2;
@@ -110,6 +132,7 @@ const validateRecipe = (recipe, document, strictOwners = false) => {
     || !isBookAudioPackageId(recipe.packageId) || !revision(recipe.revision) || !token(recipe.name) || recipe.workspaceUid !== document.uid
     || (intent && (!['single', 'combination'].includes(recipe.arrangement) || !['skip', 'ordinary-combination'].includes(recipe.unassignedPolicy)))
     || (intent && recipe.mainTitle !== undefined && !validRole(recipe.mainTitle, document, 'heading', validateSlot))
+    || (intent && recipe.downloadScope !== undefined && !validDownloadScope(recipe.downloadScope, document, strictOwners))
     || !validRole(recipe.narrator, document, 'narrator', validateSlot) || !validRole(recipe.heading, document, 'heading', validateSlot)
     || !isBookPackagePolicy(recipe.policy) || !array(recipe.speakers, 128) || !array(recipe.exceptions, 256)) return false;
   const registry = strictOwners ? new Set(getTextStructuredSpeakerRegistry(document).map(speaker => speaker.id)) : null;

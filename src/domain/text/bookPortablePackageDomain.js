@@ -59,6 +59,13 @@ export const validateBookPackageCompanion = value => {
   }
   const speakers = by(owners.speakers, 'id');
   for (const recipe of value.recipes.filter(recipe => recipe.recipeVersion === 2)) {
+    for (const { selected = [] } of Object.values(recipe.downloadScope ?? {})) for (const { representation, ownerUid } of selected) {
+      const card = cards.get(ownerUid);
+      const valid = representation === 'main-title' ? ownerUid === value.workspace.uid
+        : representation === 'split' ? segments.has(ownerUid)
+          : card?.kind === (['scene-heading', 'full-conversation'].includes(representation) ? 'conversation' : 'paragraph');
+      if (!valid) fail('A download target has unresolved source ownership.', 'UNRESOLVED_PACKAGE_OWNERS');
+    }
     if (recipe.speakers.some(speaker => !speakers.has(speaker.speakerId)) || recipe.exceptions.some(exception => {
       if (!cards.has(exception.cardUid) || exception.speakerId && !speakers.has(exception.speakerId)) return true;
       if (!exception.segmentId) return false;
@@ -93,21 +100,40 @@ export const buildBookPackageCompanion = (document, selections) => {
     const speaker = registry.get(id);
     if (speaker?.uid) owners.speakers.set(id, { id, uid: speaker.uid });
   };
+  const addCard = card => owners.cards.set(card.uid, { id: card.id, uid: card.uid, kind: card.blockType });
+  const addSegment = (card, unit, segment) => {
+    owners.units.set(unit.uid, { id: unit.id, uid: unit.uid, cardUid: card.uid });
+    const speakerId = getTextStructuredSegmentSpeakerId(segment);
+    addSpeaker(speakerId);
+    owners.segments.set(segment.uid, { id: segment.id, uid: segment.uid, unitUid: unit.uid, ...(speakerId ? { speakerId } : {}) });
+  };
   for (const recipe of recipes) {
+    for (const { selected = [] } of Object.values(recipe.downloadScope ?? {})) for (const { representation, ownerUid } of selected) {
+      if (representation === 'main-title') continue;
+      if (representation !== 'split') {
+        const card = document.blocks.find(card => card.uid === ownerUid && isBookBodyAudioCard(card));
+        if (card) addCard(card);
+        continue;
+      }
+      const card = document.blocks.find(card => card.segments.some(segment => segment.uid === ownerUid) && isBookBodyAudioCard(card));
+      const unit = card?.units.find(unit => unit.segments.some(segment => segment.uid === ownerUid));
+      if (unit) {
+        addCard(card);
+        addSegment(card, unit, unit.segments.find(segment => segment.uid === ownerUid));
+      }
+    }
     recipe.speakers.forEach(speaker => addSpeaker(speaker.speakerId));
     for (const exception of recipe.exceptions) {
       addSpeaker(exception.speakerId);
       const card = document.blocks.find(card => card.id === exception.cardId && card.uid === exception.cardUid && isBookBodyAudioCard(card));
       if (!card) continue;
-      owners.cards.set(card.uid, { id: card.id, uid: card.uid, kind: card.blockType });
+      addCard(card);
       const unit = card.units.find(unit => unit.id === exception.unitId && unit.uid === exception.unitUid);
       if (!unit) continue;
       owners.units.set(unit.uid, { id: unit.id, uid: unit.uid, cardUid: card.uid });
       const segment = unit.segments.find(segment => segment.id === exception.segmentId && segment.uid === exception.segmentUid);
       if (!segment) continue;
-      const speakerId = getTextStructuredSegmentSpeakerId(segment);
-      addSpeaker(speakerId);
-      owners.segments.set(segment.uid, { id: segment.id, uid: segment.uid, unitUid: unit.uid, ...(speakerId ? { speakerId } : {}) });
+      addSegment(card, unit, segment);
     }
   }
   const { id, uid, textLanguage, meaningLanguage } = document;
@@ -159,11 +185,29 @@ export const remapBookPackageCompanion = (companion, destination) => {
     return [evidence.uid, unit.value ? match(unit.value.segments, evidence, hasLineage) : unit];
   }));
   const sourceSegments = by(owners.segments, 'uid');
+  const matchSegmentSpeaker = (uid, mapped) => {
+    const source = sourceSegments.get(uid);
+    const unit = lookup(by(owners.units, 'uid'), source.unitUid);
+    const card = owners.cards.find(card => card.uid === unit.cardUid);
+    return card?.kind !== 'conversation' || getTextStructuredSegmentSpeakerId(mapped) === speakerFor(source.speakerId).value?.id
+      && Boolean(speakerFor(source.speakerId).value);
+  };
   return companion.recipes.map(sourceRecipe => {
     const { packageId, revision, speakers, exceptions } = sourceRecipe;
     const recipe = { ...sourceRecipe };
     for (const field of ['packageId', 'workspaceUid', 'revision']) delete recipe[field];
     const unresolved = [];
+    if (recipe.downloadScope) recipe.downloadScope = Object.fromEntries(Object.entries(recipe.downloadScope).map(([channel, scope]) => [
+      channel, scope.selected === undefined ? scope : { ...scope, selected: scope.selected.flatMap(target => {
+        const { representation, ownerUid } = target;
+        if (representation === 'main-title') return [{ ...target, ownerUid: destination.uid }];
+        const split = representation === 'split';
+        const mapped = lookup(split ? segmentMatches : cardMatches, ownerUid);
+        if (mapped.value && (!split || matchSegmentSpeaker(ownerUid, mapped.value))) return [{ ...target, ownerUid: mapped.value.uid }];
+        unresolved.push({ kind: 'download-target', channel, owner: target, reason: mapped.reason ?? 'speaker-ancestry-mismatch' });
+        return [];
+      }) }
+    ]));
     const remappedSpeakers = speakers.flatMap(speaker => {
       const mapped = speakerFor(speaker.speakerId);
       if (mapped.value) return [{ ...speaker, speakerId: mapped.value.id }];

@@ -1,6 +1,8 @@
 import { bookAudioLanguage } from '../../../../domain/text/bookQaAudioOverrideDomain.js';
 import { getBookRecordedProfileKey, resolveBookRecordedProfile } from '../../../../domain/text/bookQaRecordedProfileDomain.js';
 import { getBookPresetSourceType } from '../../../../domain/text/bookQaAudioPackageDomain.js';
+import { planBookConversationFullGeneration } from '../../../../domain/text/bookQaBodyAudioDomain.js';
+import { resolveBookAtomicHeading } from '../../../../domain/text/bookQaHeadingAudioDomain.js';
 import { getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry } from '../../../../domain/text/textStructuredSpeakerIdentityDomain.js';
 import { isEdgeVoiceUnavailable } from '../../../../constants/voiceConstants.js';
 import { formatEdgeVoiceFriendlyName, formatSignedHz, formatSignedPercent } from '../bookQaAudioUiUtils.js';
@@ -167,6 +169,8 @@ export const isVoiceCompleteForContext = ({
   const effectiveReps = representations?.length
     ? representations
     : (roleMeta?.representations || ['main-title', 'paragraph-heading', 'scene-heading', 'split', 'full-paragraph']);
+  if (effectiveReps.includes('full-conversation') && (!roleMeta || roleMeta.kind === 'speaker')
+    && workspace.blocks.some(block => block.blockType === 'conversation')) return false;
   const slots = filterInventorySlotsForRole(inventory, channel, roleMeta, effectiveReps);
   if (!slots.length) return false;
   return slots.every(slot => evaluateSlotForProfile(slot, workspace, channel, voiceId, rate, pitch) === 'ready');
@@ -454,8 +458,45 @@ export const buildBookTargetHierarchy = workspace => {
       }
     });
   }
+  if (conversations.length) groups.push({
+    id: 'group:full-conversations', label: 'Full Conversations',
+    leaves: conversations.map(card => ({
+      id: `leaf:full-conversation:${card.uid}`, representation: 'full-conversation',
+      label: card.title || 'Conversation', owner: { cardId: card.id, cardUid: card.uid }, ownerUid: card.uid
+    }))
+  });
 
   return groups;
+};
+
+const holderProfile = (config, arrangement, channel, role) => arrangement === 'single'
+  ? config?.singleByChannel[channel] : config?.comboByChannel[channel]?.[role];
+const conversationInputs = (workspace, leaf, config, arrangement, channel) => {
+  const card = workspace.blocks.find(block => block.uid === leaf.ownerUid);
+  return card.segments.filter(segment => segment[channel]?.trim()).map(segment => {
+    const role = `speaker:${getTextStructuredSegmentSpeakerId(segment) ?? ''}`;
+    const render = holderProfile(config, arrangement, channel, role);
+    return { segmentId: segment.id, segmentUid: segment.uid, role,
+      profile: buildCanonicalEdgeProfile(workspace, channel, render?.voiceId, render?.rate, render?.pitch)?.profile };
+  });
+};
+
+export const evaluateConversationForHolder = (slot, workspace, leaf, config, arrangement, channel) => {
+  const inputs = conversationInputs(workspace, leaf, config, arrangement, channel);
+  if (!inputs.length || inputs.some(input => !input.profile)) return 'missing';
+  const card = workspace.blocks.find(block => block.uid === leaf.ownerUid);
+  const { entry } = planBookConversationFullGeneration(workspace, card, channel, { generationInputs: inputs.map(input => input.profile) });
+  const stored = entry && slot.stored.find(recording => recording.fingerprint === entry.fingerprint);
+  return stored?.status === 'ready' ? 'ready' : stored ? 'repair' : 'missing';
+};
+
+const hasLeafContent = (workspace, leaf, channel) => {
+  const block = workspace.blocks.find(item => item.uid === leaf.owner.cardUid);
+  if (leaf.representation === 'main-title' || leaf.representation.endsWith('-heading')) {
+    return Boolean(resolveBookAtomicHeading(workspace, block, block ? 'heading' : 'mainTitle', channel));
+  }
+  const segments = leaf.owner.segmentId ? block?.segments.filter(segment => segment.uid === leaf.ownerUid) : block?.segments;
+  return segments?.some(segment => segment[channel]?.trim());
 };
 
 export const collectAllTreeLeaves = groups => {
@@ -511,11 +552,13 @@ export const validateBatchHolderDraft = ({ holder, arrangement, workspace, hiera
       }
     } else {
       // Combination: check ONLY roles required by the selected/applicable targets (B7-12!)
-      const neededRoles = new Set(selectedLeaves.map(l => l.roleKey));
+      const neededRoles = new Set(selectedLeaves.filter(leaf => hasLeafContent(workspace, leaf, ch)).flatMap(leaf =>
+        leaf.representation === 'full-conversation'
+          ? conversationInputs(workspace, leaf, d, arrangement, ch).map(input => input.role) : [leaf.roleKey]));
       for (const roleKey of neededRoles) {
         if (!d.comboByChannel[ch]?.[roleKey]?.voiceId) {
           const nice = roleKey.startsWith('speaker:')
-            ? (getBookSpeakers(workspace).find(s => s.id === roleKey.slice(8))?.label || getBookSpeakers(workspace).find(s => s.id === roleKey.slice(8))?.displayName || roleKey.slice(8))
+            ? (getBookSpeakers(workspace).find(s => s.id === roleKey.slice(8))?.label || getBookSpeakers(workspace).find(s => s.id === roleKey.slice(8))?.displayName || roleKey.slice(8) || 'Unassigned speaker')
             : ({ title: 'Main Title', heading: 'Headings', narratorSplit: 'Narrator (Split)', narratorFull: 'Narrator (Full)' }[roleKey] || roleKey);
           const label = `${nice} (${formatChannelShort(ch)})`;
           if (!missingRoles.includes(label)) missingRoles.push(label);
@@ -548,8 +591,16 @@ export const buildDirectVariantsFromHolders = ({ holders, arrangement, workspace
 
   for (const holder of holders) {
     const cfg = holder.savedSnapshot;
-    if (!cfg || !cfg.channels.length || !cfg.scopeMode) continue;
+    if (!cfg) continue;
+    const validation = validateBatchHolderDraft({ holder: { ...holder, draft: cfg }, arrangement, workspace, hierarchy });
+    if (!validation.valid) throw new Error(validation.errors[0]);
+    if (cfg.scopeMode === 'selected' && cfg.selectedOwners.some(id => !allLeaves.some(leaf => leaf.id === id))) {
+      throw new Error('A selected audio target changed. Review the configuration again.');
+    }
     const optionsByChannel = Object.fromEntries(cfg.channels.map(ch => [ch, { preferences: { edgeVoices: edgeCatalog } }]));
+    const picked = allLeaves.filter(leaf => cfg.representations.includes(leaf.representation)
+      && (cfg.scopeMode === 'all' || cfg.selectedOwners.includes(leaf.id)));
+    const fullConversations = picked.filter(leaf => leaf.representation === 'full-conversation');
 
     if (arrangement === 'single') {
       const customProfilesByChannel = Object.fromEntries(cfg.channels.map(ch => [ch, {
@@ -559,7 +610,7 @@ export const buildDirectVariantsFromHolders = ({ holders, arrangement, workspace
       }]));
 
       if (cfg.scopeMode === 'all') {
-        const reps = cfg.representations.filter(r => r !== 'full-conversation');
+        const reps = cfg.representations.filter(rep => picked.some(leaf => leaf.representation === rep));
         if (reps.length) {
           variants.push({
             holderId: holder.id,
@@ -571,7 +622,6 @@ export const buildDirectVariantsFromHolders = ({ holders, arrangement, workspace
           });
         }
       } else {
-        const picked = allLeaves.filter(l => cfg.selectedOwners.includes(l.id) && cfg.representations.includes(l.representation));
         const selected = picked.map(leaf => ({ ...leaf.owner, representations: [leaf.representation] }));
         const reps = [...new Set(picked.map(l => l.representation))];
         if (selected.length && reps.length) {
@@ -588,13 +638,8 @@ export const buildDirectVariantsFromHolders = ({ holders, arrangement, workspace
     } else {
       // Combination: group roles inside THIS holder that share the exact same (channel, profile) to stay well within core job bounds
       // while NEVER merging across different holders (zero cross-product!).
-      const pickedSet = cfg.scopeMode === 'selected' ? new Set(cfg.selectedOwners) : null;
-      const applicableLeaves = allLeaves.filter(l =>
-        cfg.representations.includes(l.representation)
-        && (!pickedSet || pickedSet.has(l.id))
-      );
-
       for (const ch of cfg.channels) {
+        const applicableLeaves = picked.filter(leaf => hasLeafContent(workspace, leaf, ch));
         const byProfileKey = new Map();
         const roleEntries = cfg.comboByChannel[ch] || {};
 
@@ -657,6 +702,14 @@ export const buildDirectVariantsFromHolders = ({ holders, arrangement, workspace
             customProfilesByChannel: { [bucket.channel]: bucket.render },
             optionsByChannel: { [bucket.channel]: optionsByChannel[bucket.channel] }
           });
+        }
+        for (const leaf of fullConversations) {
+          const inputs = conversationInputs(workspace, leaf, cfg, arrangement, ch);
+          if (!inputs.length) continue;
+          if (inputs.some(input => !input.profile)) throw new Error('Choose voices for all speakers in the selected Full Conversation.');
+          variants.push({ holderId: holder.id, scope: { ...book, ...leaf.owner }, channels: [ch],
+            representations: ['full-conversation'], optionsByChannel,
+            exactRequirement: { inputs: inputs.map(({ segmentId, segmentUid, profile }) => ({ segmentId, segmentUid, profile })) } });
         }
       }
     }

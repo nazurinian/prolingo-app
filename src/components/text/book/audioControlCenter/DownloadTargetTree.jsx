@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { evaluateSlotForProfile, formatChannelShort } from './audioControlCenterUtils.js';
+import { evaluateConversationForHolder, evaluateSlotForProfile, formatChannelShort } from './audioControlCenterUtils.js';
 
 /**
  * B7 §4.3 Hierarchical Target Selection Tree:
@@ -19,6 +19,7 @@ export default function DownloadTargetTree({
   holderDraft,
   inventory,
   inventoryStatus,
+  scopeOnly = false,
   selectedIds = [],
   readOnly = false,
   onChangeSelected
@@ -49,6 +50,10 @@ export default function DownloadTargetTree({
       if (!channels.length) {
         return { visible: true, selectable: true, ready: false, repair: false, note: '' };
       }
+      if (scopeOnly) {
+        const visible = inventoryStatus !== 'ready' || channels.some(channel => slotMap.has(`${channel}|${leaf.representation}|${leaf.ownerUid}`));
+        return { visible, selectable: visible, ready: false, repair: false, note: '' };
+      }
       if (inventoryStatus === 'checking') {
         return { visible: true, selectable: true, ready: false, repair: false, note: 'Checking' };
       }
@@ -61,6 +66,13 @@ export default function DownloadTargetTree({
         const slot = slotMap.get(`${ch}|${leaf.representation}|${leaf.ownerUid}`);
         if (!slot) continue;
         applicableChannels++;
+        if (leaf.representation === 'full-conversation') {
+          const status = evaluateConversationForHolder(slot, workspace, leaf, holderDraft, arrangement, ch);
+          if (status === 'ready') readyChannels++;
+          else if (status === 'repair') hasRepair = true;
+          else missingChannels.push(ch);
+          continue;
+        }
         const cfg = arrangement === 'single'
           ? holderDraft?.singleByChannel?.[ch]
           : holderDraft?.comboByChannel?.[ch]?.[leaf.roleKey];
@@ -100,7 +112,7 @@ export default function DownloadTargetTree({
     };
     visit(hierarchy);
     return map;
-  }, [hierarchy, representations, channels, inventoryStatus, slotMap, arrangement, holderDraft, workspace]);
+  }, [hierarchy, representations, channels, inventoryStatus, slotMap, arrangement, holderDraft, workspace, scopeOnly]);
 
   const getSelectableLeaves = leaves => leaves.filter(l => leafStateMap.get(l.id)?.selectable);
   const getVisibleLeaves = leaves => leaves.filter(l => leafStateMap.get(l.id)?.visible);
