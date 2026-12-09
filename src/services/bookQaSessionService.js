@@ -118,6 +118,8 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
     getDurableWorkspace: async uid => (await adapter.loadState()).snapshot?.documents.find(
       document => document.uid === uid && isBookQaWorkspace(document))
   }) : null;
+  const protectPlaybackPreferences = () => packagePlayback && Promise.all(
+    session.getSnapshot().documents.filter(isBookQaWorkspace).map(document => packagePlayback.protectExisting(document.uid)));
   if (audio) session.subscribe(() => {
     const next = session.getSnapshot();
     if (next !== unitSnapshot) {
@@ -128,6 +130,7 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
   });
   return {
     dbName: adapter.dbName,
+    protectPlaybackPreferences,
     ...(packagePlayback ? { ordinaryPlayback: {
       get: packagePlayback.get,
       subscribe: packagePlayback.subscribe,
@@ -230,6 +233,7 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
         journalIssue = loaded.journalIssue ?? null;
         published = true;
         audio?.invalidateCoverage();
+        await protectPlaybackPreferences();
         if (journalIssue) throw journalIssue;
       } catch (error) {
         if (!published) needsRefresh = true;

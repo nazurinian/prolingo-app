@@ -133,6 +133,11 @@ export default function BookQaHost({ uatTabSlot }) {
     });
     ownedSession.current?.dispose();
     ownedSession.current = nextConnection.session;
+    await nextConnection.protectPlaybackPreferences();
+    if (!mounted.current || epoch !== navigationEpoch.current) {
+      nextConnection.session.dispose();
+      return false;
+    }
     setConnection(nextConnection);
     setDatabaseName(safeName);
     const url = new URL(window.location.href);

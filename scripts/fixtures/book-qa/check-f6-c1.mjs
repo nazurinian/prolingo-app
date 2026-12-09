@@ -52,7 +52,8 @@ export async function checkBookOrdinaryPlayback({ evaluate, wait, call }) {
       await Promise.all([blocker, first, second, packageField]);
       const conflict = await c1Sibling.fixtureBook().ordinaryPlayback.dispatch(c1Uid,
         c1Entry('browser', 'single', 'text', { ...c1Voice(0), rate: 1.2 })).catch(error => error.code);
-      return { pending, conflict, saved: JSON.parse(localStorage.getItem(c1StorageKey)) };
+      const protectedKey = c1StorageKey.replace('-v1:', '-v2:');
+      return { pending, conflict, saved: JSON.parse(localStorage.getItem(protectedKey)).preferences };
     })()`);
     assert.equal(queued.pending, 3);
     assert.equal(queued.conflict, 'STALE_BOOK_ORDINARY_AUDIO');

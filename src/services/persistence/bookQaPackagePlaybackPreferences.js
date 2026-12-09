@@ -69,6 +69,11 @@ const browserControlsEnabled = (recipe, playback, value, { block, segment }) => 
 };
 
 const memoryWarning = 'Book playback preferences are available in memory only';
+const invalidWarning = 'Invalid saved Book playback preferences';
+const protectedWarning = 'Protected Book playback preferences could not be read. Reload or recover the protected record.';
+const enrollmentWarning = 'Book playback preferences could not be protected. Restore storage access and retry.';
+const protectedLockWarning = 'Protected Book playback preferences are read-only without Web Locks.';
+const storageError = (code, message) => Object.assign(new Error(message), { code });
 const same = (a, b) => canonicalJsonStringify(a) === canonicalJsonStringify(b);
 const authority = value => [value.packageId, value.source, value.policy, value.policies, value.tts];
 const findRecipe = (doc, id) => readBookAudioPackages(doc).find(recipe => recipe.packageId === id);
@@ -81,10 +86,14 @@ export const createBookQaPackagePlaybackPreferences = ({
 }) => {
   const entries = new Map();
   const memory = new Map();
+  const protectedValues = new Map();
+  const pendingProtection = new Map();
   const listeners = new Set();
   const lifetime = new AbortController();
   let memoryQueue = Promise.resolve();
-  const key = uid => 'prolingo-book-package-playback-v1:' + JSON.stringify([library, uid]);
+  const legacyKey = uid => 'prolingo-book-package-playback-v1:' + JSON.stringify([library, uid]);
+  const protectedKey = uid => 'prolingo-book-package-playback-v2:' + JSON.stringify([library, uid]);
+  const hasLock = () => typeof locks?.request === 'function';
   const snapshot = (value, epoch, warning) => Object.freeze({ value: freeze(value), epoch, warning });
   function freeze(value) {
     if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -97,21 +106,49 @@ export const createBookQaPackagePlaybackPreferences = ({
   freeze(defaultPreferences.tts);
   freeze(defaultPreferences.policies);
   const empty = snapshot(defaultPreferences, 0, null);
+  const parse = raw => {
+    try { return JSON.parse(raw); } catch { return null; }
+  };
+  const blocked = (value, warning) => ({ value, warning, readOnly: true });
+  const c1Record = (uid, value) => {
+    if (value?.ordinary === undefined || !valid(value)) return;
+    const previous = pendingProtection.get(uid);
+    pendingProtection.set(uid, { value, warning: previous?.warning ?? (hasLock() ? null : enrollmentWarning), partition: 'c1' });
+  };
   const readStored = uid => {
-    if (memory.has(uid)) return { value: memory.get(uid), warning: memoryWarning };
     try {
       const target = storage();
       if (!target) throw new Error('Storage unavailable');
-      const raw = target.getItem(key(uid));
+      const rawProtected = target.getItem(protectedKey(uid));
+      // Presence of a protected record seals the authority, even if it cannot
+      // be decoded. A V1 write can never become the fallback for this book.
+      if (rawProtected !== null) {
+        const saved = parse(rawProtected);
+        memory.delete(uid);
+        pendingProtection.delete(uid);
+        if (fields(saved, ['schemaVersion', 'preferences']) && saved.schemaVersion === 2
+          && saved.preferences?.ordinary !== undefined && valid(saved.preferences)) {
+          protectedValues.set(uid, saved.preferences);
+          return hasLock() ? { value: saved.preferences, warning: null, partition: 'protected' }
+            : blocked(saved.preferences, protectedLockWarning);
+        }
+        if (!protectedValues.has(uid)) protectedValues.set(uid, defaultPreferences);
+        return blocked(protectedValues.get(uid), protectedWarning);
+      }
+      if (protectedValues.has(uid)) return blocked(protectedValues.get(uid), protectedWarning);
+      const raw = target.getItem(legacyKey(uid));
+      const value = raw == null ? null : parse(raw);
+      c1Record(uid, value);
+      if (pendingProtection.has(uid)) return pendingProtection.get(uid);
+      if (memory.has(uid)) return { value: memory.get(uid), warning: memoryWarning };
       if (raw != null) {
-        const value = JSON.parse(raw);
-        return valid(value) ? { value, warning: null }
-          : { value: defaultPreferences, warning: 'Invalid saved Book playback preferences' };
+        return valid(value) ? { value, warning: null } : blocked(defaultPreferences, invalidWarning);
       }
       return empty;
-    } catch (error) {
-      if (error instanceof SyntaxError) return { value: defaultPreferences, warning: 'Invalid saved Book playback preferences' };
-      return { value: entries.get(uid)?.value ?? defaultPreferences, warning: memoryWarning };
+    } catch {
+      if (protectedValues.has(uid)) return blocked(protectedValues.get(uid), protectedWarning);
+      if (pendingProtection.has(uid)) return blocked(pendingProtection.get(uid).value, enrollmentWarning);
+      return { value: memory.get(uid) ?? entries.get(uid)?.value ?? defaultPreferences, warning: memoryWarning };
     }
   };
   const publish = (uid, stored, notify = true) => {
@@ -132,18 +169,37 @@ export const createBookQaPackagePlaybackPreferences = ({
   const refresh = () => { for (const uid of entries.keys()) reconcile(uid); };
   const onStorage = event => {
     for (const uid of entries.keys()) {
-      if (event.key === null || event.key === key(uid)) reconcile(uid);
+      if (event.key === legacyKey(uid) && !protectedValues.has(uid)) {
+        c1Record(uid, parse(event.newValue));
+        void protectExisting(uid);
+      }
+      if (event.key === null || event.key === legacyKey(uid) || event.key === protectedKey(uid)) reconcile(uid);
     }
   };
   storageEvents?.addEventListener('storage', onStorage, { signal: lifetime.signal });
 
   const persist = (uid, next, stored, locked) => {
-    if (same(next, stored.value)) return publish(uid, stored);
+    const protect = stored.partition === 'c1' || stored.partition === 'protected' || next.ordinary !== undefined;
+    if (stored.partition !== 'c1' && same(next, stored.value)) return publish(uid, stored);
     const value = structuredClone(next);
+    if (protect && locked && stored.warning !== memoryWarning) {
+      try {
+        storage().setItem(protectedKey(uid), JSON.stringify({ schemaVersion: 2, preferences: value }));
+      } catch {
+        throw storageError('BOOK_AUDIO_PREFERENCE_WRITE_FAILED', enrollmentWarning);
+      }
+      protectedValues.set(uid, value);
+      pendingProtection.delete(uid);
+      memory.delete(uid);
+      return publish(uid, { value, warning: null });
+    }
+    if (stored.partition === 'c1' || stored.partition === 'protected') {
+      throw storageError('BOOK_AUDIO_PREFERENCE_LOCK_REQUIRED', enrollmentWarning);
+    }
     // A read/modify/write without the origin-wide lock can lose data.
     if (locked && !memory.has(uid) && stored.warning !== memoryWarning) {
       try {
-        storage().setItem(key(uid), JSON.stringify(value));
+        storage().setItem(legacyKey(uid), JSON.stringify(value));
         return publish(uid, { value, warning: null });
       } catch {
         // Keep changes usable in this connection if storage cannot commit.
@@ -154,15 +210,39 @@ export const createBookQaPackagePlaybackPreferences = ({
   };
 
   const runUpdate = (uid, apply) => {
-    const locked = typeof locks?.request === 'function';
+    const locked = hasLock();
     const run = () => {
       lifetime.signal.throwIfAborted();
-      return apply(readStored(uid), locked);
+      const stored = readStored(uid);
+      if (stored.readOnly) {
+        publish(uid, stored);
+        throw storageError('BOOK_AUDIO_PREFERENCES_UNAVAILABLE', stored.warning);
+      }
+      return apply(stored, locked);
     };
-    if (locked) return locks.request(key(uid), { mode: 'exclusive', signal: lifetime.signal }, run);
+    // Both generations of the app must contend on the original lock. Only
+    // the current generation knows how to read or write the protected key.
+    if (locked) return locks.request(legacyKey(uid), { mode: 'exclusive', signal: lifetime.signal }, run);
     const pending = memoryQueue.then(run);
     memoryQueue = pending.catch(() => {});
     return pending;
+  };
+
+  const protectExisting = async uid => {
+    if (readStored(uid).partition !== 'c1') return;
+    try {
+      await runUpdate(uid, (stored, locked) => {
+        if (stored.partition === 'c1') return persist(uid, stored.value, stored, locked);
+        return publish(uid, stored);
+      });
+    } catch {
+      if (lifetime.signal.aborted) return;
+      const pending = pendingProtection.get(uid);
+      if (pending) {
+        pending.warning = enrollmentWarning;
+        reconcile(uid);
+      }
+    }
   };
 
   const updateOrdinary = (uid, command) => {
@@ -246,6 +326,7 @@ export const createBookQaPackagePlaybackPreferences = ({
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     update: (uid, patch) => update(uid, patch),
     updateOrdinary,
+    protectExisting,
     resumeLocalAndActivate: (uid, packageId) => update(uid, { packageId, source: 'local' }, true),
     reconcile,
     refresh,
