@@ -17,12 +17,14 @@ export default function SampleAuditionButton({
   profileKey,
   label,
   inventory,
+  readySlots,
+  sampleScope,
   available = false,
   unavailableReason = 'No verified local recording saved for this exact profile',
   compact = false,
   testId = ''
 }) {
-  const sampleId = buildSampleAuditionId(workspace?.uid, channel, profileKey);
+  const sampleId = buildSampleAuditionId(workspace?.uid, channel, profileKey, sampleScope);
   const state = sampleAudition?.state;
   const isCurrent = Boolean(sampleId && state?.sampleId === sampleId);
   const isPlaying = isCurrent && state?.status === 'playing';
@@ -41,7 +43,9 @@ export default function SampleAuditionButton({
       channel,
       profileKey,
       label,
-      inventory
+      inventory,
+      readySlots,
+      sampleScope
     });
   };
 

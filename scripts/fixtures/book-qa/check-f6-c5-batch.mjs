@@ -31,7 +31,6 @@ export async function checkFourCastWorkflow({ evaluate, wait }) {
   await click('[data-book-qa-open-studio="library"]');
   await click('[data-b7-open-download-btn]');
   await click('[data-b7-arrangement-tab="combination"]');
-  for (let index = 1; index < 4; index++) await click('[data-b7-count-plus]');
   const expected = await evaluate(`(async () => {
     const { getTextStructuredSegmentSpeakerId } = await import('/src/domain/text/textStructuredSpeakerIdentityDomain.js');
     const book = fixtureProps('[data-text-structured-player]', 'documentTree');
@@ -71,6 +70,19 @@ export async function checkFourCastWorkflow({ evaluate, wait }) {
     }
   };
   for (let batch = 0; batch < 4; batch++) {
+    if (batch > 0) {
+      await click('[data-b7-count-plus]');
+      const blank = `[data-b7-summary-row="${batch + 1}"]`;
+      await wait(`document.querySelector(${JSON.stringify(review)}).disabled &&
+        document.querySelector(${JSON.stringify(blank)})?.textContent.includes('Not configured')`, 'new blank holder blocks the full review');
+      assert.equal(await evaluate('c5Approvals.length'), 0);
+      if (batch === 1) {
+        await click('[data-b7-count-minus]');
+        await enabled(review);
+        await click('[data-b7-count-plus]');
+        await wait(`document.querySelector(${JSON.stringify(review)}).disabled`, 'explicit expansion includes blank holder again');
+      }
+    }
     await click(tab(batch + 1));
     for (const channel of ['text', 'meaning']) await click(channelToggle(channel));
     await wait("document.querySelectorAll('[data-b7-combo-role]').length > 4", 'bilingual cast editor');
@@ -112,6 +124,7 @@ export async function checkFourCastWorkflow({ evaluate, wait }) {
   await click(tab(1));
   await chooseRole(role);
   await setRender(role, 'text', last.rate, last.pitch);
+  await wait(`document.querySelector(${JSON.stringify(review)}).disabled`, 'one dirty included holder blocks the four-holder review');
   await click(voice(role, 'text'));
   const reverseDuplicate = await evaluate(`document.querySelector(${JSON.stringify(option(last.voiceId))})?.dataset.b7VoiceStatus`);
   assert.equal(reverseDuplicate, 'Batch 4');
@@ -193,7 +206,7 @@ export async function checkFourCastWorkflow({ evaluate, wait }) {
   await wait("Boolean(document.querySelector('[data-b7-download-landing] [data-c4-sample-btn^=available-text]'))", 'verified recording visible on refreshed Download landing');
   await click('[data-b7-info-tab="meaning"]');
   await wait("Boolean(document.querySelector('[data-b7-download-landing] [data-c4-sample-btn^=available-meaning]'))", 'verified Indonesian recording visible on refreshed landing');
-  console.log(`PASS C5 runtime four complete bilingual casts (${observed.jobs} jobs), role/sentence pairing, reverse duplicate, stale approval, partial cancel and completed retry, refreshed EN/ID inventory and exact selected-holder preset`);
+  console.log(`PASS D08/C5 four included holders require saving, four bilingual casts (${observed.jobs} jobs), exact scopes, reverse duplicate, stale approval, partial cancel and completed retry, refreshed EN/ID inventory and selected-holder preset`);
 
   const presetBox = '[data-b7-system-box="preset"]';
   const list = 'fixtureBook().presetDrafts.list(c5BookUid)';

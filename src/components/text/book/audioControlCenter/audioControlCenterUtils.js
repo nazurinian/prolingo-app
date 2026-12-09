@@ -117,18 +117,34 @@ export const formatRenderVariantBadge = (rate = 0, pitch = 0) => {
 /**
  * Determine which verified inventory slots belong to a given role/channel/representations set.
  */
-export const filterInventorySlotsForRole = (inventory, channel, roleMeta = null, representations = null) => {
+export const filterInventorySlotsForRole = (inventory, channel, roleMeta = null, representations = null, workspace = null) => {
   const channelView = inventory?.byChannel?.[channel];
   if (!channelView?.slots) return [];
+  const roleBlockType = roleMeta?.key === 'narratorSplit' ? 'paragraph' : roleMeta?.kind === 'speaker' ? 'conversation' : null;
+  const roleCardUids = roleBlockType && workspace
+    ? new Set(workspace.blocks.filter(block => block.blockType === roleBlockType).map(block => block.uid)) : null;
   return channelView.slots.filter(slot => {
     if (representations?.length && !representations.includes(slot.representation)) return false;
     if (!roleMeta) return slot.representation !== 'full-conversation';
     if (roleMeta.kind === 'title') return slot.representation === 'main-title';
     if (roleMeta.kind === 'heading') return slot.representation === 'paragraph-heading' || slot.representation === 'scene-heading';
-    if (roleMeta.key === 'narratorSplit') return slot.representation === 'split' && !slot.speakerId;
+    if (roleMeta.key === 'narratorSplit') return slot.representation === 'split' && (roleCardUids
+      ? roleCardUids.has(slot.cardUid) : !slot.speakerId);
     if (roleMeta.key === 'narratorFull') return slot.representation === 'full-paragraph';
-    if (roleMeta.kind === 'speaker') return slot.representation === 'split' && slot.speakerId === roleMeta.speakerId;
+    if (roleMeta.kind === 'speaker') return slot.representation === 'split' && slot.speakerId === roleMeta.speakerId
+      && (!roleCardUids || roleCardUids.has(slot.cardUid));
     return true;
+  });
+};
+
+export const getLocalPlaybackProfiles = (inventory, workspace, channel, role = null) => {
+  if (!workspace || inventory?.workspaceUid !== workspace.uid) return [];
+  const slots = filterInventorySlotsForRole(inventory, channel, role, null, workspace);
+  const applicable = new Set(slots.map(({ ownerUid, representation }) => JSON.stringify([ownerUid, representation])));
+  return (inventory?.byChannel?.[channel]?.profiles ?? []).flatMap(profile => {
+    const readySlots = profile.readySlots.filter(slot => slot.channel === channel
+      && applicable.has(JSON.stringify([slot.ownerUid, slot.representation])));
+    return readySlots.length ? [{ ...profile, readySlots }] : [];
   });
 };
 
@@ -171,7 +187,7 @@ export const isVoiceCompleteForContext = ({
     : (roleMeta?.representations || ['main-title', 'paragraph-heading', 'scene-heading', 'split', 'full-paragraph']);
   if (effectiveReps.includes('full-conversation') && (!roleMeta || roleMeta.kind === 'speaker')
     && workspace.blocks.some(block => block.blockType === 'conversation')) return false;
-  const slots = filterInventorySlotsForRole(inventory, channel, roleMeta, effectiveReps);
+  const slots = filterInventorySlotsForRole(inventory, channel, roleMeta, effectiveReps, workspace);
   if (!slots.length) return false;
   return slots.every(slot => evaluateSlotForProfile(slot, workspace, channel, voiceId, rate, pitch) === 'ready');
 };
@@ -257,6 +273,7 @@ export const getOtherBatchDuplicateMap = ({
 export const findHolderConflicts = ({ holders, batchCount, arrangement, workspace }) => {
   const conflicts = [];
   const seen = new Map();
+  const roleNames = new Map(getRoleListForBook(workspace).map(role => [role.key, role.shortLabel]));
   for (let i = 0; i < batchCount; i++) {
     const holder = holders[i];
     const cfg = holder?.draft;
@@ -293,7 +310,7 @@ export const findHolderConflicts = ({ holders, batchCount, arrangement, workspac
               otherBatch: seen.get(slotId),
               channel,
               roleKey,
-              message: `${holder.label} (${formatChannelShort(channel)} · ${roleKey.replace('speaker:', '')}) duplicates ${seen.get(slotId)}.`
+              message: `${holder.label} (${formatChannelShort(channel)} · ${roleNames.get(roleKey) || 'Voice role'}) duplicates ${seen.get(slotId)}.`
             });
           } else {
             seen.set(slotId, holder.label);
@@ -525,13 +542,13 @@ export const validateBatchHolderDraft = ({ holder, arrangement, workspace, hiera
   const d = holder?.draft;
   if (!d) return { valid: false, errors: ['Configuration is empty.'], missingRoles };
 
-  if (!d.channels.length) {
+  if (!d.channels.length || d.channels.some(channel => !['text', 'meaning'].includes(channel))) {
     errors.push('Select at least one download language (EN or ID).');
   }
-  if (!d.scopeMode) {
+  if (!['all', 'selected'].includes(d.scopeMode)) {
     errors.push('Choose All or Selected targets.');
   }
-  if (!d.representations.length) {
+  if (!d.representations.length || d.representations.some(rep => !B7_ALL_REPRESENTATIONS.includes(rep))) {
     errors.push('Select at least one audio representation.');
   }
 
@@ -543,6 +560,9 @@ export const validateBatchHolderDraft = ({ holder, arrangement, workspace, hiera
 
   if (d.scopeMode === 'selected' && !selectedLeaves.length) {
     errors.push('Select at least one missing target in the target tree.');
+  }
+  if (d.scopeMode === 'selected' && d.selectedOwners.some(id => !allLeaves.some(leaf => leaf.id === id))) {
+    errors.push('A selected audio target changed. Review the configuration again.');
   }
 
   for (const ch of d.channels) {
@@ -594,9 +614,6 @@ export const buildDirectVariantsFromHolders = ({ holders, arrangement, workspace
     if (!cfg) continue;
     const validation = validateBatchHolderDraft({ holder: { ...holder, draft: cfg }, arrangement, workspace, hierarchy });
     if (!validation.valid) throw new Error(validation.errors[0]);
-    if (cfg.scopeMode === 'selected' && cfg.selectedOwners.some(id => !allLeaves.some(leaf => leaf.id === id))) {
-      throw new Error('A selected audio target changed. Review the configuration again.');
-    }
     const optionsByChannel = Object.fromEntries(cfg.channels.map(ch => [ch, { preferences: { edgeVoices: edgeCatalog } }]));
     const picked = allLeaves.filter(leaf => cfg.representations.includes(leaf.representation)
       && (cfg.scopeMode === 'all' || cfg.selectedOwners.includes(leaf.id)));

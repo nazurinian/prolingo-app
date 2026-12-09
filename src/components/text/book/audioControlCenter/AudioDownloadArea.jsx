@@ -140,7 +140,6 @@ export default function AudioDownloadArea({
   const activeHolders = useMemo(() => holders.slice(0, batchCount), [holders, batchCount]);
   const currentHolder = activeHolders[activeBatchIdx] || activeHolders[0];
   const anyDirty = editorOpen && activeHolders.some(h => h.dirty);
-  const savedHolders = useMemo(() => activeHolders.filter(h => Boolean(h.savedSnapshot)), [activeHolders]);
 
   useEffect(() => {
     onDirtyChange?.(anyDirty);
@@ -260,6 +259,9 @@ export default function AudioDownloadArea({
     () => validateBatchHolderDraft({ holder: currentHolder, arrangement, workspace, hierarchy, conflicts }),
     [currentHolder, arrangement, workspace, hierarchy, conflicts]
   );
+  const invalidHolder = activeHolders.find(holder => !holder.savedSnapshot || holder.dirty
+    || !validateBatchHolderDraft({ holder: { ...holder, draft: holder.savedSnapshot }, arrangement, workspace, hierarchy, conflicts }).valid);
+  const holderReviewIssue = invalidHolder ? `Complete and save ${invalidHolder.label}.` : conflicts[0]?.message;
 
   const invalidatePreview = useCallback(() => {
     reviewRevision.current++;
@@ -407,37 +409,32 @@ export default function AudioDownloadArea({
   // Run authoritative C2-HF1 Preview (Default or Preset)
   const handleRunPreview = async () => {
     if (!connection?.presetDownloads || !workspace) return;
+    if (method === 'default' && holderReviewIssue) return;
     const stamp = makeStamp(++reviewRevision.current);
+    setPreviewState(null);
     setPreviewLoading(true);
     setPreviewError(null);
     setExecOutcome(null);
     try {
       if (method === 'default') {
-        if (anyDirty) {
-          throw new Error('Save or discard your pending batch edits before downloading.');
-        }
-        if (conflicts.length) {
-          throw new Error(conflicts[0].message);
-        }
         const rawVariants = buildDirectVariantsFromHolders({
-          holders: savedHolders,
+          holders: activeHolders,
           arrangement,
           workspace,
           hierarchy,
           edgeVoices
         });
-        if (!rawVariants.length) {
-          throw new Error('Save at least one complete batch configuration first.');
-        }
         const byHolder = Map.groupBy(rawVariants, job => job.holderId);
+        const empty = activeHolders.find(holder => !byHolder.has(holder.id));
+        if (empty) throw new Error(`${empty.label} has no eligible audio targets. Edit its configuration.`);
         const plan = await connection.presetDownloads.previewHolders({
           arrangement,
-          holders: savedHolders.map(holder => byHolder.get(holder.id)),
+          holders: activeHolders.map(holder => byHolder.get(holder.id)),
           ...stamp
         });
         if (!stamp.isCurrent()) return;
         const totals = plan.preview.totals;
-        setPreviewState({ plan, kind: 'default', totals, jobs: plan.preview.jobs });
+        setPreviewState({ plan, kind: 'default', totals, jobs: plan.preview.jobs, isCurrent: stamp.isCurrent });
         if (totals.uniqueNewSynthesis === 0 && totals.reusable === 0 && totals.composable === 0 && totals.blocked === 0) {
           setExecOutcome({
             status: 'noop',
@@ -472,7 +469,7 @@ export default function AudioDownloadArea({
           ...stamp
         });
         if (!stamp.isCurrent()) return;
-        setPreviewState({ plan: preview, kind: 'preset', totals: preview.totals, jobs: preview.jobs });
+        setPreviewState({ plan: preview, kind: 'preset', totals: preview.totals, jobs: preview.jobs, isCurrent: stamp.isCurrent });
         if (preview.totals.uniqueNewSynthesis === 0 && preview.totals.reusable === 0 && preview.totals.composable === 0 && preview.totals.blocked === 0) {
           setExecOutcome({
             status: 'noop',
@@ -493,7 +490,7 @@ export default function AudioDownloadArea({
 
   // Confirm authoritative download via C2 presetDownloads.confirm
   const handleConfirmDownload = async () => {
-    if (!previewState?.plan || !connection?.presetDownloads) return;
+    if (!previewState?.isCurrent() || !connection?.presetDownloads || (previewState.kind === 'default' && holderReviewIssue)) return;
     const controller = new AbortController();
     abortRef.current = controller;
     setExecProgress({ phase: 'starting', committed: 0, remaining: previewState.totals.uniqueNewSynthesis + previewState.totals.reusable + previewState.totals.composable });
@@ -1375,79 +1372,86 @@ export default function AudioDownloadArea({
                 <Layers className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                 <h4 className="text-sm font-black text-slate-900 dark:text-white">Download Summary</h4>
               </div>
-              {anyDirty && (
+              {holderReviewIssue && (
                 <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">
-                  Save or discard pending edits before downloading.
+                  {holderReviewIssue}
                 </span>
               )}
             </div>
 
-            {savedHolders.length === 0 ? (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                No batches saved yet. Configure a batch above and click <strong>Save Configuration</strong>.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {activeHolders.map((h, idx) => {
-                  const snap = h.savedSnapshot;
-                  if (!snap) return null;
-                  const langs = snap.channels.map(formatChannelShort).join(' + ');
-                  const voiceSummary = arrangement === 'single'
-                    ? snap.channels.map(ch => `${formatChannelShort(ch)}: ${formatCompactVoiceName(snap.singleByChannel[ch].voiceId, edgeVoices)}`).join(' · ')
-                    : snap.channels.map(ch => {
-                        const entries = Object.entries(snap.comboByChannel[ch] || {}).filter(([, v]) => v?.voiceId);
-                        return `${formatChannelShort(ch)}: ${entries.map(([rk, v]) => `${rk.replace('speaker:', '')}=${formatCompactVoiceName(v.voiceId, edgeVoices).split(' ')[0]}`).join(', ')}`;
-                      }).join(' · ');
+            <div className="space-y-2">
+              {activeHolders.map((h, idx) => {
+                const snap = h.savedSnapshot;
+                if (!snap) return (
+                  <div key={h.id} data-b7-summary-row={idx + 1} className="text-xs">
+                    <strong>{h.label}</strong> · Not configured
+                  </div>
+                );
+                const langs = snap.channels.map(formatChannelShort).join(' + ');
+                const voiceSummary = arrangement === 'single'
+                  ? snap.channels.map(ch => {
+                      const voice = snap.singleByChannel[ch];
+                      return `${formatChannelShort(ch)}: ${formatCompactVoiceName(voice.voiceId, edgeVoices)} (${formatRenderVariantBadge(voice.rate, voice.pitch)})`;
+                    }).join(' · ')
+                  : snap.channels.map(ch => {
+                      const entries = roleList.flatMap(role => {
+                        const voice = snap.comboByChannel[ch]?.[role.key];
+                        return voice?.voiceId ? [`${role.shortLabel}: ${formatCompactVoiceName(voice.voiceId, edgeVoices)} (${formatRenderVariantBadge(voice.rate, voice.pitch)})`] : [];
+                      });
+                      return `${formatChannelShort(ch)}: ${entries.join(', ')}`;
+                    }).join(' · ');
 
-                  return (
-                    <div key={h.id} data-b7-summary-row={idx + 1} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                      <div className="min-w-0 space-y-0.5 text-xs">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <strong className="text-slate-900 dark:text-white">{h.label}</strong>
-                          <span className="rounded bg-indigo-100 dark:bg-indigo-950/70 px-1.5 py-0.5 text-[10.5px] font-bold text-indigo-700 dark:text-indigo-200">{langs}</span>
-                          <span className="rounded bg-slate-200/80 dark:bg-slate-700 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200">
-                            {snap.scopeMode === 'all' ? 'All Missing' : `Selected (${snap.selectedOwners.length})`}
-                          </span>
-                          {h.dirty && <span className="text-[10.5px] font-bold text-amber-700 dark:text-amber-300">Unsaved edit</span>}
-                        </div>
-                        <div className="text-[11.5px] text-slate-600 dark:text-slate-300 truncate">{voiceSummary}</div>
+                return (
+                  <div key={h.id} data-b7-summary-row={idx + 1} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 space-y-0.5 text-xs">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <strong className="text-slate-900 dark:text-white">{h.label}</strong>
+                        <span className="rounded bg-indigo-100 dark:bg-indigo-950/70 px-1.5 py-0.5 text-[10.5px] font-bold text-indigo-700 dark:text-indigo-200">{langs}</span>
+                        <span className="rounded bg-slate-200/80 dark:bg-slate-700 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200">
+                          {snap.scopeMode === 'all' ? 'All Missing' : `Selected (${snap.selectedOwners.length})`}
+                        </span>
+                        {h.dirty && <span className="text-[10.5px] font-bold text-amber-700 dark:text-amber-300">Unsaved edit</span>}
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          disabled={presetSaveBusy || h.dirty}
-                          onClick={() => handleSaveHolderAsPreset(h)}
-                          className="min-h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 disabled:opacity-45"
-                        >
-                          <BookmarkPlus className="w-3 h-3" aria-hidden="true" />
-                          Save as Preset
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setActiveBatchIdx(idx)}
-                          className="min-h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveSavedHolder(idx)}
-                          className="min-h-7 px-2 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-rose-600"
-                        >
-                          Remove
-                        </button>
-                      </div>
+                      <details className="text-[11.5px] text-slate-600 dark:text-slate-300">
+                        <summary>{snap.representations.map(rep => REPRESENTATION_LABELS[rep]).join(', ')}</summary>
+                        {voiceSummary}
+                      </details>
                     </div>
-                  );
-                })}
-              </div>
-            )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={presetSaveBusy || h.dirty}
+                        onClick={() => handleSaveHolderAsPreset(h)}
+                        className="min-h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 disabled:opacity-45"
+                      >
+                        <BookmarkPlus className="w-3 h-3" aria-hidden="true" />
+                        Save as Preset
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveBatchIdx(idx)}
+                        className="min-h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveSavedHolder(idx)}
+                        className="min-h-7 px-2 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-rose-600"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
 
             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
               <button
                 type="button"
                 data-b7-review-download-btn="true"
-                disabled={savedHolders.length === 0 || anyDirty || conflicts.length > 0 || previewLoading || Boolean(execProgress)}
+                disabled={Boolean(holderReviewIssue) || previewLoading || Boolean(execProgress)}
                 onClick={handleRunPreview}
                 className={`min-h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
               >
@@ -1686,7 +1690,7 @@ export default function AudioDownloadArea({
             <button
               type="button"
               data-b7-confirm-download-btn="true"
-              disabled={Boolean(execProgress) || (previewState.totals.uniqueNewSynthesis === 0 && previewState.totals.reusable === 0 && previewState.totals.composable === 0)}
+              disabled={Boolean(execProgress || previewState.kind === 'default' && holderReviewIssue) || (previewState.totals.uniqueNewSynthesis === 0 && previewState.totals.reusable === 0 && previewState.totals.composable === 0)}
               onClick={handleConfirmDownload}
               className="min-h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45"
             >

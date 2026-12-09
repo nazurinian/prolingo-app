@@ -15,8 +15,8 @@ const REPRESENTATION_PRIORITY = Object.freeze({
 
 const slotIdentity = ({ representation, ownerUid, channel }) => `${representation}|${ownerUid}|${channel}`;
 
-export const buildSampleAuditionId = (workspaceUid, channel, profileKey) => (
-  workspaceUid && channel && profileKey ? `${workspaceUid}|${channel}|${profileKey}` : ''
+export const buildSampleAuditionId = (workspaceUid, channel, profileKey, sampleScope = '') => (
+  workspaceUid && channel && profileKey ? `${workspaceUid}|${channel}|${profileKey}${sampleScope ? `|${sampleScope}` : ''}` : ''
 );
 
 /**
@@ -29,7 +29,8 @@ export const resolveVerifiedBookProfileSample = ({
   workspace,
   channel,
   profileKey,
-  inventory
+  inventory,
+  readySlots
 }) => {
   if (!connection?.audio?.getPlaybackReadStamp || !workspace?.id || !workspace?.uid || !channel || !profileKey) {
     return null;
@@ -47,13 +48,15 @@ export const resolveVerifiedBookProfileSample = ({
   if (!snapshot) return null;
 
   const readySet = new Set(profileEntry.readySlots.map(slotIdentity));
+  const allowedSlots = readySlots && new Set(readySlots.map(slotIdentity));
   const targets = listBookPortableTargets(snapshot, workspace.id);
   const references = collectBookPortableReferences(snapshot, targets);
 
   const candidates = references.filter(row => {
     if (!row?.entry?.descriptor || !row?.ref) return false;
     if (row.ref.channel !== channel) return false;
-    if (!readySet.has(slotIdentity(row.ref))) return false;
+    const slot = slotIdentity(row.ref);
+    if (!readySet.has(slot) || allowedSlots && !allowedSlots.has(slot)) return false;
     const key = getBookRecordedProfileKey(getBookRecordedProfileFromDescriptor(row.entry.descriptor));
     return key === profileKey;
   });
@@ -145,8 +148,8 @@ export const createManagedBookSampleAuditionHost = ({
     stop({ clearPausedReaderBanner: true });
   };
 
-  const playSample = async ({ connection, workspace, channel, profileKey, label, inventory }) => {
-    const sampleId = buildSampleAuditionId(workspace?.uid, channel, profileKey);
+  const playSample = async ({ connection, workspace, channel, profileKey, label, inventory, readySlots, sampleScope }) => {
+    const sampleId = buildSampleAuditionId(workspace?.uid, channel, profileKey, sampleScope);
     if (!sampleId) return { status: 'unavailable' };
 
     // Clicking Play on the currently active/loading sample acts as Stop.
@@ -165,7 +168,8 @@ export const createManagedBookSampleAuditionHost = ({
       workspace,
       channel,
       profileKey,
-      inventory
+      inventory,
+      readySlots
     });
     if (!resolved) {
       emit({

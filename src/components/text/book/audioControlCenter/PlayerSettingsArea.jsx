@@ -14,6 +14,7 @@ import {
   formatCompactVoiceName,
   formatPresetSourceLabel,
   formatRenderVariantBadge,
+  getLocalPlaybackProfiles,
   getRoleListForBook,
   summarizeBrowserEnvironment
 } from './audioControlCenterUtils.js';
@@ -99,9 +100,13 @@ export default function PlayerSettingsArea({
   const localArr = localConfig.selected || 'single';
   const activeLocalBank = localConfig[localArr] || { entries: [] };
 
-  const enProfiles = useMemo(() => inventory?.byChannel?.text?.profiles || [], [inventory]);
-  const idProfiles = useMemo(() => inventory?.byChannel?.meaning?.profiles || [], [inventory]);
+  const enProfiles = useMemo(() => inventoryStatus === 'ready' ? getLocalPlaybackProfiles(inventory, workspace, 'text') : [], [inventory, inventoryStatus, workspace]);
+  const idProfiles = useMemo(() => inventoryStatus === 'ready' ? getLocalPlaybackProfiles(inventory, workspace, 'meaning') : [], [inventory, inventoryStatus, workspace]);
   const totalVerifiedProfiles = enProfiles.length + idProfiles.length;
+  const focusedLocalRole = roleList.find(role => role.key === localRoleFocus) || roleList[0];
+  const roleProfiles = useMemo(() => Object.fromEntries(['text', 'meaning'].map(channel => [channel,
+    inventoryStatus === 'ready' ? getLocalPlaybackProfiles(inventory, workspace, channel, focusedLocalRole) : []
+  ])), [inventory, inventoryStatus, workspace, focusedLocalRole]);
 
   const allLiveVoices = useMemo(() => {
     const map = new Map();
@@ -165,15 +170,13 @@ export default function PlayerSettingsArea({
     if (!connection?.ordinaryPlayback || !workspace) return;
     const pool = channel === 'text' ? enProfiles : idProfiles;
     const picked = pool.find(p => p.key === profileKey)?.profile || null;
+    if (profileKey && !picked) {
+      setErrorMsg('Choose a verified recording profile for this language.');
+      return;
+    }
     const currentEntries = (localConfig.single.entries || []).filter(e => e.channel === channel);
-    const nextRows = picked
-      ? [{
-          scope: 'all',
-          channel,
-          representation: picked.derivationVersion !== null ? 'full' : 'split',
-          value: picked
-        }]
-      : [];
+    const representations = picked ? (picked.derivationVersion !== null ? ['full'] : ['split', 'heading']) : [];
+    const nextRows = representations.map(representation => ({ scope: 'all', channel, representation, value: picked }));
     void runAction(async () => {
       await connection.ordinaryPlayback.dispatch(workspace.uid, {
         type: 'replace-single-channel',
@@ -188,8 +191,12 @@ export default function PlayerSettingsArea({
 
   const handleSelectLocalComboRole = (roleMeta, channel, profileKey) => {
     if (!connection?.ordinaryPlayback || !workspace) return;
-    const pool = channel === 'text' ? enProfiles : idProfiles;
+    const pool = roleMeta === focusedLocalRole ? roleProfiles[channel] : [];
     const picked = pool.find(p => p.key === profileKey)?.profile || null;
+    if (profileKey && !picked) {
+      setErrorMsg('Choose a verified recording profile for this role and language.');
+      return;
+    }
     const target = roleMeta.kind === 'title' || roleMeta.kind === 'heading'
       ? { scope: 'heading', channel, representation: 'heading' }
       : roleMeta.key === 'narratorSplit'
@@ -774,7 +781,7 @@ export default function PlayerSettingsArea({
 
             {expanded.local && (
               <div className="border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/25 px-4 py-3 space-y-3 text-xs">
-                {totalVerifiedProfiles === 0 ? (
+                {inventoryStatus === 'ready' && totalVerifiedProfiles === 0 && (
                   <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 text-center space-y-2">
                     <p className="font-bold text-slate-800 dark:text-slate-100">No verified local recordings available yet.</p>
                     <button
@@ -786,8 +793,7 @@ export default function PlayerSettingsArea({
                       Open Audio Download
                     </button>
                   </div>
-                ) : (
-                  <>
+                )}
                     <div role="tablist" aria-label="Local Audio Arrangement" className="inline-flex rounded-xl bg-slate-200/80 dark:bg-slate-800 p-0.5">
                       <button
                         type="button"
@@ -835,6 +841,7 @@ export default function PlayerSettingsArea({
                                     profileKey={currentKey}
                                     label={sampleLabel}
                                     inventory={inventory}
+                                    readySlots={verifiedMatch?.readySlots}
                                     available={Boolean(verifiedMatch)}
                                     unavailableReason={current ? 'No verified local recording saved for this exact profile' : 'Select a verified local voice first'}
                                     testId={`player-local-single-${ch}`}
@@ -858,6 +865,9 @@ export default function PlayerSettingsArea({
                                 className="w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-semibold"
                               >
                                 <option value="">— Not Selected —</option>
+                                {currentKey && !verifiedMatch && (
+                                  <option value={currentKey} disabled>{sampleLabel} · Unavailable</option>
+                                )}
                                 {pool.map(p => (
                                   <option key={p.key} value={p.key}>
                                     {formatCompactVoiceName(p.profile.voiceId, edgeVoices)} · {formatRenderVariantBadge(p.profile.rate, p.profile.pitch)} ({p.readySlots.length} ready)
@@ -887,18 +897,18 @@ export default function PlayerSettingsArea({
                           ))}
                         </div>
                         {(() => {
-                          const rm = roleList.find(r => r.key === localRoleFocus) || roleList[0];
+                          const rm = focusedLocalRole;
                           return (
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 p-3">
                               {[
-                                { ch: 'text', label: 'EN', pool: enProfiles },
-                                { ch: 'meaning', label: 'ID', pool: idProfiles }
-                              ].map(({ ch, label, pool }) => {
+                                { ch: 'text', label: 'EN' },
+                                { ch: 'meaning', label: 'ID' }
+                              ].map(({ ch, label }) => {
                                 const scope = rm.kind === 'title' || rm.kind === 'heading' ? 'heading' : rm.kind === 'speaker' ? 'speaker' : 'narrator';
                                 const rep = rm.kind === 'title' || rm.kind === 'heading' ? 'heading' : rm.key === 'narratorFull' ? 'full' : 'split';
                                 const existing = findEntry(localConfig.combination.entries, scope, ch, rep, rm.speakerId)?.value;
                                 const key = existing ? getBookRecordedProfileKey(existing) : '';
-                                const compatPool = pool.filter(p => (rep === 'full' ? p.profile.derivationVersion !== null : p.profile.derivationVersion === null));
+                                const compatPool = roleProfiles[ch];
                                 const verifiedMatch = key ? compatPool.find(p => p.key === key && p.readySlots?.length > 0) : null;
                                 const sampleLabel = existing
                                   ? `${formatCompactVoiceName(existing.voiceId, edgeVoices)} (${label} · ${formatRenderVariantBadge(existing.rate, existing.pitch)})`
@@ -917,6 +927,8 @@ export default function PlayerSettingsArea({
                                           profileKey={key}
                                           label={sampleLabel}
                                           inventory={inventory}
+                                          readySlots={verifiedMatch?.readySlots}
+                                          sampleScope={rm.key}
                                           available={Boolean(verifiedMatch)}
                                           unavailableReason={existing ? 'No verified local recording saved for this exact profile' : 'Select a verified local voice first'}
                                           testId={`player-local-combo-${rm.key}-${ch}`}
@@ -940,6 +952,9 @@ export default function PlayerSettingsArea({
                                       className="w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-semibold"
                                     >
                                       <option value="">— Unassigned —</option>
+                                      {key && !verifiedMatch && (
+                                        <option value={key} disabled>{sampleLabel} · Unavailable</option>
+                                      )}
                                       {compatPool.map(p => (
                                         <option key={p.key} value={p.key}>
                                           {formatCompactVoiceName(p.profile.voiceId, edgeVoices)} · {formatRenderVariantBadge(p.profile.rate, p.profile.pitch)}
@@ -952,6 +967,9 @@ export default function PlayerSettingsArea({
                             </div>
                           );
                         })()}
+                        {['title', 'heading'].includes(focusedLocalRole.kind) && (
+                          <p>Title and Headings share one saved voice per language. Each list shows recordings for its own scope.</p>
+                        )}
                       </div>
                     )}
 
@@ -979,8 +997,6 @@ export default function PlayerSettingsArea({
                         </label>
                       </div>
                     </div>
-                  </>
-                )}
               </div>
             )}
           </section>
