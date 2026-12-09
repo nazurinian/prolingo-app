@@ -9,10 +9,13 @@ import {
   buildCanonicalEdgeProfile,
   formatChannelShort,
   formatCompactVoiceName,
+  formatLiveVoiceOptionLabel,
   formatPresetSourceLabel,
   formatRenderVariantBadge,
   getEligibleEdgeVoicesForChannel,
-  getRoleListForBook
+  getRoleListForBook,
+  groupEdgeVoicesByRegionList,
+  groupLiveVoicesByEngineAndRegion
 } from './audioControlCenterUtils.js';
 
 const readRecipeSlot = (recipe, roleMeta, ch) => {
@@ -200,6 +203,8 @@ export default function SharedPresetEditorModal({
         {src === 'live' && (
           <div className="space-y-2">
             <select
+              aria-label={`Preset ${roleMeta.shortLabel} ${formatChannelShort(ch)} live voice`}
+              title={slot?.live?.identity?.name || undefined}
               value={slot?.live?.identity?.voiceURI || ''}
               onChange={e => {
                 const v = livePool.find(x => x.voiceURI === e.target.value);
@@ -212,10 +217,18 @@ export default function SharedPresetEditorModal({
               className="w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-semibold"
             >
               {slot?.live?.identity && !livePool.some(v => v.voiceURI === slot.live.identity.voiceURI) && (
-                <option value={slot.live.identity.voiceURI}>[Unavailable] {slot.live.identity.name}</option>
+                <option value={slot.live.identity.voiceURI}>
+                  [Unavailable] {formatLiveVoiceOptionLabel(slot.live.identity, livePool)}
+                </option>
               )}
-              {livePool.map(v => (
-                <option key={v.voiceURI} value={v.voiceURI}>{v.name} ({v.lang})</option>
+              {groupLiveVoicesByEngineAndRegion(livePool, ch).map(({ flatLabel, voices: list }) => (
+                <optgroup key={flatLabel} label={flatLabel}>
+                  {list.map(v => (
+                    <option key={v.voiceURI} value={v.voiceURI} title={v.name}>
+                      {formatLiveVoiceOptionLabel(v, livePool)}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
             <div className="grid grid-cols-2 gap-2">
@@ -273,8 +286,12 @@ export default function SharedPresetEditorModal({
                   }}
                   className="flex-1 min-w-0 min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-semibold"
                 >
-                  {genPool.map(v => (
-                    <option key={v.id} value={v.id}>{formatCompactVoiceName(v.id, edgeVoices)}</option>
+                  {groupEdgeVoicesByRegionList(genPool, ch).map(({ regionLabel, voices: list }) => (
+                    <optgroup key={regionLabel} label={`Edge Neural · ${regionLabel}`}>
+                      {list.map(v => (
+                        <option key={v.id} value={v.id}>{formatCompactVoiceName(v.id, edgeVoices)}</option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
                 <SampleAuditionButton
@@ -389,8 +406,8 @@ export default function SharedPresetEditorModal({
               const en = readRecipeSlot(recipe, role, 'text');
               const id = readRecipeSlot(recipe, role, 'meaning');
               const active = activeRoleMeta?.key === role.key;
-              const fmt = s => (
-                s?.source === 'live' ? `Live · ${s.live?.identity?.name || ''}`
+              const fmt = (s, chPool) => (
+                s?.source === 'live' ? `Live · ${formatLiveVoiceOptionLabel(s.live?.identity, chPool)}`
                   : s?.source === 'recorded' ? `Recorded · ${formatCompactVoiceName(s.profile?.voiceId, edgeVoices)}`
                     : 'Not configured'
               );
@@ -405,7 +422,7 @@ export default function SharedPresetEditorModal({
                 >
                   <strong className="text-slate-900 dark:text-white">{role.label}</strong>
                   <span className="text-[11px] text-slate-600 dark:text-slate-300">
-                    EN: <strong>{fmt(en)}</strong> · ID: <strong>{fmt(id)}</strong>
+                    EN: <strong>{fmt(en, englishBrowserVoices)}</strong> · ID: <strong>{fmt(id, indonesianBrowserVoices)}</strong>
                   </span>
                 </button>
               );

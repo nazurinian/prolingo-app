@@ -117,6 +117,15 @@ export default function CompactVoiceDropdown({
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       moveActive(-1);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      const firstIdx = filtered.findIndex(opt => !opt.disabled);
+      if (firstIdx >= 0) setActiveIndex(firstIdx);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      for (let i = filtered.length - 1; i >= 0; i--) {
+        if (!filtered[i].disabled) { setActiveIndex(i); break; }
+      }
     } else if (event.key === 'Enter' && activeIndex >= 0 && filtered[activeIndex]) {
       event.preventDefault();
       commitOption(filtered[activeIndex]);
@@ -212,32 +221,46 @@ export default function CompactVoiceDropdown({
               filtered.map((opt, idx) => {
                 const isSelected = opt.id === value;
                 const isActive = idx === activeIndex;
+                const showGroupHeader = Boolean(opt.groupLabel) && (idx === 0 || filtered[idx - 1]?.groupLabel !== opt.groupLabel);
                 return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    aria-disabled={opt.disabled ? 'true' : 'false'}
-                    data-b7-voice-option={opt.id}
-                    data-b7-voice-status={opt.statusText || 'eligible'}
-                    disabled={opt.disabled}
-                    onMouseEnter={() => { if (!opt.disabled) setActiveIndex(idx); }}
-                    onClick={() => commitOption(opt)}
-                    className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-3 transition-colors ${
-                      opt.disabled
-                        ? 'opacity-60 cursor-not-allowed bg-slate-50/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400'
-                        : isActive
-                          ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-900 dark:text-indigo-100'
-                          : 'text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/70'
-                    }`}
-                  >
-                    <span className="min-w-0 flex items-center gap-1.5 truncate font-semibold">
-                      {isSelected && <Check className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" aria-hidden="true" />}
-                      <span className="truncate">{opt.label}</span>
-                    </span>
-                    {renderStatusPill(opt)}
-                  </button>
+                  <React.Fragment key={opt.id}>
+                    {showGroupHeader && (
+                      <div
+                        role="presentation"
+                        data-d2-voice-group={opt.groupLabel}
+                        className={`px-3 pt-2 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-50/90 dark:bg-slate-800/80 ${
+                          idx > 0 ? 'mt-1 border-t border-slate-100 dark:border-slate-800' : ''
+                        }`}
+                      >
+                        {opt.groupLabel}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      aria-disabled={opt.disabled ? 'true' : 'false'}
+                      data-b7-voice-option={opt.id}
+                      data-b7-voice-status={opt.statusText || 'eligible'}
+                      title={opt.title || opt.label}
+                      disabled={opt.disabled}
+                      onMouseEnter={() => { if (!opt.disabled) setActiveIndex(idx); }}
+                      onClick={() => commitOption(opt)}
+                      className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-3 transition-colors ${
+                        opt.disabled
+                          ? 'opacity-60 cursor-not-allowed bg-slate-50/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400'
+                          : isActive
+                            ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-900 dark:text-indigo-100'
+                            : 'text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                      }`}
+                    >
+                      <span className="min-w-0 flex items-center gap-1.5 truncate font-semibold">
+                        {isSelected && <Check className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" aria-hidden="true" />}
+                        <span className="truncate">{opt.label}</span>
+                      </span>
+                      {renderStatusPill(opt)}
+                    </button>
+                  </React.Fragment>
                 );
               })
             )}

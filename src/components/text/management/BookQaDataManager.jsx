@@ -31,7 +31,7 @@ const saveJson = (data, scope) => {
   try { link.click(); } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
 };
 
-function BookJsonTransfer({ session, selection, catalog, dispatch, blocked }) {
+function BookJsonTransfer({ session, selection, catalog, dispatch, blocked, onImportStateChange }) {
   const fileToken = useRef(0);
   const [reading, setReading] = useState(false);
   const [preview, setPreview] = useState(null);
@@ -39,6 +39,10 @@ function BookJsonTransfer({ session, selection, catalog, dispatch, blocked }) {
   const [name, setName] = useState('');
   const [status, setStatus] = useState(null);
   useEffect(() => () => { fileToken.current++; }, []);
+  useEffect(() => {
+    onImportStateChange?.(Boolean(reading || preview));
+    return () => onImportStateChange?.(false);
+  }, [reading, preview, onImportStateChange]);
 
   const resetPreview = () => {
     fileToken.current++;
@@ -135,23 +139,83 @@ function BookJsonTransfer({ session, selection, catalog, dispatch, blocked }) {
   </section>;
 }
 
+const isPointerOutsideRect = (event, rect) => (
+  event.clientX < rect.left
+  || event.clientX > rect.right
+  || event.clientY < rect.top
+  || event.clientY > rect.bottom
+);
+
 export default function BookQaDataManager({ connection, onClose, onRefresh, refreshing }) {
   const { session } = connection;
   const dialog = useRef(null);
+  const openerRef = useRef(null);
+  const pointerDownBackdropRef = useRef(false);
+  const trackedDraftKeysRef = useRef(new Map());
   const state = useSyncExternalStore(session.subscribe, session.getState);
   const [tab, setTab] = useState('library');
   const [query, setQuery] = useState('');
   const [actionError, setActionError] = useState(null);
   const [confirm, setConfirm] = useState(null);
+  const [closeGuard, setCloseGuard] = useState(false);
+  const [jsonImportActive, setJsonImportActive] = useState(false);
   const blocked = state.pending || refreshing;
   const { view } = state;
   const reloadRequired = actionError?.reloadRequired || state.error?.reloadRequired;
 
   useEffect(() => {
     const node = dialog.current;
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     node.showModal();
-    return () => node.close();
+    return () => {
+      node.close();
+      const opener = openerRef.current;
+      if (opener?.isConnected) {
+        requestAnimationFrame(() => {
+          try { opener.focus({ preventScroll: true }); } catch { /* ignore */ }
+        });
+      }
+    };
   }, []);
+
+  const hasUnsavedWork = () => {
+    if (jsonImportActive) return true;
+    for (const [id, key] of trackedDraftKeysRef.current.entries()) {
+      try {
+        if (session.getDraft(key) !== undefined) return true;
+        trackedDraftKeysRef.current.delete(id);
+      } catch {
+        trackedDraftKeysRef.current.delete(id);
+      }
+    }
+    return false;
+  };
+
+  const requestClose = (origin = 'button') => {
+    if (blocked) return;
+    if (confirm) {
+      if (origin === 'escape') setConfirm(null);
+      return;
+    }
+    if (closeGuard) {
+      if (origin === 'escape') setCloseGuard(false);
+      return;
+    }
+    if (hasUnsavedWork()) {
+      setCloseGuard(true);
+      return;
+    }
+    onClose();
+  };
+
+  const trackedSetDraft = (key, value) => {
+    session.setDraft(key, value);
+    trackedDraftKeysRef.current.set(JSON.stringify(key), key);
+  };
+  const trackedClearDraft = key => {
+    trackedDraftKeysRef.current.delete(JSON.stringify(key));
+    session.clearDraft(key);
+  };
 
   const execute = async (command, options) => {
     setActionError(null);
@@ -184,7 +248,7 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
     }
   };
   const shared = { view, isPending: blocked || Boolean(confirm) || reloadRequired, onNavigate: navigate, onDispatch: dispatch,
-    getDraft: session.getDraft, setDraft: session.setDraft, clearDraft: session.clearDraft, book: true };
+    getDraft: session.getDraft, setDraft: trackedSetDraft, clearDraft: trackedClearDraft, book: true };
   const { catalog, selection } = view;
   const { unit, cardIndex, unitIndex, sentenceIndex } = resolveBookEditorPath(view.workspace?.presentation?.cards, selection);
   const parentPath = [view.workspace?.document.title,
@@ -203,18 +267,33 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
       // File inputs emit a separate bubbling cancel event when their picker is dismissed.
       if (event.target !== event.currentTarget) return;
       event.preventDefault();
-      if (!blocked) {
-        if (confirm) setConfirm(null);
-        else onClose();
+      requestClose('escape');
+    }}
+    onPointerDown={event => {
+      const node = dialog.current;
+      pointerDownBackdropRef.current = Boolean(
+        node
+        && event.target === node
+        && isPointerOutsideRect(event, node.getBoundingClientRect())
+      );
+    }}
+    onClick={event => {
+      const startedOutside = pointerDownBackdropRef.current;
+      pointerDownBackdropRef.current = false;
+      const node = dialog.current;
+      if (!startedOutside || !node || event.target !== node) return;
+      if (event.clientX === 0 && event.clientY === 0) return;
+      if (isPointerOutsideRect(event, node.getBoundingClientRect())) {
+        requestClose('backdrop');
       }
     }}
-    className="max-h-[92dvh] w-[min(96vw,72rem)] max-w-none overflow-auto overscroll-contain custom-scrollbar [scrollbar-gutter:stable] rounded-xl bg-white p-0 text-slate-900 shadow-xl backdrop:bg-black/50 dark:bg-slate-950 dark:text-slate-100">
-    <header className="sticky top-0 z-10 space-y-2 border-b border-slate-300 bg-white p-3 dark:border-slate-700 dark:bg-slate-950">
+    className="prolingo-modal-dialog max-h-[92dvh] w-[min(96vw,72rem)] max-w-none overflow-auto overscroll-contain custom-scrollbar [scrollbar-gutter:stable] rounded-2xl border border-slate-300 dark:border-slate-600/90 bg-slate-50 dark:bg-slate-900 p-0 text-slate-900 dark:text-slate-100 shadow-2xl ring-1 ring-slate-900/10 dark:ring-white/10">
+    <header className="sticky top-0 z-10 space-y-2 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/95 p-3.5 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="book-data-title" className="text-lg font-bold">Book Data</h2>
+        <h2 id="book-data-title" className="text-lg font-bold text-slate-900 dark:text-white">Book Data</h2>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={button} disabled={blocked || Boolean(confirm)} onClick={refresh}>Refresh library</button>
-          <button type="button" className={button} disabled={blocked} onClick={onClose}>Back to Reader</button>
+          <button type="button" className={button} disabled={blocked} onClick={() => requestClose('button')}>Back to Reader</button>
         </div>
       </div>
       <nav aria-label="Book Data sections" className="flex flex-wrap gap-1">
@@ -249,8 +328,23 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
       {tab === 'cards' && (view.workspace ? <DataManagementStructuredEditor key={selection.workspaceId} {...shared} snapshot={session.getSnapshot()} />
         : <p className="text-sm">Select a Workspace in Library to edit its Cards.</p>)}
       {tab === 'json' && <BookJsonTransfer session={session} selection={selection} catalog={catalog}
-        dispatch={dispatch} blocked={shared.isPending} />}
+        dispatch={dispatch} blocked={shared.isPending} onImportStateChange={setJsonImportActive} />}
     </div>
+    {closeGuard && <BookConfirmationDialog
+      title="Unsaved Book Data changes"
+      confirmLabel="Discard & Close"
+      onCancel={() => setCloseGuard(false)}
+      onConfirm={() => {
+        for (const key of trackedDraftKeysRef.current.values()) {
+          try { session.clearDraft(key); } catch { /* ignore */ }
+        }
+        trackedDraftKeysRef.current.clear();
+        setCloseGuard(false);
+        onClose();
+      }}
+    >
+      You have unsaved Book Data edits or an active JSON import preview. Closing now will discard them.
+    </BookConfirmationDialog>}
     {confirm && <BookConfirmationDialog destructive title={destructiveTitles[confirm.command.type] ?? 'Confirm library change?'}
       confirmLabel="Confirm change" onCancel={() => setConfirm(null)} onConfirm={() => {
         const { command, revision } = confirm;

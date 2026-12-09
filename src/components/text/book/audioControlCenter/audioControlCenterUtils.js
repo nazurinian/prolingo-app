@@ -5,6 +5,15 @@ import { planBookConversationFullGeneration } from '../../../../domain/text/book
 import { resolveBookAtomicHeading } from '../../../../domain/text/bookQaHeadingAudioDomain.js';
 import { getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry } from '../../../../domain/text/textStructuredSpeakerIdentityDomain.js';
 import { isEdgeVoiceUnavailable } from '../../../../constants/voiceConstants.js';
+import {
+  formatBrowserTtsVoiceLabel,
+  formatCompactBrowserTtsVoiceLabel,
+  groupBrowserTtsVoicesByRegion
+} from '../../../../domain/audio/browserTtsVoicePresentationDomain.js';
+import {
+  formatEdgeVoiceLabel,
+  groupEdgeVoicesByRegion
+} from '../../../../domain/audio/voicePresentationDomain.js';
 import { localDownloadChoiceKey } from '../../../../services/bookQaPresetNavigationService.js';
 import { formatEdgeVoiceFriendlyName, formatSignedHz, formatSignedPercent } from '../bookQaAudioUiUtils.js';
 
@@ -127,9 +136,113 @@ export const getEligibleEdgeVoicesForChannel = (edgeVoices = [], workspace, chan
 };
 
 export const formatCompactVoiceName = (voiceId, edgeVoices = []) => {
-  const match = (edgeVoices || []).find(v => v?.id === voiceId || v?.ShortName === voiceId);
-  if (match?.label) return match.label;
+  const formatted = formatEdgeVoiceLabel(voiceId, { edgeVoices, includeUnavailable: false });
+  if (formatted && formatted !== '—') return formatted;
   return formatEdgeVoiceFriendlyName(voiceId, edgeVoices);
+};
+
+export const formatLiveVoiceOptionLabel = (voice, allVoices = []) => {
+  if (!voice) return '';
+  const compact = formatCompactBrowserTtsVoiceLabel(voice) || voice.name || voice.voiceURI || '';
+  if (!compact || !Array.isArray(allVoices) || allVoices.length <= 1) return compact;
+  const collisions = allVoices.filter(candidate => (
+    candidate
+    && (formatCompactBrowserTtsVoiceLabel(candidate) || candidate.name || candidate.voiceURI || '') === compact
+  ));
+  if (collisions.length <= 1) return compact;
+  const detailed = formatBrowserTtsVoiceLabel(voice, { fallbackLabel: compact });
+  const detailedCollisions = collisions.filter(candidate => (
+    formatBrowserTtsVoiceLabel(candidate, { fallbackLabel: compact }) === detailed
+  ));
+  if (detailedCollisions.length <= 1) return detailed;
+  return voice.name || detailed;
+};
+
+export const getLiveVoiceEngineLabel = voice => (
+  voice?.localService === false
+    ? 'Online / Cloud Speech'
+    : voice?.localService === true
+      ? 'OS / Device Speech'
+      : 'Browser Speech'
+);
+
+export const groupLiveVoicesByEngineAndRegion = (voices = [], channel = 'text') => {
+  const engineBuckets = groupBrowserVoicesByEngine(voices);
+  const singleEngine = engineBuckets.length <= 1;
+  const regionContext = channel === 'meaning' ? 'meaning' : 'main';
+  const result = [];
+
+  for (const [engineLabel, engineList] of engineBuckets) {
+    const byRegion = groupBrowserTtsVoicesByRegion(engineList, regionContext);
+    const placed = new Set();
+    for (const [regionLabel, regionList] of Object.entries(byRegion)) {
+      if (!regionList?.length) continue;
+      regionList.forEach(v => placed.add(v));
+      result.push({
+        engineLabel,
+        regionLabel,
+        flatLabel: singleEngine ? `${engineLabel} · ${regionLabel}` : `${engineLabel} · ${regionLabel}`,
+        voices: regionList
+      });
+    }
+    const leftovers = engineList.filter(v => !placed.has(v));
+    if (leftovers.length) {
+      result.push({
+        engineLabel,
+        regionLabel: 'Other',
+        flatLabel: `${engineLabel} · Other`,
+        voices: leftovers
+      });
+    }
+  }
+  return result;
+};
+
+export const groupEdgeVoicesByRegionList = (voices = [], channel = 'text') => {
+  const list = Array.isArray(voices) ? voices : [];
+  if (!list.length) return [];
+  const regionContext = channel === 'meaning' ? 'meaning' : 'main';
+  const byRegion = groupEdgeVoicesByRegion(list, regionContext);
+  const placed = new Set();
+  const result = [];
+  for (const [regionLabel, regionList] of Object.entries(byRegion)) {
+    if (!regionList?.length) continue;
+    regionList.forEach(v => placed.add(v));
+    result.push({ regionLabel, voices: regionList });
+  }
+  const leftovers = list.filter(v => !placed.has(v));
+  if (leftovers.length) {
+    result.push({ regionLabel: 'Other', voices: leftovers });
+  }
+  return result;
+};
+
+export const groupLocalProfilesByRegion = (profiles = [], channel = 'text', edgeVoices = []) => {
+  const list = Array.isArray(profiles) ? profiles : [];
+  if (!list.length) return [];
+  const regionContext = channel === 'meaning' ? 'meaning' : 'main';
+  const synthetic = list.map(entry => {
+    const catalog = (edgeVoices || []).find(v => v?.id === entry.profile?.voiceId);
+    return {
+      ...(catalog || {}),
+      id: entry.profile?.voiceId || entry.key,
+      lang: entry.profile?.language || catalog?.lang || '',
+      __entry: entry
+    };
+  });
+  const byRegion = groupEdgeVoicesByRegion(synthetic, regionContext);
+  const placed = new Set();
+  const groups = [];
+  for (const [regionLabel, regionList] of Object.entries(byRegion)) {
+    if (!regionList?.length) continue;
+    regionList.forEach(item => placed.add(item.__entry));
+    groups.push({ regionLabel, profiles: regionList.map(item => item.__entry) });
+  }
+  const leftovers = list.filter(entry => !placed.has(entry));
+  if (leftovers.length) {
+    groups.push({ regionLabel: 'Other', profiles: leftovers });
+  }
+  return groups;
 };
 
 export const formatRenderVariantBadge = (rate = 0, pitch = 0) => {

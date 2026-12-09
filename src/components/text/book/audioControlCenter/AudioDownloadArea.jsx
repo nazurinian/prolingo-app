@@ -24,6 +24,7 @@ import {
   formatCompactVoiceName,
   formatRenderVariantBadge,
   groupLocalMissingTargets,
+  groupEdgeVoicesByRegionList,
   getEligibleEdgeVoicesForChannel,
   getOtherBatchDuplicateMap,
   getRoleListForBook,
@@ -658,7 +659,8 @@ export default function AudioDownloadArea({
       ? currentHolder.draft.representations
       : (roleMeta?.representations || DEFAULT_REPS);
 
-    return eligible.map(voice => {
+    const regionGroups = groupEdgeVoicesByRegionList(eligible, ch);
+    return regionGroups.flatMap(({ regionLabel, voices: list }) => list.map(voice => {
       const canon = buildCanonicalEdgeProfile(workspace, ch, voice.id, rate, pitch, precision);
       const dupBatch = canon ? dupMap.get(canon.key) : null;
       const isComplete = !dupBatch && isVoiceCompleteForContext({
@@ -676,11 +678,13 @@ export default function AudioDownloadArea({
       return {
         id: voice.id,
         label: formatCompactVoiceName(voice.id, edgeVoices),
+        groupLabel: `Edge Neural · ${regionLabel}`,
+        title: voice.id,
         disabled: Boolean(dupBatch || isComplete),
         statusText: dupBatch || (isComplete ? 'Ready' : ''),
         statusTone: dupBatch ? 'batch' : (isComplete ? 'ready' : '')
       };
-    });
+    }));
   };
 
   // Contextual "Download Missing" from an Available Local Audio profile row (HF1 describeNavigation)
@@ -729,8 +733,8 @@ export default function AudioDownloadArea({
 
     return (
       <div data-b7-download-landing="true" className="space-y-4">
-        {/* Header + Always-Visible Primary Actions */}
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3.5 shadow-xs">
+        {/* Header + Always-Visible Primary Actions (D05 aligned surface) */}
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 p-4 space-y-3.5 shadow-xs">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -833,7 +837,7 @@ export default function AudioDownloadArea({
           )}
 
           {inventoryStatus === 'ready' && !hasAnyLocal && !inventoryError && (
-            <div data-b7-empty-library="true" className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 py-8 px-4 text-center space-y-2">
+            <div data-b7-empty-library="true" className="rounded-xl border border-dashed border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/50 py-8 px-4 text-center space-y-2">
               <p className="text-sm font-bold text-slate-900 dark:text-white">No local audio available</p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Download new audio or import existing recordings.
@@ -842,7 +846,7 @@ export default function AudioDownloadArea({
           )}
 
           {inventoryStatus === 'ready' && hasAnyLocal && channelView.profiles.length === 0 && (
-            <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 py-6 px-4 text-center text-xs text-slate-500 dark:text-slate-400">
+            <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/50 py-6 px-4 text-center text-xs text-slate-500 dark:text-slate-400">
               No verified {infoChannel === 'text' ? 'English (EN)' : 'Indonesian (ID)'} recordings saved yet.
             </div>
           )}
@@ -859,7 +863,7 @@ export default function AudioDownloadArea({
                 const missingCount = Math.max(0, totalApplicable - readyCount);
 
                 return (
-                  <div key={entry.key} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/35 p-3 space-y-2">
+                  <div key={entry.key} className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-900/55 p-3 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2 min-w-0">
                         <span className="text-xs font-bold text-slate-900 dark:text-white">
@@ -1038,7 +1042,7 @@ export default function AudioDownloadArea({
       {/* ==================== DEFAULT WORKFLOW: 1–4 BATCH HOLDERS + ONE SHARED EDITOR ==================== */}
       {method === 'default' && (
         <>
-          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4 shadow-xs">
+          <section className="rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 p-4 space-y-4 shadow-xs">
             {/* Step 1: Compact +/- Stepper (1–4) + Batch 1..4 Tabs */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-2">
@@ -1421,15 +1425,15 @@ export default function AudioDownloadArea({
             </div>
           </section>
 
-          {/* Step 7: Single Bottom Download Summary (B7 §6 / B7-13) */}
-          <section data-b7-download-summary="true" className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-xs">
+          {/* Step 7: Single Bottom Download Summary (B7 §6 / B7-13 / D08) */}
+          <section data-b7-download-summary="true" className="rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 p-4 space-y-3 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                 <h4 className="text-sm font-black text-slate-900 dark:text-white">Download Summary</h4>
               </div>
               {holderReviewIssue && (
-                <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                <span data-d2-holder-issue="true" role="status" className="text-xs font-semibold text-amber-700 dark:text-amber-300">
                   {holderReviewIssue}
                 </span>
               )}
@@ -1439,8 +1443,28 @@ export default function AudioDownloadArea({
               {activeHolders.map((h, idx) => {
                 const snap = h.savedSnapshot;
                 if (!snap) return (
-                  <div key={h.id} data-b7-summary-row={idx + 1} className="text-xs">
-                    <strong>{h.label}</strong> · Not configured
+                  <div
+                    key={h.id}
+                    data-b7-summary-row={idx + 1}
+                    data-d2-summary-incomplete="true"
+                    className="rounded-xl border border-dashed border-amber-300 dark:border-amber-700/80 bg-amber-50/50 dark:bg-amber-950/20 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <strong className="text-slate-900 dark:text-white">{h.label}</strong>
+                      <span className="rounded bg-amber-100 dark:bg-amber-950/70 px-1.5 py-0.5 text-[10.5px] font-bold text-amber-800 dark:text-amber-200">
+                        Not configured
+                      </span>
+                      <span className="text-[11px] text-slate-600 dark:text-slate-300">
+                        Complete and save {h.label}, or reduce Batches count.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveBatchIdx(idx)}
+                      className="min-h-7 px-2.5 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-800 text-[11px] font-bold text-amber-800 dark:text-amber-200"
+                    >
+                      Configure
+                    </button>
                   </div>
                 );
                 const langs = snap.channels.map(formatChannelShort).join(' + ');
@@ -1458,19 +1482,23 @@ export default function AudioDownloadArea({
                     }).join(' · ');
 
                 return (
-                  <div key={h.id} data-b7-summary-row={idx + 1} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0 space-y-0.5 text-xs">
+                  <div key={h.id} data-b7-summary-row={idx + 1} className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-900/55 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 space-y-1 text-xs">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <strong className="text-slate-900 dark:text-white">{h.label}</strong>
                         <span className="rounded bg-indigo-100 dark:bg-indigo-950/70 px-1.5 py-0.5 text-[10.5px] font-bold text-indigo-700 dark:text-indigo-200">{langs}</span>
                         <span className="rounded bg-slate-200/80 dark:bg-slate-700 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200">
                           {snap.scopeMode === 'all' ? 'All Missing' : `Selected (${snap.selectedOwners.length})`}
                         </span>
-                        {h.dirty && <span className="text-[10.5px] font-bold text-amber-700 dark:text-amber-300">Unsaved edit</span>}
+                        {h.dirty && <span className="rounded bg-amber-100 dark:bg-amber-950/70 px-1.5 py-0.5 text-[10.5px] font-bold text-amber-800 dark:text-amber-200">Unsaved edit</span>}
                       </div>
                       <details className="text-[11.5px] text-slate-600 dark:text-slate-300">
-                        <summary>{snap.representations.map(rep => REPRESENTATION_LABELS[rep]).join(', ')}</summary>
-                        {voiceSummary}
+                        <summary className="cursor-pointer font-medium hover:text-slate-900 dark:hover:text-white">
+                          {snap.representations.map(rep => REPRESENTATION_LABELS[rep]).join(', ')}
+                        </summary>
+                        <div className="mt-1 pt-1 border-t border-slate-200/70 dark:border-slate-700/70 text-[11px] leading-relaxed">
+                          {voiceSummary}
+                        </div>
                       </details>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -1521,7 +1549,7 @@ export default function AudioDownloadArea({
 
       {/* ==================== PRESET DOWNLOAD WORKFLOW (B7 §7 / B7-14) ==================== */}
       {method === 'preset' && (
-        <section data-b7-preset-download="true" className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4 shadow-xs">
+        <section data-b7-preset-download="true" className="rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 p-4 space-y-4 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-black text-slate-900 dark:text-white">Download Saved Presets</h3>

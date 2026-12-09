@@ -3,9 +3,11 @@ import { resolveTextStructuredPlaybackRate } from '../../../../domain/text/textS
 import { Volume2, AlertTriangle, CheckCircle2, BookmarkPlus } from 'lucide-react';
 import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
 import {
+  formatLiveVoiceOptionLabel,
   formatPresetSourceLabel,
   getRoleListForBook,
   groupBrowserVoicesByEngine,
+  groupLiveVoicesByEngineAndRegion,
   summarizeBrowserEnvironment
 } from './audioControlCenterUtils.js';
 
@@ -175,12 +177,12 @@ export default function AudioTtsArea({
   const renderChannelEditor = (arr, target, entry, ch, voicesList) => {
     const saved = entry?.value || null;
     const savedAvail = saved?.voice ? isAvailableOnDevice(saved.voice) : true;
-    const grouped = groupBrowserVoicesByEngine(voicesList);
+    const groupedByEngineRegion = groupLiveVoicesByEngineAndRegion(voicesList, ch);
     const rate = saved?.rate ?? browserConfig.speed?.[ch] ?? resolveTextStructuredPlaybackRate(playbackPreferences, ch);
     const pitch = saved?.pitch ?? 1;
 
     return (
-      <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/70 p-3 space-y-2.5">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 p-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <span className={`rounded-md px-2 py-0.5 text-[10.5px] font-bold ${ch === 'text' ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-200' : 'bg-violet-100 text-violet-800 dark:bg-violet-950/70 dark:text-violet-200'}`}>
             {ch === 'text' ? 'English (EN)' : 'Indonesian (ID)'}
@@ -202,6 +204,7 @@ export default function AudioTtsArea({
 
         <select
           aria-label={`${ch === 'text' ? 'EN' : 'ID'} live voice`}
+          title={saved?.voice?.name || undefined}
           value={saved?.voice?.voiceURI || ''}
           onChange={e => {
             const uri = e.target.value;
@@ -217,16 +220,20 @@ export default function AudioTtsArea({
               pitch
             });
           }}
-          className={`w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 ${SHARED_CONTROL_TOKENS.focusRing}`}
+          className={`w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 ${SHARED_CONTROL_TOKENS.focusRing}`}
         >
           <option value="">— Not Configured —</option>
           {saved?.voice && !savedAvail && (
-            <option value={saved.voice.voiceURI}>[Unavailable] {saved.voice.name} ({saved.voice.lang})</option>
+            <option value={saved.voice.voiceURI}>
+              [Unavailable] {formatLiveVoiceOptionLabel(saved.voice, allLiveVoices)}
+            </option>
           )}
-          {grouped.map(([groupLabel, list]) => (
-            <optgroup key={groupLabel} label={groupLabel}>
+          {groupedByEngineRegion.map(({ flatLabel, voices: list }) => (
+            <optgroup key={flatLabel} label={flatLabel}>
               {list.map(v => (
-                <option key={v.voiceURI} value={v.voiceURI}>{v.name} ({v.lang})</option>
+                <option key={v.voiceURI} value={v.voiceURI} title={v.name}>
+                  {formatLiveVoiceOptionLabel(v, allLiveVoices)}
+                </option>
               ))}
             </optgroup>
           ))}
@@ -241,10 +248,18 @@ export default function AudioTtsArea({
                   onChange={e => void handleUpdateEntry(arr, target, entry, { ...saved, rate: Number(e.target.value) })}
                   className="w-full accent-purple-600" />
               </label>
-              {saved.rate !== undefined && <button type="button" className="underline" onClick={() => {
-                const { voice, pitch } = saved;
-                void handleUpdateEntry(arr, target, entry, { voice, ...(pitch === undefined ? {} : { pitch }) });
-              }}>Use Browser default</button>}
+              {saved.rate !== undefined && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const { voice, pitch: savedPitch } = saved;
+                    void handleUpdateEntry(arr, target, entry, { voice, ...(savedPitch === undefined ? {} : { pitch: savedPitch }) });
+                  }}
+                  className="text-[10.5px] font-semibold text-purple-700 dark:text-purple-300 hover:underline"
+                >
+                  Use Browser default
+                </button>
+              )}
             </div>
             <label className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5">
               <span>Live Pitch: <strong>{Number(pitch).toFixed(2)}</strong></span>
@@ -263,7 +278,7 @@ export default function AudioTtsArea({
   return (
     <div data-b7-tts-area="true" className="space-y-4">
       {/* Compact Live Voice Overview */}
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-xs">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 p-4 space-y-3 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -340,7 +355,7 @@ export default function AudioTtsArea({
       )}
 
       {subTab === 'preset' ? (
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h4 className="text-sm font-black text-slate-900 dark:text-white">Preset (Live Context)</h4>
@@ -381,7 +396,7 @@ export default function AudioTtsArea({
           )}
         </section>
       ) : (
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4">
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 p-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div role="tablist" aria-label="Ordinary TTS Arrangement" className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5">
               <button
@@ -439,9 +454,13 @@ export default function AudioTtsArea({
                       >
                         <strong className="text-slate-900 dark:text-white">{role.label}</strong>
                         <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300">
-                          <span>EN: <strong>{enE?.value?.voice?.name || 'Not set'}</strong></span>
+                          <span title={enE?.value?.voice?.name || undefined}>
+                            EN: <strong>{enE?.value?.voice ? formatLiveVoiceOptionLabel(enE.value.voice, allLiveVoices) : 'Not set'}</strong>
+                          </span>
                           <span>·</span>
-                          <span>ID: <strong>{idE?.value?.voice?.name || 'Not set'}</strong></span>
+                          <span title={idE?.value?.voice?.name || undefined}>
+                            ID: <strong>{idE?.value?.voice ? formatLiveVoiceOptionLabel(idE.value.voice, allLiveVoices) : 'Not set'}</strong>
+                          </span>
                         </div>
                       </button>
                     );

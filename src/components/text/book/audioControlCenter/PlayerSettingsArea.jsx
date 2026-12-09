@@ -14,10 +14,13 @@ import {
   B7_ALL_REPRESENTATIONS,
   formatChannelShort,
   formatCompactVoiceName,
+  formatLiveVoiceOptionLabel,
   formatPresetSourceLabel,
   formatRenderVariantBadge,
   getLocalPlaybackProfiles,
   getRoleListForBook,
+  groupLiveVoicesByEngineAndRegion,
+  groupLocalProfilesByRegion,
   reviewBookPresetActivation,
   selectBookPlaybackSystem,
   summarizeBrowserEnvironment
@@ -55,7 +58,10 @@ export default function PlayerSettingsArea({
   onNavigateTts,
   onNavigateDownloadRoute,
   onReloadInventory,
-  onOpenPresetEditor
+  onOpenPresetEditor,
+  openDraft = null,
+  onResumeDraft = null,
+  onDiscardDraft = null
 }) {
   const [localSubview, setLocalSubview] = useState('system'); // 'system' | 'behaviour'
   const [localExpanded, setLocalExpanded] = useState({ browser: false, local: false, preset: true });
@@ -143,7 +149,29 @@ export default function PlayerSettingsArea({
       return;
     }
     void runAction(() => selectBookPlaybackSystem(connection, workspace, nextSystem, playback),
-      `Playback system set to ${nextSystem === 'browser' ? 'Browser TTS' : 'Local Audio'} (applies on next Play).`);
+      `Switched to ${nextSystem === 'browser' ? 'Browser TTS' : 'Local Audio'} (applies on next Play).`);
+  };
+
+  const renderProfileSelectOptions = (pool, channel, includeReadyCount = false) => {
+    const groups = groupLocalProfilesByRegion(pool, channel, edgeVoices);
+    if (groups.length <= 1) {
+      return pool.map(p => (
+        <option key={p.key} value={p.key}>
+          {formatCompactVoiceName(p.profile.voiceId, edgeVoices)} · {formatRenderVariantBadge(p.profile.rate, p.profile.pitch)}
+          {includeReadyCount ? ` (${p.readySlots.length} ready)` : ''}
+        </option>
+      ));
+    }
+    return groups.map(({ regionLabel, profiles }) => (
+      <optgroup key={regionLabel} label={`Edge Neural · ${regionLabel}`}>
+        {profiles.map(p => (
+          <option key={p.key} value={p.key}>
+            {formatCompactVoiceName(p.profile.voiceId, edgeVoices)} · {formatRenderVariantBadge(p.profile.rate, p.profile.pitch)}
+            {includeReadyCount ? ` (${p.readySlots.length} ready)` : ''}
+          </option>
+        ))}
+      </optgroup>
+    ));
   };
 
   const handleLocalArrangement = nextArr => {
@@ -408,8 +436,8 @@ export default function PlayerSettingsArea({
 
   return (
     <div data-b7-player-area="true" className="space-y-4">
-      {/* Subview Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Subview Switcher + Non-Shifting Status Line (D02) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 min-h-9">
         <div role="tablist" aria-label="Player Settings Views" className="inline-flex rounded-xl bg-slate-200/80 dark:bg-slate-800 p-0.5">
           <button
             type="button"
@@ -417,7 +445,7 @@ export default function PlayerSettingsArea({
             aria-selected={subview === 'system'}
             data-b7-player-subview="system"
             onClick={() => setSubview('system')}
-            className={`min-h-8 px-3 rounded-lg text-xs font-bold ${subview === 'system' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'}`}
+            className={`min-h-8 px-3 rounded-lg text-xs font-bold ${SHARED_CONTROL_TOKENS.focusRing} ${subview === 'system' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'}`}
           >
             Playback System &amp; Presets
           </button>
@@ -427,24 +455,29 @@ export default function PlayerSettingsArea({
             aria-selected={subview === 'behaviour'}
             data-b7-player-subview="behaviour"
             onClick={() => setSubview('behaviour')}
-            className={`min-h-8 px-3 rounded-lg text-xs font-bold ${subview === 'behaviour' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'}`}
+            className={`min-h-8 px-3 rounded-lg text-xs font-bold ${SHARED_CONTROL_TOKENS.focusRing} ${subview === 'behaviour' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'}`}
           >
             Playback Behaviour
           </button>
         </div>
-        <span className="text-[11px] text-slate-500 dark:text-slate-400">
-          Expand any card to inspect without switching active playback.
-        </span>
+        {statusMsg ? (
+          <span
+            role="status"
+            data-d2-player-status="true"
+            className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
+          >
+            {statusMsg}
+          </span>
+        ) : (
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            Expand any card to inspect without switching active playback.
+          </span>
+        )}
       </div>
 
       {errorMsg && (
         <div role="alert" className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/35 p-3 text-xs text-rose-800 dark:text-rose-200">
           {errorMsg}
-        </div>
-      )}
-      {statusMsg && (
-        <div role="status" className="rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/35 p-3 text-xs text-emerald-800 dark:text-emerald-200">
-          {statusMsg}
         </div>
       )}
 
@@ -588,8 +621,8 @@ export default function PlayerSettingsArea({
           {/* 1. BROWSER TTS (Independently Expandable Read-Only Overview) */}
           <section
             data-b7-system-box="browser"
-            className={`rounded-2xl border bg-white dark:bg-slate-900 overflow-hidden ${
-              system === 'browser' ? 'border-purple-400 dark:border-purple-600 ring-1 ring-purple-500/25' : 'border-slate-200 dark:border-slate-800'
+            className={`rounded-2xl border bg-white dark:bg-slate-800/80 overflow-hidden transition-colors ${
+              system === 'browser' ? 'border-purple-400 dark:border-purple-500 shadow-xs' : 'border-slate-200 dark:border-slate-700/80'
             }`}
           >
             <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
@@ -597,11 +630,12 @@ export default function PlayerSettingsArea({
                 <button
                   type="button"
                   data-b7-activate-system="browser"
+                  aria-pressed={system === 'browser'}
                   onClick={() => handleSelectSystem('browser')}
-                  className={`min-h-8 px-3 rounded-lg text-xs font-bold ${
+                  className={`min-h-8 min-w-[8.25rem] px-3 rounded-lg border text-xs font-bold inline-flex items-center justify-center transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
                     system === 'browser'
-                      ? 'bg-purple-600 text-white'
-                      : 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-purple-400'
+                      ? 'border-transparent bg-purple-600 text-white cursor-default'
+                      : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:border-purple-400'
                   }`}
                 >
                   {system === 'browser' ? '● Active' : 'Use Browser TTS'}
@@ -617,7 +651,7 @@ export default function PlayerSettingsArea({
                   type="button"
                   data-c4-edit-tts-btn="true"
                   onClick={() => onNavigateTts?.(null, '[data-c4-edit-tts-btn="true"]')}
-                  className="min-h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-bold text-indigo-600 dark:text-indigo-300"
+                  className={`min-h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-bold text-indigo-600 dark:text-indigo-300 ${SHARED_CONTROL_TOKENS.focusRing}`}
                 >
                   Edit in Audio TTS →
                 </button>
@@ -626,7 +660,7 @@ export default function PlayerSettingsArea({
                   aria-expanded={expanded.browser}
                   data-b7-expand-system="browser"
                   onClick={() => setExpanded(prev => ({ ...prev, browser: !prev.browser }))}
-                  className="min-h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1"
+                  className={`min-h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1 ${SHARED_CONTROL_TOKENS.focusRing}`}
                 >
                   {expanded.browser ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                   {expanded.browser ? 'Hide' : 'Inspect'}
@@ -635,7 +669,7 @@ export default function PlayerSettingsArea({
             </div>
 
             {expanded.browser && (
-              <div className="border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/25 px-4 py-3 space-y-2.5 text-xs">
+              <div className="border-t border-slate-100 dark:border-slate-700/70 bg-slate-50/70 dark:bg-slate-900/45 px-4 py-3 space-y-2.5 text-xs">
                 {speedFor('browser')}
                 <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600 dark:text-slate-300">
                   <span>
@@ -648,19 +682,21 @@ export default function PlayerSettingsArea({
                       ? findEntry(browserConfig.single.entries, 'all', ch)
                       : findEntry(browserConfig.combination.entries, 'narrator', ch, 'split');
                     const voice = entry?.value?.voice;
+                    const compactVoice = voice ? formatLiveVoiceOptionLabel(voice, allLiveVoices) : '';
                     return (
                       <button
                         key={ch}
                         type="button"
                         data-c4-player-tts-link={ch}
+                        title={voice?.name || undefined}
                         onClick={() => onNavigateTts?.('narratorSplit', `[data-c4-player-tts-link="${ch}"]`)}
-                        className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-left flex items-center justify-between gap-2 hover:border-purple-400"
+                        className={`rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 p-2.5 text-left flex items-center justify-between gap-2 hover:border-purple-400 ${SHARED_CONTROL_TOKENS.focusRing}`}
                       >
-                        <div>
-                          <div className="text-[10.5px] font-bold text-slate-500">{formatChannelShort(ch)} Intended Voice</div>
-                          <strong className="text-slate-900 dark:text-white">{voice?.name || 'Not set in Audio TTS'}</strong>
+                        <div className="min-w-0">
+                          <div className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">{formatChannelShort(ch)} Intended Voice</div>
+                          <strong className="text-slate-900 dark:text-white truncate block">{compactVoice || 'Not set in Audio TTS'}</strong>
                         </div>
-                        <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-300">Open →</span>
+                        <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-300 shrink-0">Open →</span>
                       </button>
                     );
                   })}
@@ -672,8 +708,8 @@ export default function PlayerSettingsArea({
           {/* 2. LOCAL AUDIO (Independently Expandable Manual Single/Combination Selection) */}
           <section
             data-b7-system-box="local"
-            className={`rounded-2xl border bg-white dark:bg-slate-900 overflow-hidden ${
-              system === 'local' ? 'border-emerald-400 dark:border-emerald-600 ring-1 ring-emerald-500/25' : 'border-slate-200 dark:border-slate-800'
+            className={`rounded-2xl border bg-white dark:bg-slate-800/80 overflow-hidden transition-colors ${
+              system === 'local' ? 'border-emerald-400 dark:border-emerald-500 shadow-xs' : 'border-slate-200 dark:border-slate-700/80'
             }`}
           >
             <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
@@ -681,11 +717,12 @@ export default function PlayerSettingsArea({
                 <button
                   type="button"
                   data-b7-activate-system="local"
+                  aria-pressed={system === 'local'}
                   onClick={() => handleSelectSystem('local')}
-                  className={`min-h-8 px-3 rounded-lg text-xs font-bold ${
+                  className={`min-h-8 min-w-[8.25rem] px-3 rounded-lg border text-xs font-bold inline-flex items-center justify-center transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
                     system === 'local'
-                      ? 'bg-emerald-600 text-white'
-                      : 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-emerald-400'
+                      ? 'border-transparent bg-emerald-600 text-white cursor-default'
+                      : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:border-emerald-400'
                   }`}
                 >
                   {system === 'local' ? '● Active' : 'Use Local Audio'}
@@ -701,7 +738,7 @@ export default function PlayerSettingsArea({
                 aria-expanded={expanded.local}
                 data-b7-expand-system="local"
                 onClick={() => setExpanded(prev => ({ ...prev, local: !prev.local }))}
-                className="min-h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1"
+                className={`min-h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1 ${SHARED_CONTROL_TOKENS.focusRing}`}
               >
                 {expanded.local ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                 {expanded.local ? 'Hide' : 'Select Voices'}
@@ -709,7 +746,7 @@ export default function PlayerSettingsArea({
             </div>
 
             {expanded.local && (
-              <div className="border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/25 px-4 py-3 space-y-3 text-xs">
+              <div className="border-t border-slate-100 dark:border-slate-700/70 bg-slate-50/70 dark:bg-slate-900/45 px-4 py-3 space-y-3 text-xs">
                 {inventoryStatus === 'ready' && totalVerifiedProfiles === 0 && (
                   <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 text-center space-y-2">
                     <p className="font-bold text-slate-800 dark:text-slate-100">No verified local recordings available yet.</p>
@@ -779,12 +816,13 @@ export default function PlayerSettingsArea({
                                 {currentKey && !verifiedMatch && (
                                   <option value={currentKey} disabled>{sampleLabel} · Unavailable</option>
                                 )}
-                                {pool.map(p => (
-                                  <option key={p.key} value={p.key}>
-                                    {formatCompactVoiceName(p.profile.voiceId, edgeVoices)} · {formatRenderVariantBadge(p.profile.rate, p.profile.pitch)} ({p.readySlots.length} ready)
-                                  </option>
-                                ))}
+                                {renderProfileSelectOptions(pool, ch, true)}
                               </select>
+                              {currentKey && !verifiedMatch && (
+                                <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                                  Saved voice is unavailable here — choose a verified voice or select Not Selected.
+                                </p>
+                              )}
                             </div>
                           );
                         })}
@@ -856,12 +894,13 @@ export default function PlayerSettingsArea({
                                       {key && !verifiedMatch && (
                                         <option value={key} disabled>{sampleLabel} · Unavailable</option>
                                       )}
-                                      {compatPool.map(p => (
-                                        <option key={p.key} value={p.key}>
-                                          {formatCompactVoiceName(p.profile.voiceId, edgeVoices)} · {formatRenderVariantBadge(p.profile.rate, p.profile.pitch)}
-                                        </option>
-                                      ))}
+                                      {renderProfileSelectOptions(compatPool, ch, false)}
                                     </select>
+                                    {key && !verifiedMatch && (
+                                      <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                                        Saved voice is unavailable for {rm.shortLabel} — select a verified voice or Unassigned.
+                                      </p>
+                                    )}
                                   </div>
                                 );
                               })}
@@ -869,7 +908,9 @@ export default function PlayerSettingsArea({
                           );
                         })()}
                         {['title', 'heading'].includes(focusedLocalRole.kind) && (
-                          <p>Title and Headings share one saved voice per language. Each list shows recordings for its own scope.</p>
+                          <p className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-800/60 px-2.5 py-1.5 text-[11px] text-slate-600 dark:text-slate-300">
+                            Title and Headings share one saved voice per language. Each list shows verified recordings for its own scope.
+                          </p>
                         )}
                       </div>
                     )}
@@ -908,8 +949,8 @@ export default function PlayerSettingsArea({
           {/* 3. PRESET (Independently Expandable Read/List, CRUD, Activation, V2 Override) */}
           <section
             data-b7-system-box="preset"
-            className={`rounded-2xl border bg-white dark:bg-slate-900 overflow-hidden ${
-              system === 'preset' ? 'border-indigo-400 dark:border-indigo-600 ring-1 ring-indigo-500/25' : 'border-slate-200 dark:border-slate-800'
+            className={`rounded-2xl border bg-white dark:bg-slate-800/80 overflow-hidden transition-colors ${
+              system === 'preset' ? 'border-indigo-400 dark:border-indigo-500 shadow-xs' : 'border-slate-200 dark:border-slate-700/80'
             }`}
           >
             <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
@@ -917,11 +958,12 @@ export default function PlayerSettingsArea({
                 <button
                   type="button"
                   data-b7-activate-system="preset"
+                  aria-pressed={system === 'preset'}
                   onClick={() => handleSelectSystem('preset')}
-                  className={`min-h-8 px-3 rounded-lg text-xs font-bold ${
+                  className={`min-h-8 min-w-[8.25rem] px-3 rounded-lg border text-xs font-bold inline-flex items-center justify-center transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
                     system === 'preset'
-                      ? 'bg-indigo-600 text-white'
-                      : 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-indigo-400'
+                      ? 'border-transparent bg-indigo-600 text-white cursor-default'
+                      : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:border-indigo-400'
                   }`}
                 >
                   {system === 'preset' ? '● Active' : 'Use Preset'}
@@ -941,7 +983,7 @@ export default function PlayerSettingsArea({
                   type="button"
                   data-b7-create-preset-btn="true"
                   onClick={() => onOpenPresetEditor?.({ packageId: null, originLabel: 'Player Settings · Create Preset' })}
-                  className="min-h-8 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1"
+                  className={`min-h-8 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1 ${SHARED_CONTROL_TOKENS.focusRing}`}
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Create Preset
@@ -951,7 +993,7 @@ export default function PlayerSettingsArea({
                   aria-expanded={expanded.preset}
                   data-b7-expand-system="preset"
                   onClick={() => setExpanded(prev => ({ ...prev, preset: !prev.preset }))}
-                  className="min-h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1"
+                  className={`min-h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1 ${SHARED_CONTROL_TOKENS.focusRing}`}
                 >
                   {expanded.preset ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                   {expanded.preset ? 'Hide' : 'Inspect'}
@@ -960,25 +1002,89 @@ export default function PlayerSettingsArea({
             </div>
 
             {expanded.preset && (
-              <div className="border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/25 px-4 py-3 space-y-2.5">
+              <div className="border-t border-slate-100 dark:border-slate-700/70 bg-slate-50/70 dark:bg-slate-900/45 px-4 py-3 space-y-2.5">
                 {activePresetRow && speedFor('preset', activePresetRow)}
+
+                {/* D01: Visible resumable new unpublished draft row (never activatable or counted as saved) */}
+                {openDraft && !openDraft.packageId && (
+                  <div
+                    data-d2-preset-draft-row="new"
+                    className="rounded-xl border border-dashed border-amber-400 dark:border-amber-600 bg-amber-50/80 dark:bg-amber-950/30 p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <strong className="text-slate-900 dark:text-white truncate">
+                        {openDraft.recipe?.name?.trim() || 'Untitled Preset'}
+                      </strong>
+                      <span className="rounded bg-amber-200/80 dark:bg-amber-900/70 px-1.5 py-0.5 text-[10.5px] font-bold text-amber-900 dark:text-amber-100">
+                        Draft · Not saved
+                      </span>
+                      <span className="rounded bg-slate-200/70 dark:bg-slate-700 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200">
+                        {formatPresetSourceLabel(openDraft.recipe)}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        data-d2-draft-continue="true"
+                        onClick={() => onResumeDraft?.()}
+                        className={`min-h-7 px-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold ${SHARED_CONTROL_TOKENS.focusRing}`}
+                      >
+                        Continue Editing
+                      </button>
+                      <button
+                        type="button"
+                        data-d2-draft-discard="true"
+                        onClick={() => setModal({ type: 'discard-draft', draftName: openDraft.recipe?.name?.trim() || 'Untitled Preset', isExisting: false })}
+                        className={`min-h-7 px-2 rounded-lg border border-rose-300 dark:border-rose-800 bg-white dark:bg-slate-900 text-[11px] font-semibold text-rose-700 dark:text-rose-300 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                      >
+                        Discard
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {presets.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 py-6 px-4 text-center space-y-2">
-                    <p className="text-xs font-bold text-slate-800 dark:text-slate-100">No presets saved for this Book yet.</p>
-                    <button
-                      type="button"
-                      onClick={() => onOpenPresetEditor?.({ packageId: null, originLabel: 'Player Settings · Create Preset' })}
-                      className="min-h-8 px-3 rounded-lg bg-indigo-600 text-white text-xs font-bold"
-                    >
-                      + Create Preset
-                    </button>
+                  <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/80 py-6 px-4 text-center space-y-2">
+                    <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                      {openDraft && !openDraft.packageId
+                        ? 'No saved presets yet — you have an unsaved draft above.'
+                        : 'No presets saved for this Book yet.'}
+                    </p>
+                    {openDraft && !openDraft.packageId ? (
+                      <button
+                        type="button"
+                        onClick={() => onResumeDraft?.()}
+                        className="min-h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold"
+                      >
+                        Continue Editing Draft
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onOpenPresetEditor?.({ packageId: null, originLabel: 'Player Settings · Create Preset' })}
+                        className="min-h-8 px-3 rounded-lg bg-indigo-600 text-white text-xs font-bold"
+                      >
+                        + Create Preset
+                      </button>
+                    )}
                   </div>
                 ) : (
                   presets.map(({ recipe, arrangement: pArr, sourceType, active }) => {
                     const isExp = Boolean(expandedPresets[recipe.packageId]);
                     const isV2 = recipe.recipeVersion === 2;
+                    const hasOpenDraftForRow = Boolean(openDraft?.packageId && openDraft.packageId === recipe.packageId);
                     return (
-                      <div key={recipe.packageId} className={`rounded-xl border bg-white dark:bg-slate-900 p-3 space-y-2.5 ${active ? 'border-indigo-400 dark:border-indigo-600' : 'border-slate-200 dark:border-slate-800'}`}>
+                      <div
+                        key={recipe.packageId}
+                        data-d2-preset-draft-row={hasOpenDraftForRow ? 'existing' : undefined}
+                        className={`rounded-xl border bg-white dark:bg-slate-800/80 p-3 space-y-2.5 ${
+                          hasOpenDraftForRow
+                            ? 'border-amber-400 dark:border-amber-600'
+                            : active
+                              ? 'border-indigo-400 dark:border-indigo-500'
+                              : 'border-slate-200 dark:border-slate-700/80'
+                        }`}
+                      >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-1.5 text-xs">
                             <strong className="text-slate-900 dark:text-white">{recipe.name}</strong>
@@ -988,17 +1094,42 @@ export default function PlayerSettingsArea({
                                 : sourceType === 'mixed'
                                   ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200'
                                   : sourceType === 'empty'
-                                    ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                                    ? 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
                                     : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
                             }`}>
                               {formatPresetSourceLabel(recipe)}
                             </span>
-                            <span className="text-[11px] text-slate-500">{pArr === 'single' ? 'Single' : 'Combination'}</span>
-                            {!isV2 && <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">Legacy</span>}
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400">{pArr === 'single' ? 'Single' : 'Combination'}</span>
+                            {!isV2 && <span className="rounded bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:text-slate-300">Legacy</span>}
                             {active && <span className="rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white">Active</span>}
+                            {hasOpenDraftForRow && (
+                              <span className="rounded bg-amber-200/85 dark:bg-amber-900/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 dark:text-amber-100">
+                                Unsaved edits
+                              </span>
+                            )}
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5">
+                            {hasOpenDraftForRow && (
+                              <>
+                                <button
+                                  type="button"
+                                  data-d2-draft-continue="true"
+                                  onClick={() => onResumeDraft?.()}
+                                  className="min-h-7 px-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold"
+                                >
+                                  Continue Editing
+                                </button>
+                                <button
+                                  type="button"
+                                  data-d2-draft-discard="true"
+                                  onClick={() => setModal({ type: 'discard-draft', draftName: recipe.name, isExisting: true })}
+                                  className="min-h-7 px-2 rounded-lg border border-rose-300 dark:border-rose-800 text-[11px] font-semibold text-rose-700 dark:text-rose-300"
+                                >
+                                  Discard Edits
+                                </button>
+                              </>
+                            )}
                             {!active && (
                               <button
                                 type="button"
@@ -1009,7 +1140,7 @@ export default function PlayerSettingsArea({
                                 Activate
                               </button>
                             )}
-                            {isV2 && (
+                            {isV2 && !hasOpenDraftForRow && (
                               <button
                                 type="button"
                                 onClick={() => onOpenPresetEditor?.({ packageId: recipe.packageId, originLabel: `Player Settings · ${recipe.name}` })}
@@ -1150,6 +1281,35 @@ export default function PlayerSettingsArea({
               </>
             )}
 
+            {modal.type === 'discard-draft' && (
+              <>
+                <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                  {modal.isExisting ? `Discard unsaved edits to "${modal.draftName}"?` : `Discard draft "${modal.draftName}"?`}
+                </h4>
+                <p className="text-slate-600 dark:text-slate-300">
+                  {modal.isExisting
+                    ? 'Unsaved edits will be discarded. The existing saved preset remains untouched.'
+                    : 'This unpublished preset draft will be removed. No saved presets or recordings are affected.'}
+                </p>
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => setModal(null)} className="min-h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold">
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    data-d2-confirm-discard-draft="true"
+                    onClick={() => {
+                      onDiscardDraft?.();
+                      setModal(null);
+                    }}
+                    className="min-h-9 px-4 rounded-lg bg-rose-600 text-white font-bold"
+                  >
+                    {modal.isExisting ? 'Discard Edits' : 'Discard Draft'}
+                  </button>
+                </div>
+              </>
+            )}
+
             {modal.type === 'override' && (
               <>
                 <h4 className="text-sm font-black text-slate-900 dark:text-white">Temporary Role Override</h4>
@@ -1190,8 +1350,17 @@ export default function PlayerSettingsArea({
                     onChange={e => setModal(prev => ({ ...prev, voiceURI: e.target.value, preview: null }))}
                     className="w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 font-semibold"
                   >
-                    {(modal.channel === 'meaning' ? indonesianBrowserVoices : englishBrowserVoices).map(v => (
-                      <option key={v.voiceURI} value={v.voiceURI}>{v.name} ({v.lang})</option>
+                    {groupLiveVoicesByEngineAndRegion(
+                      modal.channel === 'meaning' ? indonesianBrowserVoices : englishBrowserVoices,
+                      modal.channel
+                    ).map(({ flatLabel, voices: list }) => (
+                      <optgroup key={flatLabel} label={flatLabel}>
+                        {list.map(v => (
+                          <option key={v.voiceURI} value={v.voiceURI} title={v.name}>
+                            {formatLiveVoiceOptionLabel(v, allLiveVoices)}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
                   </select>
                 </label>

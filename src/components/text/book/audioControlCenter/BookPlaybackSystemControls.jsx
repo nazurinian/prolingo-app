@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
+import { CheckCircle2, AlertTriangle, Gauge } from 'lucide-react';
 import CommitOnReleaseRange from '../../../common/CommitOnReleaseRange.jsx';
+import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
 import { readBookScopedLocalRate } from '../../../../domain/text/bookQaAudioPackageDomain.js';
 import { resolveTextStructuredPlaybackRate } from '../../../../domain/text/textStructuredPlaybackPreferenceDomain.js';
 import { formatBookQaError, upsertScopedPrefEntry } from '../bookQaAudioUiUtils.js';
@@ -14,13 +16,46 @@ const presetLiveRates = (recipe, channel) => {
 
 export function PresetActivationReview({ recipe, preview, pending, onCancel, onConfirm }) {
   return (
-    <div data-d1-preset-review="true" role="group" aria-label={`Activate ${recipe.name}`} className="space-y-2">
-      <h4 className="font-bold">Activate “{recipe.name}”?</h4>
-      <p>{preview.playable ? 'Playable in this Book. Takes effect on your next Play.' : 'No playable path found in this Book.'}</p>
+    <div
+      data-d1-preset-review="true"
+      role="group"
+      aria-label={`Activate ${recipe.name}`}
+      className="rounded-xl border border-indigo-200 dark:border-indigo-700/80 bg-indigo-50/70 dark:bg-indigo-950/35 p-3 space-y-2.5 text-xs"
+    >
+      <div className="space-y-1">
+        <h4 className="text-sm font-black text-slate-900 dark:text-white">
+          Activate &ldquo;{recipe.name}&rdquo;?
+        </h4>
+        <div className="flex items-start gap-1.5 text-slate-700 dark:text-slate-200">
+          {preview.playable ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+          )}
+          <p className="leading-snug">
+            {preview.playable
+              ? 'Playable in this Book. Takes effect on your next Play.'
+              : 'No playable path found in this Book.'}
+          </p>
+        </div>
+      </div>
       <div className="flex justify-end gap-2">
-        <button type="button" className="px-2 py-1" onClick={onCancel} disabled={pending}>Cancel</button>
-        <button type="button" className="px-2 py-1 text-indigo-600 font-semibold disabled:opacity-50"
-          disabled={!preview.playable || pending} onClick={onConfirm}>Confirm Activation</button>
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={pending}
+          className={`min-h-8 px-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={!preview.playable || pending}
+          onClick={onConfirm}
+          className={`min-h-8 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
+        >
+          Confirm Activation
+        </button>
       </div>
     </div>
   );
@@ -68,40 +103,138 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
   };
 
   if (!workspace || !playback || (!browser && !recorded && !livePreset)) return null;
+
+  const accentText = browser
+    ? 'text-purple-700 dark:text-purple-300'
+    : local
+      ? 'text-emerald-700 dark:text-emerald-300'
+      : 'text-indigo-700 dark:text-indigo-300';
+  const accentSlider = browser
+    ? 'accent-purple-600'
+    : local
+      ? 'accent-emerald-600'
+      : 'accent-indigo-600';
+  const accentPill = browser
+    ? 'bg-purple-600 text-white shadow-xs'
+    : local
+      ? 'bg-emerald-600 text-white shadow-xs'
+      : 'bg-indigo-600 text-white shadow-xs';
+
   return (
-    <fieldset data-d1-speed-system={system} className="space-y-2 text-xs">
-      <legend className="font-semibold">Playback Speed</legend>
-      {(browser || recorded || livePreset) && (
-        <div role="group" aria-label="Speed language" className="flex gap-2">
-          {['text', 'meaning'].map(value => (
-            <button type="button" key={value} aria-pressed={channel === value} data-d1-speed-channel={value}
-              onClick={() => { setChannel(value); setPreviewRate(null); }}>{formatChannelShort(value)}</button>
-          ))}
+    <fieldset
+      data-d1-speed-system={system}
+      className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/75 p-3 space-y-2.5 text-xs"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <legend className="inline-flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-100">
+          <Gauge className={`w-3.5 h-3.5 ${accentText}`} aria-hidden="true" />
+          <span>Playback Speed</span>
+        </legend>
+        {(browser || recorded || livePreset) && (
+          <div
+            role="group"
+            aria-label="Speed language"
+            className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-900/80 p-0.5 border border-slate-200/80 dark:border-slate-700/80"
+          >
+            {['text', 'meaning'].map(value => {
+              const active = channel === value;
+              return (
+                <button
+                  type="button"
+                  key={value}
+                  aria-pressed={active}
+                  data-d1-speed-channel={value}
+                  onClick={() => { setChannel(value); setPreviewRate(null); }}
+                  className={`min-h-7 px-2.5 rounded-md text-[11px] font-bold transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
+                    active ? accentPill : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {formatChannelShort(value)}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {(browser || recorded) && (
+        <label className="block space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-slate-600 dark:text-slate-300">
+              {browser ? 'Browser default' : 'Recorded listening'} ({formatChannelShort(channel)})
+            </span>
+            <span className={`font-mono text-xs font-bold tabular-nums ${accentText}`}>
+              {(previewRate ?? rate).toFixed(2)}×
+            </span>
+          </div>
+          <CommitOnReleaseRange
+            min={0.5}
+            max={2}
+            step={0.05}
+            value={rate}
+            disabled={warning}
+            aria-label={`${browser ? 'Browser default' : 'Recorded listening'} ${formatChannelShort(channel)} speed`}
+            data-d1-speed-value={channel}
+            onPreview={setPreviewRate}
+            onCommit={saveRate}
+            className={`w-full cursor-pointer h-2 disabled:opacity-45 ${accentSlider}`}
+          />
+        </label>
+      )}
+
+      {browser && (
+        <div className="space-y-1 pt-0.5">
+          <label className="inline-flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={liveDefaults.linked}
+              disabled={warning}
+              onChange={event => saveBrowser({
+                ...liveDefaults,
+                linked: event.target.checked,
+                ...(event.target.checked ? { meaning: liveDefaults.text } : {})
+              })}
+              className="w-3.5 h-3.5 rounded border-slate-300 text-purple-600 focus:ring-purple-500"
+            />
+            <span>Link EN and ID defaults</span>
+          </label>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+            Explicit voice and role rates in Audio TTS take precedence.
+          </p>
         </div>
       )}
-      {(browser || recorded) && (
-        <label className="block">
-          <span>{browser ? 'Browser default' : 'Recorded listening'} {formatChannelShort(channel)} · {(previewRate ?? rate).toFixed(2)}×</span>
-          <CommitOnReleaseRange min={0.5} max={2} step={0.05} value={rate} disabled={warning}
-            aria-label={`${browser ? 'Browser default' : 'Recorded listening'} ${formatChannelShort(channel)} speed`}
-            data-d1-speed-value={channel} onPreview={setPreviewRate} onCommit={saveRate} className="w-full accent-indigo-600" />
-        </label>
+
+      {recorded && (
+        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+          Shared by Local Audio and recorded Presets in this Book. Scoped listening settings take precedence.
+        </p>
       )}
-      {browser && <>
-        <label>
-          <input type="checkbox" checked={liveDefaults.linked} disabled={warning}
-            onChange={event => saveBrowser({ ...liveDefaults, linked: event.target.checked,
-              ...(event.target.checked ? { meaning: liveDefaults.text } : {}) })} /> Link EN and ID defaults
-        </label>
-        <p>Explicit voice and role rates take precedence.</p>
-      </>}
-      {recorded && <p>Shared by Local Audio and recorded Presets in this Book. Scoped listening settings take precedence.</p>}
-      {livePreset && <p>{liveRates.length
-        ? `${formatChannelShort(channel)} recipe live speed: ${liveRates.map(value => `${value.toFixed(2)}×`).join(', ')}. `
-        : `No live primary for ${formatChannelShort(channel)}. `}Allowed fallback voices use their own settings.
-        {onEditPreset && <> <button type="button" onClick={() => onEditPreset(preset.recipe)}>Edit Preset</button></>}
-      </p>}
-      {error && <p role="alert">{error}</p>}
+
+      {livePreset && (
+        <div className="rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-900/50 px-2.5 py-2 text-[11px] text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            {liveRates.length
+              ? <><strong>{formatChannelShort(channel)} recipe live speed:</strong> {liveRates.map(value => `${value.toFixed(2)}×`).join(', ')}. </>
+              : <>No live primary for {formatChannelShort(channel)}. </>}
+            Allowed fallback voices use their own settings.
+          </span>
+          {onEditPreset && (
+            <button
+              type="button"
+              onClick={() => onEditPreset(preset.recipe)}
+              className={`shrink-0 font-bold text-indigo-600 dark:text-indigo-300 hover:underline ${SHARED_CONTROL_TOKENS.focusRing}`}
+            >
+              Edit Preset →
+            </button>
+          )}
+        </div>
+      )}
+
+      {error && (
+        <p role="alert" className="rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 dark:text-rose-200">
+          {error}
+        </p>
+      )}
     </fieldset>
   );
 }

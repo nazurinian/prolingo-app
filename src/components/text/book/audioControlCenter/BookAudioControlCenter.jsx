@@ -102,6 +102,7 @@ export default function BookAudioControlCenter({
 
   // Shared Contextual Preset Editor modal state (backed by connection.presetDrafts)
   const [editorState, setEditorState] = useState(null); // { handle, originLabel }
+  const [draftRevision, setDraftRevision] = useState(0);
   const [draftGuard, setDraftGuard] = useState(null); // { message, onDiscardAndContinue }
   const [leaveGuard, setLeaveGuard] = useState(null); // { message, onConfirm }
 
@@ -155,8 +156,18 @@ export default function BookAudioControlCenter({
   }
 
   const openDraft = connection?.presetDrafts && workspace && sessionRevision >= 0
-    ? (void editorState, connection.presetDrafts.get(workspace.uid))
+    ? (void editorState, void draftRevision, connection.presetDrafts.get(workspace.uid))
     : null;
+
+  const handleDiscardOpenDraft = useCallback(() => {
+    if (!connection?.presetDrafts || !workspace) return;
+    const current = connection.presetDrafts.get(workspace.uid);
+    if (current) {
+      try { connection.presetDrafts.discard(current); } catch { /* ignore */ }
+    }
+    setEditorState(null);
+    setDraftRevision(v => v + 1);
+  }, [connection, workspace]);
 
   const workspaceRef = useRef(workspace);
   useEffect(() => { workspaceRef.current = workspace; }, [workspace]);
@@ -296,8 +307,16 @@ export default function BookAudioControlCenter({
 
   const requestClose = () => {
     if (downloadDirty || openDraft) {
+      const draftName = openDraft?.recipe?.name?.trim() || 'Untitled Preset';
+      const message = downloadDirty && openDraft
+        ? `You have unsaved Audio Download edits and an open preset draft ("${draftName}"). Closing will keep the preset draft for this session only (not across page reload) and may discard unsaved Download changes. Close anyway?`
+        : openDraft
+          ? `You have an unsaved preset draft ("${draftName}"). It remains resumable during this connected session (not saved across page reload). Close Audio Control Center anyway?`
+          : 'You have unsaved changes in Audio Download. Close Audio Control Center anyway?';
       setLeaveGuard({
-        message: 'You have unsaved audio configuration changes. Close Audio Control Center anyway?',
+        title: openDraft && !downloadDirty ? 'Unsaved Preset Draft' : 'Unsaved Changes',
+        confirmLabel: openDraft && !downloadDirty ? 'Close Anyway' : 'Discard & Continue',
+        message,
         onConfirm: () => {
           sampleAudition?.stopSample?.();
           setLeaveGuard(null);
@@ -390,10 +409,10 @@ export default function BookAudioControlCenter({
         if (e.target !== e.currentTarget) return;
         if (open) onClose?.();
       }}
-      className="prolingo-modal-dialog open:flex open:flex-col m-0 sm:m-auto h-[100dvh] w-screen max-h-[100dvh] max-w-none sm:h-[min(92dvh,880px)] sm:w-[min(96vw,1120px)] sm:max-h-[92dvh] sm:rounded-2xl border-0 sm:border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 p-0 shadow-2xl overflow-hidden"
+      className="prolingo-modal-dialog open:flex open:flex-col m-0 sm:m-auto h-[100dvh] w-screen max-h-[100dvh] max-w-none sm:h-[min(92dvh,880px)] sm:w-[min(96vw,1120px)] sm:max-h-[92dvh] sm:rounded-2xl border-0 sm:border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 text-slate-900 dark:text-slate-100 p-0 shadow-2xl overflow-hidden"
     >
       {/* Top Header + Four Top-Level Areas ONLY */}
-      <header className="flex-shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 sm:px-5 pt-3 pb-0 space-y-2.5">
+      <header className="flex-shrink-0 border-b border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/95 px-3 sm:px-5 pt-3 pb-0 space-y-2.5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 space-y-0.5">
             <div className="flex flex-wrap items-center gap-2">
@@ -618,6 +637,9 @@ export default function BookAudioControlCenter({
             }}
             onReloadInventory={() => runInventoryVerification({ force: true })}
             onOpenPresetEditor={handleOpenPresetEditor}
+            openDraft={openDraft}
+            onResumeDraft={() => openDraft && setEditorState({ handle: openDraft, originLabel: 'Resumed Open Draft' })}
+            onDiscardDraft={handleDiscardOpenDraft}
           />
         )}
 
@@ -719,14 +741,14 @@ export default function BookAudioControlCenter({
       {leaveGuard && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
           <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-2xl text-xs">
-            <h4 className="text-sm font-black text-slate-900 dark:text-white">Unsaved Changes</h4>
+            <h4 className="text-sm font-black text-slate-900 dark:text-white">{leaveGuard.title || 'Unsaved Changes'}</h4>
             <p className="text-slate-600 dark:text-slate-300">{leaveGuard.message}</p>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setLeaveGuard(null)} className="min-h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold">
                 Stay Here
               </button>
               <button type="button" onClick={leaveGuard.onConfirm} className="min-h-9 px-4 rounded-lg bg-rose-600 text-white font-bold">
-                Discard &amp; Continue
+                {leaveGuard.confirmLabel || 'Discard & Continue'}
               </button>
             </div>
           </div>
