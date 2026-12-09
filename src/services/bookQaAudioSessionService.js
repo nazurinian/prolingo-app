@@ -18,6 +18,7 @@ import { remapBookPackageCompanion, requireBookPackageWorkspace } from '../domai
 import { resolveTextLibraryDocumentTree } from '../domain/text/textLibraryDomain.js';
 import { createBookUnitCompositionCache } from './audio/bookQaUnitCompositionCache.js';
 import { prepareBookFullUnitPlayback, selectBookUnitRuntimeInputs, verifyBookUnitListeningZipEligibility } from './audio/bookQaUnitPlaybackService.js';
+import { isBookPresetIntentLibrary } from './persistence/textContentUnitPersistenceService.js';
 
 const fail = (code, message) => { throw bookAudioError(code, message); };
 const same = (left, right) => canonicalJsonStringify(left) === canonicalJsonStringify(right);
@@ -694,6 +695,9 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
     const { archive, recipes } = await scopedGenerationRead({}, () => assertGenerationStamp(stamp), async ({ snapshot }) => {
       const workspace = requireBookPackageWorkspace(snapshot, scope);
       const archive = await scanBookPackagePortable(file, combined);
+      if (archive.companion.schemaVersion === 2 && !isBookPresetIntentLibrary(library)) {
+        fail('PRESET_ISOLATION_REQUIRED', 'Import versioned presets into a separate C2 Book QA library.');
+      }
       return { archive, recipes: remapBookPackageCompanion(archive.companion, workspace) };
     }, combined);
     const preview = freezeTextManagementView({ destination: scope, source: archive.companion.workspace, recipes,
@@ -716,7 +720,9 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
     }
     const chosen = preview.recipes.filter(row => packageIds.includes(row.sourcePackageId));
     if (chosen.length !== packageIds.length) fail('INVALID_AUDIO_PLAN', 'A selected recipe was not in the Portable Package preview');
-    if (!allowPartial && chosen.some(row => row.unresolved.length)) fail('UNRESOLVED_PACKAGE_OWNERS', 'Explicitly approve the unresolved recipe scopes before importing');
+    if (chosen.some(row => row.unresolved.length && (row.recipe.recipeVersion === 2 || !allowPartial))) {
+      fail('UNRESOLVED_PACKAGE_OWNERS', 'Resolve versioned preset owners before importing. Legacy packages also require explicit approval for a partial import.');
+    }
     packageImportPreviews.delete(preview);
     const { destination } = preview;
     const { file, archive, stamp, snapshot } = approval;

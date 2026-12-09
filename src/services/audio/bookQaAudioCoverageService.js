@@ -159,6 +159,9 @@ export const verifyBookRecordedProfileCatalog = async ({ snapshot, scope, option
       const hasContent = heading ? resolveBookAtomicHeading(doc, block, native.slot, channel)
         : segment ? segment[channel]?.trim() : block.segments.some(item => item[channel]?.trim());
       if (!generation && !(hasContent && (context || representation === 'full-conversation'))) continue;
+      const liveComposition = representation === 'full-conversation' && context?.recipe.recipeVersion === 2
+        && !generation && block.segments.some(item => item[channel]?.trim()
+          && resolveBookPackageSlot(doc, block, item, channel, 'split', options).primarySource === 'live');
       const rateConflict = context && representation === 'full-conversation' && resolveBookFullCardMediaRate(doc, block, channel, options) === null;
       const requests = heading ? planBookAtomicPlayback(doc, block, native.slot, channel, options)
         : full ? getBookFullPlaybackRequests(doc, block, channel, options) : getBookSplitPlaybackRequests(doc, block, segment, channel, options);
@@ -203,7 +206,8 @@ export const verifyBookRecordedProfileCatalog = async ({ snapshot, scope, option
       slots.push({
         cardId: block?.id ?? null, cardUid: block?.uid ?? null, segmentId: segment?.id ?? null, ownerUid: owner.uid,
         speakerId: getTextStructuredSegmentSpeakerId(segment), channel, representation, effective, generation: current,
-        ...(context ? { generationBlocker: policy?.blocker ?? (generation ? null : 'unavailable-prerequisites') } : {}),
+        ...(context ? { generationBlocker: policy?.blocker
+          ?? (generation ? null : liveComposition ? 'live-primary' : 'unavailable-prerequisites') } : {}),
         preferred, permittedAlternates, stored,
         representationStatus: !rateConflict && allowed.some(recording => recording.status === 'ready') ? 'ready'
           : ((context ? context.playback?.source : options.audioSourceMode) === 'tts-only' ? 'tts-only' : full ? 'fallback' : 'unavailable')

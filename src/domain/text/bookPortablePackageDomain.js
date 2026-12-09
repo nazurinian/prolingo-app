@@ -23,14 +23,18 @@ const validTable = (rows, kind, max, extra = [], optional = []) => Array.isArray
 const by = (rows, field) => new Map(rows.map(row => [row[field], row]));
 
 export const validateBookPackageCompanion = value => {
+  if (value?.packageType === BOOK_PACKAGE_COMPANION_TYPE && ![1, 2].includes(value.schemaVersion)) {
+    fail('This Portable Package recipe version is unsupported.', 'UNSUPPORTED_PACKAGE_VERSION');
+  }
   if (!fields(value, ['packageType', 'schemaVersion', 'workspace', 'recipes', 'owners'])
-    || value.packageType !== BOOK_PACKAGE_COMPANION_TYPE || value.schemaVersion !== 1
+    || value.packageType !== BOOK_PACKAGE_COMPANION_TYPE
     || !fields(value.workspace, ['id', 'uid', 'textLanguage', 'meaningLanguage'])
     || !token(value.workspace.id) || !uid(value.workspace.uid, 'WORKSPACE')
     || !token(value.workspace.textLanguage) || !token(value.workspace.meaningLanguage)
     || !Array.isArray(value.recipes) || !value.recipes.length || value.recipes.length > 16
-    || !Array.from(value.recipes).every(recipe => recipe?.recipeVersion === undefined && isBookAudioPackageRecipe(recipe, value.workspace))
-    || !unique(value.recipes.map(recipe => recipe.packageId)) || bytes({ schemaVersion: 1, packages: value.recipes }) > 512 * 1024) {
+    || !Array.from(value.recipes).every(recipe => (value.schemaVersion === 2 || recipe?.recipeVersion === undefined)
+      && isBookAudioPackageRecipe(recipe, value.workspace))
+    || !unique(value.recipes.map(recipe => recipe.packageId)) || bytes({ schemaVersion: value.schemaVersion, packages: value.recipes }) > 512 * 1024) {
     fail('Invalid Workspace or recipe records in the package companion');
   }
   const owners = value.owners;
@@ -52,6 +56,15 @@ export const validateBookPackageCompanion = value => {
       || (exception.representation === 'full' && card.kind !== 'paragraph')))
       || (unit && (unit.id !== exception.unitId || unit.cardUid !== exception.cardUid))
       || (segment && (segment.id !== exception.segmentId || segment.unitUid !== exception.unitUid))) fail('Recipe owner identity conflicts with its source evidence');
+  }
+  const speakers = by(owners.speakers, 'id');
+  for (const recipe of value.recipes.filter(recipe => recipe.recipeVersion === 2)) {
+    if (recipe.speakers.some(speaker => !speakers.has(speaker.speakerId)) || recipe.exceptions.some(exception => {
+      if (!cards.has(exception.cardUid) || exception.speakerId && !speakers.has(exception.speakerId)) return true;
+      if (!exception.segmentId) return false;
+      const segment = segments.get(exception.segmentUid);
+      return !units.has(exception.unitUid) || !segment || (cards.get(exception.cardUid).kind === 'conversation' && !speakers.has(segment.speakerId));
+    })) fail('A versioned recipe has unresolved source owners.', 'UNRESOLVED_PACKAGE_OWNERS');
   }
   if (bytes(value) > BOOK_PACKAGE_COMPANION_LIMIT) fail('Recipe companion exceeds 4 MiB. Export fewer packages.', 'PORTABLE_LIMIT');
   return value;
@@ -98,7 +111,8 @@ export const buildBookPackageCompanion = (document, selections) => {
     }
   }
   const { id, uid, textLanguage, meaningLanguage } = document;
-  return validateBookPackageCompanion({ packageType: BOOK_PACKAGE_COMPANION_TYPE, schemaVersion: 1,
+  return validateBookPackageCompanion({ packageType: BOOK_PACKAGE_COMPANION_TYPE,
+    schemaVersion: recipes.some(recipe => recipe.recipeVersion === 2) ? 2 : 1,
     workspace: { id, uid, textLanguage, meaningLanguage }, recipes,
     owners: Object.fromEntries(Object.entries(owners).map(([kind, rows]) => [kind, [...rows.values()]])) });
 };
@@ -145,7 +159,10 @@ export const remapBookPackageCompanion = (companion, destination) => {
     return [evidence.uid, unit.value ? match(unit.value.segments, evidence, hasLineage) : unit];
   }));
   const sourceSegments = by(owners.segments, 'uid');
-  return companion.recipes.map(({ packageId, workspaceUid, revision, speakers, exceptions, ...recipe }) => {
+  return companion.recipes.map(sourceRecipe => {
+    const { packageId, revision, speakers, exceptions } = sourceRecipe;
+    const recipe = { ...sourceRecipe };
+    for (const field of ['packageId', 'workspaceUid', 'revision']) delete recipe[field];
     const unresolved = [];
     const remappedSpeakers = speakers.flatMap(speaker => {
       const mapped = speakerFor(speaker.speakerId);

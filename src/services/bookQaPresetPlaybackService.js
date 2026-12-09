@@ -29,7 +29,7 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
   const reviews = new WeakMap();
   const overrides = new Map();
   const overrideKey = context => JSON.stringify([context.workspaceUid, context.packageId, context.revision]);
-  const assess = async ({ request, snapshot, value }) => {
+  const assess = async ({ request, snapshot, value, temporary }) => {
     const { scope, channels, representations, packageContext } = request;
     const recipe = packageFor(snapshot, packageContext);
     if (recipe?.recipeVersion !== 2) fail('STALE_AUDIO_PACKAGE', 'Review a current versioned preset.');
@@ -51,25 +51,35 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
           const slot = resolveBookPackageSlot(doc, block, entry.segment, channel, kind, options);
           const requests = bindingFor(entry, channel, options);
           const exactCount = slot.local[0]?.status === 'compatible' ? 1 : 0;
+          const slotKey = bookPresetSlotKey({ block, segment: entry.segment, channel, representation: kind });
+          const override = temporary?.get(slotKey);
           let effective = null;
-          for (const step of bookPresetPlaybackOrder(slot, null)) {
+          let primaryStatus = slot.primarySource === 'unassigned' ? 'unassigned' : 'unavailable';
+          for (const step of bookPresetPlaybackOrder(slot, override)) {
             if (step === 'skip') break;
             if (step === 'recorded' || step === 'alternative-local') {
               const clips = step === 'recorded' ? requests.slice(0, exactCount) : requests.slice(exactCount);
+              if (step === 'recorded') primaryStatus = slot.local[0]?.status === 'compatible' ? 'missing' : slot.local[0]?.status ?? 'missing';
               for (const clip of clips) {
-                if ((await audio.readRuntime(clip, { withUrl: false })).status === 'ready') {
-                  effective = { source: 'recorded', origin: step, fingerprint: clip.fingerprint };
+                const result = await audio.readRuntime(clip, { withUrl: false });
+                if (step === 'recorded') primaryStatus = result.status;
+                if (result.status === 'ready') {
+                  effective = { source: 'recorded', origin: step, fingerprint: clip.fingerprint, rate: slot.rate };
                   break;
                 }
               }
             } else {
-              const speech = resolveBookPresetSpeech(slot, step, { ordinary: value.ordinary, document: doc, block,
+              const speech = resolveBookPresetSpeech(slot, step, { ordinary: value.ordinary, document: doc, block, override,
                 segment: entry.segment, channel, representation: kind, inventory, loaded: true, language: bookAudioLanguage(doc, channel) });
-              if (speech.voice) effective = { source: 'live', origin: speech.origin ?? step, voice: speech.voice.name };
+              if (step === 'live') primaryStatus = speech.status;
+              if (speech.voice) effective = { source: 'live', origin: speech.origin ?? step, voice: speech.voice.name,
+                identity: { voiceURI: speech.voice.voiceURI, name: speech.voice.name, lang: speech.voice.lang },
+                rate: speech.rate ?? 1, pitch: speech.pitch ?? 1 };
             }
             if (effective) break;
           }
-          paths.push({ primary: slot.primarySource, effective });
+          paths.push({ primary: slot.primarySource, primaryStatus, slotKey,
+            owner: entry.segment ? { id: entry.segment.id, uid: entry.segment.uid } : null, effective });
         }
         rows.push({ target: target.native, channel, representation, paths });
       }
@@ -77,21 +87,38 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
     return { rows, playable: getBookPresetSourceType(recipe) !== 'empty'
       && rows.some(row => row.paths.some(path => path.effective)) };
   };
-  return {
-    async previewActivation(input) {
-      const request = captureBookGenerateMissing(input);
-      if (!request.packageContext) fail('INVALID_AUDIO_PACKAGE', 'Select a saved preset and revision.');
-      const snapshot = getSnapshot();
-      const fingerprint = canonicalJsonStringify(snapshot);
-      const value = preferences.get(request.scope.workspaceUid).value;
-      const assessment = await assess({ request, snapshot, value });
-      if (fingerprint !== (await getDurableSnapshot()).snapshotFingerprint || snapshot !== getSnapshot()) {
-        fail('STALE_PRESET_ACTIVATION', 'Refresh before reviewing activation.');
+  const pruneOverrides = () => {
+    const snapshot = getSnapshot();
+    for (const [key] of overrides) {
+      const [workspaceUid, packageId, revision] = JSON.parse(key);
+      const value = preferences.get(workspaceUid).value;
+      if (value.packageId !== packageId || value.ordinary?.system || !packageFor(snapshot, { workspaceUid, packageId, revision })) {
+        overrides.delete(key);
       }
-      const preview = freezeTextManagementView({ scope: request.scope, packageContext: request.packageContext, ...assessment });
-      reviews.set(preview, { request, snapshot, fingerprint, expected: selection(value) });
-      return preview;
-    },
+    }
+  };
+  const unsubscribe = preferences.subscribe(pruneOverrides);
+  const inspect = async (input, activation) => {
+    const request = captureBookGenerateMissing(input);
+    if (!request.packageContext) fail('INVALID_AUDIO_PACKAGE', 'Select a saved preset and revision.');
+    const snapshot = getSnapshot();
+    const fingerprint = canonicalJsonStringify(snapshot);
+    const { workspaceUid } = request.scope;
+    const value = preferences.get(workspaceUid).value;
+    pruneOverrides();
+    const temporary = activation ? null : new Map(overrides.get(overrideKey(request.packageContext)));
+    const assessment = await assess({ request, snapshot, value, temporary });
+    if (fingerprint !== (await getDurableSnapshot()).snapshotFingerprint || snapshot !== getSnapshot()
+      || value !== preferences.get(workspaceUid).value) {
+      fail('STALE_PRESET_ACTIVATION', 'Refresh before reviewing preset playability.');
+    }
+    const preview = freezeTextManagementView({ scope: request.scope, packageContext: request.packageContext, ...assessment });
+    if (activation) reviews.set(preview, { request, snapshot, fingerprint, expected: selection(value) });
+    return preview;
+  };
+  return {
+    inspect: input => inspect(input, false),
+    previewActivation: input => inspect(input, true),
     activate(preview) {
       const approval = reviews.get(preview);
       if (!approval || !preview.playable) fail('PRESET_NOT_PLAYABLE', 'Review a preset with a playable path in the selected scope.');
@@ -104,6 +131,11 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
           fail('STALE_PRESET_ACTIVATION', 'Preset content or availability changed. Review activation again.');
         }
       });
+    },
+    async assertStart(context) {
+      const before = getSnapshot();
+      if (!packageFor(before, context) || (await getDurableSnapshot()).snapshotFingerprint !== canonicalJsonStringify(before)
+        || before !== getSnapshot()) fail('STALE_AUDIO_PACKAGE', 'Refresh before starting playback from the changed Book.');
     },
     async setOverride({ target, channel, representation, packageContext, live }) {
       captureBookGenerateMissing({ scope: target, channels: [channel], representations: [representation], packageContext });
@@ -138,15 +170,12 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
       else if (expected === undefined || slots?.get(slotKey) === expected) slots?.delete(slotKey);
     },
     captureOverrides(context) {
-      const snapshot = getSnapshot();
-      for (const [key] of overrides) {
-        const [workspaceUid, packageId, revision] = JSON.parse(key);
-        const value = preferences.get(workspaceUid).value;
-        if (value.packageId !== packageId || value.ordinary?.system || !packageFor(snapshot, { workspaceUid, packageId, revision })) {
-          overrides.delete(key);
-        }
-      }
+      pruneOverrides();
       return new Map(overrides.get(overrideKey(context)));
+    },
+    dispose() {
+      unsubscribe();
+      overrides.clear();
     }
   };
 };

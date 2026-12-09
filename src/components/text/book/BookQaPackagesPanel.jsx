@@ -157,7 +157,7 @@ export default function BookQaPackagesPanel({
 
   const deviceVoices = useDeviceBrowserVoiceInventory();
 
-  const packages = useMemo(() => (workspace ? readBookAudioPackages(workspace) : []), [workspace]);
+  const packages = useMemo(() => readBookAudioPackages(workspace).filter(recipe => recipe.recipeVersion !== 2), [workspace]);
   const speakers = useMemo(() => (workspace ? getTextStructuredSpeakerRegistry(workspace) : []), [workspace]);
   const authoredCards = useMemo(() => {
     const blocks = Array.isArray(workspace?.blocks) ? workspace.blocks : [];

@@ -68,11 +68,15 @@ export const listBookPackagePortableRequirements = (targets, recipe, preferences
     const audible = atomic ? resolveBookAtomicHeading(doc, block, native.slot, channel)
       : segment ? segment[channel]?.trim() : block.segments.some(segment => segment[channel]?.trim());
     if (!audible) return [];
-    const options = { preferences, packageContext: { workspaceUid: doc.uid, packageId: recipe.packageId, revision: recipe.revision,
+    const options = { preferences, includeSavedAlternatives: includeAlternates,
+      packageContext: { workspaceUid: doc.uid, packageId: recipe.packageId, revision: recipe.revision,
       playback: { policy: includeAlternates ? 'alternative-local' : 'skip' } } };
     const exact = atomic ? planBookAtomicGeneration(doc, block, native.slot, channel, preferences, options, true)
       : getBookBodyGenerationRequests(doc, block, channel, { segment, full: kind === 'full', options, coverage: true })[0];
-    const blocker = representation === 'full-conversation' ? (exact ? null : 'unavailable-prerequisites')
+    const liveComposition = !exact && representation === 'full-conversation' && recipe.recipeVersion === 2
+      && block.segments.some(segment => segment[channel]?.trim()
+        && resolveBookPackageSlot(doc, block, segment, channel, 'split', options).primarySource === 'live');
+    const blocker = representation === 'full-conversation' ? (exact ? null : liveComposition ? 'live-primary' : 'unavailable-prerequisites')
       : resolveBookPackageSlot(doc, block, segment, channel, kind, options).blocker;
     const primary = { entry: exact, ref: refFor(target, exact?.fingerprint ?? null, channel), status: blocker, packageId: recipe.packageId };
     if (!includeAlternates || representation === 'full-conversation') return [primary];

@@ -1,7 +1,7 @@
 import { BOOK_AUDIO_MAX_BYTES, BOOK_AUDIO_MAX_ITEMS, bookAudioError, readBookAudioBinding } from '../../domain/text/bookQaAudioDomain.js';
 import { canonicalJsonStringify } from '../../domain/text/textCanonicalFingerprintDomain.js';
 import {
-  BOOK_PORTABLE_AUDIO_VERSION, BOOK_PORTABLE_MAX_ASSETS, BOOK_PORTABLE_MAX_REFERENCES, buildBookPortableAudioManifest,
+  BOOK_PORTABLE_AUDIO_VERSION, BOOK_PORTABLE_PRESET_AUDIO_VERSION, BOOK_PORTABLE_MAX_ASSETS, BOOK_PORTABLE_MAX_REFERENCES, buildBookPortableAudioManifest,
   portableFilenameMatches, portableMime, portablePhysicalType, portableReferenceKey, validateBookPortableAudioManifest
 } from '../../domain/text/bookPortableAudioManifestDomain.js';
 import { bookPortableLegacyRequirements, collectBookPortableReferences, currentBookPortableFingerprints, listBookPackagePortableRequirements,
@@ -128,6 +128,12 @@ export const exportBookPortableAudio = async ({ snapshot, workspaceId = null, pr
     const { ref } = requirement;
     const key = portableReferenceKey(ref), row = exported.get(key), previous = retained.get(key);
     const group = groupFor(ref);
+    if (requirement.status === 'live-primary') {
+      group.statuses['live-primary'] = (group.statuses['live-primary'] ?? 0) + 1;
+      if (packageBackup) packageSlots.push({ packageId: requirement.packageId, ref, alternate: false, status: 'live-primary' });
+      omit(ref, 'live-primary');
+      continue;
+    }
     group.expected++;
     let status = requirement.status ?? omissions.get(key)?.status ?? 'missing';
     if (row) {
@@ -155,7 +161,8 @@ export const exportBookPortableAudio = async ({ snapshot, workspaceId = null, pr
     return { blob, manifest: null, report };
   }
   if (physical.length > BOOK_PORTABLE_MAX_ASSETS || logical.length > BOOK_PORTABLE_MAX_REFERENCES) fail('PORTABLE_LIMIT', 'Export exceeds the portable asset or reference limit');
-  const manifest = buildBookPortableAudioManifest(physical.map(row => row.asset), logical.map(row => row.ref));
+  const manifest = buildBookPortableAudioManifest(physical.map(row => row.asset), logical.map(row => row.ref),
+    packageBackup?.companion.schemaVersion === 2 ? BOOK_PORTABLE_PRESET_AUDIO_VERSION : BOOK_PORTABLE_AUDIO_VERSION);
   const manifestBlob = json(manifest);
   const entries = [{ filename: TEXT_AUDIO_MANIFEST_FILENAME, blob: manifestBlob },
     { filename: 'AUDIO_INDEX.csv', blob: buildBookPortableAudioIndex(manifest) },
@@ -201,8 +208,8 @@ const scanArchive = async (file, signal, known, report, requireCompanion = false
   }
   const archive = await openPortableAudioZip(file, { signal });
   let companion;
-  if (requireCompanion) {
-    const candidates = archive.entries.filter(entry => portableZipPathKey(basename(entry.filename.replace(/\/$/u, ''))) === BOOK_PACKAGE_COMPANION_FILENAME);
+  const candidates = archive.entries.filter(entry => portableZipPathKey(basename(entry.filename.replace(/\/$/u, ''))) === BOOK_PACKAGE_COMPANION_FILENAME);
+  if (requireCompanion || candidates.length) {
     if (candidates.length !== 1 || candidates[0].filename !== BOOK_PACKAGE_COMPANION_FILENAME) {
       fail('INVALID_PACKAGE_COMPANION', 'Use one recipe companion at its exact root path');
     }
@@ -212,14 +219,18 @@ const scanArchive = async (file, signal, known, report, requireCompanion = false
     try { input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await blob.arrayBuffer())); }
     catch { fail('INVALID_PACKAGE_COMPANION', 'The recipe companion is not valid UTF-8 JSON'); }
     companion = validateBookPackageCompanion(input);
+    if (!requireCompanion && companion.schemaVersion === 2) {
+      fail('PACKAGE_IMPORT_REQUIRED', 'Use Portable Package Import to preserve this archive’s versioned preset recipes.');
+    }
   }
   const manifests = archive.entries.filter(entry => portableZipPathKey(basename(entry.filename)) === TEXT_AUDIO_MANIFEST_FILENAME);
   if (manifests.length > 1) fail('AMBIGUOUS_PORTABLE_MANIFEST', 'Archive contains multiple manifest paths');
   const raw = manifests.length ? JSON.parse(await (await archive.read(manifests[0], PORTABLE_ZIP_LIMITS.manifest)).text()) : null;
   const assets = [];
-  if (raw?.packageVersion === BOOK_PORTABLE_AUDIO_VERSION) {
-    const manifest = validateBookPortableAudioManifest(raw);
-    if (manifests[0].filename !== TEXT_AUDIO_MANIFEST_FILENAME) fail('INVALID_PORTABLE_MANIFEST', 'A v3 manifest must be at its exact root path');
+  if ([BOOK_PORTABLE_AUDIO_VERSION, BOOK_PORTABLE_PRESET_AUDIO_VERSION].includes(raw?.packageVersion)) {
+    const version = companion?.schemaVersion === 2 ? BOOK_PORTABLE_PRESET_AUDIO_VERSION : BOOK_PORTABLE_AUDIO_VERSION;
+    const manifest = validateBookPortableAudioManifest(raw, version);
+    if (manifests[0].filename !== TEXT_AUDIO_MANIFEST_FILENAME) fail('INVALID_PORTABLE_MANIFEST', 'The audio manifest must be at its exact root path');
     const paths = new Map(archive.entries.map(entry => [entry.filename, entry]));
     const refs = Map.groupBy(manifest.references, ref => ref.fingerprint);
     const declared = new Set(manifest.assets.map(asset => asset.path));
@@ -231,7 +242,9 @@ const scanArchive = async (file, signal, known, report, requireCompanion = false
     }
     for (const asset of manifest.assets) assets.push({ asset, entry: paths.get(asset.path), refs: refs.get(asset.fingerprint), legacy: false });
   } else {
-    if (companion && (manifests.length || archive.entries.length !== 1)) fail('INVALID_PACKAGE_COMPANION', 'Package audio requires a v3 manifest');
+    if (companion && (manifests.length || requireCompanion && archive.entries.length !== 1)) {
+      fail('INVALID_PACKAGE_COMPANION', 'Package audio requires a manifest that matches its recipe version');
+    }
     if (manifests.length && !raw) fail('INVALID_PORTABLE_MANIFEST', 'Legacy archive manifest is empty');
     if (raw?.entries?.some?.(entry => entry?.representation != null && !['split', 'full'].includes(String(entry.representation).toLowerCase()))) {
       fail('INVALID_PORTABLE_MANIFEST', 'Unrecognized legacy representation');

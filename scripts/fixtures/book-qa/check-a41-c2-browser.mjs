@@ -170,7 +170,10 @@ try {
   `;
   await evaluate(reactHelper);
 
-  if (process.argv.includes('--f6-c2-c')) {
+  if (process.argv.includes('--f6-c2-d')) {
+    const { checkBookPresetTransfer } = await import('./check-f6-c2-d.mjs');
+    await checkBookPresetTransfer({ evaluate });
+  } else if (process.argv.includes('--f6-c2-c')) {
     const { checkBookPresetDownloads } = await import('./check-f6-c2-c.mjs');
     await checkBookPresetDownloads({ evaluate });
   } else if (process.argv.includes('--f6-c2-b')) {

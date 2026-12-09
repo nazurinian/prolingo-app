@@ -118,7 +118,7 @@ export default function BookQaPackageWorkspacePanel({
   ref,
   connection,
   workspace,
-  activeAudioPackage,
+  activeAudioPackage: selectedAudioPackage,
   packagePlaybackState,
   generationPreferences,
   optionsFor,
@@ -133,6 +133,8 @@ export default function BookQaPackageWorkspacePanel({
   onConsumeCardTarget,
   disabled = false
 }) {
+  const versionedPreset = selectedAudioPackage?.recipeVersion === 2 ? selectedAudioPackage : null;
+  const activeAudioPackage = versionedPreset ? null : selectedAudioPackage;
   const packageApi = connection?.packages || null;
   const playback = packagePlaybackState?.value || null;
   const deviceVoices = useDeviceBrowserVoiceInventory();
@@ -1086,7 +1088,9 @@ export default function BookQaPackageWorkspacePanel({
     });
   };
 
-  if (!activeAudioPackage && !isDirty) return null;
+  if (!activeAudioPackage && !isDirty) {
+    return versionedPreset ? <p role="status">Active preset: {versionedPreset.name}. Use the versioned preset commands to edit this recipe.</p> : null;
+  }
 
   return (
     <section

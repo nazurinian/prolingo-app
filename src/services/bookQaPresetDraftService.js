@@ -1,4 +1,4 @@
-import { getBookPresetSourceType, readBookAudioPackages } from '../domain/text/bookQaAudioPackageDomain.js';
+import { getBookPresetSourceType, hasCompatibleBookAudioPackages, readBookAudioPackages } from '../domain/text/bookQaAudioPackageDomain.js';
 import { freezeTextManagementView } from '../domain/text/textDataManagementDomain.js';
 
 const error = (code, message) => Object.assign(new Error(message), { code });
@@ -38,6 +38,9 @@ export const createBookQaPresetDrafts = ({ library, getWorkspace, getState, disp
     open(workspaceUid, packageId = null) {
       const workspace = getWorkspace(workspaceUid);
       if (!workspace) throw error('OUT_OF_SCOPE', 'Select a current Book.');
+      if (!hasCompatibleBookAudioPackages(workspace)) {
+        throw error('UNSUPPORTED_PRESET_METADATA', 'This Book contains unsupported or malformed preset metadata.');
+      }
       const current = drafts.get(workspaceUid);
       if (current) {
         if (current.packageId === packageId) return current;

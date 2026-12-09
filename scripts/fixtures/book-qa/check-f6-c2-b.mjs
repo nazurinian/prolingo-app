@@ -61,15 +61,40 @@ export async function checkBookPresetPlayback({ evaluate, wait }) {
   const idle = "fixtureProps('[data-global-player]', 'readPlayer')().transport.phase === 'idle'";
   const playTwo = "fixtureProps('[data-text-structured-player]', 'onPlaySegmentChannel')(c2.two.id, 'text'); true";
   await wait(idle, 'live-only transport settled');
-  await evaluate(`(async () => {
+  await evaluate("fixtureSpeech.length = 0; fixtureSpeechDuration = 15000; " + playTwo);
+  await wait('fixtureSpeech.some(event => event.rate === 1.23)', 'old revision starts owned playback');
+  await click('[data-global-player] [aria-label="Pause playback"]');
+  await wait("fixtureProps('[data-global-player]', 'readPlayer')().transport.phase === 'paused'", 'captured revision is paused');
+  const revision = await evaluate(`(async () => {
+    const { b, doc, live, primary } = c2;
+    const editor = b.presetDrafts;
+    const draft = editor.open(doc.uid, live.packageId);
+    const updated = await editor.publish(editor.replace(draft, { ...draft.recipe,
+      narrator: { text: { split: { ...primary, live: { ...primary.live, rate: 1.36 } } } }
+    }), 'update');
+    return { revision: updated.revision, keptSelection: b.packages.getPlayback(doc.uid).value.packageId === live.packageId };
+  })()`);
+  assert.deepEqual(revision, { revision: 2, keptSelection: true });
+  await wait(idle, 'updating a captured revision stops its old transport safely');
+  assert.equal(await evaluate('fixtureSpeech.some(event => event.rate === 1.36)'), false);
+  await evaluate('fixtureSpeechDuration = 30; ' + playTwo);
+  await wait('fixtureSpeech.some(event => event.rate === 1.36)', 'next explicit start resolves the updated live recipe');
+  await wait(idle, 'updated transport settled');
+  const origins = await evaluate(`(async () => {
     const { b, mixed, preview, context, owner, two, intent } = c2;
     await b.presetPlayback.activate(await preview(mixed));
+    const custom = (await preview(mixed, owner(two))).rows[0].paths[0].effective.origin;
     await b.presetPlayback.setOverride({ target: owner(two), channel: 'text', representation: 'split',
       packageContext: context(mixed), live: intent(fixtureInventory[0], 0.8, 1) });
+    const predicted = await b.presetPlayback.inspect({ scope: owner(two), channels: ['text'], representations: ['split'],
+      packageContext: context(mixed) });
+    return [custom, predicted.rows[0].paths[0].effective.origin];
   })()`);
+  assert.deepEqual(origins, ['preset-custom-tts', 'preset-override']);
   await evaluate(playTwo);
   await wait('fixtureSpeech.some(event => event.rate === 0.8)', 'explicit override played on the missing recorded slot');
   await wait(idle, 'override settled');
+  assert.equal(await evaluate('c2.b.presetPlayback.captureOverrides(c2.context(c2.mixed)).size'), 0, 'used override expires with its session');
   await evaluate('c2.b.audio.submit([{ ...c2.request, blob: c2.fixtureBlob() }]); true');
   await wait("(async () => (await c2.b.audio.readRuntime(c2.request, { withUrl: false })).status === 'ready')()", 'committed preferred recording');
   await evaluate(playTwo);

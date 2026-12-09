@@ -8,6 +8,7 @@ import { TEXT_AUDIO_CODEC_PROFILE, TEXT_AUDIO_RENDERER_PROFILE_VERSION } from '.
 import { TEXT_STRUCTURED_FULL_ARTIFACT_DERIVATION_VERSION } from './textStructuredSplitFullDomain.js';
 
 export const BOOK_PORTABLE_AUDIO_VERSION = 3;
+export const BOOK_PORTABLE_PRESET_AUDIO_VERSION = 4;
 export const BOOK_PORTABLE_MAX_ASSETS = 2046;
 export const BOOK_PORTABLE_MAX_REFERENCES = 8192;
 export const BOOK_PORTABLE_KINDS = Object.freeze({
@@ -56,11 +57,12 @@ export const portableFilenameMatches = (path, fingerprint, descriptor, codec) =>
 
 export const portableReferenceKey = ref => JSON.stringify([ref.workspaceUid, ref.ownerUid, ref.representation, ref.channel, ref.fingerprint]);
 
-export const validateBookPortableAudioManifest = input => {
+export const validateBookPortableAudioManifest = (input, version = BOOK_PORTABLE_AUDIO_VERSION) => {
   if (!fields(input, ['packageType', 'packageVersion', 'assets', 'references']) || input.packageType !== PROLINGO_TEXT_AUDIO_MANIFEST_TYPE
-    || input.packageVersion !== BOOK_PORTABLE_AUDIO_VERSION || !Array.isArray(input.assets) || !input.assets.length
+    || ![BOOK_PORTABLE_AUDIO_VERSION, BOOK_PORTABLE_PRESET_AUDIO_VERSION].includes(version)
+    || input.packageVersion !== version || !Array.isArray(input.assets) || !input.assets.length
     || input.assets.length > BOOK_PORTABLE_MAX_ASSETS || !Array.isArray(input.references) || !input.references.length
-    || input.references.length > BOOK_PORTABLE_MAX_REFERENCES) fail('Invalid portable manifest v3 root or limits');
+    || input.references.length > BOOK_PORTABLE_MAX_REFERENCES) fail('Invalid portable manifest version, root or limits');
   const byFingerprint = new Map(), paths = new Set();
   for (const asset of input.assets) {
     if (!fields(asset, ['fingerprint', 'descriptor', 'digest', 'codec', 'mimeType', 'size', 'sampleRate', 'path'])
@@ -95,6 +97,6 @@ export const validateBookPortableAudioManifest = input => {
   return input;
 };
 
-export const buildBookPortableAudioManifest = (assets, references) => validateBookPortableAudioManifest({
-  packageType: PROLINGO_TEXT_AUDIO_MANIFEST_TYPE, packageVersion: BOOK_PORTABLE_AUDIO_VERSION, assets, references
-});
+export const buildBookPortableAudioManifest = (assets, references, version = BOOK_PORTABLE_AUDIO_VERSION) => validateBookPortableAudioManifest({
+  packageType: PROLINGO_TEXT_AUDIO_MANIFEST_TYPE, packageVersion: version, assets, references
+}, version);

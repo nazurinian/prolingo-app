@@ -1,5 +1,5 @@
 import {
-  getTextManagementBookSetting, resolveTextManagementSelection, selectTextDataManagementState,
+  freezeTextManagementView, getTextManagementBookSetting, resolveTextManagementSelection, selectTextDataManagementState,
   TextDataManagementError, validateTextManagementSnapshot
 } from '../domain/text/textDataManagementDomain.js';
 import { createTextDataManagementSession } from './textDataManagementSession.js';
@@ -7,7 +7,8 @@ import { isBookQaDestructiveCommand, isBookQaNativeCommand, isBookQaWorkspace } 
 import { createBookJsonExport } from '../domain/text/bookQaTransferDomain.js';
 import { createBookQaAudioSession } from './bookQaAudioSessionService.js';
 import { createBookQaPackagePlaybackPreferences } from './persistence/bookQaPackagePlaybackPreferences.js';
-import { readBookAudioPackages } from '../domain/text/bookQaAudioPackageDomain.js';
+import { hasCompatibleBookAudioPackages, readBookAudioPackages } from '../domain/text/bookQaAudioPackageDomain.js';
+import { describeBookPresetNavigation } from './bookQaPresetNavigationService.js';
 import { resolveTextLibraryDocumentTree } from '../domain/text/textLibraryDomain.js';
 import { createBookQaPresetDrafts } from './bookQaPresetDraftService.js';
 import { createBookQaPresetPlayback } from './bookQaPresetPlaybackService.js';
@@ -148,6 +149,28 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
     ...(presetDrafts ? { presetDrafts } : {}),
     ...(presetPlayback ? { presetPlayback } : {}),
     ...(presetDownloads ? { presetDownloads } : {}),
+    ...(presetDrafts ? { presetAudio: {
+      read(workspaceUid) {
+        const workspace = workspaceByUid(workspaceUid);
+        if (!workspace) throw failure('OUT_OF_SCOPE', 'Select a current Book.');
+        const { value, warning } = packagePlayback.get(workspaceUid);
+        const system = value.ordinary?.system ?? (value.packageId ? 'preset' : 'legacy');
+        return freezeTextManagementView({ workspaceUid, system, warning, banks: value.ordinary ?? null,
+          recipeStatus: hasCompatibleBookAudioPackages(workspace) ? 'supported' : 'unsupported',
+          presets: presetDrafts.list(workspaceUid).map(row => ({ ...row, active: system === 'preset' && value.packageId === row.recipe.packageId })) });
+      },
+      describeNavigation: request => describeBookPresetNavigation(session.getSnapshot(), request),
+      mutate({ workspaceUid, action, packageId, expectedRecipeRevision, recipe, expectedRevision, confirmed }) {
+        const workspace = workspaceByUid(workspaceUid);
+        if (!workspace || !['rename', 'duplicate', 'delete'].includes(action)) {
+          throw failure('INVALID_PRESET_COMMAND', 'Select a current preset to rename, duplicate or delete.');
+        }
+        return connection.session.dispatch({ type: 'document.update', payload: { id: workspace.id,
+          audioPackage: { workspaceUid, action, packageId, expectedRecipeRevision, ...(recipe === undefined ? {} : { recipe }) }
+        } }, { expectedRevision, confirmed });
+      },
+      verifyCatalog: audio.verifyProfileCatalog
+    } } : {}),
     ...(packagePlayback ? { ordinaryPlayback: {
       get: packagePlayback.get,
       subscribe: packagePlayback.subscribe,
@@ -199,7 +222,7 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
         if (needsRefresh || refreshing || session.getState().pending) throw failure('REFRESH_REQUIRED', 'Finish the pending operation and refresh if needed before exporting.');
         return createBookJsonExport(session.getSnapshot(), session.getState().view.selection, scope);
       },
-      dispose() { packagePlayback?.dispose(); audio?.dispose(); session.dispose(); },
+      dispose() { presetPlayback?.dispose(); packagePlayback?.dispose(); audio?.dispose(); session.dispose(); },
       async dispatch(command, { confirmed = false, expectedRevision } = {}) {
         if (!isBookQaNativeCommand(command)) {
           return { ok: false, error: { code: 'CAPABILITY_UNAVAILABLE', message: 'This command is unavailable in Book QA.' } };

@@ -100,6 +100,8 @@ export const exportBookNormalAudio = async ({ snapshot, workspaceId = null, pref
   const rowsByKey = new Map(rows.map(row => [portableReferenceKey(row.ref), row]));
   const splitRefs = new Map(requirements.filter(item => item.ref.representation === 'split' && !item.alternate && item.ref.fingerprint)
     .map(({ ref }) => [`${ref.ownerUid}|${ref.channel}`, ref]));
+  const liveSplit = new Set(requirements.filter(item => item.ref.representation === 'split' && item.status === 'live-primary')
+    .map(({ ref }) => `${ref.ownerUid}|${ref.channel}`));
   const currentSplit = (uid, channel) => {
     const ref = splitRefs.get(`${uid}|${channel}`);
     const row = ref && rowsByKey.get(portableReferenceKey(ref));
@@ -218,6 +220,10 @@ export const exportBookNormalAudio = async ({ snapshot, workspaceId = null, pref
     targets.some(target => target.block?.id === item.id && target.representation.startsWith('full-')))) {
     for (const [unitIndex, unit] of block.units.entries()) for (const channel of channels) {
       cancelled(signal);
+      if (unit.segments.some(segment => liveSplit.has(`${segment.uid}|${channel}`))) {
+        omissions.push({ status: 'live-primary', unitUid: unit.uid, channel });
+        continue;
+      }
       const { status, inputs } = await findBookUnitCompositionInputs({
         doc, block, unit, channel, currentSplit, readExact, signal,
         ...(resolvedPkg ? { resolveRate: () => 1 } : {})

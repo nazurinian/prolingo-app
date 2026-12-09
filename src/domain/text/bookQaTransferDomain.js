@@ -5,7 +5,7 @@ import { BOOK_HEADING_AUDIO_KEY } from './textBookHeadingDomain.js';
 import { BOOK_AUDIO_BINARY, BOOK_AUDIO_COMPOSITION, BOOK_AUDIO_REFS } from './bookQaAudioDomain.js';
 import { TEXT_STRUCTURED_FULL_AUDIO_ARTIFACTS_METADATA_KEY as fullKey } from './textStructuredSplitFullDomain.js';
 import { isBookQaWorkspace } from './bookQaCapabilities.js';
-import { BOOK_AUDIO_PACKAGES } from './bookQaAudioPackageDomain.js';
+import { BOOK_AUDIO_PACKAGES, hasVersionedBookAudioPackages } from './bookQaAudioPackageDomain.js';
 
 const stripRecipes = pack => ({ ...pack, documents: pack.documents.map(document => {
   const metadata = { ...document.metadata };
@@ -55,6 +55,9 @@ export const inspectBookJson = candidate => {
       const { pack } = validateProLingoTextPack(input, { allowEmptyCollection: wrapped });
       if (pack.audioBinaryIncluded !== false || (wrapped && pack.textSchemaVersion !== 2) || !pack.documents.every(isBookQaWorkspace)) {
         fail('INVALID_BOOK_JSON', 'Choose data-only Book Workspace or Collection JSON.');
+      }
+      if (pack.documents.some(hasVersionedBookAudioPackages)) {
+        fail('INVALID_BOOK_JSON', 'Versioned presets require their Portable Package archive.');
       }
       return stripRecipes(pack);
     } catch (error) {

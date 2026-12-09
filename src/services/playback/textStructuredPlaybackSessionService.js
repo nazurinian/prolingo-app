@@ -134,6 +134,14 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
   transition(async () => {
     const token = playbackSessionRef.current;
     const owner = playbackContextRef.current;
+    if (bookPreset && !previous) {
+      try { await bookPreset.assertStart(); }
+      catch {
+        if (playbackContextRef.current === owner) finishBookPlayback(plan, { status: 'stale' });
+        return;
+      }
+      if (playbackContextRef.current !== owner || token !== playbackSessionRef.current || stopSignalRef.current) return;
+    }
     if (!hasCurrentAuthority()) {
       finishBookPlayback(plan, { status: 'stale' });
       return;

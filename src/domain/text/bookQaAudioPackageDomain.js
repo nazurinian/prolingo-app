@@ -141,6 +141,12 @@ const readRecords = document => {
 };
 
 const cachedRecords = new WeakMap();
+export const hasVersionedBookAudioPackages = document => {
+  const value = document.metadata?.[BOOK_AUDIO_PACKAGES];
+  return value != null && (value.schemaVersion !== 1
+    || Array.isArray(value.packages) && value.packages.some(recipe => recipe?.recipeVersion !== undefined));
+};
+
 export const hasCompatibleBookAudioPackages = document => readRecords(document).valid;
 export const readBookAudioPackages = document => {
   if (!document) return [];
@@ -331,7 +337,7 @@ export const resolveBookPackageSlot = (document, block, segment, channel, repres
     profile, exactProfile: profile && compatible(profile).status === 'compatible' ? profile : null,
     generationProfile: generationBlocked ? null : profile,
     blocker: !profile ? primarySource === 'live' ? 'live-primary' : 'unassigned' : generationBlocked ? 'unreproducible-profile' : null,
-    local: mode === 'tts-only' ? [] : candidates.slice(0, policy.includes('alternative-local') ? candidates.length : 1).map(compatible),
+    local: mode === 'tts-only' ? [] : candidates.slice(0, policy.includes('alternative-local') || options.includeSavedAlternatives ? candidates.length : 1).map(compatible),
     policy, controls, mode, rate, browser: assignment?.browser?.identity ?? null,
     customTts: {
       voice: resolveScopedSetting(playback?.tts, block, segment, channel, role, speakerId, 'voice'),

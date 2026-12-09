@@ -2403,6 +2403,7 @@ const MainApp = ({
     const book = playbackContextRef.current?.book;
     book?.unitWork?.controller.abort();
     book?.cancel.abort();
+    book?.preset?.expireUsedOverrides();
     if (book && book.stamp === readBookContentStamp(book.plan.workspaceId)) {
       bookReadyRef.current = {
         connection: book.connection, plan: book.plan, stamp: book.stamp, completed: book.completed === true,
@@ -4478,6 +4479,7 @@ const MainApp = ({
         : getBookSplitPlaybackRequests(document, block, segment, channel, options);
     const overrideKey = slot.versioned && bookPresetSlotKey({ block, segment, channel, representation });
     const override = slot.versioned && book.preset?.overrides.get(overrideKey);
+    if (override) book.preset.usedOverrides.add(overrideKey);
     const expireOverride = () => {
       if (override) bookQaConnection.presetPlayback.clearOverride(packageContext, overrideKey, override);
     };
@@ -4963,10 +4965,21 @@ const MainApp = ({
     }) : null;
     if (bookQaMode && !bookPlan) return reject();
     const standardSettings = bookPlan && !packageContext ? readBookUnitSettingsStamp(bookPlan.workspaceId, false) : null;
-    const bookPreset = activeAudioPackage?.recipeVersion === 2 ? {
-      snapshot: getBookPlaybackReadStamp(), ordinary: packagePlayback.ordinary,
-      overrides: bookQaConnection.presetPlayback.captureOverrides(packageContext)
-    } : null;
+    const bookPreset = activeAudioPackage?.recipeVersion === 2 ? (() => {
+      const api = bookQaConnection.presetPlayback;
+      let overrides = new Map();
+      const usedOverrides = new Set();
+      return { snapshot: getBookPlaybackReadStamp(), ordinary: packagePlayback.ordinary, usedOverrides,
+        get overrides() { return overrides; },
+        async assertStart() {
+          await api.assertStart(packageContext);
+          overrides = api.captureOverrides(packageContext);
+        },
+        expireUsedOverrides() {
+          for (const key of usedOverrides) api.clearOverride(packageContext, key, overrides.get(key));
+        }
+      };
+    })() : null;
     // Playback callbacks retain the launching Book. Subscription callbacks
     // recheck that Book's authority even while another Workspace is visible.
     const isBookAuthorityCurrent = bookPlan ? () => {

@@ -32,7 +32,7 @@ import { normalizeTextSourceAttachments } from '../../domain/text/textSourceAtta
 import { normalizeTextExternalImportRegistry } from '../../domain/text/textExternalJsonDomain.js';
 import { getTextLibraryIdSequence } from '../../domain/text/textLibraryDomain.js';
 import { applyBookQaAudioOperation, bookAudioCommitKey, bookAudioError, isBookAudioOperationId } from '../../domain/text/bookQaAudioDomain.js';
-import { BOOK_AUDIO_PACKAGES } from '../../domain/text/bookQaAudioPackageDomain.js';
+import { hasVersionedBookAudioPackages } from '../../domain/text/bookQaAudioPackageDomain.js';
 import {
   assertDisposableQaDatabaseHandle,
   assertDisposableQaDatabaseName,
@@ -62,10 +62,7 @@ const activeWriteLocks = new Set();
 const BOOK_AUDIO_TRANSACTION = Symbol('Bound Book audio transaction');
 
 const assertPresetStorage = (library, snapshot) => {
-  if (!isBookPresetIntentLibrary(library) && snapshot.documents.some(doc => {
-    const record = doc.metadata?.[BOOK_AUDIO_PACKAGES];
-    return record && (record.schemaVersion !== 1 || record.packages?.some?.(recipe => recipe?.recipeVersion !== undefined));
-  })) {
+  if (!isBookPresetIntentLibrary(library) && snapshot.documents.some(hasVersionedBookAudioPackages)) {
     typedFail('PRESET_ISOLATION_REQUIRED', 'Versioned presets require a separate C2 Book QA library.');
   }
 };
