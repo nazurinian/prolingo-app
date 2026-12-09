@@ -1,0 +1,1212 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ChevronDown, ChevronRight, Volume2, HardDrive, Sparkles, Plus,
+  SlidersHorizontal, Trash2, Copy, Edit3, Zap, Download, CheckCircle2, AlertTriangle
+} from 'lucide-react';
+import { getBookPresetSourceType } from '../../../../domain/text/bookQaAudioPackageDomain.js';
+import { getBookRecordedProfileKey } from '../../../../domain/text/bookQaRecordedProfileDomain.js';
+import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
+import { formatBookQaError } from '../bookQaAudioUiUtils.js';
+import {
+  formatChannelShort,
+  formatCompactVoiceName,
+  formatPresetSourceLabel,
+  formatRenderVariantBadge,
+  getRoleListForBook,
+  summarizeBrowserEnvironment
+} from './audioControlCenterUtils.js';
+
+const findEntry = (entries = [], scope, channel, representation = undefined, speakerId = undefined) => (
+  entries.find(e => (
+    e.scope === scope
+    && e.channel === channel
+    && (representation === undefined ? true : e.representation === representation)
+    && (speakerId === undefined ? true : e.speakerId === speakerId)
+  )) || null
+);
+
+/**
+ * Area 1: Player Settings (B7 §1 + B6 §3)
+ * - Subview A: Playback System & Presets (3 independently expandable boxes: Browser TTS, Local Audio, Preset)
+ * - Subview B: Playback Behaviour (sequence, repeat, Full/Split, titles/headings, local listening speed, delays)
+ */
+export default function PlayerSettingsArea({
+  connection,
+  workspace,
+  presetAudioState,
+  packagePlaybackState,
+  inventory,
+  inventoryStatus,
+  playbackPreferences,
+  onUpdatePlaybackBehaviour,
+  englishBrowserVoices = [],
+  indonesianBrowserVoices = [],
+  edgeVoices = [],
+  onNavigateTts,
+  onNavigateDownloadRoute,
+  onNavigateDownloadLanding,
+  onOpenPresetEditor
+}) {
+  const [subview, setSubview] = useState('system'); // 'system' | 'behaviour'
+  const [expanded, setExpanded] = useState({ browser: false, local: false, preset: true });
+  const [expandedPresets, setExpandedPresets] = useState({});
+  const [localRoleFocus, setLocalRoleFocus] = useState('narratorSplit');
+  const [showAdvancedDelays, setShowAdvancedDelays] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [statusMsg, setStatusMsg] = useState('');
+  const [modal, setModal] = useState(null); // { type: 'activate'|'rename'|'delete'|'override', preset, ... }
+  const [modalInput, setModalInput] = useState('');
+  const [modalBusy, setModalBusy] = useState(false);
+
+  const system = presetAudioState?.system || 'legacy';
+  const banks = presetAudioState?.banks || null;
+  const presets = presetAudioState?.presets || [];
+  const activePresetRow = presets.find(p => p.active) || null;
+  const roleList = useMemo(() => getRoleListForBook(workspace), [workspace]);
+  const envLabel = useMemo(() => summarizeBrowserEnvironment(), []);
+
+  const browserConfig = banks?.browser || { selected: 'single', single: { entries: [] }, combination: { entries: [] } };
+  const localConfig = banks?.local || { selected: 'single', single: { entries: [], followOrdinaryTts: false, followOrdinaryTtsWhenUnassigned: false }, combination: { entries: [], followOrdinaryTts: false, followOrdinaryTtsWhenUnassigned: false } };
+  const localArr = localConfig.selected || 'single';
+  const activeLocalBank = localConfig[localArr] || { entries: [] };
+
+  const enProfiles = useMemo(() => inventory?.byChannel?.text?.profiles || [], [inventory]);
+  const idProfiles = useMemo(() => inventory?.byChannel?.meaning?.profiles || [], [inventory]);
+  const totalVerifiedProfiles = enProfiles.length + idProfiles.length;
+
+  const allLiveVoices = useMemo(() => {
+    const map = new Map();
+    [...(englishBrowserVoices || []), ...(indonesianBrowserVoices || [])].forEach(v => {
+      if (v?.voiceURI && !map.has(v.voiceURI)) map.set(v.voiceURI, v);
+    });
+    return [...map.values()];
+  }, [englishBrowserVoices, indonesianBrowserVoices]);
+
+  const localSpeed = packagePlaybackState?.value?.localRate ?? playbackPreferences?.localAudioPlaybackRate ?? 1;
+
+  const runAction = async (fn, successText = '') => {
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      await fn();
+      if (successText) setStatusMsg(successText);
+    } catch (err) {
+      setErrorMsg(formatBookQaError(err)?.message || err?.message || 'Action failed.');
+    }
+  };
+
+  const handleSelectSystem = nextSystem => {
+    if (!connection?.ordinaryPlayback || !workspace) return;
+    if (nextSystem === 'preset') {
+      if (!presets.length) {
+        setErrorMsg('Create a preset first before activating Preset playback.');
+        return;
+      }
+      const target = activePresetRow || presets[0];
+      void handleStartActivate(target.recipe);
+      return;
+    }
+    const snap = connection.ordinaryPlayback.get(workspace.uid).value;
+    void runAction(async () => {
+      await connection.ordinaryPlayback.dispatch(workspace.uid, {
+        type: 'select-system',
+        value: nextSystem,
+        expected: snap.ordinary?.system ?? null
+      });
+    }, `Playback system set to ${nextSystem === 'browser' ? 'Browser TTS' : 'Local Audio'} (applies on next Play).`);
+  };
+
+  const handleLocalArrangement = nextArr => {
+    if (!connection?.ordinaryPlayback || !workspace || nextArr === localArr) return;
+    void runAction(async () => {
+      await connection.ordinaryPlayback.dispatch(workspace.uid, {
+        type: 'select-arrangement',
+        system: 'local',
+        arrangement: nextArr,
+        expected: localArr
+      });
+    });
+  };
+
+  const handleSelectLocalSingle = (channel, profileKey) => {
+    if (!connection?.ordinaryPlayback || !workspace) return;
+    const pool = channel === 'text' ? enProfiles : idProfiles;
+    const picked = pool.find(p => p.key === profileKey)?.profile || null;
+    const currentEntries = (localConfig.single.entries || []).filter(e => e.channel === channel);
+    const nextRows = picked
+      ? [{
+          scope: 'all',
+          channel,
+          representation: picked.derivationVersion !== null ? 'full' : 'split',
+          value: picked
+        }]
+      : [];
+    void runAction(async () => {
+      await connection.ordinaryPlayback.dispatch(workspace.uid, {
+        type: 'replace-single-channel',
+        system: 'local',
+        arrangement: 'single',
+        channel,
+        expected: currentEntries,
+        value: nextRows
+      });
+    });
+  };
+
+  const handleSelectLocalComboRole = (roleMeta, channel, profileKey) => {
+    if (!connection?.ordinaryPlayback || !workspace) return;
+    const pool = channel === 'text' ? enProfiles : idProfiles;
+    const picked = pool.find(p => p.key === profileKey)?.profile || null;
+    const target = roleMeta.kind === 'title' || roleMeta.kind === 'heading'
+      ? { scope: 'heading', channel, representation: 'heading' }
+      : roleMeta.key === 'narratorSplit'
+        ? { scope: 'narrator', channel, representation: 'split' }
+        : roleMeta.key === 'narratorFull'
+          ? { scope: 'narrator', channel, representation: 'full' }
+          : { scope: 'speaker', speakerId: roleMeta.speakerId, channel, representation: 'split' };
+    const existing = findEntry(localConfig.combination.entries, target.scope, channel, target.representation, target.speakerId);
+    void runAction(async () => {
+      await connection.ordinaryPlayback.dispatch(workspace.uid, {
+        type: 'set-entry',
+        system: 'local',
+        arrangement: 'combination',
+        target,
+        expected: existing?.value ?? null,
+        value: picked
+      });
+    });
+  };
+
+  const handleToggleLocalFallback = (type, currentBool) => {
+    if (!connection?.ordinaryPlayback || !workspace) return;
+    void runAction(async () => {
+      await connection.ordinaryPlayback.dispatch(workspace.uid, {
+        type,
+        system: 'local',
+        arrangement: localArr,
+        expected: Boolean(currentBool),
+        value: !currentBool
+      });
+    });
+  };
+
+  const handleRouteLocalMissing = (channel, profile) => {
+    if (!connection?.presetAudio || !workspace || !profile) return;
+    try {
+      const isFull = profile.derivationVersion !== null;
+      const route = connection.presetAudio.describeNavigation({
+        action: 'download',
+        scope: { workspaceId: workspace.id, workspaceUid: workspace.uid },
+        channels: [channel],
+        representations: isFull ? ['full-paragraph'] : ['split'],
+        profile,
+        focusOrigin: { area: 'player', section: 'local' }
+      });
+      onNavigateDownloadRoute?.(route);
+    } catch (err) {
+      setErrorMsg(formatBookQaError(err)?.message || err?.message);
+    }
+  };
+
+  // Preset activation (V2 uses previewActivation -> activate; V1 legacy uses packages.resumeLocalAndActivate)
+  const handleStartActivate = async recipe => {
+    if (!workspace || !recipe) return;
+    if (recipe.recipeVersion !== 2) {
+      void runAction(async () => {
+        await connection.packages.resumeLocalAndActivate(workspace.uid, recipe.packageId);
+      }, `Activated legacy preset "${recipe.name}".`);
+      return;
+    }
+    const sourceType = getBookPresetSourceType(recipe);
+    if (sourceType === 'empty') {
+      setErrorMsg('Empty preset draft cannot be activated. Add at least one voice first.');
+      return;
+    }
+    setModalBusy(true);
+    setErrorMsg('');
+    try {
+      const preview = await connection.presetPlayback.previewActivation({
+        scope: { workspaceId: workspace.id, workspaceUid: workspace.uid },
+        channels: ['text', 'meaning'],
+        representations: ['main-title', 'paragraph-heading', 'scene-heading', 'split', 'full-paragraph'],
+        packageContext: { workspaceUid: workspace.uid, packageId: recipe.packageId, revision: recipe.revision }
+      });
+      setModal({ type: 'activate', recipe, preview });
+    } catch (err) {
+      setErrorMsg(formatBookQaError(err)?.message || err?.message);
+    } finally {
+      setModalBusy(false);
+    }
+  };
+
+  const handleConfirmActivate = async () => {
+    if (!modal?.preview) return;
+    setModalBusy(true);
+    try {
+      await connection.presetPlayback.activate(modal.preview);
+      setStatusMsg(`Activated "${modal.recipe.name}" (applies on next Play).`);
+      setModal(null);
+    } catch (err) {
+      setErrorMsg(formatBookQaError(err)?.message || err?.message);
+      setModal(null);
+    } finally {
+      setModalBusy(false);
+    }
+  };
+
+  const handleConfirmRename = async () => {
+    const trimmed = modalInput.trim();
+    if (!trimmed || !modal?.recipe) return;
+    setModalBusy(true);
+    try {
+      const result = await connection.presetAudio.mutate({
+        workspaceUid: workspace.uid,
+        action: 'rename',
+        packageId: modal.recipe.packageId,
+        expectedRecipeRevision: modal.recipe.revision,
+        expectedRevision: connection.session.getState().revision,
+        recipe: { name: trimmed }
+      });
+      if (!result.ok) throw result.error;
+      setStatusMsg(`Renamed preset to "${trimmed}".`);
+      setModal(null);
+    } catch (err) {
+      setErrorMsg(formatBookQaError(err)?.message || err?.message);
+    } finally {
+      setModalBusy(false);
+    }
+  };
+
+  const handleDuplicatePreset = recipe => {
+    void runAction(async () => {
+      const result = await connection.presetAudio.mutate({
+        workspaceUid: workspace.uid,
+        action: 'duplicate',
+        packageId: recipe.packageId,
+        expectedRecipeRevision: recipe.revision,
+        expectedRevision: connection.session.getState().revision,
+        recipe: { packageId: crypto.randomUUID(), name: `${recipe.name} (Copy)` }
+      });
+      if (!result.ok) throw result.error;
+    }, `Duplicated "${recipe.name}" as inactive copy.`);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!modal?.recipe) return;
+    setModalBusy(true);
+    try {
+      const result = await connection.presetAudio.mutate({
+        workspaceUid: workspace.uid,
+        action: 'delete',
+        packageId: modal.recipe.packageId,
+        expectedRecipeRevision: modal.recipe.revision,
+        expectedRevision: connection.session.getState().revision,
+        confirmed: true
+      });
+      if (!result.ok) throw result.error;
+      setStatusMsg(`Deleted preset recipe "${modal.recipe.name}". Saved audio recordings were kept.`);
+      setModal(null);
+    } catch (err) {
+      setErrorMsg(formatBookQaError(err)?.message || err?.message);
+    } finally {
+      setModalBusy(false);
+    }
+  };
+
+  // V2 Role Override (HF1 previewRoleOverride -> applyRoleOverride)
+  const handleStartRoleOverride = recipe => {
+    const defaultVoice = englishBrowserVoices[0] || allLiveVoices[0] || null;
+    setModal({
+      type: 'override',
+      recipe,
+      role: 'narrator',
+      channel: 'text',
+      voiceURI: defaultVoice?.voiceURI || '',
+      preview: null
+    });
+  };
+
+  const handlePreviewOverride = async () => {
+    if (!modal || !workspace) return;
+    const picked = allLiveVoices.find(v => v.voiceURI === modal.voiceURI);
+    if (!picked) {
+      setErrorMsg('Choose an available browser voice for the temporary override.');
+      return;
+    }
+    setModalBusy(true);
+    setErrorMsg('');
+    try {
+      const target = modal.role.startsWith('speaker:')
+        ? { workspaceId: workspace.id, workspaceUid: workspace.uid, role: 'speaker', speakerId: modal.role.slice(8) }
+        : { workspaceId: workspace.id, workspaceUid: workspace.uid, role: modal.role };
+      const preview = await connection.presetPlayback.previewRoleOverride({
+        target,
+        channel: modal.channel,
+        representation: modal.role === 'heading' ? 'paragraph-heading' : 'split',
+        packageContext: { workspaceUid: workspace.uid, packageId: modal.recipe.packageId, revision: modal.recipe.revision },
+        live: { identity: { voiceURI: picked.voiceURI, name: picked.name, lang: picked.lang }, rate: 1, pitch: 1 }
+      });
+      setModal(prev => ({ ...prev, preview }));
+    } catch (err) {
+      setErrorMsg(formatBookQaError(err)?.message || err?.message);
+    } finally {
+      setModalBusy(false);
+    }
+  };
+
+  const handleApplyOverride = async () => {
+    if (!modal?.preview) return;
+    setModalBusy(true);
+    try {
+      const keys = await connection.presetPlayback.applyRoleOverride(modal.preview);
+      setStatusMsg(`Temporary override applied to ${keys.length} slot${keys.length === 1 ? '' : 's'}. Saved preset unchanged.`);
+      setModal(null);
+    } catch (err) {
+      setErrorMsg(formatBookQaError(err)?.message || err?.message);
+    } finally {
+      setModalBusy(false);
+    }
+  };
+
+  const handleClearPresetOverrides = recipe => {
+    connection.presetPlayback.clearOverride({ workspaceUid: workspace.uid, packageId: recipe.packageId, revision: recipe.revision });
+    setStatusMsg(`Cleared temporary overrides for "${recipe.name}".`);
+  };
+
+  const handleRoutePresetDownload = recipe => {
+    try {
+      const route = connection.presetAudio.describeNavigation({
+        action: 'download',
+        scope: { workspaceId: workspace.id, workspaceUid: workspace.uid },
+        channels: ['text', 'meaning'],
+        representations: ['main-title', 'paragraph-heading', 'scene-heading', 'split', 'full-paragraph'],
+        packageContext: { workspaceUid: workspace.uid, packageId: recipe.packageId, revision: recipe.revision },
+        focusOrigin: { area: 'player', packageId: recipe.packageId }
+      });
+      onNavigateDownloadRoute?.(route);
+    } catch (err) {
+      setErrorMsg(formatBookQaError(err)?.message || err?.message);
+    }
+  };
+
+  const activeOverridesCount = activePresetRow && activePresetRow.recipe.recipeVersion === 2
+    ? connection.presetPlayback.captureOverrides({
+        workspaceUid: workspace.uid,
+        packageId: activePresetRow.recipe.packageId,
+        revision: activePresetRow.recipe.revision
+      }).size
+    : 0;
+
+  return (
+    <div data-b7-player-area="true" className="space-y-4">
+      {/* Subview Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div role="tablist" aria-label="Player Settings Views" className="inline-flex rounded-xl bg-slate-200/80 dark:bg-slate-800 p-0.5">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subview === 'system'}
+            data-b7-player-subview="system"
+            onClick={() => setSubview('system')}
+            className={`min-h-8 px-3 rounded-lg text-xs font-bold ${subview === 'system' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'}`}
+          >
+            Playback System &amp; Presets
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subview === 'behaviour'}
+            data-b7-player-subview="behaviour"
+            onClick={() => setSubview('behaviour')}
+            className={`min-h-8 px-3 rounded-lg text-xs font-bold ${subview === 'behaviour' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'}`}
+          >
+            Playback Behaviour
+          </button>
+        </div>
+        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+          Expand any card to inspect without switching active playback.
+        </span>
+      </div>
+
+      {errorMsg && (
+        <div role="alert" className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/35 p-3 text-xs text-rose-800 dark:text-rose-200">
+          {errorMsg}
+        </div>
+      )}
+      {statusMsg && (
+        <div role="status" className="rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/35 p-3 text-xs text-emerald-800 dark:text-emerald-200">
+          {statusMsg}
+        </div>
+      )}
+
+      {subview === 'behaviour' ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+              <div className="flex items-center gap-1.5 text-xs font-black text-slate-900 dark:text-white">
+                <SlidersHorizontal className="w-4 h-4 text-indigo-600" />
+                Sequence &amp; Reading Mode
+              </div>
+              <div className="space-y-2.5 text-xs">
+                <div>
+                  <div className="text-[11px] font-bold text-slate-500 mb-1">Language Sequence</div>
+                  <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5">
+                    {[
+                      { id: 'text-only', label: 'EN Only' },
+                      { id: 'meaning-only', label: 'ID Only' },
+                      { id: 'text-then-meaning', label: 'EN → ID' },
+                      { id: 'meaning-then-text', label: 'ID → EN' }
+                    ].map(opt => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onUpdatePlaybackBehaviour?.({ playbackChannelMode: opt.id })}
+                        className={`min-h-8 px-2.5 rounded-lg font-bold ${
+                          playbackPreferences?.playbackChannelMode === opt.id ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] font-bold text-slate-500 mb-1">Audio Representation</div>
+                  <div className="inline-flex gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5">
+                    {[
+                      { id: 'split', label: 'Split Sentences' },
+                      { id: 'full', label: 'Full Card / Unit' }
+                    ].map(opt => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onUpdatePlaybackBehaviour?.({ playbackRepresentationMode: opt.id })}
+                        className={`min-h-8 px-3 rounded-lg font-bold ${
+                          (playbackPreferences?.playbackRepresentationMode || 'split') === opt.id ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-3 pt-1">
+                  <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={playbackPreferences?.readMainTitle !== false}
+                      onChange={e => onUpdatePlaybackBehaviour?.({ readMainTitle: e.target.checked })}
+                    />
+                    Read Main Title
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={playbackPreferences?.readHeadings !== false}
+                      onChange={e => onUpdatePlaybackBehaviour?.({ readHeadings: e.target.checked })}
+                    />
+                    Read Headings
+                  </label>
+                </div>
+              </div>
+            </section>
+
+            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 text-xs">
+              <div className="font-black text-slate-900 dark:text-white">Local Listening Speed &amp; Repeat</div>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">Saved Local Audio Speed</span>
+                  <strong className="text-emerald-700 dark:text-emerald-300">{Number(localSpeed).toFixed(2)}×</strong>
+                </div>
+                <input
+                  type="range"
+                  min={0.5}
+                  max={2}
+                  step={0.05}
+                  value={localSpeed}
+                  onChange={e => {
+                    const nextRate = Number(e.target.value);
+                    onUpdatePlaybackBehaviour?.({ localAudioPlaybackRate: nextRate });
+                    if (connection?.packages && workspace) {
+                      void connection.packages.updatePlayback(workspace.uid, { localRate: nextRate }).catch(() => {});
+                    }
+                  }}
+                  className="w-full accent-emerald-600"
+                />
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Applies to saved recordings (including Presets). Live TTS speed and render rate stay independent.
+                </p>
+              </div>
+              <div>
+                <div className="text-[11px] font-bold text-slate-500 mb-1">Repeat Mode</div>
+                <div className="inline-flex gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5">
+                  {[
+                    { id: 'off', label: 'Off' },
+                    { id: 'once', label: '1×' },
+                    { id: 'all', label: 'Loop' }
+                  ].map(opt => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => onUpdatePlaybackBehaviour?.({ repeatMode: opt.id })}
+                      className={`min-h-8 px-3 rounded-lg font-bold ${
+                        (playbackPreferences?.repeatMode || 'off') === opt.id ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between">
+              <strong className="text-slate-900 dark:text-white">Step Delays</strong>
+              <button
+                type="button"
+                onClick={() => setShowAdvancedDelays(prev => !prev)}
+                className="text-indigo-600 dark:text-indigo-300 font-bold"
+              >
+                {showAdvancedDelays ? 'Hide' : 'Configure Delays'}
+              </button>
+            </div>
+            {showAdvancedDelays && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                {[
+                  { key: 'delayBetweenLanguagesMs', label: 'EN → ID Pause' },
+                  { key: 'delayBetweenSentencesMs', label: 'Between Sentences' },
+                  { key: 'delayBetweenCardsMs', label: 'Between Cards' }
+                ].map(item => {
+                  const val = playbackPreferences?.[item.key] ?? 400;
+                  return (
+                    <label key={item.key} className="rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 space-y-1">
+                      <div className="flex justify-between font-semibold">
+                        <span>{item.label}</span>
+                        <span>{val} ms</span>
+                      </div>
+                      <input
+                        type="range" min={0} max={2500} step={50} value={val}
+                        onChange={e => onUpdatePlaybackBehaviour?.({ [item.key]: Number(e.target.value) })}
+                        className="w-full accent-indigo-600"
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {/* 1. BROWSER TTS (Independently Expandable Read-Only Overview) */}
+          <section
+            data-b7-system-box="browser"
+            className={`rounded-2xl border bg-white dark:bg-slate-900 overflow-hidden ${
+              system === 'browser' ? 'border-purple-400 dark:border-purple-600 ring-1 ring-purple-500/25' : 'border-slate-200 dark:border-slate-800'
+            }`}
+          >
+            <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-b7-activate-system="browser"
+                  onClick={() => handleSelectSystem('browser')}
+                  className={`min-h-8 px-3 rounded-lg text-xs font-bold ${
+                    system === 'browser'
+                      ? 'bg-purple-600 text-white'
+                      : 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-purple-400'
+                  }`}
+                >
+                  {system === 'browser' ? '● Active' : 'Use Browser TTS'}
+                </button>
+                <Volume2 className="w-4 h-4 text-purple-600 dark:text-purple-400" aria-hidden="true" />
+                <strong className="text-sm text-slate-900 dark:text-white">Browser TTS</strong>
+                <span className="rounded-md bg-purple-100 dark:bg-purple-950/60 px-2 py-0.5 text-[10.5px] font-bold text-purple-800 dark:text-purple-200">
+                  Live TTS · {envLabel}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigateTts?.()}
+                  className="min-h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-bold text-indigo-600 dark:text-indigo-300"
+                >
+                  Edit in Audio TTS →
+                </button>
+                <button
+                  type="button"
+                  aria-expanded={expanded.browser}
+                  data-b7-expand-system="browser"
+                  onClick={() => setExpanded(prev => ({ ...prev, browser: !prev.browser }))}
+                  className="min-h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1"
+                >
+                  {expanded.browser ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                  {expanded.browser ? 'Hide' : 'Inspect'}
+                </button>
+              </div>
+            </div>
+
+            {expanded.browser && (
+              <div className="border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/25 px-4 py-3 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600 dark:text-slate-300">
+                  <span>
+                    Arrangement: <strong>{browserConfig.selected === 'single' ? 'Single Voice' : 'Voice Combination'}</strong> · Detected voices: <strong>{englishBrowserVoices.length} EN</strong> · <strong>{indonesianBrowserVoices.length} ID</strong>
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {['text', 'meaning'].map(ch => {
+                    const entry = browserConfig.selected === 'single'
+                      ? findEntry(browserConfig.single.entries, 'all', ch)
+                      : findEntry(browserConfig.combination.entries, 'narrator', ch, 'split');
+                    const voice = entry?.value?.voice;
+                    return (
+                      <button
+                        key={ch}
+                        type="button"
+                        onClick={() => onNavigateTts?.('narratorSplit')}
+                        className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-left flex items-center justify-between gap-2 hover:border-purple-400"
+                      >
+                        <div>
+                          <div className="text-[10.5px] font-bold text-slate-500">{formatChannelShort(ch)} Intended Voice</div>
+                          <strong className="text-slate-900 dark:text-white">{voice?.name || 'Not set in Audio TTS'}</strong>
+                        </div>
+                        <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-300">Open →</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* 2. LOCAL AUDIO (Independently Expandable Manual Single/Combination Selection) */}
+          <section
+            data-b7-system-box="local"
+            className={`rounded-2xl border bg-white dark:bg-slate-900 overflow-hidden ${
+              system === 'local' ? 'border-emerald-400 dark:border-emerald-600 ring-1 ring-emerald-500/25' : 'border-slate-200 dark:border-slate-800'
+            }`}
+          >
+            <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-b7-activate-system="local"
+                  onClick={() => handleSelectSystem('local')}
+                  className={`min-h-8 px-3 rounded-lg text-xs font-bold ${
+                    system === 'local'
+                      ? 'bg-emerald-600 text-white'
+                      : 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-emerald-400'
+                  }`}
+                >
+                  {system === 'local' ? '● Active' : 'Use Local Audio'}
+                </button>
+                <HardDrive className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                <strong className="text-sm text-slate-900 dark:text-white">Local Audio</strong>
+                <span className="rounded-md bg-emerald-100 dark:bg-emerald-950/60 px-2 py-0.5 text-[10.5px] font-bold text-emerald-800 dark:text-emerald-200">
+                  {inventoryStatus === 'checking' ? 'Checking…' : totalVerifiedProfiles > 0 ? `${totalVerifiedProfiles} verified profile${totalVerifiedProfiles === 1 ? '' : 's'}` : 'No local audio'}
+                </span>
+              </div>
+              <button
+                type="button"
+                aria-expanded={expanded.local}
+                data-b7-expand-system="local"
+                onClick={() => setExpanded(prev => ({ ...prev, local: !prev.local }))}
+                className="min-h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1"
+              >
+                {expanded.local ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                {expanded.local ? 'Hide' : 'Select Voices'}
+              </button>
+            </div>
+
+            {expanded.local && (
+              <div className="border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/25 px-4 py-3 space-y-3 text-xs">
+                {totalVerifiedProfiles === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 text-center space-y-2">
+                    <p className="font-bold text-slate-800 dark:text-slate-100">No verified local recordings available yet.</p>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateDownloadLanding?.()}
+                      className="min-h-8 px-3 rounded-lg bg-emerald-600 text-white font-bold inline-flex items-center gap-1"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Open Audio Download
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div role="tablist" aria-label="Local Audio Arrangement" className="inline-flex rounded-xl bg-slate-200/80 dark:bg-slate-800 p-0.5">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={localArr === 'single'}
+                        onClick={() => handleLocalArrangement('single')}
+                        className={`min-h-8 px-3 rounded-lg font-bold ${localArr === 'single' ? 'bg-emerald-600 text-white' : 'text-slate-600 dark:text-slate-300'}`}
+                      >
+                        Single Voice
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={localArr === 'combination'}
+                        onClick={() => handleLocalArrangement('combination')}
+                        className={`min-h-8 px-3 rounded-lg font-bold ${localArr === 'combination' ? 'bg-emerald-600 text-white' : 'text-slate-600 dark:text-slate-300'}`}
+                      >
+                        Voice Combination
+                      </button>
+                    </div>
+
+                    {localArr === 'single' ? (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {[
+                          { ch: 'text', label: 'English (EN)', pool: enProfiles },
+                          { ch: 'meaning', label: 'Indonesian (ID)', pool: idProfiles }
+                        ].map(({ ch, label, pool }) => {
+                          const current = findEntry(localConfig.single.entries, 'all', ch)?.value;
+                          const currentKey = current ? getBookRecordedProfileKey(current) : '';
+                          return (
+                            <div key={ch} className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="font-bold text-slate-800 dark:text-slate-100">{label}</span>
+                                {current && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRouteLocalMissing(ch, current)}
+                                    className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:underline"
+                                  >
+                                    Download Missing →
+                                  </button>
+                                )}
+                              </div>
+                              <select
+                                aria-label={`Local Single ${label}`}
+                                value={currentKey || ''}
+                                onChange={e => handleSelectLocalSingle(ch, e.target.value)}
+                                className="w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-semibold"
+                              >
+                                <option value="">— Not Selected —</option>
+                                {pool.map(p => (
+                                  <option key={p.key} value={p.key}>
+                                    {formatCompactVoiceName(p.profile.voiceId, edgeVoices)} · {formatRenderVariantBadge(p.profile.rate, p.profile.pitch)} ({p.readySlots.length} ready)
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        <div className="flex flex-wrap gap-1.5">
+                          {roleList.map(r => (
+                            <button
+                              key={r.key}
+                              type="button"
+                              onClick={() => setLocalRoleFocus(r.key)}
+                              className={`min-h-8 px-2.5 rounded-lg border font-semibold ${
+                                localRoleFocus === r.key
+                                  ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200'
+                                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                              }`}
+                            >
+                              {r.shortLabel}
+                            </button>
+                          ))}
+                        </div>
+                        {(() => {
+                          const rm = roleList.find(r => r.key === localRoleFocus) || roleList[0];
+                          return (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 p-3">
+                              {[
+                                { ch: 'text', label: 'EN', pool: enProfiles },
+                                { ch: 'meaning', label: 'ID', pool: idProfiles }
+                              ].map(({ ch, label, pool }) => {
+                                const scope = rm.kind === 'title' || rm.kind === 'heading' ? 'heading' : rm.kind === 'speaker' ? 'speaker' : 'narrator';
+                                const rep = rm.kind === 'title' || rm.kind === 'heading' ? 'heading' : rm.key === 'narratorFull' ? 'full' : 'split';
+                                const existing = findEntry(localConfig.combination.entries, scope, ch, rep, rm.speakerId)?.value;
+                                const key = existing ? getBookRecordedProfileKey(existing) : '';
+                                const compatPool = pool.filter(p => (rep === 'full' ? p.profile.derivationVersion !== null : p.profile.derivationVersion === null));
+                                return (
+                                  <div key={ch} className="space-y-1">
+                                    <span className="text-[11px] font-bold text-slate-500">{rm.shortLabel} · {label}</span>
+                                    <select
+                                      value={key || ''}
+                                      onChange={e => handleSelectLocalComboRole(rm, ch, e.target.value)}
+                                      className="w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-semibold"
+                                    >
+                                      <option value="">— Unassigned —</option>
+                                      {compatPool.map(p => (
+                                        <option key={p.key} value={p.key}>
+                                          {formatCompactVoiceName(p.profile.voiceId, edgeVoices)} · {formatRenderVariantBadge(p.profile.rate, p.profile.pitch)}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    )}
+
+                    {/* Explicit Missing & Unassigned Fallback Toggles (B6 §3/§7) */}
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 space-y-2">
+                      <div className="font-bold text-slate-800 dark:text-slate-100">
+                        Fallback When Local Audio Is Unavailable (Reads Ordinary TTS {localArr === 'single' ? 'Single Voice' : 'Voice Combination'})
+                      </div>
+                      <div className="flex flex-col sm:flex-row gap-3">
+                        <label className="inline-flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(activeLocalBank.followOrdinaryTts)}
+                            onChange={() => handleToggleLocalFallback('set-fallback', activeLocalBank.followOrdinaryTts)}
+                          />
+                          <span>Use Ordinary TTS when selected recording is missing</span>
+                        </label>
+                        <label className="inline-flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(activeLocalBank.followOrdinaryTtsWhenUnassigned)}
+                            onChange={() => handleToggleLocalFallback('set-unassigned', activeLocalBank.followOrdinaryTtsWhenUnassigned)}
+                          />
+                          <span>Use Ordinary TTS for unassigned roles</span>
+                        </label>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* 3. PRESET (Independently Expandable Read/List, CRUD, Activation, V2 Override) */}
+          <section
+            data-b7-system-box="preset"
+            className={`rounded-2xl border bg-white dark:bg-slate-900 overflow-hidden ${
+              system === 'preset' ? 'border-indigo-400 dark:border-indigo-600 ring-1 ring-indigo-500/25' : 'border-slate-200 dark:border-slate-800'
+            }`}
+          >
+            <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-b7-activate-system="preset"
+                  onClick={() => handleSelectSystem('preset')}
+                  className={`min-h-8 px-3 rounded-lg text-xs font-bold ${
+                    system === 'preset'
+                      ? 'bg-indigo-600 text-white'
+                      : 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-indigo-400'
+                  }`}
+                >
+                  {system === 'preset' ? '● Active' : 'Use Preset'}
+                </button>
+                <Sparkles className="w-4 h-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                <strong className="text-sm text-slate-900 dark:text-white">Preset</strong>
+                {activePresetRow ? (
+                  <span className="rounded-md bg-indigo-100 dark:bg-indigo-950/70 px-2 py-0.5 text-[10.5px] font-bold text-indigo-800 dark:text-indigo-200">
+                    {activePresetRow.recipe.name}
+                  </span>
+                ) : (
+                  <span className="text-xs text-slate-500 dark:text-slate-400">{presets.length} saved</span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-b7-create-preset-btn="true"
+                  onClick={() => onOpenPresetEditor?.({ packageId: null, originLabel: 'Player Settings · Create Preset' })}
+                  className="min-h-8 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Create Preset
+                </button>
+                <button
+                  type="button"
+                  aria-expanded={expanded.preset}
+                  data-b7-expand-system="preset"
+                  onClick={() => setExpanded(prev => ({ ...prev, preset: !prev.preset }))}
+                  className="min-h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1"
+                >
+                  {expanded.preset ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                  {expanded.preset ? 'Hide' : 'Inspect'}
+                </button>
+              </div>
+            </div>
+
+            {expanded.preset && (
+              <div className="border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/25 px-4 py-3 space-y-2.5">
+                {presets.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 py-6 px-4 text-center space-y-2">
+                    <p className="text-xs font-bold text-slate-800 dark:text-slate-100">No presets saved for this Book yet.</p>
+                    <button
+                      type="button"
+                      onClick={() => onOpenPresetEditor?.({ packageId: null, originLabel: 'Player Settings · Create Preset' })}
+                      className="min-h-8 px-3 rounded-lg bg-indigo-600 text-white text-xs font-bold"
+                    >
+                      + Create Preset
+                    </button>
+                  </div>
+                ) : (
+                  presets.map(({ recipe, arrangement: pArr, sourceType, active }) => {
+                    const isExp = Boolean(expandedPresets[recipe.packageId]);
+                    const isV2 = recipe.recipeVersion === 2;
+                    return (
+                      <div key={recipe.packageId} className={`rounded-xl border bg-white dark:bg-slate-900 p-3 space-y-2.5 ${active ? 'border-indigo-400 dark:border-indigo-600' : 'border-slate-200 dark:border-slate-800'}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                            <strong className="text-slate-900 dark:text-white">{recipe.name}</strong>
+                            <span className={`rounded px-1.5 py-0.5 text-[10.5px] font-bold ${
+                              sourceType === 'live'
+                                ? 'bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-200'
+                                : sourceType === 'mixed'
+                                  ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200'
+                                  : sourceType === 'empty'
+                                    ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                                    : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
+                            }`}>
+                              {formatPresetSourceLabel(recipe)}
+                            </span>
+                            <span className="text-[11px] text-slate-500">{pArr === 'single' ? 'Single' : 'Combination'}</span>
+                            {!isV2 && <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">Legacy</span>}
+                            {active && <span className="rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white">Active</span>}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {!active && (
+                              <button
+                                type="button"
+                                disabled={sourceType === 'empty' || modalBusy}
+                                onClick={() => void handleStartActivate(recipe)}
+                                className="min-h-7 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold disabled:opacity-40"
+                              >
+                                Activate
+                              </button>
+                            )}
+                            {isV2 && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenPresetEditor?.({ packageId: recipe.packageId, originLabel: `Player Settings · ${recipe.name}` })}
+                                className="min-h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                              >
+                                Edit
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              aria-expanded={isExp}
+                              onClick={() => setExpandedPresets(prev => ({ ...prev, [recipe.packageId]: !prev[recipe.packageId] }))}
+                              className="min-h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                            >
+                              {isExp ? 'Hide' : 'Details'}
+                            </button>
+                          </div>
+                        </div>
+
+                        {isExp && (
+                          <div className="border-t border-slate-100 dark:border-slate-800 pt-2.5 space-y-2.5 text-xs">
+                            {/* Temporary Playback Override Strip (Active V2 preset only) */}
+                            {active && isV2 && sourceType !== 'empty' && (
+                              <div className="rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50/60 dark:bg-sky-950/30 p-2.5 flex flex-wrap items-center justify-between gap-2">
+                                <div className="text-[11.5px] text-slate-700 dark:text-slate-200">
+                                  <strong>Temporary Override:</strong> {activeOverridesCount > 0 ? `${activeOverridesCount} active slot override(s)` : 'None'} · Preferred preset voices stay unchanged.
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStartRoleOverride(recipe)}
+                                    className="min-h-7 px-2.5 rounded-lg bg-amber-500/20 border border-amber-400 text-amber-800 dark:text-amber-200 text-[11px] font-bold inline-flex items-center gap-1"
+                                  >
+                                    <Zap className="w-3 h-3" />
+                                    Override Role
+                                  </button>
+                                  {activeOverridesCount > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleClearPresetOverrides(recipe)}
+                                      className="min-h-7 px-2 rounded-lg border border-slate-300 dark:border-slate-600 text-[11px] font-semibold"
+                                    >
+                                      Clear All
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => { setModalInput(recipe.name); setModal({ type: 'rename', recipe }); }}
+                                  className="min-h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold inline-flex items-center gap-1"
+                                >
+                                  <Edit3 className="w-3 h-3" /> Rename
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDuplicatePreset(recipe)}
+                                  className="min-h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold inline-flex items-center gap-1"
+                                >
+                                  <Copy className="w-3 h-3" /> Duplicate
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setModal({ type: 'delete', recipe })}
+                                  className="min-h-7 px-2 rounded-lg border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-[11px] font-semibold inline-flex items-center gap-1"
+                                >
+                                  <Trash2 className="w-3 h-3" /> Delete
+                                </button>
+                              </div>
+
+                              {sourceType !== 'live' && sourceType !== 'empty' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRoutePresetDownload(recipe)}
+                                  className="min-h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1"
+                                >
+                                  <Download className="w-3 h-3" />
+                                  View in Audio Download →
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* Modals: Activate Preview, Rename, Delete, Role Override */}
+      {modal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+          <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-2xl text-xs">
+            {modal.type === 'activate' && (
+              <>
+                <h4 className="text-sm font-black text-slate-900 dark:text-white">Activate &ldquo;{modal.recipe.name}&rdquo;?</h4>
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3 space-y-1">
+                  <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-100">
+                    {modal.preview.playable ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <AlertTriangle className="w-4 h-4 text-amber-600" />}
+                    {modal.preview.playable ? 'Playable in this Book' : 'No playable path in current scope'}
+                  </div>
+                  <p className="text-slate-500 dark:text-slate-400">
+                    Activating takes effect at your next explicit Play without downloading or modifying saved voices.
+                  </p>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => setModal(null)} className="min-h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold">Cancel</button>
+                  <button type="button" disabled={!modal.preview.playable || modalBusy} onClick={handleConfirmActivate} className="min-h-9 px-4 rounded-lg bg-indigo-600 text-white font-bold disabled:opacity-45">
+                    Confirm Activation
+                  </button>
+                </div>
+              </>
+            )}
+
+            {modal.type === 'rename' && (
+              <>
+                <h4 className="text-sm font-black text-slate-900 dark:text-white">Rename Preset</h4>
+                <input
+                  type="text"
+                  value={modalInput}
+                  onChange={e => setModalInput(e.target.value)}
+                  className="w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 font-semibold"
+                />
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => setModal(null)} className="min-h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold">Cancel</button>
+                  <button type="button" disabled={!modalInput.trim() || modalBusy} onClick={handleConfirmRename} className="min-h-9 px-4 rounded-lg bg-indigo-600 text-white font-bold disabled:opacity-45">
+                    Save Name
+                  </button>
+                </div>
+              </>
+            )}
+
+            {modal.type === 'delete' && (
+              <>
+                <h4 className="text-sm font-black text-slate-900 dark:text-white">Delete Preset &ldquo;{modal.recipe.name}&rdquo;?</h4>
+                <p className="text-slate-600 dark:text-slate-300">
+                  <strong>Saved audio recordings are never deleted.</strong> Only this named preset configuration will be removed.
+                </p>
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => setModal(null)} className="min-h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold">Cancel</button>
+                  <button type="button" disabled={modalBusy} onClick={handleConfirmDelete} className="min-h-9 px-4 rounded-lg bg-rose-600 text-white font-bold">
+                    Delete Preset
+                  </button>
+                </div>
+              </>
+            )}
+
+            {modal.type === 'override' && (
+              <>
+                <h4 className="text-sm font-black text-slate-900 dark:text-white">Temporary Role Override</h4>
+                <p className="text-slate-500 dark:text-slate-400">
+                  Temporarily substitute a live browser voice for one role in &ldquo;{modal.recipe.name}&rdquo;. Preferred preset voices stay unchanged.
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-1">
+                    <span className="font-bold text-slate-500">Role</span>
+                    <select
+                      value={modal.role}
+                      onChange={e => setModal(prev => ({ ...prev, role: e.target.value, preview: null }))}
+                      className="w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 font-semibold"
+                    >
+                      <option value="narrator">Narrator</option>
+                      <option value="heading">Headings</option>
+                      {roleList.filter(r => r.kind === 'speaker').map(r => (
+                        <option key={r.key} value={r.key}>{r.shortLabel}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-bold text-slate-500">Language</span>
+                    <select
+                      value={modal.channel}
+                      onChange={e => setModal(prev => ({ ...prev, channel: e.target.value, preview: null }))}
+                      className="w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 font-semibold"
+                    >
+                      <option value="text">EN</option>
+                      <option value="meaning">ID</option>
+                    </select>
+                  </label>
+                </div>
+                <label className="block space-y-1">
+                  <span className="font-bold text-slate-500">Temporary Live Voice</span>
+                  <select
+                    value={modal.voiceURI}
+                    onChange={e => setModal(prev => ({ ...prev, voiceURI: e.target.value, preview: null }))}
+                    className="w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 font-semibold"
+                  >
+                    {(modal.channel === 'meaning' ? indonesianBrowserVoices : englishBrowserVoices).map(v => (
+                      <option key={v.voiceURI} value={v.voiceURI}>{v.name} ({v.lang})</option>
+                    ))}
+                  </select>
+                </label>
+                {modal.preview && (
+                  <div className="rounded-lg bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 p-2.5 text-sky-900 dark:text-sky-100">
+                    Affects <strong>{modal.preview.rows.length}</strong> exact slot{modal.preview.rows.length === 1 ? '' : 's'} atomically. Clears when playback ends or exact audio becomes ready.
+                  </div>
+                )}
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => setModal(null)} className="min-h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold">Cancel</button>
+                  {!modal.preview ? (
+                    <button type="button" disabled={modalBusy || !modal.voiceURI} onClick={handlePreviewOverride} className="min-h-9 px-3.5 rounded-lg bg-indigo-600 text-white font-bold">
+                      Review Affected Slots
+                    </button>
+                  ) : (
+                    <button type="button" disabled={modalBusy} onClick={handleApplyOverride} className="min-h-9 px-3.5 rounded-lg bg-amber-600 text-white font-bold">
+                      Apply Temporary Override
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

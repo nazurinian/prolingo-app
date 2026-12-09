@@ -9053,6 +9053,7 @@ const MainApp = ({
         packagePlaybackState={packagePlaybackState}
         activeAudioPackage={activeAudioPackage}
         playbackPreferences={textStructuredPreferences}
+        onUpdatePlaybackBehaviour={handleStructuredTextPlaybackFeelChange}
         generationPreferences={structuredTextAudioGenerationPreferences}
         onApplyGlobalAudio={handleApplyBookGlobalAudio}
         optionsFor={bookBodyOptionsForChannel}

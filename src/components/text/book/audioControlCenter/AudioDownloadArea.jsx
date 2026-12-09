@@ -1,0 +1,1617 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Download, Upload, ArrowLeft, Plus, Minus, ChevronDown, ChevronRight,
+  CheckCircle2, AlertTriangle, Loader2, RefreshCcw, Save, BookmarkPlus, Layers, XCircle
+} from 'lucide-react';
+import { getBookPresetSourceType } from '../../../../domain/text/bookQaAudioPackageDomain.js';
+import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
+import { formatBookQaError } from '../bookQaAudioUiUtils.js';
+import CompactVoiceDropdown from './CompactVoiceDropdown.jsx';
+import DownloadTargetTree from './DownloadTargetTree.jsx';
+import {
+  B7_MAX_BATCHES,
+  REPRESENTATION_LABELS,
+  buildBookTargetHierarchy,
+  buildCanonicalEdgeProfile,
+  buildDirectVariantsFromHolders,
+  collectAllTreeLeaves,
+  createBlankBatchHolder,
+  findHolderConflicts,
+  formatChannelShort,
+  formatCompactVoiceName,
+  formatRenderVariantBadge,
+  getEligibleEdgeVoicesForChannel,
+  getOtherBatchDuplicateMap,
+  getRoleListForBook,
+  hasHolderContent,
+  isVoiceCompleteForContext,
+  validateBatchHolderDraft
+} from './audioControlCenterUtils.js';
+
+const DEFAULT_REPS = ['main-title', 'paragraph-heading', 'scene-heading', 'split', 'full-paragraph'];
+
+export default function AudioDownloadArea({
+  connection,
+  workspace,
+  inventory,
+  inventoryStatus,
+  inventoryError,
+  onReloadInventory,
+  presets = [],
+  edgeVoices = [],
+  contextualRoute = null,
+  onConsumeContextualRoute,
+  onNavigateImport,
+  onNavigatePlayer,
+  onOpenPresetEditor,
+  onDirtyChange
+}) {
+  // Landing read-only EN / ID informational tab (B7 §2: NEVER mutates download channels or playback!)
+  const [infoChannel, setInfoChannel] = useState('text');
+  const [expandedProfiles, setExpandedProfiles] = useState({});
+
+  // Download editor visibility (B7 §2 / B7-01: hidden until explicit Download Audio or contextual route!)
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [method, setMethod] = useState('default'); // 'default' | 'preset'
+  const [arrangement, setArrangement] = useState('single'); // 'single' | 'combination'
+
+  // B7 §3.2: 1–4 independent batch holders with ONE shared editor surface
+  const [batchCount, setBatchCount] = useState(1);
+  const [activeBatchIdx, setActiveBatchIdx] = useState(0);
+  const [holders, setHolders] = useState(() => [
+    createBlankBatchHolder(0),
+    createBlankBatchHolder(1),
+    createBlankBatchHolder(2),
+    createBlankBatchHolder(3)
+  ]);
+  const [focusedComboRole, setFocusedComboRole] = useState('narratorSplit');
+  const [inspectAllTargets, setInspectAllTargets] = useState(false);
+
+  // Preset Download method state (B7 §7)
+  const [selectedPresetIds, setSelectedPresetIds] = useState([]);
+  const [presetChannels, setPresetChannels] = useState(['text', 'meaning']);
+  const [presetReps, setPresetReps] = useState(['main-title', 'paragraph-heading', 'scene-heading', 'split', 'full-paragraph']);
+
+  // Authoritative preview / execution / cancellation state
+  const [previewState, setPreviewState] = useState(null); // { plan, kind: 'default'|'preset'|'context', totals, jobs }
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState(null);
+  const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
+  const [execProgress, setExecProgress] = useState(null);
+  const [execOutcome, setExecOutcome] = useState(null); // { status: 'completed'|'cancelled'|'failed'|'noop', committed, remaining, message }
+  const [confirmDialog, setConfirmDialog] = useState(null); // { title, body, confirmLabel, onConfirm }
+  const [presetSaveBusy, setPresetSaveBusy] = useState(false);
+
+  const abortRef = useRef(null);
+  const activeRouteRef = useRef(null);
+
+  const hierarchy = useMemo(() => buildBookTargetHierarchy(workspace), [workspace]);
+  const roleList = useMemo(() => getRoleListForBook(workspace), [workspace]);
+  const allTreeLeaves = useMemo(() => collectAllTreeLeaves(hierarchy), [hierarchy]);
+
+  const activeHolders = useMemo(() => holders.slice(0, batchCount), [holders, batchCount]);
+  const currentHolder = activeHolders[activeBatchIdx] || activeHolders[0];
+  const anyDirty = editorOpen && activeHolders.some(h => h.dirty);
+  const savedHolders = useMemo(() => activeHolders.filter(h => Boolean(h.savedSnapshot)), [activeHolders]);
+
+  useEffect(() => {
+    onDirtyChange?.(anyDirty);
+  }, [anyDirty, onDirtyChange]);
+
+  // Reset cleanly on Book switch
+  useEffect(() => {
+    setEditorOpen(false);
+    setBatchCount(1);
+    setActiveBatchIdx(0);
+    setHolders([0, 1, 2, 3].map(createBlankBatchHolder));
+    setPreviewState(null);
+    setPreviewError(null);
+    setExecOutcome(null);
+    setExecProgress(null);
+    setSelectedPresetIds([]);
+    activeRouteRef.current = null;
+  }, [workspace?.uid]);
+
+  // Apply explicit validated contextual route (B7 §2 / HF1 describeNavigation)
+  useEffect(() => {
+    if (!contextualRoute || !workspace) return;
+    activeRouteRef.current = contextualRoute;
+    setEditorOpen(true);
+    setPreviewState(null);
+    setPreviewError(null);
+    setExecOutcome(null);
+
+    if (contextualRoute.view === 'preset' && contextualRoute.packageContext) {
+      setMethod('preset');
+      setSelectedPresetIds([contextualRoute.packageContext.packageId]);
+      if (contextualRoute.channels?.length) setPresetChannels([...contextualRoute.channels]);
+      if (contextualRoute.representations?.length) setPresetReps([...contextualRoute.representations]);
+    } else {
+      setMethod('default');
+      setArrangement('single');
+      setBatchCount(1);
+      setActiveBatchIdx(0);
+      const nextHolder = createBlankBatchHolder(0);
+      const chs = contextualRoute.channels?.length ? [...contextualRoute.channels] : ['text'];
+      nextHolder.draft.channels = chs;
+      nextHolder.draft.representations = contextualRoute.representations?.length
+        ? [...contextualRoute.representations]
+        : ['split'];
+
+      // Prefill exact validated profile(s) from route
+      if (contextualRoute.profile && chs.length === 1) {
+        nextHolder.draft.singleByChannel[chs[0]] = {
+          voiceId: contextualRoute.profile.voiceId,
+          rate: contextualRoute.profile.rate ?? 0,
+          pitch: contextualRoute.profile.pitch ?? 0
+        };
+      } else if (contextualRoute.requirements?.length) {
+        for (const req of contextualRoute.requirements) {
+          if (req.profile && nextHolder.draft.singleByChannel[req.channel]) {
+            nextHolder.draft.singleByChannel[req.channel] = {
+              voiceId: req.profile.voiceId,
+              rate: req.profile.rate ?? 0,
+              pitch: req.profile.pitch ?? 0
+            };
+          }
+        }
+      }
+
+      // Prefill scope (exact card/sentence or All)
+      const scope = contextualRoute.scope || {};
+      if (scope.cardId || scope.segmentId || scope.selected?.length) {
+        nextHolder.draft.scopeMode = 'selected';
+        const matching = allTreeLeaves.filter(leaf => {
+          if (!nextHolder.draft.representations.includes(leaf.representation)) return false;
+          if (scope.segmentId) return leaf.owner.segmentId === scope.segmentId;
+          if (scope.cardId) return leaf.owner.cardId === scope.cardId;
+          if (scope.selected?.length) {
+            return scope.selected.some(sel => (
+              (!sel.cardId || sel.cardId === leaf.owner.cardId)
+              && (!sel.segmentId || sel.segmentId === leaf.owner.segmentId)
+              && (!sel.heading || sel.heading === leaf.owner.heading)
+            ));
+          }
+          return false;
+        });
+        nextHolder.draft.selectedOwners = matching.map(l => l.id);
+      } else {
+        nextHolder.draft.scopeMode = 'all';
+      }
+      nextHolder.dirty = true;
+      setHolders([nextHolder, createBlankBatchHolder(1), createBlankBatchHolder(2), createBlankBatchHolder(3)]);
+    }
+    onConsumeContextualRoute?.();
+  }, [contextualRoute, workspace, allTreeLeaves, onConsumeContextualRoute]);
+
+  const conflicts = useMemo(
+    () => findHolderConflicts({ holders, batchCount, arrangement, workspace }),
+    [holders, batchCount, arrangement, workspace]
+  );
+
+  const currentValidation = useMemo(
+    () => validateBatchHolderDraft({ holder: currentHolder, arrangement, workspace, hierarchy, conflicts }),
+    [currentHolder, arrangement, workspace, hierarchy, conflicts]
+  );
+
+  const invalidatePreview = useCallback(() => {
+    setPreviewState(null);
+    setPreviewError(null);
+  }, []);
+
+  const mutateHolderDraft = useCallback((idx, updater) => {
+    setHolders(prev => prev.map((h, i) => {
+      if (i !== idx) return h;
+      const nextDraft = structuredClone(h.draft);
+      updater(nextDraft);
+      return { ...h, draft: nextDraft, dirty: true };
+    }));
+    invalidatePreview();
+  }, [invalidatePreview]);
+
+  const handleToggleChannel = ch => {
+    mutateHolderDraft(activeBatchIdx, draft => {
+      if (draft.channels.includes(ch)) {
+        // B7 §3.3: Disabling excludes channel WITHOUT deleting its draft settings!
+        draft.channels = draft.channels.filter(c => c !== ch);
+      } else {
+        draft.channels = ['text', 'meaning'].filter(c => c === ch || draft.channels.includes(c));
+      }
+    });
+  };
+
+  const handleStepBatchCount = delta => {
+    if (delta > 0) {
+      setBatchCount(prev => Math.min(B7_MAX_BATCHES, prev + delta));
+      invalidatePreview();
+      return;
+    }
+    const next = Math.max(1, batchCount + delta);
+    if (next === batchCount) return;
+    if (next < batchCount) {
+      const removed = holders[next];
+      if (hasHolderContent(removed)) {
+        setConfirmDialog({
+          title: `Remove ${removed.label}?`,
+          body: `${removed.label} contains configured settings. Removing it will clear its staged download configuration.`,
+          confirmLabel: `Remove ${removed.label}`,
+          onConfirm: () => {
+            setHolders(prev => prev.map((h, i) => (i === next ? createBlankBatchHolder(i) : h)));
+            setBatchCount(next);
+            if (activeBatchIdx >= next) setActiveBatchIdx(next - 1);
+            invalidatePreview();
+            setConfirmDialog(null);
+          }
+        });
+        return;
+      }
+    }
+    setBatchCount(next);
+    if (activeBatchIdx >= next) setActiveBatchIdx(next - 1);
+    invalidatePreview();
+  };
+
+  const handleArrangementChange = nextArr => {
+    if (nextArr === arrangement) return;
+    const hasConfigured = activeHolders.some(hasHolderContent);
+    const apply = () => {
+      setArrangement(nextArr);
+      setHolders([0, 1, 2, 3].map(createBlankBatchHolder));
+      setBatchCount(1);
+      setActiveBatchIdx(0);
+      invalidatePreview();
+      setConfirmDialog(null);
+    };
+    if (hasConfigured) {
+      setConfirmDialog({
+        title: `Switch to ${nextArr === 'single' ? 'Single Voice' : 'Voice Combination'}?`,
+        body: 'Switching arrangement clears the current staged batch configurations so voices and scopes stay cleanly separated.',
+        confirmLabel: 'Switch Arrangement',
+        onConfirm: apply
+      });
+    } else {
+      apply();
+    }
+  };
+
+  const handleSaveCurrentHolder = () => {
+    if (!currentValidation.valid) return;
+    setHolders(prev => prev.map((h, i) => (
+      i === activeBatchIdx
+        ? { ...h, savedSnapshot: structuredClone(h.draft), dirty: false }
+        : h
+    )));
+    invalidatePreview();
+  };
+
+  const handleDiscardCurrentEdits = () => {
+    setHolders(prev => prev.map((h, i) => {
+      if (i !== activeBatchIdx) return h;
+      return h.savedSnapshot
+        ? { ...h, draft: structuredClone(h.savedSnapshot), dirty: false }
+        : createBlankBatchHolder(i);
+    }));
+    invalidatePreview();
+  };
+
+  const handleRemoveSavedHolder = idx => {
+    const target = holders[idx];
+    setConfirmDialog({
+      title: `Clear ${target.label}?`,
+      body: `Clear the saved configuration in ${target.label}?`,
+      confirmLabel: 'Clear Configuration',
+      onConfirm: () => {
+        setHolders(prev => prev.map((h, i) => (i === idx ? createBlankBatchHolder(i) : h)));
+        invalidatePreview();
+        setConfirmDialog(null);
+      }
+    });
+  };
+
+  const handleReturnToLanding = () => {
+    const close = () => {
+      setEditorOpen(false);
+      invalidatePreview();
+      setConfirmDialog(null);
+    };
+    if (anyDirty) {
+      setConfirmDialog({
+        title: 'Leave unsaved download changes?',
+        body: 'You have unsaved batch changes. Return to Available Local Audio and discard unsaved edits?',
+        confirmLabel: 'Discard & Return',
+        onConfirm: () => {
+          setHolders(prev => prev.map((h, i) => (h.savedSnapshot ? { ...h, draft: structuredClone(h.savedSnapshot), dirty: false } : createBlankBatchHolder(i))));
+          close();
+        }
+      });
+    } else {
+      close();
+    }
+  };
+
+  const makeStamp = useCallback(() => ({
+    expectedRevision: connection.session.getState().revision,
+    expectedCoverageRevision: connection.audio.getCoverageRevision(),
+    isCurrent: () => connection.session.getState().view?.selection?.workspaceId === workspace?.id
+  }), [connection, workspace?.id]);
+
+  // Run authoritative C2-HF1 Preview (Default or Preset)
+  const handleRunPreview = async () => {
+    if (!connection?.presetDownloads || !workspace) return;
+    setPreviewLoading(true);
+    setPreviewError(null);
+    setExecOutcome(null);
+    try {
+      if (method === 'default') {
+        if (anyDirty) {
+          throw new Error('Save or discard your pending batch edits before downloading.');
+        }
+        if (conflicts.length) {
+          throw new Error(conflicts[0].message);
+        }
+        const rawVariants = buildDirectVariantsFromHolders({
+          holders: savedHolders,
+          arrangement,
+          workspace,
+          hierarchy,
+          edgeVoices
+        });
+        if (!rawVariants.length) {
+          throw new Error('Save at least one complete batch configuration first.');
+        }
+        if (rawVariants.length > 8) {
+          throw new Error(
+            `This combination expands to ${rawVariants.length} distinct voice-role jobs, which exceeds the current core limit of 8 jobs per batch. Split into two runs or consolidate roles sharing the same voice.`
+          );
+        }
+        const variants = rawVariants.map(item => {
+          const job = { ...item };
+          delete job.holderId;
+          return job;
+        });
+        const plan = await connection.presetDownloads.previewDirect({
+          arrangement,
+          variants,
+          ...makeStamp()
+        });
+        const totals = plan.preview.totals;
+        setPreviewState({ plan, kind: 'default', totals, jobs: plan.preview.jobs });
+        if (totals.uniqueNewSynthesis === 0 && totals.reusable === 0 && totals.composable === 0 && totals.blocked === 0) {
+          setExecOutcome({
+            status: 'noop',
+            committed: 0,
+            remaining: 0,
+            message: 'Already available — all requested audio is verified on this device.'
+          });
+        }
+      } else {
+        const chosen = presets.filter(row => selectedPresetIds.includes(row.recipe.packageId) && getBookPresetSourceType(row.recipe) !== 'live');
+        if (!chosen.length) throw new Error('Select at least one Recorded or Mixed preset.');
+        if (!presetChannels.length) throw new Error('Select EN, ID, or both download languages.');
+        const edgeCatalog = (edgeVoices || []).map(({ id, available, unavailable }) => ({ id, available, unavailable }));
+        const optionsByChannel = Object.fromEntries(presetChannels.map(ch => [ch, { preferences: { edgeVoices: edgeCatalog } }]));
+        const preview = await connection.presetDownloads.previewPresets({
+          presets: chosen.map(row => ({ packageId: row.recipe.packageId, revision: row.recipe.revision })),
+          scope: { workspaceId: workspace.id, workspaceUid: workspace.uid },
+          channels: presetChannels,
+          representations: presetReps.length ? presetReps : DEFAULT_REPS,
+          optionsByChannel,
+          ...makeStamp()
+        });
+        setPreviewState({ plan: preview, kind: 'preset', totals: preview.totals, jobs: preview.jobs });
+        if (preview.totals.uniqueNewSynthesis === 0 && preview.totals.reusable === 0 && preview.totals.composable === 0 && preview.totals.blocked === 0) {
+          setExecOutcome({
+            status: 'noop',
+            committed: 0,
+            remaining: 0,
+            message: 'Already available — all recorded requirements for the selected preset(s) are ready.'
+          });
+        }
+      }
+    } catch (err) {
+      setPreviewError(formatBookQaError(err));
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  // Confirm authoritative download via C2 presetDownloads.confirm
+  const handleConfirmDownload = async () => {
+    if (!previewState?.plan || !connection?.presetDownloads) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setExecProgress({ phase: 'starting', committed: 0, remaining: previewState.totals.uniqueNewSynthesis + previewState.totals.reusable + previewState.totals.composable });
+    setExecOutcome(null);
+    setPreviewError(null);
+    try {
+      const result = await connection.presetDownloads.confirm(previewState.plan, {
+        signal: controller.signal,
+        onProgress: progress => {
+          setExecProgress({
+            phase: progress.phase || 'generating',
+            committed: progress.committed || 0,
+            remaining: progress.remainingPlanned ?? 0
+          });
+        }
+      });
+      const reports = Array.isArray(result?.reports) ? result.reports : (result ? [result] : []);
+      const committed = reports.reduce((sum, r) => sum + (r.committed || 0), 0);
+      const stopped = result?.stopped || reports.find(r => r.stopped)?.stopped || null;
+      const remaining = reports.reduce((sum, r) => sum + (r.remainingPlanned || 0), 0);
+
+      setPreviewState(null);
+      setExecProgress(null);
+      await onReloadInventory?.();
+
+      if (stopped?.code === 'AUDIO_CANCELLED' || controller.signal.aborted) {
+        setExecOutcome({
+          status: 'cancelled',
+          committed,
+          remaining,
+          message: `Download cancelled. ${committed} verified clip${committed === 1 ? '' : 's'} kept safely.`
+        });
+      } else if (stopped) {
+        setExecOutcome({
+          status: 'failed',
+          committed,
+          remaining,
+          message: stopped.message || 'Download stopped before completing all items.'
+        });
+      } else {
+        setExecOutcome({
+          status: 'completed',
+          committed,
+          remaining: 0,
+          message: `Download complete — ${committed} verified audio item${committed === 1 ? '' : 's'} saved to Available Local Audio.`
+        });
+      }
+    } catch (err) {
+      setExecProgress(null);
+      setPreviewState(null);
+      await onReloadInventory?.();
+      const formatted = formatBookQaError(err);
+      setExecOutcome({
+        status: err?.code === 'AUDIO_CANCELLED' ? 'cancelled' : 'failed',
+        committed: 0,
+        remaining: 0,
+        message: formatted?.message || 'Download could not complete.'
+      });
+    } finally {
+      abortRef.current = null;
+    }
+  };
+
+  // Explicit Save Holder as Preset (B7 §7 / HF1 draftFromDirect -> Shared Preset Editor)
+  const handleSaveHolderAsPreset = async holder => {
+    if (!holder?.savedSnapshot || !connection?.presetDownloads || !workspace) return;
+    setPresetSaveBusy(true);
+    setPreviewError(null);
+    try {
+      const rawVariants = buildDirectVariantsFromHolders({
+        holders: [holder],
+        arrangement,
+        workspace,
+        hierarchy,
+        edgeVoices
+      });
+      const variants = rawVariants.map(item => {
+        const job = { ...item };
+        delete job.holderId;
+        return job;
+      });
+      const plan = await connection.presetDownloads.previewDirect({
+        arrangement,
+        variants,
+        ...makeStamp()
+      });
+      const selections = plan.choices.map(choice => ({ id: choice.id }));
+      const draft = await connection.presetDownloads.draftFromDirect(plan, {
+        name: `${workspace.title} · ${holder.label}`,
+        selections
+      });
+      onOpenPresetEditor?.({
+        packageId: null,
+        existingDraft: draft,
+        originLabel: `Audio Download · ${holder.label}`
+      });
+    } catch (err) {
+      setPreviewError(formatBookQaError(err));
+    } finally {
+      setPresetSaveBusy(false);
+    }
+  };
+
+  // Build compact two-column dropdown options for a channel (+ optional roleMeta for Combination)
+  const buildVoiceOptions = (ch, rate, pitch, roleMeta = null) => {
+    const eligible = getEligibleEdgeVoicesForChannel(edgeVoices, workspace, ch);
+    const precision = roleMeta?.key === 'narratorFull' ? 'full' : 'split';
+    const dupMap = getOtherBatchDuplicateMap({
+      holders,
+      batchCount,
+      currentIndex: activeBatchIdx,
+      arrangement,
+      workspace,
+      channel: ch,
+      roleKey: roleMeta?.key || null,
+      precision
+    });
+    const evalReps = currentHolder.draft.representations.length
+      ? currentHolder.draft.representations
+      : (roleMeta?.representations || DEFAULT_REPS);
+
+    return eligible.map(voice => {
+      const canon = buildCanonicalEdgeProfile(workspace, ch, voice.id, rate, pitch, precision);
+      const dupBatch = canon ? dupMap.get(canon.key) : null;
+      const isComplete = !dupBatch && isVoiceCompleteForContext({
+        inventory,
+        inventoryStatus,
+        workspace,
+        channel: ch,
+        voiceId: voice.id,
+        rate,
+        pitch,
+        roleMeta,
+        representations: evalReps
+      });
+
+      return {
+        id: voice.id,
+        label: formatCompactVoiceName(voice.id, edgeVoices),
+        disabled: Boolean(dupBatch || isComplete),
+        statusText: dupBatch || (isComplete ? 'Ready' : ''),
+        statusTone: dupBatch ? 'batch' : (isComplete ? 'ready' : '')
+      };
+    });
+  };
+
+  // Contextual "Download Missing" from an Available Local Audio profile row (HF1 describeNavigation)
+  const handleDownloadMissingProfile = profileEntry => {
+    if (!connection?.presetAudio || !workspace) return;
+    const ch = infoChannel;
+    const prof = profileEntry.profile;
+    const isFull = prof.derivationVersion !== null;
+    try {
+      const route = connection.presetAudio.describeNavigation({
+        action: 'download',
+        scope: { workspaceId: workspace.id, workspaceUid: workspace.uid },
+        channels: [ch],
+        representations: isFull ? ['full-paragraph'] : ['split'],
+        profile: prof,
+        focusOrigin: { area: 'download', profileKey: profileEntry.key }
+      });
+      activeRouteRef.current = route;
+      setEditorOpen(true);
+      setMethod('default');
+      setArrangement('single');
+      setBatchCount(1);
+      setActiveBatchIdx(0);
+      const nextHolder = createBlankBatchHolder(0);
+      nextHolder.draft.channels = [ch];
+      nextHolder.draft.singleByChannel[ch] = { voiceId: prof.voiceId, rate: prof.rate ?? 0, pitch: prof.pitch ?? 0 };
+      nextHolder.draft.representations = isFull ? ['full-paragraph'] : ['split'];
+      nextHolder.draft.scopeMode = 'all';
+      nextHolder.dirty = true;
+      setHolders([nextHolder, createBlankBatchHolder(1), createBlankBatchHolder(2), createBlankBatchHolder(3)]);
+      invalidatePreview();
+    } catch (err) {
+      setPreviewError(formatBookQaError(err));
+    }
+  };
+
+  // ==================== VIEW 1: AVAILABLE LOCAL AUDIO LANDING (B7 §2 / B7-01) ====================
+  if (!editorOpen) {
+    const channelView = inventory?.byChannel?.[infoChannel] || { slots: [], profiles: [], missing: [], storedFull: [], compositions: [] };
+    const totalProfilesAllChannels = (inventory?.byChannel?.text?.profiles?.length || 0)
+      + (inventory?.byChannel?.meaning?.profiles?.length || 0);
+    const hasAnyLocal = totalProfilesAllChannels > 0;
+    const repairSlots = (channelView.slots || []).filter(s =>
+      (s.stored || []).some(r => ['corrupt', 'stale', 'metadata-only', 'unverified-composition'].includes(r.status))
+    );
+
+    return (
+      <div data-b7-download-landing="true" className="space-y-4">
+        {/* Header + Always-Visible Primary Actions */}
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3.5 shadow-xs">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">Available Local Audio</h3>
+                <span className="rounded-md border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 px-2 py-0.5 text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300">
+                  {workspace?.title || 'Current Book'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Verified saved recordings for this Book. Switch EN/ID to inspect without changing playback or download languages.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                data-b7-open-download-btn="true"
+                onClick={() => {
+                  setEditorOpen(true);
+                  setMethod('default');
+                  setExecOutcome(null);
+                  invalidatePreview();
+                }}
+                className={`min-h-10 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs ${SHARED_CONTROL_TOKENS.focusRing}`}
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                Download Audio
+              </button>
+              <button
+                type="button"
+                data-b7-import-shortcut-btn="true"
+                onClick={() => onNavigateImport?.()}
+                className={`min-h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-indigo-300 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 ${SHARED_CONTROL_TOKENS.focusRing}`}
+              >
+                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                Import Audio
+              </button>
+            </div>
+          </div>
+
+          {/* Read-only EN / ID informational tabs */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800 pt-3">
+            <div role="tablist" aria-label="Available Local Audio Language" className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5">
+              {['text', 'meaning'].map(ch => {
+                const active = infoChannel === ch;
+                const count = inventory?.byChannel?.[ch]?.profiles?.length || 0;
+                return (
+                  <button
+                    key={ch}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-b7-info-tab={ch}
+                    onClick={() => setInfoChannel(ch)}
+                    className={`min-h-8 px-3 rounded-lg text-xs font-bold transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
+                      active
+                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {ch === 'text' ? 'EN' : 'ID'} {inventoryStatus === 'ready' ? `(${count})` : ''}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              disabled={inventoryStatus === 'checking'}
+              onClick={() => onReloadInventory?.()}
+              className="text-xs font-semibold text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-300 inline-flex items-center gap-1"
+            >
+              <RefreshCcw className={`w-3.5 h-3.5 ${inventoryStatus === 'checking' ? 'animate-spin' : ''}`} aria-hidden="true" />
+              Refresh
+            </button>
+          </div>
+
+          {/* Checking / Error / Repair / Empty / Populated states */}
+          {inventoryStatus === 'checking' && (
+            <div role="status" className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 p-3 text-xs text-indigo-800 dark:text-indigo-200 flex items-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+              Checking verified local audio recordings…
+            </div>
+          )}
+
+          {inventoryError && (
+            <div role="alert" className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-3 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                {inventoryError.message || 'Could not verify local audio recordings.'}
+              </span>
+              <button type="button" onClick={() => onReloadInventory?.()} className="font-bold underline">Retry</button>
+            </div>
+          )}
+
+          {repairSlots.length > 0 && (
+            <div role="status" className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/35 p-3 text-xs text-rose-800 dark:text-rose-200 flex flex-wrap items-center justify-between gap-2">
+              <span><strong>Needs attention:</strong> {repairSlots.length} recording slot{repairSlots.length === 1 ? '' : 's'} require repair or exact byte restoration.</span>
+              <button type="button" onClick={() => onNavigateImport?.()} className="font-bold underline">Open Import Audio</button>
+            </div>
+          )}
+
+          {inventoryStatus === 'ready' && !hasAnyLocal && !inventoryError && (
+            <div data-b7-empty-library="true" className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 py-8 px-4 text-center space-y-2">
+              <p className="text-sm font-bold text-slate-900 dark:text-white">No local audio available</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Download new audio or import existing recordings.
+              </p>
+            </div>
+          )}
+
+          {inventoryStatus === 'ready' && hasAnyLocal && channelView.profiles.length === 0 && (
+            <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 py-6 px-4 text-center text-xs text-slate-500 dark:text-slate-400">
+              No verified {infoChannel === 'text' ? 'English (EN)' : 'Indonesian (ID)'} recordings saved yet.
+            </div>
+          )}
+
+          {inventoryStatus === 'ready' && channelView.profiles.length > 0 && (
+            <div className="space-y-2">
+              {channelView.profiles.map(entry => {
+                const prof = entry.profile;
+                const isExp = Boolean(expandedProfiles[entry.key]);
+                const isFullProf = prof.derivationVersion !== null;
+                const repLabel = isFullProf ? 'Full Card' : 'Split / Headings';
+                const totalApplicable = channelView.slots.filter(s => (isFullProf ? s.representation === 'full-paragraph' : s.representation !== 'full-paragraph' && s.representation !== 'full-conversation')).length;
+                const readyCount = entry.readySlots.length;
+                const missingCount = Math.max(0, totalApplicable - readyCount);
+
+                return (
+                  <div key={entry.key} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/35 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">
+                          {formatCompactVoiceName(prof.voiceId, edgeVoices)}
+                        </span>
+                        <span className="rounded-md bg-slate-200/70 dark:bg-slate-700 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200">
+                          {formatRenderVariantBadge(prof.rate, prof.pitch)}
+                        </span>
+                        <span className="rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
+                          {repLabel}
+                        </span>
+                        <span className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-bold ${
+                          missingCount === 0
+                            ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                        }`}>
+                          {readyCount}/{totalApplicable || readyCount} {missingCount === 0 ? 'Ready' : 'Partial'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {missingCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadMissingProfile(entry)}
+                            className="min-h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold"
+                          >
+                            Download Missing
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          aria-expanded={isExp}
+                          onClick={() => setExpandedProfiles(prev => ({ ...prev, [entry.key]: !prev[entry.key] }))}
+                          className="min-h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1"
+                        >
+                          {isExp ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                          Details
+                        </button>
+                      </div>
+                    </div>
+
+                    {isExp && (
+                      <div className="border-t border-slate-200/70 dark:border-slate-700/70 pt-2 text-[11.5px] text-slate-600 dark:text-slate-300 space-y-1">
+                        <div>
+                          <strong>Verified slots:</strong> {readyCount} ready · <strong>Remaining:</strong> {missingCount} missing · <strong>Engine:</strong> Edge Neural ({prof.language})
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {['main-title', 'paragraph-heading', 'scene-heading', 'split', 'full-paragraph'].map(rep => {
+                            const repReady = entry.readySlots.filter(s => s.representation === rep).length;
+                            const repTotal = channelView.slots.filter(s => s.representation === rep).length;
+                            if (!repTotal || (!isFullProf && rep === 'full-paragraph') || (isFullProf && rep !== 'full-paragraph')) return null;
+                            return (
+                              <span key={rep} className="rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-[10.5px]">
+                                {REPRESENTATION_LABELS[rep]}: <strong>{repReady}/{repTotal}</strong>
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
+
+  // ==================== VIEW 2: EXPLICIT DOWNLOAD AUDIO WORKFLOW (B7 §§3–7) ====================
+  const activeDraft = currentHolder.draft;
+  const activeValidationError = activeDraft.channels.length > 0 && !currentValidation.valid ? currentValidation.errors : [];
+
+  return (
+    <div data-b7-download-editor="true" className="space-y-4">
+      {/* Top Return + Method Selector (Default | Preset ONLY) */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-b7-back-landing-btn="true"
+            onClick={handleReturnToLanding}
+            className={`min-h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 ${SHARED_CONTROL_TOKENS.focusRing}`}
+          >
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            Available Local Audio
+          </button>
+
+          <div role="tablist" aria-label="Download Method" className="inline-flex rounded-xl bg-slate-200/80 dark:bg-slate-800 p-0.5">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={method === 'default'}
+              data-b7-method-tab="default"
+              onClick={() => { setMethod('default'); invalidatePreview(); }}
+              className={`min-h-8 px-3 rounded-lg text-xs font-bold ${method === 'default' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'}`}
+            >
+              Default
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={method === 'preset'}
+              data-b7-method-tab="preset"
+              onClick={() => { setMethod('preset'); invalidatePreview(); }}
+              className={`min-h-8 px-3 rounded-lg text-xs font-bold ${method === 'preset' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'}`}
+            >
+              Preset
+            </button>
+          </div>
+        </div>
+
+        {method === 'default' && (
+          <div role="tablist" aria-label="Default Arrangement" className="inline-flex rounded-xl bg-slate-200/80 dark:bg-slate-800 p-0.5">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={arrangement === 'single'}
+              data-b7-arrangement-tab="single"
+              onClick={() => handleArrangementChange('single')}
+              className={`min-h-8 px-3 rounded-lg text-xs font-bold ${arrangement === 'single' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'}`}
+            >
+              Single Voice
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={arrangement === 'combination'}
+              data-b7-arrangement-tab="combination"
+              onClick={() => handleArrangementChange('combination')}
+              className={`min-h-8 px-3 rounded-lg text-xs font-bold ${arrangement === 'combination' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'}`}
+            >
+              Voice Combination
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* ==================== DEFAULT WORKFLOW: 1–4 BATCH HOLDERS + ONE SHARED EDITOR ==================== */}
+      {method === 'default' && (
+        <>
+          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4 shadow-xs">
+            {/* Step 1: Compact +/- Stepper (1–4) + Batch 1..4 Tabs */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-200">Batches</span>
+                <div className="inline-flex items-center rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+                  <button
+                    type="button"
+                    aria-label="Decrease batch count"
+                    data-b7-count-minus="true"
+                    disabled={batchCount <= 1}
+                    onClick={() => handleStepBatchCount(-1)}
+                    className="w-8 h-8 grid place-items-center text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700 rounded-l-lg disabled:opacity-40"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <span data-b7-count-value="true" className="w-8 text-center text-xs font-black text-slate-900 dark:text-white">
+                    {batchCount}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Increase batch count"
+                    data-b7-count-plus="true"
+                    disabled={batchCount >= B7_MAX_BATCHES}
+                    onClick={() => handleStepBatchCount(1)}
+                    className="w-8 h-8 grid place-items-center text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700 rounded-r-lg disabled:opacity-40"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div role="tablist" aria-label="Download Batch Tabs" className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
+                {activeHolders.map((h, idx) => {
+                  const active = idx === activeBatchIdx;
+                  const saved = Boolean(h.savedSnapshot) && !h.dirty;
+                  return (
+                    <button
+                      key={h.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      data-b7-batch-tab={idx + 1}
+                      onClick={() => { setActiveBatchIdx(idx); setInspectAllTargets(false); }}
+                      className={`min-h-9 px-3 rounded-lg text-xs font-bold shrink-0 inline-flex items-center gap-1.5 border transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
+                        active
+                          ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
+                          : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-indigo-300'
+                      }`}
+                    >
+                      <span>{h.label}</span>
+                      {saved && <CheckCircle2 className={`w-3.5 h-3.5 ${active ? 'text-emerald-200' : 'text-emerald-500'}`} aria-label="Saved" />}
+                      {h.dirty && <span className={`w-2 h-2 rounded-full ${active ? 'bg-amber-300' : 'bg-amber-500'}`} title="Unsaved changes" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Step 2: Independent Download Languages (EN / ID) */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                1. Download Languages ({currentHolder.label})
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  { id: 'text', label: 'English (EN)' },
+                  { id: 'meaning', label: 'Indonesian (ID)' }
+                ].map(lang => {
+                  const checked = activeDraft.channels.includes(lang.id);
+                  return (
+                    <label
+                      key={lang.id}
+                      data-b7-lang-toggle={lang.id}
+                      className={`min-h-9 px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors ${
+                        checked
+                          ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200'
+                          : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => handleToggleChannel(lang.id)}
+                        className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                      />
+                      {lang.label}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Step 3: Voice Configuration (ONLY for selected languages!) */}
+            {activeDraft.channels.length > 0 && (
+              <div className="space-y-3">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  2. Choose Voice{arrangement === 'combination' ? 's by Role' : ''}
+                </div>
+
+                {arrangement === 'single' ? (
+                  <div className={`grid gap-3 ${activeDraft.channels.length === 2 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
+                    {activeDraft.channels.map(ch => {
+                      const cfg = activeDraft.singleByChannel[ch];
+                      const options = buildVoiceOptions(ch, cfg.rate, cfg.pitch, null);
+                      return (
+                        <div key={ch} data-b7-voice-section={ch} className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/35 p-3 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className={`rounded-md px-2 py-0.5 text-[10.5px] font-bold ${ch === 'text' ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-200' : 'bg-violet-100 text-violet-800 dark:bg-violet-950/70 dark:text-violet-200'}`}>
+                              {ch === 'text' ? 'English (EN)' : 'Indonesian (ID)'}
+                            </span>
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400">Edge Neural</span>
+                          </div>
+
+                          <CompactVoiceDropdown
+                            label={`${currentHolder.label} ${formatChannelShort(ch)} Voice`}
+                            testId={`single-${ch}`}
+                            value={cfg.voiceId}
+                            options={options}
+                            placeholder={`Select ${formatChannelShort(ch)} voice…`}
+                            onChange={voiceId => mutateHolderDraft(activeBatchIdx, d => { d.singleByChannel[ch].voiceId = voiceId; })}
+                          />
+
+                          {/* Render rate & pitch remain editable even when default options are Ready/disabled (B7 §5.1) */}
+                          <div className="grid grid-cols-2 gap-2">
+                            <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 space-y-1">
+                              <span>Rate: <strong>{cfg.rate > 0 ? `+${cfg.rate}%` : `${cfg.rate}%`}</strong></span>
+                              <input
+                                type="range"
+                                min={-50}
+                                max={50}
+                                step={5}
+                                aria-label={`${formatChannelShort(ch)} render rate`}
+                                data-b7-rate={ch}
+                                value={cfg.rate}
+                                onChange={e => mutateHolderDraft(activeBatchIdx, d => { d.singleByChannel[ch].rate = Number(e.target.value); })}
+                                className="w-full accent-indigo-600"
+                              />
+                            </label>
+                            <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 space-y-1">
+                              <span>Pitch: <strong>{cfg.pitch > 0 ? `+${cfg.pitch} Hz` : `${cfg.pitch} Hz`}</strong></span>
+                              <input
+                                type="range"
+                                min={-20}
+                                max={20}
+                                step={1}
+                                aria-label={`${formatChannelShort(ch)} render pitch`}
+                                data-b7-pitch={ch}
+                                value={cfg.pitch}
+                                onChange={e => mutateHolderDraft(activeBatchIdx, d => { d.singleByChannel[ch].pitch = Number(e.target.value); })}
+                                className="w-full accent-indigo-600"
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  /* Voice Combination: Role overview + focused role editor (B7 §4.2) */
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap gap-1.5">
+                      {roleList.map(role => {
+                        const active = focusedComboRole === role.key;
+                        const assignedLabels = activeDraft.channels
+                          .map(ch => activeDraft.comboByChannel[ch]?.[role.key]?.voiceId)
+                          .filter(Boolean);
+                        return (
+                          <button
+                            key={role.key}
+                            type="button"
+                            data-b7-combo-role={role.key}
+                            onClick={() => setFocusedComboRole(role.key)}
+                            className={`min-h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                              active
+                                ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200'
+                                : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 text-slate-700 dark:text-slate-300'
+                            }`}
+                          >
+                            <span>{role.shortLabel}</span>
+                            {assignedLabels.length > 0 && (
+                              <span className="rounded bg-emerald-100 dark:bg-emerald-950/60 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                                {formatCompactVoiceName(assignedLabels[0], edgeVoices).split(' ')[0]}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {(() => {
+                      const roleMeta = roleList.find(r => r.key === focusedComboRole) || roleList[0];
+                      return (
+                        <div className="rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-slate-50/50 dark:bg-slate-800/35 p-3 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <strong className="text-xs text-slate-900 dark:text-white">{roleMeta.label}</strong>
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400">Configure only the roles you need for Selected targets</span>
+                          </div>
+                          <div className={`grid gap-3 ${activeDraft.channels.length === 2 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
+                            {activeDraft.channels.map(ch => {
+                              const cfg = activeDraft.comboByChannel[ch]?.[roleMeta.key] || { voiceId: '', rate: 0, pitch: 0 };
+                              const options = buildVoiceOptions(ch, cfg.rate, cfg.pitch, roleMeta);
+                              return (
+                                <div key={ch} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 p-2.5 space-y-2">
+                                  <div className="flex items-center justify-between">
+                                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${ch === 'text' ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-200' : 'bg-violet-100 text-violet-800 dark:bg-violet-950/70 dark:text-violet-200'}`}>
+                                      {formatChannelShort(ch)}
+                                    </span>
+                                    {cfg.voiceId && (
+                                      <button
+                                        type="button"
+                                        onClick={() => mutateHolderDraft(activeBatchIdx, d => { delete d.comboByChannel[ch][roleMeta.key]; })}
+                                        className="text-[11px] font-semibold text-slate-400 hover:text-rose-600"
+                                      >
+                                        Clear
+                                      </button>
+                                    )}
+                                  </div>
+                                  <CompactVoiceDropdown
+                                    label={`${roleMeta.label} ${formatChannelShort(ch)} Voice`}
+                                    testId={`combo-${roleMeta.key}-${ch}`}
+                                    value={cfg.voiceId}
+                                    options={options}
+                                    placeholder={`Leave unconfigured or choose ${formatChannelShort(ch)} voice…`}
+                                    onChange={voiceId => mutateHolderDraft(activeBatchIdx, d => {
+                                      d.comboByChannel[ch][roleMeta.key] = { ...cfg, voiceId };
+                                    })}
+                                  />
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <label className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5">
+                                      <span>Rate: <strong>{cfg.rate > 0 ? `+${cfg.rate}%` : `${cfg.rate}%`}</strong></span>
+                                      <input
+                                        type="range" min={-50} max={50} step={5} value={cfg.rate}
+                                        onChange={e => mutateHolderDraft(activeBatchIdx, d => {
+                                          d.comboByChannel[ch][roleMeta.key] = { ...cfg, rate: Number(e.target.value) };
+                                        })}
+                                        className="w-full accent-indigo-600"
+                                      />
+                                    </label>
+                                    <label className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5">
+                                      <span>Pitch: <strong>{cfg.pitch > 0 ? `+${cfg.pitch} Hz` : `${cfg.pitch} Hz`}</strong></span>
+                                      <input
+                                        type="range" min={-20} max={20} step={1} value={cfg.pitch}
+                                        onChange={e => mutateHolderDraft(activeBatchIdx, d => {
+                                          d.comboByChannel[ch][roleMeta.key] = { ...cfg, pitch: Number(e.target.value) };
+                                        })}
+                                        className="w-full accent-indigo-600"
+                                      />
+                                    </label>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Step 4: Representations + All / Selected Targets */}
+            {activeDraft.channels.length > 0 && (
+              <div className="space-y-3 border-t border-slate-100 dark:border-slate-800 pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    3. Targets &amp; Audio Format
+                  </div>
+                  <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5">
+                    <button
+                      type="button"
+                      data-b7-scope-mode="all"
+                      onClick={() => mutateHolderDraft(activeBatchIdx, d => { d.scopeMode = 'all'; })}
+                      className={`min-h-8 px-3 rounded-lg text-xs font-bold ${
+                        activeDraft.scopeMode === 'all' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      All Missing
+                    </button>
+                    <button
+                      type="button"
+                      data-b7-scope-mode="selected"
+                      onClick={() => mutateHolderDraft(activeBatchIdx, d => { d.scopeMode = 'selected'; })}
+                      className={`min-h-8 px-3 rounded-lg text-xs font-bold ${
+                        activeDraft.scopeMode === 'selected' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      Selected
+                    </button>
+                  </div>
+                </div>
+
+                {/* Audio Representations (explicitly separate from All/Selected!) */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {DEFAULT_REPS.map(rep => {
+                    const checked = activeDraft.representations.includes(rep);
+                    return (
+                      <label key={rep} className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          data-b7-rep-checkbox={rep}
+                          checked={checked}
+                          onChange={() => mutateHolderDraft(activeBatchIdx, d => {
+                            d.representations = checked
+                              ? d.representations.filter(r => r !== rep)
+                              : [...d.representations, rep];
+                          })}
+                          className="w-3.5 h-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        {REPRESENTATION_LABELS[rep]}
+                      </label>
+                    );
+                  })}
+                </div>
+
+                {activeDraft.scopeMode === 'all' && (
+                  <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-600 dark:text-slate-300">
+                    <span>Includes all eligible missing items for the chosen format(s). Ready audio is skipped automatically.</span>
+                    <button
+                      type="button"
+                      onClick={() => setInspectAllTargets(prev => !prev)}
+                      className="font-bold text-indigo-600 dark:text-indigo-300 shrink-0"
+                    >
+                      {inspectAllTargets ? 'Hide targets' : 'Inspect targets'}
+                    </button>
+                  </div>
+                )}
+
+                {(activeDraft.scopeMode === 'selected' || (activeDraft.scopeMode === 'all' && inspectAllTargets)) && (
+                  <DownloadTargetTree
+                    workspace={workspace}
+                    hierarchy={hierarchy}
+                    channels={activeDraft.channels}
+                    representations={activeDraft.representations}
+                    arrangement={arrangement}
+                    holderDraft={activeDraft}
+                    inventory={inventory}
+                    inventoryStatus={inventoryStatus}
+                    selectedIds={activeDraft.selectedOwners}
+                    readOnly={activeDraft.scopeMode === 'all'}
+                    onChangeSelected={ids => mutateHolderDraft(activeBatchIdx, d => { d.selectedOwners = ids; })}
+                  />
+                )}
+              </div>
+            )}
+
+            {/* Inline actionable guidance for missing required roles or duplicate conflicts */}
+            {activeValidationError.length > 0 && (
+              <div role="status" data-b7-validation-note="true" className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/80 dark:bg-amber-950/35 px-3 py-2 text-xs text-amber-800 dark:text-amber-200 space-y-0.5">
+                {activeValidationError.map((msg, idx) => <div key={idx}>{msg}</div>)}
+              </div>
+            )}
+
+            {/* Step 5: Save Configuration Footer (Stages holder ONLY — no download, no preset write!) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800 pt-3">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Save Configuration stages {currentHolder.label} into the Download Summary below.
+              </span>
+              <div className="flex items-center gap-2">
+                {currentHolder.dirty && (
+                  <button
+                    type="button"
+                    onClick={handleDiscardCurrentEdits}
+                    className="min-h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    Discard Edits
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-b7-save-config-btn="true"
+                  disabled={!currentValidation.valid}
+                  onClick={handleSaveCurrentHolder}
+                  className={`min-h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                >
+                  <Save className="w-3.5 h-3.5" aria-hidden="true" />
+                  Save Configuration
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* Step 7: Single Bottom Download Summary (B7 §6 / B7-13) */}
+          <section data-b7-download-summary="true" className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Layers className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                <h4 className="text-sm font-black text-slate-900 dark:text-white">Download Summary</h4>
+              </div>
+              {anyDirty && (
+                <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                  Save or discard pending edits before downloading.
+                </span>
+              )}
+            </div>
+
+            {savedHolders.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                No batches saved yet. Configure a batch above and click <strong>Save Configuration</strong>.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {activeHolders.map((h, idx) => {
+                  const snap = h.savedSnapshot;
+                  if (!snap) return null;
+                  const langs = snap.channels.map(formatChannelShort).join(' + ');
+                  const voiceSummary = arrangement === 'single'
+                    ? snap.channels.map(ch => `${formatChannelShort(ch)}: ${formatCompactVoiceName(snap.singleByChannel[ch].voiceId, edgeVoices)}`).join(' · ')
+                    : snap.channels.map(ch => {
+                        const entries = Object.entries(snap.comboByChannel[ch] || {}).filter(([, v]) => v?.voiceId);
+                        return `${formatChannelShort(ch)}: ${entries.map(([rk, v]) => `${rk.replace('speaker:', '')}=${formatCompactVoiceName(v.voiceId, edgeVoices).split(' ')[0]}`).join(', ')}`;
+                      }).join(' · ');
+
+                  return (
+                    <div key={h.id} data-b7-summary-row={idx + 1} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0 space-y-0.5 text-xs">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <strong className="text-slate-900 dark:text-white">{h.label}</strong>
+                          <span className="rounded bg-indigo-100 dark:bg-indigo-950/70 px-1.5 py-0.5 text-[10.5px] font-bold text-indigo-700 dark:text-indigo-200">{langs}</span>
+                          <span className="rounded bg-slate-200/80 dark:bg-slate-700 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200">
+                            {snap.scopeMode === 'all' ? 'All Missing' : `Selected (${snap.selectedOwners.length})`}
+                          </span>
+                          {h.dirty && <span className="text-[10.5px] font-bold text-amber-700 dark:text-amber-300">Unsaved edit</span>}
+                        </div>
+                        <div className="text-[11.5px] text-slate-600 dark:text-slate-300 truncate">{voiceSummary}</div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={presetSaveBusy || h.dirty}
+                          onClick={() => handleSaveHolderAsPreset(h)}
+                          className="min-h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 disabled:opacity-45"
+                        >
+                          <BookmarkPlus className="w-3 h-3" aria-hidden="true" />
+                          Save as Preset
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveBatchIdx(idx)}
+                          className="min-h-7 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveSavedHolder(idx)}
+                          className="min-h-7 px-2 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-rose-600"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                data-b7-review-download-btn="true"
+                disabled={savedHolders.length === 0 || anyDirty || conflicts.length > 0 || previewLoading || Boolean(execProgress)}
+                onClick={handleRunPreview}
+                className={`min-h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
+              >
+                {previewLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                Review &amp; Download Audio
+              </button>
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* ==================== PRESET DOWNLOAD WORKFLOW (B7 §7 / B7-14) ==================== */}
+      {method === 'preset' && (
+        <section data-b7-preset-download="true" className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-black text-slate-900 dark:text-white">Download Saved Presets</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Select one or more saved presets. Only missing recorded voices are downloaded; live-only slots stay untouched.
+              </p>
+            </div>
+          </div>
+
+          {/* Independent EN / ID selection for Preset download */}
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { id: 'text', label: 'English (EN)' },
+              { id: 'meaning', label: 'Indonesian (ID)' }
+            ].map(lang => {
+              const checked = presetChannels.includes(lang.id);
+              return (
+                <label key={lang.id} className={`min-h-8 px-3 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                  checked ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200' : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                }`}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => {
+                      setPresetChannels(prev => (checked ? prev.filter(c => c !== lang.id) : ['text', 'meaning'].filter(c => c === lang.id || prev.includes(c))));
+                      invalidatePreview();
+                    }}
+                    className="w-3.5 h-3.5 rounded text-indigo-600"
+                  />
+                  {lang.label}
+                </label>
+              );
+            })}
+          </div>
+
+          {presets.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center space-y-2">
+              <p className="text-xs font-bold text-slate-700 dark:text-slate-200">No saved presets in this Book yet.</p>
+              <button
+                type="button"
+                onClick={() => onOpenPresetEditor?.({ packageId: null, originLabel: 'Audio Download · Preset' })}
+                className="min-h-9 px-3 rounded-lg bg-indigo-600 text-white text-xs font-bold"
+              >
+                + Create Preset
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {presets.map(({ recipe, sourceType }) => {
+                const isLiveOnly = sourceType === 'live' || sourceType === 'empty';
+                const checked = selectedPresetIds.includes(recipe.packageId) && !isLiveOnly;
+                return (
+                  <div key={recipe.packageId} className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2 ${
+                    isLiveOnly ? 'border-slate-200 dark:border-slate-800 opacity-70 bg-slate-50/50 dark:bg-slate-900/40' : 'border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/35'
+                  }`}>
+                    <label className={`flex items-center gap-2.5 text-xs ${isLiveOnly ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
+                      <input
+                        type="checkbox"
+                        disabled={isLiveOnly}
+                        checked={checked}
+                        onChange={() => {
+                          setSelectedPresetIds(prev => (prev.includes(recipe.packageId) ? prev.filter(id => id !== recipe.packageId) : [...prev, recipe.packageId]));
+                          invalidatePreview();
+                        }}
+                        className="w-4 h-4 rounded text-emerald-600"
+                      />
+                      <span className="font-bold text-slate-900 dark:text-white">{recipe.name}</span>
+                      <span className={`rounded px-1.5 py-0.5 text-[10.5px] font-bold ${
+                        sourceType === 'live'
+                          ? 'bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-200'
+                          : sourceType === 'mixed'
+                            ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200'
+                            : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
+                      }`}>
+                        {sourceType === 'live' ? 'Live-only · No download' : sourceType === 'mixed' ? 'Mixed (Recorded parts)' : sourceType === 'empty' ? 'Empty Draft' : 'Recorded'}
+                      </span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => onOpenPresetEditor?.({ packageId: recipe.packageId, originLabel: `Audio Download · ${recipe.name}` })}
+                      className="text-xs font-semibold text-indigo-600 dark:text-indigo-300 hover:underline"
+                    >
+                      Edit Preset
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              data-b7-preset-preview-btn="true"
+              disabled={!selectedPresetIds.length || !presetChannels.length || previewLoading || Boolean(execProgress)}
+              onClick={handleRunPreview}
+              className={`min-h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
+            >
+              {previewLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+              Review Preset Download
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* ==================== INTEGRATED COMPACT PREVIEW & CONFIRMATION (B7 §6) ==================== */}
+      {previewError && (
+        <div role="alert" className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-3 text-xs text-rose-800 dark:text-rose-200">
+          {previewError.message}
+        </div>
+      )}
+
+      {previewState && !execOutcome?.status?.includes('noop') && (
+        <section data-b7-preview-card="true" className="rounded-2xl border-2 border-emerald-400/80 dark:border-emerald-700 bg-emerald-50/40 dark:bg-emerald-950/25 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-black text-slate-900 dark:text-white">Ready to Download</h4>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                <strong>{previewState.totals.uniqueNewSynthesis}</strong> new audio clip{previewState.totals.uniqueNewSynthesis === 1 ? '' : 's'} to generate
+                {previewState.totals.reusable > 0 ? ` · ${previewState.totals.reusable} reused` : ''}
+                {previewState.totals.composable > 0 ? ` · ${previewState.totals.composable} composed` : ''}
+                {previewState.totals.ready > 0 ? ` · ${previewState.totals.ready} already ready` : ''}.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowTechnicalDetails(prev => !prev)}
+              className="text-xs font-semibold text-indigo-700 dark:text-indigo-300"
+            >
+              {showTechnicalDetails ? 'Hide details' : 'Show details'}
+            </button>
+          </div>
+
+          {showTechnicalDetails && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+              <div className="rounded-lg bg-white dark:bg-slate-900 p-2 border border-slate-200 dark:border-slate-700">
+                <div className="text-slate-500">Logical targets</div>
+                <strong className="text-slate-900 dark:text-white">{previewState.totals.logicalRequirements}</strong>
+              </div>
+              <div className="rounded-lg bg-white dark:bg-slate-900 p-2 border border-slate-200 dark:border-slate-700">
+                <div className="text-slate-500">Unique synthesis</div>
+                <strong className="text-emerald-700 dark:text-emerald-300">{previewState.totals.uniqueNewSynthesis}</strong>
+              </div>
+              <div className="rounded-lg bg-white dark:bg-slate-900 p-2 border border-slate-200 dark:border-slate-700">
+                <div className="text-slate-500">Reusable / Composed</div>
+                <strong className="text-slate-900 dark:text-white">{previewState.totals.reusable} / {previewState.totals.composable}</strong>
+              </div>
+              <div className="rounded-lg bg-white dark:bg-slate-900 p-2 border border-slate-200 dark:border-slate-700">
+                <div className="text-slate-500">Blocked / Live omitted</div>
+                <strong className="text-slate-900 dark:text-white">{previewState.totals.blocked} / {previewState.totals.liveOmitted}</strong>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button type="button" onClick={invalidatePreview} className="min-h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold">
+              Cancel
+            </button>
+            <button
+              type="button"
+              data-b7-confirm-download-btn="true"
+              disabled={Boolean(execProgress) || (previewState.totals.uniqueNewSynthesis === 0 && previewState.totals.reusable === 0 && previewState.totals.composable === 0)}
+              onClick={handleConfirmDownload}
+              className="min-h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Confirm Download
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Active Progress + Neutral Cancel */}
+      {execProgress && (
+        <div role="status" data-b7-download-progress="true" className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 p-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs text-indigo-800 dark:text-indigo-200">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span>Downloading audio… ({execProgress.committed} saved · {execProgress.remaining} remaining)</span>
+          </div>
+          <button
+            type="button"
+            data-b7-cancel-download-btn="true"
+            onClick={() => abortRef.current?.abort()}
+            className="min-h-8 px-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {/* Honest Outcome Banner (Completed / Neutral Cancel / No-op / Failed + Retry) */}
+      {execOutcome && (
+        <div
+          role="status"
+          data-b7-download-outcome={execOutcome.status}
+          className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2 text-xs ${
+            execOutcome.status === 'completed' || execOutcome.status === 'noop'
+              ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/35 text-emerald-800 dark:text-emerald-200'
+              : execOutcome.status === 'cancelled'
+                ? 'border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                : 'border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/35 text-rose-800 dark:text-rose-200'
+          }`}
+        >
+          <span className="flex items-center gap-2 font-semibold">
+            {execOutcome.status === 'completed' || execOutcome.status === 'noop'
+              ? <CheckCircle2 className="w-4 h-4 shrink-0" />
+              : execOutcome.status === 'cancelled'
+                ? <XCircle className="w-4 h-4 shrink-0" />
+                : <AlertTriangle className="w-4 h-4 shrink-0" />}
+            {execOutcome.message}
+          </span>
+          <div className="flex items-center gap-2">
+            {(execOutcome.status === 'cancelled' || execOutcome.status === 'failed') && (
+              <button
+                type="button"
+                data-b7-retry-btn="true"
+                onClick={handleRunPreview}
+                className="min-h-8 px-3 rounded-lg bg-indigo-600 text-white text-xs font-bold"
+              >
+                Retry Remaining
+              </button>
+            )}
+            {execOutcome.status === 'completed' && (
+              <button
+                type="button"
+                onClick={() => onNavigatePlayer?.()}
+                className="min-h-8 px-3 rounded-lg border border-emerald-400 bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 text-xs font-bold"
+              >
+                Open Player Settings →
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Scoped Confirmation Modal */}
+      {confirmDialog && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+          <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-2xl">
+            <h4 className="text-sm font-black text-slate-900 dark:text-white">{confirmDialog.title}</h4>
+            <p className="text-xs text-slate-600 dark:text-slate-300">{confirmDialog.body}</p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setConfirmDialog(null)} className="min-h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold">
+                Cancel
+              </button>
+              <button type="button" onClick={confirmDialog.onConfirm} className="min-h-9 px-3.5 rounded-lg bg-rose-600 text-white text-xs font-bold">
+                {confirmDialog.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

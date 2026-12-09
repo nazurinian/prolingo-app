@@ -13,6 +13,7 @@ import BookQaWorkspaceAudioSection from './BookQaWorkspaceAudioSection.jsx';
 import BookQaAudioLibrarySection from './BookQaAudioLibrarySection.jsx';
 import BookQaTransferSection from './BookQaTransferSection.jsx';
 import BookQaGenerateModal from './BookQaGenerateModal.jsx';
+import BookAudioControlCenter from './audioControlCenter/BookAudioControlCenter.jsx';
 import { summarizeActiveWorkspaceSplitCoverage } from './bookQaAudioUiUtils.js';
 
 const STUDIO_TABS = Object.freeze([
@@ -33,7 +34,14 @@ const isPointerOutsideRect = (event, rect) => (
   || event.clientY > rect.bottom
 );
 
-export default function BookQaAudioStudio({
+export default function BookQaAudioStudio(props) {
+  if (props.connection?.presetAudio && props.connection?.presetDrafts && props.connection?.presetPlayback && props.connection?.presetDownloads) {
+    return <BookAudioControlCenter {...props} />;
+  }
+  return <LegacyBookQaAudioStudio {...props} />;
+}
+
+function LegacyBookQaAudioStudio({
   open,
   request,
   onClose,

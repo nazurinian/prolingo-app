@@ -1,0 +1,699 @@
+import { bookAudioLanguage } from '../../../../domain/text/bookQaAudioOverrideDomain.js';
+import { getBookRecordedProfileKey, resolveBookRecordedProfile } from '../../../../domain/text/bookQaRecordedProfileDomain.js';
+import { getBookPresetSourceType } from '../../../../domain/text/bookQaAudioPackageDomain.js';
+import { getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry } from '../../../../domain/text/textStructuredSpeakerIdentityDomain.js';
+import { isEdgeVoiceUnavailable } from '../../../../constants/voiceConstants.js';
+import { formatEdgeVoiceFriendlyName, formatSignedHz, formatSignedPercent } from '../bookQaAudioUiUtils.js';
+
+export const B7_MAX_BATCHES = 4;
+export const B7_CHANNELS = Object.freeze(['text', 'meaning']);
+export const B7_ALL_REPRESENTATIONS = Object.freeze([
+  'main-title',
+  'paragraph-heading',
+  'scene-heading',
+  'split',
+  'full-paragraph',
+  'full-conversation'
+]);
+
+export const REPRESENTATION_LABELS = Object.freeze({
+  'main-title': 'Main Title',
+  'paragraph-heading': 'Paragraph Headings',
+  'scene-heading': 'Conversation Headings',
+  split: 'Split Sentences',
+  'full-paragraph': 'Full Paragraph',
+  'full-conversation': 'Full Conversation'
+});
+
+export const PRESET_ROLE_ORDER = Object.freeze([
+  'title',
+  'heading',
+  'narratorSplit',
+  'narratorFull'
+]);
+
+export const formatChannelShort = channel => (channel === 'meaning' ? 'ID' : 'EN');
+export const formatChannelLong = channel => (channel === 'meaning' ? 'Indonesian (ID)' : 'English (EN)');
+
+export const getBookSpeakers = workspace => (
+  workspace ? getTextStructuredSpeakerRegistry(workspace) : []
+);
+
+export const getRoleListForBook = workspace => {
+  const speakers = getBookSpeakers(workspace);
+  const hasParagraph = Boolean(workspace?.blocks?.some(b => b.blockType === 'paragraph'));
+  const hasConversation = Boolean(workspace?.blocks?.some(b => b.blockType === 'conversation'));
+  const roles = [
+    { key: 'title', kind: 'title', label: 'Main Title', shortLabel: 'Title', representations: ['main-title'] },
+    { key: 'heading', kind: 'heading', label: 'Section & Scene Headings', shortLabel: 'Headings', representations: ['paragraph-heading', 'scene-heading'] }
+  ];
+  if (hasParagraph || !hasConversation) {
+    roles.push(
+      { key: 'narratorSplit', kind: 'narrator', label: 'Narrator (Split Sentences)', shortLabel: 'Narrator Split', representations: ['split'] },
+      { key: 'narratorFull', kind: 'narrator', label: 'Narrator (Full Paragraph)', shortLabel: 'Narrator Full', representations: ['full-paragraph'] }
+    );
+  }
+  speakers.forEach(speaker => {
+    roles.push({
+      key: `speaker:${speaker.id}`,
+      kind: 'speaker',
+      speakerId: speaker.id,
+      label: `Speaker: ${speaker.label || speaker.displayName || speaker.name || speaker.id}`,
+      shortLabel: speaker.label || speaker.displayName || speaker.name || speaker.id,
+      representations: ['split']
+    });
+  });
+  return roles;
+};
+
+/**
+ * Compute authoritative canonical recorded profile + key via bookQaRecordedProfileDomain.js.
+ * Preserves exact engine, voiceId, language, rate, pitch, rendererVersion, codecProfile, schemaVersion, derivationVersion.
+ */
+export const buildCanonicalEdgeProfile = (workspace, channel, voiceId, rate = 0, pitch = 0, precision = 'split') => {
+  if (!workspace || !voiceId) return null;
+  const language = bookAudioLanguage(workspace, channel);
+  const normalizedRate = Math.max(-50, Math.min(50, Math.round(Number(rate) || 0)));
+  const normalizedPitch = Math.max(-20, Math.min(20, Math.round(Number(pitch) || 0)));
+  const resolved = resolveBookRecordedProfile(
+    { engine: 'edge', voiceId: String(voiceId).trim(), rate: normalizedRate, pitch: normalizedPitch },
+    language,
+    precision === 'full' ? 'full' : 'split',
+    {},
+    { exact: false }
+  );
+  if (resolved.status !== 'compatible' || !resolved.profile) return null;
+  const key = getBookRecordedProfileKey(resolved.profile);
+  return key ? { profile: resolved.profile, key } : null;
+};
+
+export const getEligibleEdgeVoicesForChannel = (edgeVoices = [], workspace, channel) => {
+  const langPrefix = String(bookAudioLanguage(workspace, channel) || (channel === 'meaning' ? 'id' : 'en'))
+    .toLowerCase()
+    .split(/[-_]/u)[0];
+  return (edgeVoices || []).filter(voice => {
+    if (!voice?.id || isEdgeVoiceUnavailable(voice.id, edgeVoices)) return false;
+    const vLang = String(voice.lang || voice.locale || '').toLowerCase();
+    if (langPrefix === 'id') return vLang.startsWith('id') || vLang.startsWith('jv') || vLang.startsWith('su');
+    return vLang.startsWith(langPrefix);
+  });
+};
+
+export const formatCompactVoiceName = (voiceId, edgeVoices = []) => {
+  const match = (edgeVoices || []).find(v => v?.id === voiceId || v?.ShortName === voiceId);
+  if (match?.label) return match.label;
+  return formatEdgeVoiceFriendlyName(voiceId, edgeVoices);
+};
+
+export const formatRenderVariantBadge = (rate = 0, pitch = 0) => {
+  const r = Math.round(Number(rate) || 0);
+  const p = Math.round(Number(pitch) || 0);
+  if (r === 0 && p === 0) return 'Default render';
+  return `${formatSignedPercent(r)} / ${formatSignedHz(p)}`;
+};
+
+/**
+ * Determine which verified inventory slots belong to a given role/channel/representations set.
+ */
+export const filterInventorySlotsForRole = (inventory, channel, roleMeta = null, representations = null) => {
+  const channelView = inventory?.byChannel?.[channel];
+  if (!channelView?.slots) return [];
+  return channelView.slots.filter(slot => {
+    if (representations?.length && !representations.includes(slot.representation)) return false;
+    if (!roleMeta) return slot.representation !== 'full-conversation';
+    if (roleMeta.kind === 'title') return slot.representation === 'main-title';
+    if (roleMeta.kind === 'heading') return slot.representation === 'paragraph-heading' || slot.representation === 'scene-heading';
+    if (roleMeta.key === 'narratorSplit') return slot.representation === 'split' && !slot.speakerId;
+    if (roleMeta.key === 'narratorFull') return slot.representation === 'full-paragraph';
+    if (roleMeta.kind === 'speaker') return slot.representation === 'split' && slot.speakerId === roleMeta.speakerId;
+    return true;
+  });
+};
+
+/**
+ * Evaluate exact-profile readiness for one slot from authoritative verified inventory.
+ * Returns: 'ready' | 'missing' | 'repair' | 'unknown'
+ */
+export const evaluateSlotForProfile = (slot, workspace, channel, voiceId, rate = 0, pitch = 0) => {
+  if (!slot) return 'unknown';
+  if (!voiceId) return 'missing';
+  const precision = slot.representation === 'full-paragraph' ? 'full' : 'split';
+  const canonical = buildCanonicalEdgeProfile(workspace, channel, voiceId, rate, pitch, precision);
+  if (!canonical) return 'unknown';
+  const match = (slot.stored || []).find(entry => getBookRecordedProfileKey(entry.profile) === canonical.key);
+  if (!match) return 'missing';
+  if (match.status === 'ready') return 'ready';
+  if (['corrupt', 'stale', 'metadata-only', 'unverified-composition', 'conflict'].includes(match.status)) return 'repair';
+  return 'missing';
+};
+
+/**
+ * Evaluate whether a candidate voice (at exact rate/pitch) is completely Ready for all
+ * relevant eligible slots in the requested representations (conservative domain if none selected yet).
+ * B7 §5.1: NEVER marks Ready if Full/Title/Heading remains missing when relevant!
+ */
+export const isVoiceCompleteForContext = ({
+  inventory,
+  inventoryStatus,
+  workspace,
+  channel,
+  voiceId,
+  rate = 0,
+  pitch = 0,
+  roleMeta = null,
+  representations = null
+}) => {
+  if (inventoryStatus !== 'ready' || !inventory || !workspace || !voiceId) return false;
+  const effectiveReps = representations?.length
+    ? representations
+    : (roleMeta?.representations || ['main-title', 'paragraph-heading', 'scene-heading', 'split', 'full-paragraph']);
+  const slots = filterInventorySlotsForRole(inventory, channel, roleMeta, effectiveReps);
+  if (!slots.length) return false;
+  return slots.every(slot => evaluateSlotForProfile(slot, workspace, channel, voiceId, rate, pitch) === 'ready');
+};
+
+/**
+ * Create a completely blank B7 Default download holder.
+ * B7 §3.2: Initial state has NO chosen languages, NO chosen voices, NO All/Selected mode, NO targets.
+ */
+export const createBlankBatchHolder = index => ({
+  id: `batch-${index + 1}`,
+  label: `Batch ${index + 1}`,
+  draft: {
+    channels: [], // [] | ['text'] | ['meaning'] | ['text', 'meaning']
+    singleByChannel: {
+      text: { voiceId: '', rate: 0, pitch: 0 },
+      meaning: { voiceId: '', rate: 0, pitch: 0 }
+    },
+    comboByChannel: {
+      text: {}, // { [roleKey]: { voiceId, rate, pitch } }
+      meaning: {}
+    },
+    scopeMode: null, // null | 'all' | 'selected'
+    representations: ['split'], // user-controlled; Split default when scope chosen
+    selectedOwners: [] // array of stable target keys
+  },
+  savedSnapshot: null,
+  dirty: false
+});
+
+export const hasHolderContent = holder => {
+  if (!holder) return false;
+  if (holder.savedSnapshot) return true;
+  const d = holder.draft;
+  if (d.channels.length > 0 || d.scopeMode !== null || d.selectedOwners.length > 0) return true;
+  if (d.singleByChannel.text.voiceId || d.singleByChannel.meaning.voiceId) return true;
+  if (Object.values(d.comboByChannel.text || {}).some(v => v?.voiceId)) return true;
+  if (Object.values(d.comboByChannel.meaning || {}).some(v => v?.voiceId)) return true;
+  return false;
+};
+
+/**
+ * B7 §5.1 Duplicate Check across all included holders (1..batchCount).
+ * - Single Voice: same canonical profile key in another batch for the same language.
+ * - Combination: same canonical profile key in the same canonical role & language of another batch.
+ * Returns Map<canonicalKey, batchLabel> of profiles already used in OTHER batches.
+ */
+export const getOtherBatchDuplicateMap = ({
+  holders,
+  batchCount,
+  currentIndex,
+  arrangement,
+  workspace,
+  channel,
+  roleKey = null,
+  precision = 'split'
+}) => {
+  const used = new Map();
+  for (let i = 0; i < batchCount; i++) {
+    if (i === currentIndex) continue;
+    const holder = holders[i];
+    if (!holder) continue;
+    const source = holder.draft;
+    if (!source.channels.includes(channel)) continue;
+    if (arrangement === 'single') {
+      const cfg = source.singleByChannel[channel];
+      if (!cfg?.voiceId) continue;
+      const canon = buildCanonicalEdgeProfile(workspace, channel, cfg.voiceId, cfg.rate, cfg.pitch, precision);
+      if (canon && !used.has(canon.key)) used.set(canon.key, holder.label);
+    } else if (roleKey) {
+      const cfg = source.comboByChannel[channel]?.[roleKey];
+      if (!cfg?.voiceId) continue;
+      const canon = buildCanonicalEdgeProfile(workspace, channel, cfg.voiceId, cfg.rate, cfg.pitch, precision);
+      if (canon && !used.has(canon.key)) used.set(canon.key, holder.label);
+    }
+  }
+  return used;
+};
+
+/**
+ * Detect any active duplicate conflicts across ALL included holders (e.g., after reverse-editing
+ * Batch 1 or changing pitch/rate so two batches now collide).
+ */
+export const findHolderConflicts = ({ holders, batchCount, arrangement, workspace }) => {
+  const conflicts = [];
+  const seen = new Map();
+  for (let i = 0; i < batchCount; i++) {
+    const holder = holders[i];
+    const cfg = holder?.draft;
+    if (!cfg) continue;
+    for (const channel of cfg.channels) {
+      if (arrangement === 'single') {
+        const entry = cfg.singleByChannel[channel];
+        if (!entry?.voiceId) continue;
+        const canon = buildCanonicalEdgeProfile(workspace, channel, entry.voiceId, entry.rate, entry.pitch, 'split');
+        if (!canon) continue;
+        const slotId = `single|${channel}|${canon.key}`;
+        if (seen.has(slotId)) {
+          conflicts.push({
+            batchIndex: i,
+            otherBatch: seen.get(slotId),
+            channel,
+            roleKey: null,
+            message: `${holder.label} (${formatChannelShort(channel)}) duplicates ${seen.get(slotId)}. Change voice, pitch, rate, or consolidate targets.`
+          });
+        } else {
+          seen.set(slotId, holder.label);
+        }
+      } else {
+        const roles = cfg.comboByChannel[channel] || {};
+        for (const [roleKey, entry] of Object.entries(roles)) {
+          if (!entry?.voiceId) continue;
+          const precision = roleKey === 'narratorFull' ? 'full' : 'split';
+          const canon = buildCanonicalEdgeProfile(workspace, channel, entry.voiceId, entry.rate, entry.pitch, precision);
+          if (!canon) continue;
+          const slotId = `combo|${channel}|${roleKey}|${canon.key}`;
+          if (seen.has(slotId)) {
+            conflicts.push({
+              batchIndex: i,
+              otherBatch: seen.get(slotId),
+              channel,
+              roleKey,
+              message: `${holder.label} (${formatChannelShort(channel)} · ${roleKey.replace('speaker:', '')}) duplicates ${seen.get(slotId)}.`
+            });
+          } else {
+            seen.set(slotId, holder.label);
+          }
+        }
+      }
+    }
+  }
+  return conflicts;
+};
+
+/**
+ * Build hierarchical selectable target tree for a Book workspace (B7 §4.3).
+ * Stable keys use cardUid / unitUid / segmentUid, never display labels or array indices.
+ */
+export const buildBookTargetHierarchy = workspace => {
+  if (!workspace) return [];
+  const groups = [];
+  const blocks = workspace.blocks || [];
+  const paragraphs = blocks.filter(b => b.blockType === 'paragraph');
+  const conversations = blocks.filter(b => b.blockType === 'conversation');
+  const speakers = getBookSpeakers(workspace);
+
+  // 1. Main Title
+  groups.push({
+    id: 'group:title',
+    kind: 'title',
+    roleKey: 'title',
+    label: 'Main Title',
+    leaves: [{
+      id: 'leaf:main-title',
+      roleKey: 'title',
+      representation: 'main-title',
+      label: workspace.title || 'Main Title',
+      owner: { heading: 'main-title' },
+      ownerUid: workspace.uid
+    }]
+  });
+
+  // 2. Headings (Paragraph & Conversation card headings)
+  const headingLeaves = blocks.map((block, idx) => ({
+    id: `leaf:heading:${block.uid}`,
+    roleKey: 'heading',
+    representation: block.blockType === 'conversation' ? 'scene-heading' : 'paragraph-heading',
+    label: block.title || `Card ${idx + 1} Heading`,
+    owner: { cardId: block.id, cardUid: block.uid, role: 'heading' },
+    ownerUid: block.uid
+  }));
+  if (headingLeaves.length) {
+    groups.push({
+      id: 'group:heading',
+      kind: 'heading',
+      roleKey: 'heading',
+      label: 'Section & Scene Headings',
+      leaves: headingLeaves
+    });
+  }
+
+  // 3. Narrator (Paragraph cards -> Full Paragraph + Sections -> Split Sentences)
+  if (paragraphs.length) {
+    const narratorCards = paragraphs.map((card, cIdx) => {
+      const cardLeaves = [];
+      cardLeaves.push({
+        id: `leaf:full:${card.uid}`,
+        roleKey: 'narratorFull',
+        representation: 'full-paragraph',
+        label: `Full Paragraph · ${card.title || `Card ${cIdx + 1}`}`,
+        owner: { cardId: card.id, cardUid: card.uid },
+        ownerUid: card.uid
+      });
+      const units = (card.units || []).map((unit, uIdx) => {
+        const segs = (card.segments || []).filter(s => s.unitId === unit.id);
+        return {
+          id: `unit:${unit.uid}`,
+          label: unit.title || `Section ${uIdx + 1}`,
+          leaves: segs.map((seg, sIdx) => ({
+            id: `leaf:seg:${seg.uid}`,
+            roleKey: 'narratorSplit',
+            representation: 'split',
+            label: `S${sIdx + 1}: ${String(seg.text || seg.meaning || '').slice(0, 68)}`,
+            owner: { cardId: card.id, cardUid: card.uid, segmentId: seg.id, segmentUid: seg.uid },
+            ownerUid: seg.uid
+          }))
+        };
+      });
+      // Fallback if segments lack units
+      const orphanSegs = (card.segments || []).filter(s => !s.unitId);
+      if (orphanSegs.length) {
+        units.push({
+          id: `unit:orphan:${card.uid}`,
+          label: 'Sentences',
+          leaves: orphanSegs.map((seg, sIdx) => ({
+            id: `leaf:seg:${seg.uid}`,
+            roleKey: 'narratorSplit',
+            representation: 'split',
+            label: `S${sIdx + 1}: ${String(seg.text || seg.meaning || '').slice(0, 68)}`,
+            owner: { cardId: card.id, cardUid: card.uid, segmentId: seg.id, segmentUid: seg.uid },
+            ownerUid: seg.uid
+          }))
+        });
+      }
+      return {
+        id: `card:${card.uid}`,
+        label: card.title || `Paragraph ${cIdx + 1}`,
+        fullLeaf: cardLeaves[0],
+        units
+      };
+    });
+    groups.push({
+      id: 'group:narrator',
+      kind: 'narrator',
+      roleKey: 'narratorSplit',
+      label: 'Narrator (Paragraphs)',
+      cards: narratorCards
+    });
+  }
+
+  // 4. Speakers (Registered speakers -> Conversation Cards -> Turns -> Split Sentences)
+  if (conversations.length && speakers.length) {
+    speakers.forEach(speaker => {
+      const spCards = [];
+      conversations.forEach((card, cIdx) => {
+        const matchingSegs = (card.segments || []).filter(seg => getTextStructuredSegmentSpeakerId(seg) === speaker.id);
+        if (!matchingSegs.length) return;
+        const unitMap = new Map();
+        matchingSegs.forEach(seg => {
+          const u = (card.units || []).find(item => item.id === seg.unitId);
+          const uKey = u?.uid || `orphan:${card.uid}`;
+          if (!unitMap.has(uKey)) {
+            const turnIdx = u ? (card.units || []).indexOf(u) + 1 : 1;
+            unitMap.set(uKey, {
+              id: `sp:${speaker.id}:unit:${uKey}`,
+              label: u?.title || `Turn ${turnIdx}`,
+              leaves: []
+            });
+          }
+          unitMap.get(uKey).leaves.push({
+            id: `leaf:seg:${seg.uid}`,
+            roleKey: `speaker:${speaker.id}`,
+            speakerId: speaker.id,
+            representation: 'split',
+            label: String(seg.text || seg.meaning || '').slice(0, 72),
+            owner: { cardId: card.id, cardUid: card.uid, segmentId: seg.id, segmentUid: seg.uid },
+            ownerUid: seg.uid
+          });
+        });
+        spCards.push({
+          id: `sp:${speaker.id}:card:${card.uid}`,
+          label: card.title || `Conversation ${cIdx + 1}`,
+          units: [...unitMap.values()]
+        });
+      });
+      if (spCards.length) {
+        groups.push({
+          id: `group:speaker:${speaker.id}`,
+          kind: 'speaker',
+          roleKey: `speaker:${speaker.id}`,
+          speakerId: speaker.id,
+          label: `Speaker: ${speaker.label || speaker.displayName || speaker.name || speaker.id}`,
+          cards: spCards
+        });
+      }
+    });
+  }
+
+  return groups;
+};
+
+export const collectAllTreeLeaves = groups => {
+  const leaves = [];
+  for (const g of groups || []) {
+    if (g.leaves) leaves.push(...g.leaves);
+    if (g.cards) {
+      for (const c of g.cards) {
+        if (c.fullLeaf) leaves.push(c.fullLeaf);
+        for (const u of c.units || []) {
+          leaves.push(...(u.leaves || []));
+        }
+      }
+    }
+  }
+  return leaves;
+};
+
+/**
+ * Validate a single holder draft before Save Configuration (B7 §3.4, §4.2, B7-12).
+ * Returns { valid, errors: string[], missingRoles: string[] }.
+ */
+export const validateBatchHolderDraft = ({ holder, arrangement, workspace, hierarchy, conflicts = [] }) => {
+  const errors = [];
+  const missingRoles = [];
+  const d = holder?.draft;
+  if (!d) return { valid: false, errors: ['Configuration is empty.'], missingRoles };
+
+  if (!d.channels.length) {
+    errors.push('Select at least one download language (EN or ID).');
+  }
+  if (!d.scopeMode) {
+    errors.push('Choose All or Selected targets.');
+  }
+  if (!d.representations.length) {
+    errors.push('Select at least one audio representation.');
+  }
+
+  const allLeaves = collectAllTreeLeaves(hierarchy);
+  const selectedLeafSet = new Set(d.selectedOwners);
+  const selectedLeaves = d.scopeMode === 'selected'
+    ? allLeaves.filter(leaf => selectedLeafSet.has(leaf.id) && d.representations.includes(leaf.representation))
+    : allLeaves.filter(leaf => d.representations.includes(leaf.representation));
+
+  if (d.scopeMode === 'selected' && !selectedLeaves.length) {
+    errors.push('Select at least one missing target in the target tree.');
+  }
+
+  for (const ch of d.channels) {
+    if (arrangement === 'single') {
+      if (!d.singleByChannel[ch]?.voiceId) {
+        errors.push(`Choose a ${formatChannelShort(ch)} voice.`);
+      }
+    } else {
+      // Combination: check ONLY roles required by the selected/applicable targets (B7-12!)
+      const neededRoles = new Set(selectedLeaves.map(l => l.roleKey));
+      for (const roleKey of neededRoles) {
+        if (!d.comboByChannel[ch]?.[roleKey]?.voiceId) {
+          const nice = roleKey.startsWith('speaker:')
+            ? (getBookSpeakers(workspace).find(s => s.id === roleKey.slice(8))?.label || getBookSpeakers(workspace).find(s => s.id === roleKey.slice(8))?.displayName || roleKey.slice(8))
+            : ({ title: 'Main Title', heading: 'Headings', narratorSplit: 'Narrator (Split)', narratorFull: 'Narrator (Full)' }[roleKey] || roleKey);
+          const label = `${nice} (${formatChannelShort(ch)})`;
+          if (!missingRoles.includes(label)) missingRoles.push(label);
+        }
+      }
+    }
+  }
+
+  if (missingRoles.length) {
+    errors.push(`Assign a voice for required role(s): ${missingRoles.join(', ')}.`);
+  }
+
+  const ownConflicts = conflicts.filter(c => c.batchIndex === Number(holder.id.split('-')[1]) - 1);
+  if (ownConflicts.length) {
+    ownConflicts.forEach(c => errors.push(c.message));
+  }
+
+  return { valid: errors.length === 0, errors, missingRoles };
+};
+
+/**
+ * Compile 1..N saved batch holders into exact C2-HF1 `presetDownloads.previewDirect` variant jobs.
+ * Preserves independent casts without cross-product and respects exact single-sentence Split scope (B7-05, B7-06, B7-07).
+ */
+export const buildDirectVariantsFromHolders = ({ holders, arrangement, workspace, hierarchy, edgeVoices }) => {
+  const book = { workspaceId: workspace.id, workspaceUid: workspace.uid };
+  const allLeaves = collectAllTreeLeaves(hierarchy);
+  const edgeCatalog = (edgeVoices || []).map(({ id, available, unavailable }) => ({ id, available, unavailable }));
+  const variants = [];
+
+  for (const holder of holders) {
+    const cfg = holder.savedSnapshot;
+    if (!cfg || !cfg.channels.length || !cfg.scopeMode) continue;
+    const optionsByChannel = Object.fromEntries(cfg.channels.map(ch => [ch, { preferences: { edgeVoices: edgeCatalog } }]));
+
+    if (arrangement === 'single') {
+      const customProfilesByChannel = Object.fromEntries(cfg.channels.map(ch => [ch, {
+        voiceId: cfg.singleByChannel[ch].voiceId,
+        rate: Math.round(Number(cfg.singleByChannel[ch].rate) || 0),
+        pitch: Math.round(Number(cfg.singleByChannel[ch].pitch) || 0)
+      }]));
+
+      if (cfg.scopeMode === 'all') {
+        const reps = cfg.representations.filter(r => r !== 'full-conversation');
+        if (reps.length) {
+          variants.push({
+            holderId: holder.id,
+            scope: book,
+            channels: [...cfg.channels],
+            representations: reps,
+            customProfilesByChannel,
+            optionsByChannel
+          });
+        }
+      } else {
+        const picked = allLeaves.filter(l => cfg.selectedOwners.includes(l.id) && cfg.representations.includes(l.representation));
+        const selected = picked.map(leaf => ({ ...leaf.owner, representations: [leaf.representation] }));
+        const reps = [...new Set(picked.map(l => l.representation))];
+        if (selected.length && reps.length) {
+          variants.push({
+            holderId: holder.id,
+            scope: { ...book, selected },
+            channels: [...cfg.channels],
+            representations: reps,
+            customProfilesByChannel,
+            optionsByChannel
+          });
+        }
+      }
+    } else {
+      // Combination: group roles inside THIS holder that share the exact same (channel, profile) to stay well within core job bounds
+      // while NEVER merging across different holders (zero cross-product!).
+      const pickedSet = cfg.scopeMode === 'selected' ? new Set(cfg.selectedOwners) : null;
+      const applicableLeaves = allLeaves.filter(l =>
+        cfg.representations.includes(l.representation)
+        && (!pickedSet || pickedSet.has(l.id))
+      );
+
+      for (const ch of cfg.channels) {
+        const byProfileKey = new Map();
+        const roleEntries = cfg.comboByChannel[ch] || {};
+
+        for (const [roleKey, prof] of Object.entries(roleEntries)) {
+          if (!prof?.voiceId) continue;
+          const roleLeaves = applicableLeaves.filter(l => l.roleKey === roleKey);
+          if (!roleLeaves.length) continue;
+
+          const render = {
+            voiceId: prof.voiceId,
+            rate: Math.round(Number(prof.rate) || 0),
+            pitch: Math.round(Number(prof.pitch) || 0)
+          };
+          const pKey = `${ch}|${render.voiceId}|${render.rate}|${render.pitch}`;
+          const bucket = byProfileKey.get(pKey) || { channel: ch, render, owners: [], reps: new Set() };
+
+          if (cfg.scopeMode === 'all') {
+            if (roleKey === 'title') {
+              bucket.owners.push({ heading: 'main-title', representations: ['main-title'] });
+              bucket.reps.add('main-title');
+            } else if (roleKey === 'heading') {
+              const hReps = ['paragraph-heading', 'scene-heading'].filter(r => cfg.representations.includes(r));
+              if (hReps.length) {
+                bucket.owners.push({ role: 'heading', representations: hReps });
+                hReps.forEach(r => bucket.reps.add(r));
+              }
+            } else if (roleKey === 'narratorSplit') {
+              bucket.owners.push({ role: 'narrator', representations: ['split'] });
+              bucket.reps.add('split');
+            } else if (roleKey === 'narratorFull') {
+              bucket.owners.push({ role: 'narrator', representations: ['full-paragraph'] });
+              bucket.reps.add('full-paragraph');
+            } else if (roleKey.startsWith('speaker:')) {
+              bucket.owners.push({ role: 'speaker', speakerId: roleKey.slice(8), representations: ['split'] });
+              bucket.reps.add('split');
+            }
+          } else {
+            roleLeaves.forEach(leaf => {
+              bucket.owners.push({ ...leaf.owner, representations: [leaf.representation] });
+              bucket.reps.add(leaf.representation);
+            });
+          }
+
+          byProfileKey.set(pKey, bucket);
+        }
+
+        for (const bucket of byProfileKey.values()) {
+          if (!bucket.owners.length || !bucket.reps.size) continue;
+          const scope = bucket.owners.length === 1 && !bucket.owners[0].segmentId && !bucket.owners[0].cardId
+            ? (() => {
+                const { representations: _r, ...rest } = bucket.owners[0];
+                return { ...book, ...rest };
+              })()
+            : { ...book, selected: bucket.owners };
+          variants.push({
+            holderId: holder.id,
+            scope,
+            channels: [bucket.channel],
+            representations: [...bucket.reps],
+            customProfilesByChannel: { [bucket.channel]: bucket.render },
+            optionsByChannel: { [bucket.channel]: optionsByChannel[bucket.channel] }
+          });
+        }
+      }
+    }
+  }
+
+  return variants;
+};
+
+export const summarizeBrowserEnvironment = () => {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const browser = ua.includes('Edg/') ? 'Microsoft Edge'
+    : ua.includes('Chrome/') ? 'Chrome'
+      : ua.includes('Safari/') && !ua.includes('Chrome/') ? 'Safari'
+        : ua.includes('Firefox/') ? 'Firefox' : 'Browser';
+  const platform = typeof navigator !== 'undefined' && navigator.platform ? navigator.platform : 'Device';
+  return `${browser} · ${platform}`;
+};
+
+export const groupBrowserVoicesByEngine = (voices = []) => {
+  const groups = new Map();
+  for (const voice of voices || []) {
+    const label = voice.localService === false
+      ? 'Online / Cloud Speech'
+      : voice.localService === true
+        ? 'OS / Device Speech'
+        : 'Browser Speech';
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(voice);
+  }
+  return [...groups.entries()];
+};
+
+export const formatPresetSourceLabel = recipe => {
+  if (!recipe) return 'Empty';
+  const type = getBookPresetSourceType(recipe);
+  if (type === 'live') return 'Live-only';
+  if (type === 'recorded') return 'Recorded';
+  if (type === 'mixed') return 'Mixed';
+  return 'Empty Draft';
+};
