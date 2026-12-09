@@ -191,29 +191,24 @@ export const formatBookQaError = error => {
  * single authoritative useBookQaBodyCoverage projection (never scans inactive Workspaces).
  */
 export const summarizeActiveWorkspaceSplitCoverage = (documentTree, coverageMap) => {
-  if (!documentTree) return { total: 0, ready: 0, verifying: 0, missing: 0, attention: 0, hasEntries: false };
-  const blocks = Array.isArray(documentTree.blocks) ? documentTree.blocks : [];
-  let total = 0;
-  let ready = 0;
-  let verifying = 0;
-  let missing = 0;
-  let attention = 0;
+  const blocks = documentTree?.blocks ?? [];
+  const counts = { total: 0, ready: 0, verifying: 0, missing: 0, otherProfile: 0, attention: 0, unverified: 0 };
   for (const block of blocks) {
     if (!['paragraph', 'conversation'].includes(block?.blockType)) continue;
     for (const segment of block.segments || []) {
       for (const channel of BOOK_BODY_CHANNELS) {
         if (!String(segment?.[channel] || '').trim()) continue;
-        total += 1;
+        counts.total += 1;
         const key = buildTextStructuredRuntimeAudioKey(segment.id, channel);
         const status = coverageMap?.[key]?.status || 'missing';
-        if (status === 'ready') ready += 1;
-        else if (status === 'verifying') verifying += 1;
-        else if (status === 'missing') missing += 1;
-        else attention += 1;
+        if (['ready', 'verifying', 'missing'].includes(status)) counts[status] += 1;
+        else if (status === 'other-profile') counts.otherProfile += 1;
+        else if (['stale', 'corrupt', 'conflict', 'metadata-only', 'bytes-missing', 'reconciliation-required'].includes(status)) counts.attention += 1;
+        else counts.unverified += 1;
       }
     }
   }
-  return { total, ready, verifying, missing, attention, hasEntries: total > 0 };
+  return { ...counts, hasEntries: counts.total > 0 };
 };
 
 export const countWorkspaceAuthoredItems = (documentId, snapshot) => {

@@ -43,10 +43,10 @@ const PHASE_LABELS = Object.freeze({
 });
 
 const ORIGIN_LABELS = Object.freeze({
-  workspace: 'Workspace Audio (Active Package)',
-  quick: 'Quick Audio (Active Package)',
-  packages: 'Packages & Library (Managed Audio Package)',
-  recordings: 'Recordings (Explicit Recording Settings)',
+  workspace: 'Workspace Audio',
+  quick: 'Quick Audio',
+  packages: 'Packages & Library',
+  recordings: 'Recordings',
   cards: 'Cards Audio'
 });
 
@@ -637,8 +637,7 @@ export default function BookQaGenerateModal({
     try {
       await onBeforeAudioOp?.();
       if (controller.signal.aborted) {
-        setGenProgress(null);
-        return;
+        throw Object.assign(new Error('Audio generation cancelled'), { code: 'AUDIO_CANCELLED' });
       }
       clearPreview();
       const result = isBatch
@@ -669,9 +668,6 @@ export default function BookQaGenerateModal({
           operationId: stopped.operationId || null,
           reloadRequired: Boolean(stopped.reloadRequired || formatted.reloadRequired)
         });
-        if (committed > 0) {
-          setGenNotice(`Preserved ${committed} accepted recording${committed === 1 ? '' : 's'} before stop. Run a fresh preview to continue.`);
-        }
       } else {
         setGenNotice(
           isBatch
@@ -691,6 +687,7 @@ export default function BookQaGenerateModal({
       });
     } finally {
       if (genAbortRef.current === controller) genAbortRef.current = null;
+      setGenProgress(null);
       setExecuteBusy(false);
     }
   };
@@ -812,7 +809,7 @@ export default function BookQaGenerateModal({
               data-book-qa-generate-origin-badge="true"
               className="rounded-full border border-emerald-300 dark:border-emerald-700 bg-white/80 dark:bg-slate-900/70 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:text-emerald-200"
             >
-              {ORIGIN_LABELS[capturedOrigin] || capturedOrigin}
+              {ORIGIN_LABELS[capturedOrigin] || capturedOrigin} · {capturedPackageContext ? 'Package context' : 'Explicit recording settings'}
             </span>
           </div>
           <p className="text-[11px] text-emerald-900/80 dark:text-emerald-200/80 truncate">
@@ -1216,15 +1213,20 @@ export default function BookQaGenerateModal({
         {/* Feedback / Errors / Progress */}
         {genError && (
           <div
-            role="alert"
+            role={genError.code === 'AUDIO_CANCELLED' ? 'status' : 'alert'}
             data-book-qa-gen-error={genError.code || 'ERROR'}
-            className="rounded-xl border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/35 p-3 text-xs text-red-800 dark:text-red-200 flex flex-wrap items-center justify-between gap-2"
+            className={`rounded-xl border p-3 text-xs flex flex-wrap items-center justify-between gap-2 ${genError.code === 'AUDIO_CANCELLED'
+              ? 'border-slate-300 bg-slate-50 text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+              : 'border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/35 text-red-800 dark:text-red-200'}`}
           >
             <div className="flex items-start gap-2 min-w-0">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="min-w-0">
-                <p className="font-bold">{genError.code || 'Generation stopped'}</p>
+                <p className="font-bold">{genError.code === 'AUDIO_CANCELLED' ? 'Generation cancelled' : genError.code || 'Generation stopped'}</p>
                 <p>{genError.message}</p>
+                {genResult?.result?.committed > 0 && (
+                  <p>Recordings committed before stopping: {genResult.result.committed}. Review a fresh preview to continue.</p>
+                )}
                 {genError.operationId && (
                   <p className="font-mono text-[10px] mt-0.5">Operation ID: {genError.operationId}</p>
                 )}
@@ -1278,7 +1280,7 @@ export default function BookQaGenerateModal({
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-indigo-900 dark:text-indigo-100 inline-flex items-center gap-1.5">
-                {executeBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />}
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                 <span>
                   {genProgress.jobCount > 1 ? `Job ${(genProgress.jobIndex ?? 0) + 1}/${genProgress.jobCount} · ` : ''}
                   {PHASE_LABELS[genProgress.phase] || genProgress.phase}
@@ -1288,16 +1290,16 @@ export default function BookQaGenerateModal({
                 Committed: {genProgress.committed ?? 0} · Composed: {genProgress.completedCompositions ?? 0} · Remaining: {genProgress.remainingPlanned ?? 0}
               </span>
             </div>
-            {genResult?.isBatch && Array.isArray(genResult.result?.jobs) && (
-              <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5 pt-1 border-t border-indigo-200/70 dark:border-indigo-800/70">
-                {genResult.result.jobs.map((jr, idx) => (
-                  <p key={idx}>
-                    Job {idx + 1}: {jr.committed ?? 0} committed · {jr.alreadyAvailable ?? 0} already verified
-                    {jr.stopped ? ` · Stopped (${jr.stopped.code})` : ''}
-                  </p>
-                ))}
-              </div>
-            )}
+          </div>
+        )}
+        {genResult?.isBatch && Array.isArray(genResult.result?.jobs) && (
+          <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5">
+            {genResult.result.jobs.map((jr, idx) => (
+              <p key={idx}>
+                Job {idx + 1}: {jr.committed ?? 0} committed · {jr.alreadyAvailable ?? 0} already verified
+                {jr.stopped ? ` · Stopped (${jr.stopped.code})` : ''}
+              </p>
+            ))}
           </div>
         )}
 

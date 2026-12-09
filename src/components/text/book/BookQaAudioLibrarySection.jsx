@@ -523,7 +523,12 @@ export default function BookQaAudioLibrarySection({
               <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 p-2.5">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Split Missing</p>
                 <p className="mt-0.5 text-lg font-black text-slate-900 dark:text-white" data-book-qa-lib-stat="split-missing">{splitSummary.missing}</p>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400">not yet recorded</p>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">no recording reference</p>
+                {splitSummary.otherProfile > 0 && (
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400" data-book-qa-lib-stat="split-other-profile">
+                    {splitSummary.otherProfile} more have another profile. Check Verified Stored Profiles for playable recordings.
+                  </p>
+                )}
               </div>
               <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/30 p-2.5">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">Needs Attention</p>
@@ -537,6 +542,7 @@ export default function BookQaAudioLibrarySection({
                 </p>
                 <p className="text-[10px] text-indigo-700/80 dark:text-indigo-300/80">
                   {splitSummary.verifying > 0 ? `${splitSummary.verifying} verifying…` : 'Blank optional excluded'}
+                  {splitSummary.unverified > 0 && ` · ${splitSummary.unverified} unconfigured or unverified`}
                 </p>
               </div>
             </div>

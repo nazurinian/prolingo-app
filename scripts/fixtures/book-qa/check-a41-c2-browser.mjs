@@ -167,7 +167,10 @@ try {
   `;
   await evaluate(reactHelper);
 
-  if (process.argv.includes('--f6-a-hf1')) {
+  if (process.argv.includes('--f6-c1')) {
+    const { checkBookOrdinaryPlayback } = await import('./check-f6-c1.mjs');
+    await checkBookOrdinaryPlayback({ evaluate, wait, call });
+  } else if (process.argv.includes('--f6-a-hf1')) {
     const { checkOwnerCorrections } = await import('./check-f6-a-hf1.mjs');
     await checkOwnerCorrections({ evaluate, wait, call });
   } else if (process.argv.includes('--f6-a')) {

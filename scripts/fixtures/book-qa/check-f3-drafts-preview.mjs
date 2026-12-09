@@ -156,6 +156,8 @@ export async function checkDraftsAndPreview({ evaluate, wait }) {
   await absent(generation);
   await click(generate);
   await enabled(confirm);
+  const origin = '[data-book-qa-generate-origin-badge]';
+  assert.match(await evaluate(`document.querySelector(${q(origin)}).textContent`), /Package context/u);
   assert.deepEqual(await evaluate('f3PreviewCalls.at(-1).request.representations'), ['split']);
   assert.equal(await evaluate('f3PreviewCalls.at(-1).request.packageContext.revision'), 3);
   assert.equal(await evaluate('f3TtsRequests'), 0);
@@ -186,5 +188,10 @@ export async function checkDraftsAndPreview({ evaluate, wait }) {
   await wait('window.f3AbortObserved', 'provider request aborts');
   await enabled(confirm);
   assert(await evaluate("Boolean(document.querySelector('[data-book-qa-gen-error]'))"), 'automatic retry preview retains cancellation feedback');
+  assert.deepEqual(await evaluate(`({
+    status: document.querySelector('[data-book-qa-gen-error]').getAttribute('role'),
+    progress: Boolean(document.querySelector('[data-book-qa-gen-progress]')),
+    success: Boolean(document.querySelector(${q(done)}))
+  })`), { status: 'status', progress: false, success: false });
   console.log('PASS F3-C preview debounce, stale approval, All representations, reopen, explicit Confirm, and cancellation recovery');
 }
