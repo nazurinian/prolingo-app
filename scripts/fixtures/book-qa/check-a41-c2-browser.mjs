@@ -113,7 +113,7 @@ try {
           addEventListener: voiceEvents.addEventListener.bind(voiceEvents),
           removeEventListener: voiceEvents.removeEventListener.bind(voiceEvents),
           speak(u) {
-            window.fixtureSpeech.push({ voice: u.voice?.voiceURI ?? null, rate: u.rate, text: u.text });
+            window.fixtureSpeech.push({ voice: u.voice?.voiceURI ?? null, rate: u.rate, pitch: u.pitch, text: u.text });
             u.onstart?.();
             const timer = setTimeout(() => u.onend?.(), window.fixtureSpeechDuration ?? 30);
             window.fixtureEndStep = () => { clearTimeout(timer); u.onend?.(); };
@@ -168,7 +168,10 @@ try {
   `;
   await evaluate(reactHelper);
 
-  if (process.argv.includes('--f6-c2-a')) {
+  if (process.argv.includes('--f6-c2-b')) {
+    const { checkBookPresetPlayback } = await import('./check-f6-c2-b.mjs');
+    await checkBookPresetPlayback({ evaluate, wait });
+  } else if (process.argv.includes('--f6-c2-a')) {
     const { checkBookPresetDrafts } = await import('./check-f6-c2-a.mjs');
     await checkBookPresetDrafts({ evaluate });
   } else if (process.argv.includes('--f6-c1')) {

@@ -88,7 +88,7 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
     pauseStateRef, waitWhilePaused, silentAudioRef, setIsPlaying, setIsPaused, setPlayingContext, setPlayingIndex,
     setCurrentIndex, setSpeakingPart, playStructuredChannel, playHeadingStep, playStructuredFullStep,
     resolveBlockChannelPlaybackPlan, prepareSplitStep, getPreparationStamp, playFullUnit, readUnitView, unitLaunchView, readUnitSettingsStamp, unitLaunchSettings,
-    bookContentStamp, readBookContentStamp, isBookAuthorityCurrent = () => true, bookConnection,
+    bookContentStamp, readBookContentStamp, isBookAuthorityCurrent = () => true, bookConnection, bookPreset,
     onBookCompleted, onBookLaunch, finishBookPlayback = () => args.forceStopAll()
   } = args;
   const hasCurrentAuthority = () => readBookContentStamp() === bookContentStamp && isBookAuthorityCurrent();
@@ -97,7 +97,7 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
     return false;
   }
   const book = { plan, stamp: bookContentStamp, connection: bookConnection, isAuthorityCurrent: isBookAuthorityCurrent,
-    cursor: previous?.book.cursor ?? start, navigation: start, expanded, cancel: new AbortController() };
+    preset: bookPreset, cursor: previous?.book.cursor ?? start, navigation: start, expanded, cancel: new AbortController() };
   const context = {
     kind: 'text-structured', context: TEXT_STRUCTURED_PLAYBACK_CONTEXT, documentTree, documentId: plan.workspaceId,
     documentTitle: documentTree.title, scope: plan.scope, boundary: plan.target?.boundary, commandTarget: plan.target,

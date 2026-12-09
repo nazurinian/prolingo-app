@@ -56,6 +56,11 @@ export const canStartVerifiedBookAudio = (snapshot, request, runtime) => {
 export const prepareBookFullPlayback = async ({ audio, snapshot, document, block, channel, options, fallback, stillCurrent }) => {
   const context = getBookPackageContext(document, options);
   if (!isBookBodyAudioCard(block) || (!context && options.audioSourceMode === 'tts-only')) return fallback;
+  if (context?.recipe.recipeVersion === 2 && block.blockType === 'paragraph') {
+    const { content } = buildTextStructuredFullRepresentation({ block, channel });
+    return content ? { steps: [{ type: 'full-tts', channel, blockId: block.id, segmentId: null, content, presetFull: true }] }
+      : { steps: [] };
+  }
   // Retain the established Paragraph Full fallback. Any verified Split input
   // selects the per-Sentence fallback path; all-TTS stays a whole-card read.
   const resolveFallback = async () => {

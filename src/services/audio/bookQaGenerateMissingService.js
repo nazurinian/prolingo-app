@@ -82,7 +82,7 @@ export const assertBookGenerationPackage = (snapshot, { scope, packageContext })
   if (packageContext && !getBookPackageContext(doc, { packageContext })) fail('STALE_AUDIO_PACKAGE', 'The captured package is unavailable or its revision changed');
 };
 
-const targetSelection = (snapshot, scope, representations, channels) => {
+export const selectBookAudioTargets = (snapshot, scope, representations, channels) => {
   const all = listBookPortableTargets(snapshot, scope.workspaceId);
   const union = new Map();
   for (const owner of scope.selected ?? [scope]) {
@@ -146,7 +146,7 @@ const describeState = status => status === 'bound' || status === 'conflict' ? 'c
 
 export const planBookGenerateMissing = async ({ snapshot, scope, channels, representations, optionsByChannel, packageContext, read, signal, assertCurrent }) => {
   assertBookGenerationPackage(snapshot, { scope, packageContext });
-  const { all, targets, union } = targetSelection(snapshot, scope, representations, channels);
+  const { all, targets, union } = selectBookAudioTargets(snapshot, scope, representations, channels);
   const segments = new Map(all.filter(target => target.segment).map(target => [target.segment.id, target]));
   const { verify } = createBookAudioCoverageVerifier(snapshot, read, signal);
   const physical = new Map(), rows = new Map(), rowsBySlot = new Map(), candidates = new Map();
@@ -326,7 +326,7 @@ export const planBookGenerateMissing = async ({ snapshot, scope, channels, repre
 
 export const planBookPackageAdoption = async ({ snapshot, scope, channels, representations, read, signal, assertCurrent }) => {
   assertBookGenerationPackage(snapshot, { scope });
-  const { targets, union } = targetSelection(snapshot, scope, representations, channels);
+  const { targets, union } = selectBookAudioTargets(snapshot, scope, representations, channels);
   const byOwner = new Map(targets.map(target => [canonicalJsonStringify([target.representation, target.owner.uid]), target]));
   const suggestions = new Map();
   const { verify } = createBookAudioCoverageVerifier(snapshot, read, signal);

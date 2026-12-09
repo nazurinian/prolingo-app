@@ -42,7 +42,7 @@ export const selectBookUnitRuntimeInputs = async ({ snapshot, doc, block, unit, 
     }
     const slot = packageSlots?.[index];
     const exactCount = slot?.local[0]?.status === 'compatible' ? 1 : 0;
-    const mustDeferAlternatives = slot && requests.length > exactCount && slot.policy[0] !== 'alternative-local';
+    const mustDeferAlternatives = slot && requests.length > exactCount && (slot.versioned || slot.policy[0] !== 'alternative-local');
     const eligibleRequests = mustDeferAlternatives ? requests.slice(0, exactCount) : requests;
     let selected = null, bindingFailure, byteFailure;
     for (const entry of eligibleRequests) {

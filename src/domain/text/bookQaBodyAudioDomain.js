@@ -231,7 +231,7 @@ export const getBookFullPlaybackRequests = (document, block, channel, options = 
   const profiles = scoped
     // If speech precedes alternatives, defer the missing chain to authored Split.
     // Whole-card speech would discard sentence-specific voice authority.
-    ? scoped.local.slice(0, scoped.policy[0] === 'alternative-local' ? undefined : 1)
+    ? scoped.local.slice(0, scoped.versioned || scoped.policy[0] === 'alternative-local' ? undefined : 1)
       .filter(value => value.status === 'compatible').map(value => value.profile)
     : orderedProfiles(projectBookBodyAudioDocument(document, block.blockType), block, null, channel, options, 'full');
   return profiles.map(profile =>

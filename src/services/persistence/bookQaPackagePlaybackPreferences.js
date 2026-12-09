@@ -1,8 +1,8 @@
-import { isBookAudioPackageId, isBookBrowserIdentity, isBookPackagePolicy, readBookAudioPackages,
+import { getBookPresetSourceType, isBookAudioPackageId, isBookBrowserIdentity, isBookPackagePolicy, readBookAudioPackages,
   resolveBookPackageScopeControls } from '../../domain/text/bookQaAudioPackageDomain.js';
 import { getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry } from '../../domain/text/textStructuredSpeakerIdentityDomain.js';
 import { canonicalJsonStringify } from '../../domain/text/textCanonicalFingerprintDomain.js';
-import { applyBookOrdinaryPlaybackCommand, isBookOrdinaryPlayback } from '../../domain/text/bookQaOrdinaryPlaybackDomain.js';
+import { applyBookOrdinaryPlaybackCommand, createBookOrdinaryPlayback, isBookOrdinaryPlayback } from '../../domain/text/bookQaOrdinaryPlaybackDomain.js';
 
 const fields = (value, names) => value && Object.getPrototypeOf(value) === Object.prototype
   && Object.keys(value).every(key => names.includes(key));
@@ -77,6 +77,7 @@ const storageError = (code, message) => Object.assign(new Error(message), { code
 const same = (a, b) => canonicalJsonStringify(a) === canonicalJsonStringify(b);
 const authority = value => [value.packageId, value.source, value.policy, value.policies, value.tts];
 const findRecipe = (doc, id) => readBookAudioPackages(doc).find(recipe => recipe.packageId === id);
+const selectable = recipe => recipe && (recipe.recipeVersion !== 2 || getBookPresetSourceType(recipe) !== 'empty');
 const withoutPackage = value => ({ ...value, packageId: null, source: 'local' });
 
 export const createBookQaPackagePlaybackPreferences = ({
@@ -155,7 +156,7 @@ export const createBookQaPackagePlaybackPreferences = ({
     const { value, warning } = stored;
     // An older connected catalog may not know the selected recipe yet. The
     // effective A4 fallback must not write over the saved selection.
-    const effective = findRecipe(getWorkspace(uid), value.packageId) ? value : withoutPackage(value);
+    const effective = selectable(findRecipe(getWorkspace(uid), value.packageId)) ? value : withoutPackage(value);
     const previous = entries.get(uid);
     if (previous?.warning === warning && same(previous.value, effective)) return previous;
     const epoch = previous ? previous.epoch + Number(!same(authority(previous.value), authority(effective))) : 0;
@@ -178,9 +179,9 @@ export const createBookQaPackagePlaybackPreferences = ({
   };
   storageEvents?.addEventListener('storage', onStorage, { signal: lifetime.signal });
 
-  const persist = (uid, next, stored, locked) => {
-    const protect = stored.partition === 'c1' || stored.partition === 'protected' || next.ordinary !== undefined;
-    if (stored.partition !== 'c1' && same(next, stored.value)) return publish(uid, stored);
+  const persist = (uid, next, stored, locked, requireProtected = false) => {
+    const protect = requireProtected || stored.partition === 'c1' || stored.partition === 'protected' || next.ordinary !== undefined;
+    if (stored.partition !== 'c1' && same(next, stored.value) && (!requireProtected || stored.partition === 'protected')) return publish(uid, stored);
     const value = structuredClone(next);
     if (protect && locked && stored.warning !== memoryWarning) {
       try {
@@ -193,7 +194,7 @@ export const createBookQaPackagePlaybackPreferences = ({
       memory.delete(uid);
       return publish(uid, { value, warning: null });
     }
-    if (stored.partition === 'c1' || stored.partition === 'protected') {
+    if (requireProtected || stored.partition === 'c1' || stored.partition === 'protected') {
       throw storageError('BOOK_AUDIO_PREFERENCE_LOCK_REQUIRED', enrollmentWarning);
     }
     // A read/modify/write without the origin-wide lock can lose data.
@@ -299,7 +300,9 @@ export const createBookQaPackagePlaybackPreferences = ({
       }
       const recipe = findRecipe(doc, next.packageId);
       if (next.packageId && !recipe) throw new Error('Package is unavailable');
-      if (recipe?.recipeVersion === 2) throw new Error('Versioned presets cannot be activated yet.');
+      if (recipe?.recipeVersion === 2 && (resumeLocal || Object.hasOwn(patch, 'source') || Object.hasOwn(patch, 'packageId'))) {
+        throw storageError('PRESET_ACTIVATION_REVIEW_REQUIRED', 'Review scoped playability before activating a versioned preset.');
+      }
       if (next.packageId && next.packageId !== previous.packageId) {
         const durable = await getDurableWorkspace(uid);
         lifetime.signal.throwIfAborted();
@@ -322,11 +325,35 @@ export const createBookQaPackagePlaybackPreferences = ({
       return persist(uid, next, stored, locked);
     });
   };
+  const activatePreset = (uid, packageId, revision, expected, verify) => runUpdate(uid, async (stored, locked) => {
+    const selected = selectable(findRecipe(getWorkspace(uid), stored.value.packageId)) ? stored.value : withoutPackage(stored.value);
+    const actual = { packageId: selected.packageId, system: selected.ordinary?.system ?? null, source: selected.source };
+    if (!same(actual, expected)) throw storageError('STALE_PRESET_ACTIVATION', 'Playback selection changed. Review again.');
+    const durable = await getDurableWorkspace(uid);
+    const recipe = findRecipe(durable, packageId);
+    if (recipe?.recipeVersion !== 2 || recipe.revision !== revision || !selectable(recipe)) {
+      throw storageError('STALE_PRESET_ACTIVATION', 'This preset is empty or its revision changed.');
+    }
+    await verify(stored.value, durable);
+    lifetime.signal.throwIfAborted();
+    const next = { ...stored.value, packageId, source: 'local',
+      ordinary: { ...(stored.value.ordinary ?? createBookOrdinaryPlayback()), system: null } };
+    return persist(uid, next, stored, locked, true);
+  });
+  const clearUnavailable = (uid, packageId) => runUpdate(uid, async (stored, locked) => {
+    if (stored.value.packageId !== packageId) return publish(uid, stored);
+    const durable = await getDurableWorkspace(uid);
+    lifetime.signal.throwIfAborted();
+    return selectable(findRecipe(durable, packageId)) ? publish(uid, stored)
+      : persist(uid, withoutPackage(stored.value), stored, locked);
+  });
   return {
     get,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     update: (uid, patch) => update(uid, patch),
     updateOrdinary,
+    activatePreset,
+    clearUnavailable,
     protectExisting,
     resumeLocalAndActivate: (uid, packageId) => update(uid, { packageId, source: 'local' }, true),
     reconcile,

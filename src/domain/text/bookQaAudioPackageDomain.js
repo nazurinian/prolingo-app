@@ -230,6 +230,10 @@ export const getBookPackageContext = (document, options) => {
 
 const fallbackSteps = policy => Array.isArray(policy) ? policy : policy === 'skip' ? ['skip'] : [policy, 'skip'];
 export const resolveBookPackageControls = (recipe, playback, scopedPolicy = null, assignedPolicy = null) => {
+  if (recipe.recipeVersion === 2) {
+    const policy = fallbackSteps(assignedPolicy ?? recipe.policy);
+    return { policy, packageSelection: true, localSpeed: true, browserControls: false };
+  }
   const policy = playback?.source === 'tts-only' ? ['custom-tts', 'skip']
     : fallbackSteps(scopedPolicy ?? playback?.policy ?? assignedPolicy ?? recipe.policy);
   const local = playback?.source !== 'tts-only';
@@ -267,8 +271,13 @@ const resolvePackageAssignment = (recipe, block, segment, channel, representatio
     && value.unitId === unit.id && value.unitUid === unit.uid))
     || scoped.find(value => value.speakerId && value.speakerId === speakerId)
     || scoped.find(value => !hasSegment(value) && !value.speakerId);
-  const savedRole = role === 'speaker' ? recipe.speakers.find(value => value.speakerId === speakerId)?.channels : recipe[role];
-  return { assignment: role === 'speaker' && !savedRole ? null : exception?.assignment ?? savedRole?.[channel]?.[representation], exception };
+  const single = recipe.arrangement === 'single';
+  const savedRole = single ? recipe.narrator : role === 'speaker'
+    ? recipe.speakers.find(value => value.speakerId === speakerId)?.channels : recipe[role];
+  const fallback = single && role === 'heading' ? { mode: 'follow-narrator' }
+    : savedRole?.[channel]?.[representation] ?? (single && savedRole?.[channel]?.[representation === 'full' ? 'split' : 'full']?.source === 'live'
+      ? savedRole[channel][representation === 'full' ? 'split' : 'full'] : null);
+  return { assignment: recipe.recipeVersion !== 2 && role === 'speaker' && !savedRole ? null : exception?.assignment ?? fallback, exception };
 };
 
 const resolveScopedControls = (recipe, playback, block, segment, channel, role, speakerId, assignment) =>
@@ -283,6 +292,7 @@ const resolveLinkedHeading = (recipe, channel, language) => {
   const narrator = recipe.narrator[channel];
   if (narrator?.split) return narrator.split;
   if (!narrator?.full) return null;
+  if (!narrator.full.profile) return narrator.full;
   const toHeading = profile => resolveBookRecordedProfile(profile, language, 'full', {}, { exact: true }).status === 'compatible'
     ? { ...profile, schemaVersion: TEXT_AUDIO_RENDER_FINGERPRINT_VERSION, derivationVersion: null }
     : profile;
@@ -300,6 +310,8 @@ export const resolveBookPackageSlot = (document, block, segment, channel, repres
   const language = bookAudioLanguage(document, channel);
   const linked = role === 'heading' && followsNarrator(saved);
   const assignment = linked ? resolveLinkedHeading(recipe, channel, language) : saved;
+  const versioned = recipe.recipeVersion === 2;
+  const primarySource = assignment?.source ?? (assignment?.profile ? 'recorded' : 'unassigned');
   const profile = assignment?.profile ?? null;
   const candidates = profile ? [profile, ...(assignment.alternatives ?? [])] : [];
   const compatible = value => resolveBookRecordedProfile(value, language, representation === 'full' ? 'full' : 'split', {}, { exact: true });
@@ -307,7 +319,7 @@ export const resolveBookPackageSlot = (document, block, segment, channel, repres
   const generationBlocked = profile && (compatible(profile).status !== 'compatible'
     || isEdgeVoiceUnavailable(profile.voiceId, catalog)
     || (Array.isArray(catalog) && catalog.length > 0 && !catalog.some(voice => voice.id === profile.voiceId)));
-  const mode = playback?.source ?? 'local';
+  const mode = versioned ? 'local' : playback?.source ?? 'local';
   const controls = resolveScopedControls(recipe, playback, block, segment, channel, role, speakerId, saved);
   const { policy } = controls;
   const rate = resolveBookPackageLocalRate(playback, block, segment, channel, role, speakerId);
@@ -316,14 +328,16 @@ export const resolveBookPackageSlot = (document, block, segment, channel, repres
       : exception ? (hasSegment(exception) ? 'package-sentence' : exception.speakerId ? 'package-card-speaker' : 'package-card') : 'package-' + role,
     profile, exactProfile: profile && compatible(profile).status === 'compatible' ? profile : null,
     generationProfile: generationBlocked ? null : profile,
-    blocker: !profile ? 'unassigned' : generationBlocked ? 'unreproducible-profile' : null,
+    blocker: !profile ? primarySource === 'live' ? 'live-primary' : 'unassigned' : generationBlocked ? 'unreproducible-profile' : null,
     local: mode === 'tts-only' ? [] : candidates.slice(0, policy.includes('alternative-local') ? candidates.length : 1).map(compatible),
     policy, controls, mode, rate, browser: assignment?.browser?.identity ?? null,
     customTts: {
       voice: resolveScopedSetting(playback?.tts, block, segment, channel, role, speakerId, 'voice'),
       rate: resolveScopedSetting(playback?.tts, block, segment, channel, role, speakerId, 'rate')
     },
-    autoRate: Math.min(2, Math.max(0.5, (1 + (profile?.rate ?? 0) / 100) * rate))
+    autoRate: Math.min(2, Math.max(0.5, (1 + (profile?.rate ?? 0) / 100) * rate)),
+    ...(versioned ? { versioned, primarySource, live: assignment?.live, customLive: assignment?.customLive,
+      followOrdinary: assignment?.followOrdinary === true, unassignedPolicy: recipe.unassignedPolicy } : {})
   };
 };
 

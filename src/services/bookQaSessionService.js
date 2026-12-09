@@ -10,6 +10,7 @@ import { createBookQaPackagePlaybackPreferences } from './persistence/bookQaPack
 import { readBookAudioPackages } from '../domain/text/bookQaAudioPackageDomain.js';
 import { resolveTextLibraryDocumentTree } from '../domain/text/textLibraryDomain.js';
 import { createBookQaPresetDrafts } from './bookQaPresetDraftService.js';
+import { createBookQaPresetPlayback } from './bookQaPresetPlaybackService.js';
 import { isBookPresetIntentLibrary } from './persistence/textContentUnitPersistenceService.js';
 
 const origins = new Set(['https://text-uat.prolingo.web.id']);
@@ -134,10 +135,14 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
     library: adapter.dbName, getWorkspace: workspaceByUid, getState: session.getState,
     dispatch: (...args) => connection.session.dispatch(...args)
   }) : null;
+  const presetPlayback = presetDrafts ? createBookQaPresetPlayback({
+    getSnapshot: session.getSnapshot, getDurableSnapshot: adapter.loadState, audio, preferences: packagePlayback
+  }) : null;
   const connection = {
     dbName: adapter.dbName,
     protectPlaybackPreferences,
     ...(presetDrafts ? { presetDrafts } : {}),
+    ...(presetPlayback ? { presetPlayback } : {}),
     ...(packagePlayback ? { ordinaryPlayback: {
       get: packagePlayback.get,
       subscribe: packagePlayback.subscribe,
@@ -215,6 +220,12 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
         }
         const result = await session.dispatch(command);
         if (result.error?.reloadRequired) needsRefresh = true;
+        const edit = setting === 'audioPackage' && command.payload.audioPackage;
+        if (result.ok && presetPlayback && ['delete', 'update'].includes(edit?.action)) {
+          presetPlayback.clearOverride({ ...edit, revision: edit.expectedRecipeRevision });
+          try { await packagePlayback.clearUnavailable(edit.workspaceUid, edit.packageId); }
+          catch (error) { return { ...result, warning: error.message }; }
+        }
         return result;
       }
     },
