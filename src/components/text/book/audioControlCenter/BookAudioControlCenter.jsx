@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  X, SlidersHorizontal, Volume2, Download, ArrowLeftRight, RefreshCcw, ArrowLeft
+  X, SlidersHorizontal, Volume2, Download, ArrowLeftRight, RefreshCcw, ArrowLeft, Square, Play, AlertTriangle
 } from 'lucide-react';
 import { getTextWorkspaceBadge } from '../../../../domain/text/textWorkspaceTaxonomyDomain.js';
 import {
@@ -51,15 +51,48 @@ export default function BookAudioControlCenter({
   edgeVoices = [],
   onBookQaRefresh,
   bookQaRefreshing = false,
-  structuredTextDownloadResolutionPreferences = null
+  structuredTextDownloadResolutionPreferences = null,
+  sampleAudition = null
 }) {
   const dialogRef = useRef(null);
   const openerRef = useRef(null);
+  const mainScrollRef = useRef(null);
+  const scrollPosByAreaRef = useRef({ player: 0, tts: 0, download: 0, transfer: 0 });
+  const pendingFocusRestoreRef = useRef(null);
+  const discardNextDownloadPersistRef = useRef(false);
   const [area, setArea] = useState(() => mapIncomingSectionToArea(request?.section));
-  const [returnContext, setReturnContext] = useState(null); // { fromArea, label }
+  const [returnContext, setReturnContext] = useState(null); // { fromArea, label, focusSelector }
   const [ttsInitialRole, setTtsInitialRole] = useState(null);
   const [downloadRoute, setDownloadRoute] = useState(null);
   const [downloadDirty, setDownloadDirty] = useState(false);
+  const [transferArrivalTarget, setTransferArrivalTarget] = useState(null);
+
+  // Persisted per-Book UI state across contextual area switches (C4 Section A)
+  const [playerUiState, setPlayerUiState] = useState(() => ({
+    workspaceUid: workspace?.uid || null,
+    subview: 'system',
+    expanded: { browser: false, local: false, preset: true },
+    expandedPresets: {},
+    localRoleFocus: 'narratorSplit'
+  }));
+  const [downloadSnapshot, setDownloadSnapshot] = useState(null); // persisted AudioDownloadArea state per workspaceUid
+
+  const [prevWorkspaceUid, setPrevWorkspaceUid] = useState(workspace?.uid || null);
+  if ((workspace?.uid || null) !== prevWorkspaceUid) {
+    setPrevWorkspaceUid(workspace?.uid || null);
+    setPlayerUiState({
+      workspaceUid: workspace?.uid || null,
+      subview: 'system',
+      expanded: { browser: false, local: false, preset: true },
+      expandedPresets: {},
+      localRoleFocus: 'narratorSplit'
+    });
+    setDownloadSnapshot(null);
+    setDownloadDirty(false);
+    setReturnContext(null);
+    setTransferArrivalTarget(null);
+    scrollPosByAreaRef.current = { player: 0, tts: 0, download: 0, transfer: 0 };
+  }
 
   // Shared verified inventory (B7 §2/§8: single authoritative source for Player Local & Audio Download!)
   const [inventory, setInventory] = useState(null);
@@ -203,30 +236,62 @@ export default function BookAudioControlCenter({
   }, [open, onClose]);
 
   useEffect(() => () => {
+    sampleAudition?.stopSample?.();
     const opener = openerRef.current;
     if (opener?.isConnected) {
       requestAnimationFrame(() => {
         try { opener.focus({ preventScroll: true }); } catch { /* ignore */ }
       });
     }
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const requestAreaSwitch = nextArea => {
+  // Restore scroll position & contextual return focus after area transitions
+  useEffect(() => {
+    const targetScroll = scrollPosByAreaRef.current[area] || 0;
+    const focusSelector = pendingFocusRestoreRef.current;
+    pendingFocusRestoreRef.current = null;
+    const frame = requestAnimationFrame(() => {
+      if (mainScrollRef.current) {
+        mainScrollRef.current.scrollTop = targetScroll;
+      }
+      if (focusSelector && dialogRef.current) {
+        const el = dialogRef.current.querySelector(focusSelector);
+        if (el instanceof HTMLElement) {
+          try { el.focus({ preventScroll: true }); } catch { /* ignore */ }
+        }
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [area]);
+
+  const commitAreaChange = (nextArea, {
+    nextReturnContext = null,
+    nextTransferArrival = null,
+    restoreFocusSelector = null
+  } = {}) => {
+    scrollPosByAreaRef.current[area] = mainScrollRef.current?.scrollTop || 0;
+    sampleAudition?.stopSample?.();
+    pendingFocusRestoreRef.current = restoreFocusSelector;
+    setReturnContext(nextReturnContext);
+    setTransferArrivalTarget(nextTransferArrival);
+    setArea(nextArea);
+  };
+
+  const requestAreaSwitch = (nextArea, options = {}) => {
     if (nextArea === area) return;
     if (area === 'download' && downloadDirty) {
       setLeaveGuard({
         message: 'You have unsaved changes in Audio Download. Switch area and discard unsaved download edits?',
         onConfirm: () => {
           setDownloadDirty(false);
-          setReturnContext(null);
-          setArea(nextArea);
+          discardNextDownloadPersistRef.current = true;
+          commitAreaChange(nextArea, options);
           setLeaveGuard(null);
         }
       });
       return;
     }
-    setReturnContext(null);
-    setArea(nextArea);
+    commitAreaChange(nextArea, options);
   };
 
   const requestClose = () => {
@@ -234,19 +299,46 @@ export default function BookAudioControlCenter({
       setLeaveGuard({
         message: 'You have unsaved audio configuration changes. Close Audio Control Center anyway?',
         onConfirm: () => {
+          sampleAudition?.stopSample?.();
           setLeaveGuard(null);
           onClose?.();
         }
       });
       return;
     }
+    sampleAudition?.stopSample?.();
     onClose?.();
   };
 
-  const handleOpenPresetEditor = ({ packageId = null, existingDraft = null, originLabel = '' } = {}) => {
+  const handleOpenPresetEditor = ({ packageId = null, existingDraft = null, originLabel = '', forceGuard = false, onRetryAfterDiscard = null } = {}) => {
     if (!connection?.presetDrafts || !workspace) return;
     if (existingDraft) {
       setEditorState({ handle: existingDraft, originLabel });
+      return;
+    }
+    const openExisting = connection.presetDrafts.get(workspace.uid);
+    const showConflict = () => {
+      const current = connection.presetDrafts.get(workspace.uid);
+      setDraftGuard({
+        message: `You already have an open preset draft ("${current?.recipe?.name || 'Untitled'}"). Discard it to open another preset, or continue editing it.`,
+        onContinueCurrent: () => {
+          setDraftGuard(null);
+          setEditorState({ handle: current, originLabel: 'Resumed Open Draft' });
+        },
+        onDiscardAndOpen: () => {
+          try { connection.presetDrafts.discard(current); } catch { /* ignore */ }
+          setDraftGuard(null);
+          if (typeof onRetryAfterDiscard === 'function') {
+            void onRetryAfterDiscard();
+            return;
+          }
+          const nextHandle = connection.presetDrafts.open(workspace.uid, packageId);
+          setEditorState({ handle: nextHandle, originLabel });
+        }
+      });
+    };
+    if (forceGuard && openExisting) {
+      showConflict();
       return;
     }
     try {
@@ -254,20 +346,7 @@ export default function BookAudioControlCenter({
       setEditorState({ handle, originLabel });
     } catch (err) {
       if (err?.code === 'PRESET_DRAFT_OPEN') {
-        const current = connection.presetDrafts.get(workspace.uid);
-        setDraftGuard({
-          message: `You already have an open preset draft ("${current?.recipe?.name || 'Untitled'}"). Discard it to open another preset, or continue editing it.`,
-          onContinueCurrent: () => {
-            setDraftGuard(null);
-            setEditorState({ handle: current, originLabel: 'Resumed Open Draft' });
-          },
-          onDiscardAndOpen: () => {
-            try { connection.presetDrafts.discard(current); } catch { /* ignore */ }
-            setDraftGuard(null);
-            const nextHandle = connection.presetDrafts.open(workspace.uid, packageId);
-            setEditorState({ handle: nextHandle, originLabel });
-          }
-        });
+        showConflict();
       }
     }
   };
@@ -282,8 +361,14 @@ export default function BookAudioControlCenter({
         });
       } catch { /* fallback to navigation */ }
     }
-    setReturnContext({ fromArea: 'download', label: 'Arrived from Audio Download → Import Audio' });
-    setArea('transfer');
+    requestAreaSwitch('transfer', {
+      nextReturnContext: {
+        fromArea: 'download',
+        label: 'Arrived from Audio Download → Import Audio',
+        focusSelector: '[data-b7-import-shortcut-btn="true"]'
+      },
+      nextTransferArrival: 'import'
+    });
   };
 
   const workspaceBadge = workspace ? getTextWorkspaceBadge(workspace) : null;
@@ -393,16 +478,97 @@ export default function BookAudioControlCenter({
       </header>
 
       {/* Main Scrollable Content Area (Single scroll container — zero nested scroll traps) */}
-      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain custom-scrollbar p-3 sm:p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] space-y-3">
+      <div
+        ref={mainScrollRef}
+        data-c4-main-scroll="true"
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain custom-scrollbar p-3 sm:p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] space-y-3"
+      >
+        {/* Non-competing Sample Audition Status Strip (only visible when auditioning, errored, or Reader paused for sample) */}
+        {sampleAudition?.state && (
+          sampleAudition.state.status !== 'idle' || sampleAudition.state.pausedReaderForSample
+        ) && (
+          <div
+            data-c4-sample-status-bar="true"
+            role={sampleAudition.state.status === 'error' ? 'alert' : 'status'}
+            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${
+              sampleAudition.state.status === 'error'
+                ? 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-100'
+                : 'border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/40 text-indigo-900 dark:text-indigo-100'
+            }`}
+          >
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              {sampleAudition.state.status === 'error' ? (
+                <>
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                  <span className="font-semibold">{sampleAudition.state.error}</span>
+                </>
+              ) : sampleAudition.state.status === 'playing' || sampleAudition.state.status === 'loading' ? (
+                <>
+                  <Volume2 className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                  <span className="font-semibold truncate">
+                    {sampleAudition.state.status === 'loading' ? 'Loading verified sample:' : 'Auditioning verified sample:'}{' '}
+                    <strong>{sampleAudition.state.label || 'Local Recording'}</strong>
+                  </span>
+                  {sampleAudition.state.pausedReaderForSample && (
+                    <span className="rounded bg-white/80 dark:bg-slate-800 px-1.5 py-0.5 text-[10.5px] font-bold text-slate-700 dark:text-slate-200">
+                      Reader paused
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span className="font-semibold">
+                  Reader playback was paused for sample preview (exact position preserved).
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {(sampleAudition.state.status === 'playing' || sampleAudition.state.status === 'loading') && (
+                <button
+                  type="button"
+                  data-c4-sample-banner-stop="true"
+                  onClick={() => sampleAudition.stopSample?.()}
+                  className="min-h-7 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold inline-flex items-center gap-1"
+                >
+                  <Square className="w-3 h-3 fill-current" aria-hidden="true" />
+                  Stop Sample
+                </button>
+              )}
+              {sampleAudition.state.status === 'error' && (
+                <button
+                  type="button"
+                  onClick={() => sampleAudition.stopSample?.()}
+                  className="min-h-7 px-2 rounded-lg border border-amber-300 dark:border-amber-700 font-bold"
+                >
+                  Dismiss
+                </button>
+              )}
+              {sampleAudition.state.pausedReaderForSample && (
+                <button
+                  type="button"
+                  data-c4-resume-reader-btn="true"
+                  onClick={() => sampleAudition.resumePausedReader?.()}
+                  className="min-h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1"
+                >
+                  <Play className="w-3 h-3 fill-current" aria-hidden="true" />
+                  Resume Reader
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {returnContext && (
-          <div className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div data-c4-return-banner="true" className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-indigo-900 dark:text-indigo-100">{returnContext.label}</span>
             <button
               type="button"
+              data-c4-return-back-btn="true"
               onClick={() => {
-                const back = returnContext.fromArea;
-                setReturnContext(null);
-                setArea(back);
+                requestAreaSwitch(returnContext.fromArea, {
+                  nextReturnContext: null,
+                  nextTransferArrival: null,
+                  restoreFocusSelector: returnContext.focusSelector || null
+                });
               }}
               className="min-h-7 px-2.5 rounded-lg bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-700 font-bold text-indigo-700 dark:text-indigo-200 inline-flex items-center gap-1"
             >
@@ -425,19 +591,39 @@ export default function BookAudioControlCenter({
             englishBrowserVoices={englishBrowserVoices}
             indonesianBrowserVoices={indonesianBrowserVoices}
             edgeVoices={edgeVoices}
-            onNavigateTts={role => {
+            sampleAudition={sampleAudition}
+            uiState={playerUiState}
+            onUiStateChange={updater => setPlayerUiState(prev => (typeof updater === 'function' ? updater(prev) : { ...prev, ...updater }))}
+            onNavigateTts={(role, focusSelector = '[data-b7-expand-system="browser"]') => {
               setTtsInitialRole(role || null);
-              setReturnContext({ fromArea: 'player', label: 'Navigated from Player Settings → Browser TTS' });
-              setArea('tts');
+              requestAreaSwitch('tts', {
+                nextReturnContext: {
+                  fromArea: 'player',
+                  label: 'Navigated from Player Settings → Browser TTS',
+                  focusSelector
+                }
+              });
             }}
-            onNavigateDownloadRoute={route => {
+            onNavigateDownloadRoute={(route, focusSelector = '[data-b7-expand-system="local"]') => {
               setDownloadRoute(route);
-              setReturnContext({ fromArea: 'player', label: 'Navigated from Player Settings with exact missing audio context' });
-              setArea('download');
+              requestAreaSwitch('download', {
+                nextReturnContext: {
+                  fromArea: 'player',
+                  label: route?.view === 'preset'
+                    ? 'Navigated from Player Settings → Preset Download'
+                    : 'Navigated from Player Settings with exact missing audio context',
+                  focusSelector
+                }
+              });
             }}
-            onNavigateDownloadLanding={() => {
-              setReturnContext({ fromArea: 'player', label: 'Navigated from Player Settings → Local Audio' });
-              setArea('download');
+            onNavigateDownloadLanding={(focusSelector = '[data-b7-expand-system="local"]') => {
+              requestAreaSwitch('download', {
+                nextReturnContext: {
+                  fromArea: 'player',
+                  label: 'Navigated from Player Settings → Local Audio',
+                  focusSelector
+                }
+              });
             }}
             onOpenPresetEditor={handleOpenPresetEditor}
           />
@@ -466,10 +652,17 @@ export default function BookAudioControlCenter({
             onReloadInventory={() => runInventoryVerification({ force: true })}
             presets={presetAudioState?.presets || []}
             edgeVoices={edgeVoices}
+            sampleAudition={sampleAudition}
+            persistedState={downloadSnapshot?.workspaceUid === workspace?.uid ? downloadSnapshot : null}
+            onPersistState={next => {
+              const discardDirty = discardNextDownloadPersistRef.current;
+              discardNextDownloadPersistRef.current = false;
+              setDownloadSnapshot(next ? { ...next, workspaceUid: workspace?.uid || null, ...(discardDirty ? { dirtyResetToken: 1 } : {}) } : null);
+            }}
             contextualRoute={downloadRoute}
             onConsumeContextualRoute={() => setDownloadRoute(null)}
             onNavigateImport={handleNavigateImportFromDownload}
-            onNavigatePlayer={() => { setReturnContext(null); setArea('player'); }}
+            onNavigatePlayer={() => requestAreaSwitch('player')}
             onOpenPresetEditor={handleOpenPresetEditor}
             onDirtyChange={setDownloadDirty}
           />
@@ -484,6 +677,9 @@ export default function BookAudioControlCenter({
             preferences={structuredTextDownloadResolutionPreferences}
             onBookQaRefresh={onBookQaRefresh}
             bookQaRefreshing={bookQaRefreshing}
+            arrivalTarget={transferArrivalTarget}
+            onConsumeArrivalTarget={() => setTransferArrivalTarget(null)}
+            onInventoryChanged={() => { void runInventoryVerification({ force: true }); }}
           />
         )}
       </div>
@@ -498,6 +694,9 @@ export default function BookAudioControlCenter({
           englishBrowserVoices={englishBrowserVoices}
           indonesianBrowserVoices={indonesianBrowserVoices}
           edgeVoices={edgeVoices}
+          inventory={inventory}
+          inventoryStatus={inventoryStatus}
+          sampleAudition={sampleAudition}
           onDraftChanged={nextHandle => setEditorState(prev => (prev ? { ...prev, handle: nextHandle } : null))}
           onPublished={() => setEditorState(null)}
           onDiscarded={() => setEditorState(null)}

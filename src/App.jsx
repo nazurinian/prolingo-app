@@ -123,6 +123,7 @@ import { executeApplyChangeRevert, executeBatchRangeBlur, executeConfirmDeleteSt
 import { executePlaylistContentSyncEffect, executeResetFullState, executeResetTextState, executeSystemLogAppend } from './services/app/mainAppStateLifecycleService';
 import { executeAddTextItem, executeClearStudyQueue, executeCloseManualEditor, executeDeleteStructuredItemPrompt, executeDeleteTextItem, executeInsertTab, executeMenuToggle, executeOpenManualAdd, executeOpenManualEdit, executeToggleStudyItem } from './services/dataset/manualTextStudyInteractionService';
 import { executePausePlayback, executeResumePlayback, executeSafePlayTransition, executeSettlePlaybackPromise, executeWaitPlaybackDelay, executeWaitWhilePaused, navigateOwnedPlayback, readOwnedPlaybackSession } from './services/playback/playbackRuntimeControlService';
+import { createManagedBookSampleAuditionHost, INITIAL_SAMPLE_AUDITION_STATE } from './services/playback/bookSampleAuditionService.js';
 import { getBookContentStamp, getBookUnitSettingsStamp, normalizeBookInteraction, normalizeBookTiming, presentBookPlaybackOutcome, resolveBookPlaybackIntent, resolveBookTextClick } from './domain/text/bookPlaybackDomain.js';
 import { executeApplyPlaybackPreset, executeChangeVocabularyPlayOrder, executeMovePlaybackSequencePart, executeResetPlaybackDelays, executeResetPlaybackSequence, executeReshuffleVocabularyPlayback, executeSetPlaybackDelay, executeSetPlaybackSequencePartRepeat, executeShufflePlaybackSequence, executeTogglePlaybackSequencePart, resolvePlaybackSequencePartAvailable } from './services/playback/playbackConfigurationService';
 import { executeCsvImportFileService, executeFullPackImportService, executeSourceLayerImportService } from './services/persistence/datasetImportFileService';
@@ -2236,7 +2237,29 @@ const MainApp = ({
 
   const [bookResumeRevision, setBookResumeRevision] = useState(0);
   const localResumeAttempt = useRef(0);
+  const [bookSampleAuditionState, setBookSampleAuditionState] = useState(INITIAL_SAMPLE_AUDITION_STATE);
+  const bookSampleAuditionBridgeRef = useRef({
+    isReaderPlaying: () => false,
+    isReaderPaused: () => false,
+    pauseReaderForSample: () => {},
+    resumeReaderAfterSample: () => {}
+  });
+  const bookSampleAuditionHostRef = useRef(null);
+  const getBookSampleAuditionHost = useCallback(() => {
+    if (!bookSampleAuditionHostRef.current) {
+      bookSampleAuditionHostRef.current = createManagedBookSampleAuditionHost({
+        onStateChange: setBookSampleAuditionState,
+        isReaderPlaying: () => bookSampleAuditionBridgeRef.current.isReaderPlaying(),
+        isReaderPaused: () => bookSampleAuditionBridgeRef.current.isReaderPaused(),
+        pauseReaderForSample: () => bookSampleAuditionBridgeRef.current.pauseReaderForSample(),
+        resumeReaderAfterSample: () => bookSampleAuditionBridgeRef.current.resumeReaderAfterSample()
+      });
+    }
+    return bookSampleAuditionHostRef.current;
+  }, []);
+
   const resumePlayback = () => {
+    bookSampleAuditionHostRef.current?.notifyReaderTransportAction();
     const owner = readOwnedPlaybackSession(nowPlayingRefs);
     const wasPaused = pauseStateRef.current;
     if (!owner || !wasPaused) return;
@@ -2252,7 +2275,35 @@ const MainApp = ({
     if (owner?.book && wasPaused && !pauseStateRef.current) setBookResumeRevision(value => value + 1);
   };
 
-  const safePlayTransition = async (actionCallback, pendingSession) => executeSafePlayTransition({
+  useLayoutEffect(() => {
+    bookSampleAuditionBridgeRef.current = {
+      isReaderPlaying: () => Boolean(readOwnedPlaybackSession(nowPlayingRefs)),
+      isReaderPaused: () => Boolean(readOwnedPlaybackSession(nowPlayingRefs)) && Boolean(pauseStateRef.current),
+      pauseReaderForSample: () => pausePlayback({ source: 'sample-audition' }),
+      resumeReaderAfterSample: () => resumePlayback()
+    };
+  });
+
+  useEffect(() => () => {
+    bookSampleAuditionHostRef.current?.dispose();
+    bookSampleAuditionHostRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    bookSampleAuditionHostRef.current?.stop();
+  }, [bookQaConnection, activeTextDocumentTree?.uid]);
+
+  const bookSampleAuditionApi = useMemo(() => ({
+    state: bookSampleAuditionState,
+    playSample: options => getBookSampleAuditionHost().playSample(options),
+    stopSample: () => bookSampleAuditionHostRef.current?.stop(),
+    resumePausedReader: () => bookSampleAuditionHostRef.current?.resumePausedReader(),
+    dismissPausedReaderBanner: () => bookSampleAuditionHostRef.current?.dismissPausedReaderBanner()
+  }), [bookSampleAuditionState, getBookSampleAuditionHost]);
+
+  const safePlayTransition = async (actionCallback, pendingSession) => {
+    bookSampleAuditionHostRef.current?.notifyReaderTransportAction();
+    return executeSafePlayTransition({
     forceStopAll, playbackSessionRef, playbackContextRef, stopSignalRef, pauseStateRef, actionCallback, pendingSession,
     onPending: () => {
       if (pendingSession?.book) setBookPlaybackOutcome(null);
@@ -2263,9 +2314,11 @@ const MainApp = ({
       if (pendingSession?.book) recordBookOutcome(pendingSession.book.plan, { status: 'failed', issue: { reason: 'read-failed' } });
       addLog('Playback', error?.message || 'Playback failed.');
     }
-  });
+    });
+  };
 
   const continueBookPlayback = async (action, next, previous) => {
+    bookSampleAuditionHostRef.current?.notifyReaderTransportAction();
     if (previous !== readOwnedPlaybackSession(nowPlayingRefs)) return;
     const token = ++playbackSessionRef.current;
     playbackContextRef.current = {
@@ -2399,6 +2452,7 @@ const MainApp = ({
   };
 
   const forceStopAll = () => {
+    bookSampleAuditionHostRef.current?.notifyReaderTransportAction();
     const hadOwner = Boolean(playbackContextRef.current);
     const book = playbackContextRef.current?.book;
     book?.unitWork?.controller.abort();
@@ -8522,6 +8576,7 @@ const MainApp = ({
   }, []);
 
   const handleCloseBookQaAudioStudio = useCallback(() => {
+    bookSampleAuditionHostRef.current?.stop();
     setBookQaAudioStudioRequest(null);
   }, []);
 
@@ -9066,6 +9121,7 @@ const MainApp = ({
         onBookQaRefresh={onBookQaRefresh}
         bookQaRefreshing={bookQaRefreshing}
         structuredTextDownloadResolutionPreferences={structuredTextDownloadResolutionPreferences}
+        sampleAudition={bookSampleAuditionApi}
       />
     ) : null,
     bookQaQuickAudioOpen,

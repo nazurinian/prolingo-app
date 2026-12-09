@@ -7,6 +7,7 @@ import { getBookPresetSourceType } from '../../../../domain/text/bookQaAudioPack
 import { getBookRecordedProfileKey } from '../../../../domain/text/bookQaRecordedProfileDomain.js';
 import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
 import { formatBookQaError } from '../bookQaAudioUiUtils.js';
+import SampleAuditionButton from './SampleAuditionButton.jsx';
 import {
   B7_ALL_REPRESENTATIONS,
   formatChannelShort,
@@ -43,15 +44,42 @@ export default function PlayerSettingsArea({
   englishBrowserVoices = [],
   indonesianBrowserVoices = [],
   edgeVoices = [],
+  sampleAudition = null,
+  uiState = null,
+  onUiStateChange = null,
   onNavigateTts,
   onNavigateDownloadRoute,
   onNavigateDownloadLanding,
   onOpenPresetEditor
 }) {
-  const [subview, setSubview] = useState('system'); // 'system' | 'behaviour'
-  const [expanded, setExpanded] = useState({ browser: false, local: false, preset: true });
-  const [expandedPresets, setExpandedPresets] = useState({});
-  const [localRoleFocus, setLocalRoleFocus] = useState('narratorSplit');
+  const [localSubview, setLocalSubview] = useState('system'); // 'system' | 'behaviour'
+  const [localExpanded, setLocalExpanded] = useState({ browser: false, local: false, preset: true });
+  const [localExpandedPresets, setLocalExpandedPresets] = useState({});
+  const [localRoleFocusState, setLocalRoleFocusState] = useState('narratorSplit');
+  const subview = uiState?.subview ?? localSubview;
+  const expanded = uiState?.expanded ?? localExpanded;
+  const expandedPresets = uiState?.expandedPresets ?? localExpandedPresets;
+  const localRoleFocus = uiState?.localRoleFocus ?? localRoleFocusState;
+  const setSubview = next => {
+    const val = typeof next === 'function' ? next(subview) : next;
+    setLocalSubview(val);
+    onUiStateChange?.(prev => ({ ...prev, subview: val }));
+  };
+  const setExpanded = updater => {
+    const next = typeof updater === 'function' ? updater(expanded) : updater;
+    setLocalExpanded(next);
+    onUiStateChange?.(prev => ({ ...prev, expanded: next }));
+  };
+  const setExpandedPresets = updater => {
+    const next = typeof updater === 'function' ? updater(expandedPresets) : updater;
+    setLocalExpandedPresets(next);
+    onUiStateChange?.(prev => ({ ...prev, expandedPresets: next }));
+  };
+  const setLocalRoleFocus = next => {
+    const val = typeof next === 'function' ? next(localRoleFocus) : next;
+    setLocalRoleFocusState(val);
+    onUiStateChange?.(prev => ({ ...prev, localRoleFocus: val }));
+  };
   const [showAdvancedDelays, setShowAdvancedDelays] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
@@ -112,7 +140,11 @@ export default function PlayerSettingsArea({
       await connection.ordinaryPlayback.dispatch(workspace.uid, {
         type: 'select-system',
         value: nextSystem,
-        expected: snap.ordinary?.system ?? null
+        expected: {
+          system: snap.ordinary?.system ?? null,
+          packageId: snap.packageId,
+          source: snap.source
+        }
       });
     }, `Playback system set to ${nextSystem === 'browser' ? 'Browser TTS' : 'Local Audio'} (applies on next Play).`);
   };
@@ -191,19 +223,36 @@ export default function PlayerSettingsArea({
     });
   };
 
-  const handleRouteLocalMissing = (channel, profile) => {
+  const handleRouteLocalMissing = (channel, profile, roleMeta = null) => {
     if (!connection?.presetAudio || !workspace || !profile) return;
     try {
       const isFull = profile.derivationVersion !== null;
+      const reps = roleMeta?.representations?.length
+        ? roleMeta.representations
+        : (isFull ? ['full-paragraph'] : ['split']);
+      const scope = {
+        workspaceId: workspace.id,
+        workspaceUid: workspace.uid,
+        ...(roleMeta?.kind === 'speaker' && roleMeta.speakerId ? { speakerId: roleMeta.speakerId } : {})
+      };
       const route = connection.presetAudio.describeNavigation({
         action: 'download',
-        scope: { workspaceId: workspace.id, workspaceUid: workspace.uid },
+        scope,
         channels: [channel],
-        representations: isFull ? ['full-paragraph'] : ['split'],
+        representations: reps,
         profile,
-        focusOrigin: { area: 'player', section: 'local' }
+        focusOrigin: {
+          area: 'player',
+          section: 'local',
+          ...(roleMeta ? { roleKey: roleMeta.key } : {})
+        }
       });
-      onNavigateDownloadRoute?.(route);
+      onNavigateDownloadRoute?.(
+        route,
+        roleMeta
+          ? `[data-c4-local-combo-missing="${roleMeta.key}-${channel}"]`
+          : `[data-c4-local-single-missing="${channel}"]`
+      );
     } catch (err) {
       setErrorMsg(formatBookQaError(err)?.message || err?.message);
     }
@@ -380,11 +429,11 @@ export default function PlayerSettingsArea({
         action: 'download',
         scope: { workspaceId: workspace.id, workspaceUid: workspace.uid },
         channels: ['text', 'meaning'],
-        representations: ['main-title', 'paragraph-heading', 'scene-heading', 'split', 'full-paragraph'],
+        representations: B7_ALL_REPRESENTATIONS,
         packageContext: { workspaceUid: workspace.uid, packageId: recipe.packageId, revision: recipe.revision },
         focusOrigin: { area: 'player', packageId: recipe.packageId }
       });
-      onNavigateDownloadRoute?.(route);
+      onNavigateDownloadRoute?.(route, `[data-c4-preset-download-link="${recipe.packageId}"]`);
     } catch (err) {
       setErrorMsg(formatBookQaError(err)?.message || err?.message);
     }
@@ -631,7 +680,8 @@ export default function PlayerSettingsArea({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => onNavigateTts?.()}
+                  data-c4-edit-tts-btn="true"
+                  onClick={() => onNavigateTts?.(null, '[data-c4-edit-tts-btn="true"]')}
                   className="min-h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-bold text-indigo-600 dark:text-indigo-300"
                 >
                   Edit in Audio TTS →
@@ -666,7 +716,8 @@ export default function PlayerSettingsArea({
                       <button
                         key={ch}
                         type="button"
-                        onClick={() => onNavigateTts?.('narratorSplit')}
+                        data-c4-player-tts-link={ch}
+                        onClick={() => onNavigateTts?.('narratorSplit', `[data-c4-player-tts-link="${ch}"]`)}
                         className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-left flex items-center justify-between gap-2 hover:border-purple-400"
                       >
                         <div>
@@ -766,19 +817,39 @@ export default function PlayerSettingsArea({
                         ].map(({ ch, label, pool }) => {
                           const current = findEntry(localConfig.single.entries, 'all', ch)?.value;
                           const currentKey = current ? getBookRecordedProfileKey(current) : '';
+                          const verifiedMatch = currentKey ? pool.find(p => p.key === currentKey && p.readySlots?.length > 0) : null;
+                          const sampleLabel = current
+                            ? `${formatCompactVoiceName(current.voiceId, edgeVoices)} (${formatChannelShort(ch)} · ${formatRenderVariantBadge(current.rate, current.pitch)})`
+                            : '';
                           return (
                             <div key={ch} className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 space-y-2">
-                              <div className="flex items-center justify-between">
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
                                 <span className="font-bold text-slate-800 dark:text-slate-100">{label}</span>
-                                {current && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRouteLocalMissing(ch, current)}
-                                    className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:underline"
-                                  >
-                                    Download Missing →
-                                  </button>
-                                )}
+                                <div className="flex items-center gap-1.5">
+                                  <SampleAuditionButton
+                                    compact
+                                    sampleAudition={sampleAudition}
+                                    connection={connection}
+                                    workspace={workspace}
+                                    channel={ch}
+                                    profileKey={currentKey}
+                                    label={sampleLabel}
+                                    inventory={inventory}
+                                    available={Boolean(verifiedMatch)}
+                                    unavailableReason={current ? 'No verified local recording saved for this exact profile' : 'Select a verified local voice first'}
+                                    testId={`player-local-single-${ch}`}
+                                  />
+                                  {current && (
+                                    <button
+                                      type="button"
+                                      data-c4-local-single-missing={ch}
+                                      onClick={() => handleRouteLocalMissing(ch, current)}
+                                      className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:underline"
+                                    >
+                                      Download Missing →
+                                    </button>
+                                  )}
+                                </div>
                               </div>
                               <select
                                 aria-label={`Local Single ${label}`}
@@ -828,10 +899,42 @@ export default function PlayerSettingsArea({
                                 const existing = findEntry(localConfig.combination.entries, scope, ch, rep, rm.speakerId)?.value;
                                 const key = existing ? getBookRecordedProfileKey(existing) : '';
                                 const compatPool = pool.filter(p => (rep === 'full' ? p.profile.derivationVersion !== null : p.profile.derivationVersion === null));
+                                const verifiedMatch = key ? compatPool.find(p => p.key === key && p.readySlots?.length > 0) : null;
+                                const sampleLabel = existing
+                                  ? `${formatCompactVoiceName(existing.voiceId, edgeVoices)} (${label} · ${formatRenderVariantBadge(existing.rate, existing.pitch)})`
+                                  : '';
                                 return (
-                                  <div key={ch} className="space-y-1">
-                                    <span className="text-[11px] font-bold text-slate-500">{rm.shortLabel} · {label}</span>
+                                  <div key={ch} className="space-y-1.5">
+                                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                      <span className="text-[11px] font-bold text-slate-500">{rm.shortLabel} · {label}</span>
+                                      <div className="flex items-center gap-1.5">
+                                        <SampleAuditionButton
+                                          compact
+                                          sampleAudition={sampleAudition}
+                                          connection={connection}
+                                          workspace={workspace}
+                                          channel={ch}
+                                          profileKey={key}
+                                          label={sampleLabel}
+                                          inventory={inventory}
+                                          available={Boolean(verifiedMatch)}
+                                          unavailableReason={existing ? 'No verified local recording saved for this exact profile' : 'Select a verified local voice first'}
+                                          testId={`player-local-combo-${rm.key}-${ch}`}
+                                        />
+                                        {existing && (
+                                          <button
+                                            type="button"
+                                            data-c4-local-combo-missing={`${rm.key}-${ch}`}
+                                            onClick={() => handleRouteLocalMissing(ch, existing, rm)}
+                                            className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:underline"
+                                          >
+                                            Download Missing →
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
                                     <select
+                                      aria-label={`Local Combination ${rm.shortLabel} ${label}`}
                                       value={key || ''}
                                       onChange={e => handleSelectLocalComboRole(rm, ch, e.target.value)}
                                       className="w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-semibold"
@@ -1063,6 +1166,7 @@ export default function PlayerSettingsArea({
                               {sourceType !== 'live' && sourceType !== 'empty' && (
                                 <button
                                   type="button"
+                                  data-c4-preset-download-link={recipe.packageId}
                                   onClick={() => handleRoutePresetDownload(recipe)}
                                   className="min-h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1"
                                 >

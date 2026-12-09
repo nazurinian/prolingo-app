@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const origin = process.env.PROLINGO_QA_ORIGIN || 'http://127.0.0.1:5173';
-const extendedPresetFixture = process.argv.some(arg => /^--f6-(?:c2-(?:[abcd]|hf1)|c3-b(?:-hf1)?)$/u.test(arg));
+const extendedPresetFixture = process.argv.some(arg => /^--f6-(?:c2-(?:[abcd]|hf1)|c3-b(?:-hf1)?|c4)$/u.test(arg));
 const library = (extendedPresetFixture ? 'prolingo_book_d3b_qa_c2_fixture_' : 'prolingo_text_library_d3b_qa_a41_c2_') + Date.now();
 const targetUrl = `${origin}/?qa=book-qa&db=${library}`;
 
@@ -170,7 +170,10 @@ try {
   `;
   await evaluate(reactHelper);
 
-  if (process.argv.includes('--f6-c3-b-hf1')) {
+  if (process.argv.includes('--f6-c4')) {
+    const { checkBookAudioControlCenterC4 } = await import('./check-f6-c4.mjs');
+    await checkBookAudioControlCenterC4({ evaluate, wait, call });
+  } else if (process.argv.includes('--f6-c3-b-hf1')) {
     const { checkBookBatchCapacity } = await import('./check-f6-c3-b-hf1.mjs');
     await checkBookBatchCapacity({ evaluate });
   } else if (process.argv.includes('--f6-c3-b')) {

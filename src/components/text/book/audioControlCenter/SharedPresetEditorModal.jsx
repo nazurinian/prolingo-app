@@ -1,12 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import { X, Save, CopyPlus, Trash2, AlertTriangle } from 'lucide-react';
 import { getBookPresetSourceType } from '../../../../domain/text/bookQaAudioPackageDomain.js';
+import { getBookRecordedProfileKey } from '../../../../domain/text/bookQaRecordedProfileDomain.js';
 import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
 import { formatBookQaError } from '../bookQaAudioUiUtils.js';
+import SampleAuditionButton from './SampleAuditionButton.jsx';
 import {
   buildCanonicalEdgeProfile,
+  formatChannelShort,
   formatCompactVoiceName,
   formatPresetSourceLabel,
+  formatRenderVariantBadge,
   getEligibleEdgeVoicesForChannel,
   getRoleListForBook
 } from './audioControlCenterUtils.js';
@@ -78,6 +82,9 @@ export default function SharedPresetEditorModal({
   englishBrowserVoices = [],
   indonesianBrowserVoices = [],
   edgeVoices = [],
+  inventory = null,
+  inventoryStatus = 'ready',
+  sampleAudition = null,
   onDraftChanged,
   onPublished,
   onDiscarded,
@@ -238,29 +245,60 @@ export default function SharedPresetEditorModal({
           </div>
         )}
 
-        {src === 'recorded' && (
-          <div className="space-y-2">
-            <select
-              value={slot?.profile?.voiceId || ''}
-              onChange={e => {
-                const canon = buildCanonicalEdgeProfile(workspace, ch, e.target.value, slot?.profile?.rate ?? 0, slot?.profile?.pitch ?? 0, precision);
-                if (!canon) return;
-                replaceRecipe(writeRecipeSlot(recipe, roleMeta, ch, {
-                  source: 'recorded',
-                  profile: canon.profile
-                }));
-              }}
-              className="w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-semibold"
-            >
-              {genPool.map(v => (
-                <option key={v.id} value={v.id}>{formatCompactVoiceName(v.id, edgeVoices)}</option>
-              ))}
-            </select>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Saving without downloading is valid — download missing audio later in Audio Download → Preset.
-            </p>
-          </div>
-        )}
+        {src === 'recorded' && (() => {
+          const recProfile = slot?.profile || null;
+          const recKey = recProfile ? getBookRecordedProfileKey(recProfile) : '';
+          const channelPool = inventory?.byChannel?.[ch]?.profiles || [];
+          const hasVerifiedSample = Boolean(
+            inventoryStatus === 'ready'
+            && recKey
+            && channelPool.some(p => p.key === recKey && p.readySlots?.length > 0)
+          );
+          const recLabel = recProfile
+            ? `${formatCompactVoiceName(recProfile.voiceId, edgeVoices)} (${formatChannelShort(ch)} · ${formatRenderVariantBadge(recProfile.rate, recProfile.pitch)})`
+            : '';
+          return (
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <select
+                  aria-label={`Preset ${roleMeta.shortLabel} ${formatChannelShort(ch)} recorded voice`}
+                  value={recProfile?.voiceId || ''}
+                  onChange={e => {
+                    const canon = buildCanonicalEdgeProfile(workspace, ch, e.target.value, recProfile?.rate ?? 0, recProfile?.pitch ?? 0, precision);
+                    if (!canon) return;
+                    replaceRecipe(writeRecipeSlot(recipe, roleMeta, ch, {
+                      source: 'recorded',
+                      profile: canon.profile
+                    }));
+                  }}
+                  className="flex-1 min-w-0 min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-semibold"
+                >
+                  {genPool.map(v => (
+                    <option key={v.id} value={v.id}>{formatCompactVoiceName(v.id, edgeVoices)}</option>
+                  ))}
+                </select>
+                <SampleAuditionButton
+                  compact
+                  sampleAudition={sampleAudition}
+                  connection={connection}
+                  workspace={workspace}
+                  channel={ch}
+                  profileKey={recKey}
+                  label={recLabel}
+                  inventory={inventory}
+                  available={hasVerifiedSample}
+                  unavailableReason="No verified local recording saved for this exact profile"
+                  testId={`preset-slot-${roleMeta.key}-${ch}`}
+                />
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {hasVerifiedSample
+                  ? `Verified local recording ready (${formatRenderVariantBadge(recProfile?.rate ?? 0, recProfile?.pitch ?? 0)}).`
+                  : 'Not downloaded yet — save now and download later in Audio Download → Preset.'}
+              </p>
+            </div>
+          );
+        })()}
 
         {src === 'unassigned' && (
           <p className="text-[11px] text-slate-500 dark:text-slate-400">Not configured.</p>

@@ -60,11 +60,37 @@ export default function BookQaTransferSection({
   activeAudioPackage = null,
   preferences,
   onBookQaRefresh,
-  bookQaRefreshing = false
+  bookQaRefreshing = false,
+  arrivalTarget = null,
+  onConsumeArrivalTarget,
+  onInventoryChanged
 }) {
   const workspacePackages = useMemo(() => (workspace ? readBookAudioPackages(workspace) : []), [workspace]);
   const [scope, setScope] = useState(workspace ? 'workspace' : 'library');
-  const [backupMode, setBackupMode] = useState(() => (workspace && workspacePackages.length > 0 ? 'package' : 'audio'));
+  const [backupMode, setBackupMode] = useState(() => (
+    arrivalTarget === 'import' ? 'audio' : (workspace && workspacePackages.length > 0 ? 'package' : 'audio')
+  ));
+  const [importHighlighted, setImportHighlighted] = useState(() => arrivalTarget === 'import');
+  const [prevArrivalTarget, setPrevArrivalTarget] = useState(arrivalTarget);
+  if (arrivalTarget !== prevArrivalTarget) {
+    setPrevArrivalTarget(arrivalTarget);
+    if (arrivalTarget === 'import') {
+      setBackupMode('audio');
+      setImportHighlighted(true);
+    }
+  }
+  const importDestinationRef = useRef(null);
+  const importInputRef = useRef(null);
+
+  useEffect(() => {
+    if (arrivalTarget !== 'import') return undefined;
+    const frame = requestAnimationFrame(() => {
+      importDestinationRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+      try { importInputRef.current?.focus?.({ preventScroll: true }); } catch { /* ignore */ }
+      onConsumeArrivalTarget?.();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [arrivalTarget, onConsumeArrivalTarget]);
   const [portableAlternates, setPortableAlternates] = useState(true);
 
   const [listeningOverride, setListeningOverride] = useState(null);
@@ -304,6 +330,7 @@ export default function BookQaTransferSection({
       });
       setPkgImportPreview(null);
       setPkgImportOutcome(result);
+      onInventoryChanged?.();
       const stopped = result?.recipes?.stopped || result?.assets?.stopped || null;
       if (stopped) {
         const formatted = formatBookQaError(stopped);
@@ -447,6 +474,7 @@ export default function BookQaTransferSection({
           }
         });
         setImportDetails(report);
+        onInventoryChanged?.();
         if (report.stopped) {
           const formatted = formatBookQaError(report.stopped);
           setErrorState({
@@ -970,7 +998,15 @@ export default function BookQaTransferSection({
             </div>
 
             {/* Audio-Only Additive Import */}
-            <div className="space-y-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/40 p-3">
+            <div
+              ref={importDestinationRef}
+              data-book-qa-import-destination="true"
+              className={`space-y-2.5 rounded-xl border p-3 transition-colors ${
+                importHighlighted
+                  ? 'border-indigo-400 dark:border-indigo-500 ring-2 ring-indigo-500/20 bg-indigo-50/40 dark:bg-indigo-950/30'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/40'
+              }`}
+            >
               <h5 className="text-xs font-black text-slate-900 dark:text-white">
                 Additive Audio Import
               </h5>
@@ -978,6 +1014,7 @@ export default function BookQaTransferSection({
                 Select a Portable Audio ZIP (or canonical audio files) to verify, repair missing bytes, and merge additively.
               </p>
               <input
+                ref={importInputRef}
                 type="file"
                 aria-label="Portable ZIP packages or canonical audio files"
                 data-book-qa-portable-import-input="true"

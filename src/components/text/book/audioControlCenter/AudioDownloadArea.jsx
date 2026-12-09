@@ -8,6 +8,7 @@ import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js'
 import { formatBookQaError } from '../bookQaAudioUiUtils.js';
 import CompactVoiceDropdown from './CompactVoiceDropdown.jsx';
 import DownloadTargetTree from './DownloadTargetTree.jsx';
+import SampleAuditionButton from './SampleAuditionButton.jsx';
 import {
   B7_MAX_BATCHES,
   B7_ALL_REPRESENTATIONS,
@@ -30,6 +31,20 @@ import {
 } from './audioControlCenterUtils.js';
 
 const DEFAULT_REPS = B7_ALL_REPRESENTATIONS;
+const PRESET_DOWNLOAD_MAX_JOBS = 8;
+
+const restoreHoldersFromSnapshot = persistedState => {
+  if (!Array.isArray(persistedState?.holders) || persistedState.holders.length !== B7_MAX_BATCHES) {
+    return [0, 1, 2, 3].map(createBlankBatchHolder);
+  }
+  const shouldDiscardDirty = Boolean(persistedState.dirtyResetToken);
+  return persistedState.holders.map((h, i) => {
+    if (!shouldDiscardDirty || !h.dirty) return structuredClone(h);
+    return h.savedSnapshot
+      ? { ...structuredClone(h), draft: structuredClone(h.savedSnapshot), dirty: false }
+      : createBlankBatchHolder(i);
+  });
+};
 
 export default function AudioDownloadArea({
   connection,
@@ -40,6 +55,9 @@ export default function AudioDownloadArea({
   onReloadInventory,
   presets = [],
   edgeVoices = [],
+  sampleAudition = null,
+  persistedState = null,
+  onPersistState = null,
   contextualRoute = null,
   onConsumeContextualRoute,
   onNavigateImport,
@@ -48,33 +66,34 @@ export default function AudioDownloadArea({
   onDirtyChange
 }) {
   // Landing read-only EN / ID informational tab (B7 §2: NEVER mutates download channels or playback!)
-  const [infoChannel, setInfoChannel] = useState('text');
-  const [expandedProfiles, setExpandedProfiles] = useState({});
+  const [infoChannel, setInfoChannel] = useState(() => persistedState?.infoChannel || 'text');
+  const [expandedProfiles, setExpandedProfiles] = useState(() => persistedState?.expandedProfiles || {});
 
   // Download editor visibility (B7 §2 / B7-01: hidden until explicit Download Audio or contextual route!)
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [method, setMethod] = useState('default'); // 'default' | 'preset'
-  const [arrangement, setArrangement] = useState('single'); // 'single' | 'combination'
+  const [holders, setHolders] = useState(() => restoreHoldersFromSnapshot(persistedState));
+  const [editorOpen, setEditorOpen] = useState(() => {
+    if (!persistedState?.editorOpen) return false;
+    if (persistedState.dirtyResetToken) {
+      return restoreHoldersFromSnapshot(persistedState).some(h => Boolean(h.savedSnapshot));
+    }
+    return true;
+  });
+  const [method, setMethod] = useState(() => persistedState?.method || 'default'); // 'default' | 'preset'
+  const [arrangement, setArrangement] = useState(() => persistedState?.arrangement || 'single'); // 'single' | 'combination'
 
   // B7 §3.2: 1–4 independent batch holders with ONE shared editor surface
-  const [batchCount, setBatchCount] = useState(1);
-  const [activeBatchIdx, setActiveBatchIdx] = useState(0);
-  const [holders, setHolders] = useState(() => [
-    createBlankBatchHolder(0),
-    createBlankBatchHolder(1),
-    createBlankBatchHolder(2),
-    createBlankBatchHolder(3)
-  ]);
-  const [focusedComboRole, setFocusedComboRole] = useState('narratorSplit');
+  const [batchCount, setBatchCount] = useState(() => persistedState?.batchCount || 1);
+  const [activeBatchIdx, setActiveBatchIdx] = useState(() => persistedState?.activeBatchIdx || 0);
+  const [focusedComboRole, setFocusedComboRole] = useState(() => persistedState?.focusedComboRole || 'narratorSplit');
   const [inspectAllTargets, setInspectAllTargets] = useState(false);
 
   // Preset Download method state (B7 §7)
-  const [selectedPresetIds, setSelectedPresetIds] = useState([]);
-  const [presetChannels, setPresetChannels] = useState(['text', 'meaning']);
-  const [presetRoute, setPresetRoute] = useState(null);
-  const [presetScopeMode, setPresetScopeMode] = useState('all');
-  const [presetTargets, setPresetTargets] = useState([]);
-  const [presetReps, setPresetReps] = useState(DEFAULT_REPS);
+  const [selectedPresetIds, setSelectedPresetIds] = useState(() => persistedState?.selectedPresetIds || []);
+  const [presetChannels, setPresetChannels] = useState(() => persistedState?.presetChannels || ['text', 'meaning']);
+  const [presetRoute, setPresetRoute] = useState(() => persistedState?.presetRoute || null);
+  const [presetScopeMode, setPresetScopeMode] = useState(() => persistedState?.presetScopeMode || 'all');
+  const [presetTargets, setPresetTargets] = useState(() => persistedState?.presetTargets || []);
+  const [presetReps, setPresetReps] = useState(() => persistedState?.presetReps || DEFAULT_REPS);
 
   // Authoritative preview / execution / cancellation state
   const [previewState, setPreviewState] = useState(null); // { plan, kind: 'default'|'preset'|'context', totals, jobs }
@@ -88,6 +107,29 @@ export default function AudioDownloadArea({
 
   const abortRef = useRef(null);
   const activeRouteRef = useRef(null);
+  const prevWorkspaceUidRef = useRef(workspace?.uid);
+  const latestPersistRef = useRef(null);
+  latestPersistRef.current = {
+    infoChannel,
+    expandedProfiles,
+    editorOpen,
+    method,
+    arrangement,
+    batchCount,
+    activeBatchIdx,
+    holders,
+    focusedComboRole,
+    selectedPresetIds,
+    presetChannels,
+    presetRoute,
+    presetScopeMode,
+    presetTargets,
+    presetReps
+  };
+
+  useEffect(() => () => {
+    onPersistState?.(latestPersistRef.current);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const hierarchy = useMemo(() => buildBookTargetHierarchy(workspace), [workspace]);
   const roleList = useMemo(() => getRoleListForBook(workspace), [workspace]);
@@ -102,8 +144,10 @@ export default function AudioDownloadArea({
     onDirtyChange?.(anyDirty);
   }, [anyDirty, onDirtyChange]);
 
-  // Reset cleanly on Book switch
+  // Reset cleanly on Book switch (skip initial mount so persisted state restores intact)
   useEffect(() => {
+    if (prevWorkspaceUidRef.current === workspace?.uid) return;
+    prevWorkspaceUidRef.current = workspace?.uid;
     setEditorOpen(false);
     setBatchCount(1);
     setActiveBatchIdx(0);
@@ -137,7 +181,10 @@ export default function AudioDownloadArea({
     } else {
       setMethod('default');
       setPresetRoute(null);
-      setArrangement('single');
+      const roleKey = contextualRoute.focusOrigin?.roleKey || null;
+      const useCombo = Boolean(roleKey);
+      setArrangement(useCombo ? 'combination' : 'single');
+      if (roleKey) setFocusedComboRole(roleKey);
       setBatchCount(1);
       setActiveBatchIdx(0);
       const nextHolder = createBlankBatchHolder(0);
@@ -147,8 +194,14 @@ export default function AudioDownloadArea({
         ? [...contextualRoute.representations]
         : ['split'];
 
-      // Prefill exact validated profile(s) from route
-      if (contextualRoute.profile && chs.length === 1) {
+      // Prefill exact validated profile(s) from route without executing generation
+      if (useCombo && contextualRoute.profile && chs.length === 1) {
+        nextHolder.draft.comboByChannel[chs[0]][roleKey] = {
+          voiceId: contextualRoute.profile.voiceId,
+          rate: contextualRoute.profile.rate ?? 0,
+          pitch: contextualRoute.profile.pitch ?? 0
+        };
+      } else if (contextualRoute.profile && chs.length === 1) {
         nextHolder.draft.singleByChannel[chs[0]] = {
           voiceId: contextualRoute.profile.voiceId,
           rate: contextualRoute.profile.rate ?? 0,
@@ -166,13 +219,14 @@ export default function AudioDownloadArea({
         }
       }
 
-      // Prefill scope (exact card/sentence or All)
+      // Prefill scope (exact card/sentence/speaker or All)
       const scope = contextualRoute.scope || {};
-      if (scope.cardId || scope.segmentId || scope.selected?.length) {
+      if (scope.cardId || scope.segmentId || scope.speakerId || scope.selected?.length) {
         nextHolder.draft.scopeMode = 'selected';
         const matching = allTreeLeaves.filter(leaf => {
           if (!nextHolder.draft.representations.includes(leaf.representation)) return false;
           if (scope.segmentId) return leaf.owner.segmentId === scope.segmentId;
+          if (scope.speakerId) return leaf.roleKey === `speaker:${scope.speakerId}`;
           if (scope.cardId) return leaf.owner.cardId === scope.cardId;
           if (scope.selected?.length) {
             return scope.selected.some(sel => (
@@ -385,8 +439,11 @@ export default function AudioDownloadArea({
           });
         }
       } else {
-        const chosen = presets.filter(row => selectedPresetIds.includes(row.recipe.packageId) && getBookPresetSourceType(row.recipe) !== 'live');
+        const chosen = presets.filter(row => selectedPresetIds.includes(row.recipe.packageId) && getBookPresetSourceType(row.recipe) !== 'live' && getBookPresetSourceType(row.recipe) !== 'empty');
         if (!chosen.length) throw new Error('Select at least one Recorded or Mixed preset.');
+        if (chosen.length > PRESET_DOWNLOAD_MAX_JOBS) {
+          throw new Error(`Select up to ${PRESET_DOWNLOAD_MAX_JOBS} presets per download batch. Run additional presets in a second batch.`);
+        }
         if (!presetChannels.length) throw new Error('Select EN, ID, or both download languages.');
         const edgeCatalog = (edgeVoices || []).map(({ id, available, unavailable }) => ({ id, available, unavailable }));
         const optionsByChannel = Object.fromEntries(presetChannels.map(ch => [ch, { preferences: { edgeVoices: edgeCatalog } }]));
@@ -494,6 +551,15 @@ export default function AudioDownloadArea({
   // Explicit Save Holder as Preset (B7 §7 / HF1 draftFromDirect -> Shared Preset Editor)
   const handleSaveHolderAsPreset = async holder => {
     if (!holder?.savedSnapshot || !connection?.presetDownloads || !workspace) return;
+    if (connection?.presetDrafts?.get?.(workspace.uid)) {
+      onOpenPresetEditor?.({
+        packageId: null,
+        originLabel: `Audio Download · ${holder.label}`,
+        forceGuard: true,
+        onRetryAfterDiscard: () => handleSaveHolderAsPreset(holder)
+      });
+      return;
+    }
     setPresetSaveBusy(true);
     setPreviewError(null);
     try {
@@ -521,6 +587,14 @@ export default function AudioDownloadArea({
         originLabel: `Audio Download · ${holder.label}`
       });
     } catch (err) {
+      if (err?.code === 'PRESET_DRAFT_OPEN') {
+        onOpenPresetEditor?.({
+          packageId: null,
+          originLabel: `Audio Download · ${holder.label}`,
+          onRetryAfterDiscard: () => handleSaveHolderAsPreset(holder)
+        });
+        return;
+      }
       setPreviewError(formatBookQaError(err));
     } finally {
       setPresetSaveBusy(false);
@@ -766,10 +840,23 @@ export default function AudioDownloadArea({
                           {readyCount}/{totalApplicable || readyCount} {missingCount === 0 ? 'Ready' : 'Partial'}
                         </span>
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <SampleAuditionButton
+                          compact
+                          sampleAudition={sampleAudition}
+                          connection={connection}
+                          workspace={workspace}
+                          channel={infoChannel}
+                          profileKey={entry.key}
+                          label={`${formatCompactVoiceName(prof.voiceId, edgeVoices)} (${formatChannelShort(infoChannel)} · ${formatRenderVariantBadge(prof.rate, prof.pitch)})`}
+                          inventory={inventory}
+                          available={entry.readySlots.length > 0}
+                          testId={`available-${infoChannel}-${prof.voiceId}`}
+                        />
                         {missingCount > 0 && (
                           <button
                             type="button"
+                            data-c4-available-missing-btn={entry.key}
                             onClick={() => handleDownloadMissingProfile(entry)}
                             className="min-h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold"
                           >
@@ -1437,55 +1524,93 @@ export default function AudioDownloadArea({
                 + Create Preset
               </button>
             </div>
-          ) : (
-            <div className="space-y-2">
-              {presets.map(({ recipe, sourceType }) => {
-                const isLiveOnly = sourceType === 'live' || sourceType === 'empty';
-                const checked = selectedPresetIds.includes(recipe.packageId) && !isLiveOnly;
-                return (
-                  <div key={recipe.packageId} className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2 ${
-                    isLiveOnly ? 'border-slate-200 dark:border-slate-800 opacity-70 bg-slate-50/50 dark:bg-slate-900/40' : 'border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/35'
-                  }`}>
-                    <label className={`flex items-center gap-2.5 text-xs ${isLiveOnly ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
-                      <input
-                        type="checkbox"
-                        disabled={isLiveOnly}
-                        checked={checked}
-                        onChange={() => {
-                          setSelectedPresetIds(prev => (prev.includes(recipe.packageId) ? prev.filter(id => id !== recipe.packageId) : [...prev, recipe.packageId]));
-                          invalidatePreview();
-                        }}
-                        className="w-4 h-4 rounded text-emerald-600"
-                      />
-                      <span className="font-bold text-slate-900 dark:text-white">{recipe.name}</span>
-                      <span className={`rounded px-1.5 py-0.5 text-[10.5px] font-bold ${
-                        sourceType === 'live'
-                          ? 'bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-200'
-                          : sourceType === 'mixed'
-                            ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200'
-                            : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
-                      }`}>
-                        {sourceType === 'live' ? 'Live-only · No download' : sourceType === 'mixed' ? 'Mixed (Recorded parts)' : sourceType === 'empty' ? 'Empty Draft' : 'Recorded'}
-                      </span>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => onOpenPresetEditor?.({ packageId: recipe.packageId, originLabel: `Audio Download · ${recipe.name}` })}
-                      className="text-xs font-semibold text-indigo-600 dark:text-indigo-300 hover:underline"
-                    >
-                      Edit Preset
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          ) : (() => {
+            const eligiblePresetIds = new Set(
+              presets
+                .filter(({ sourceType }) => sourceType !== 'live' && sourceType !== 'empty')
+                .map(({ recipe }) => recipe.packageId)
+            );
+            const activeSelectedCount = selectedPresetIds.filter(id => eligiblePresetIds.has(id)).length;
+            const atPresetLimit = activeSelectedCount >= PRESET_DOWNLOAD_MAX_JOBS;
+            const exceedsPresetLimit = activeSelectedCount > PRESET_DOWNLOAD_MAX_JOBS;
+
+            return (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                  <span data-c4-preset-limit-counter="true" className="font-semibold">
+                    Selected: <strong>{activeSelectedCount}</strong> / {PRESET_DOWNLOAD_MAX_JOBS} max presets per batch
+                  </span>
+                  {atPresetLimit && (
+                    <span data-c4-preset-limit-notice="true" role="status" className="font-bold text-amber-700 dark:text-amber-300">
+                      {exceedsPresetLimit
+                        ? `Limit exceeded (${activeSelectedCount}/${PRESET_DOWNLOAD_MAX_JOBS}). Deselect presets to run at most ${PRESET_DOWNLOAD_MAX_JOBS} per batch.`
+                        : `Maximum ${PRESET_DOWNLOAD_MAX_JOBS} presets per batch reached. Run additional presets in a second batch.`}
+                    </span>
+                  )}
+                </div>
+                {presets.map(({ recipe, sourceType }) => {
+                  const isLiveOnly = sourceType === 'live' || sourceType === 'empty';
+                  const checked = selectedPresetIds.includes(recipe.packageId) && !isLiveOnly;
+                  const blockedByLimit = !checked && atPresetLimit;
+                  const disabled = isLiveOnly || blockedByLimit;
+                  return (
+                    <div key={recipe.packageId} className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2 ${
+                      disabled ? 'border-slate-200 dark:border-slate-800 opacity-70 bg-slate-50/50 dark:bg-slate-900/40' : 'border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/35'
+                    }`}>
+                      <label className={`flex items-center gap-2.5 text-xs ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
+                        <input
+                          type="checkbox"
+                          data-c4-preset-checkbox={recipe.packageId}
+                          disabled={disabled}
+                          checked={checked}
+                          onChange={() => {
+                            setSelectedPresetIds(prev => (
+                              prev.includes(recipe.packageId)
+                                ? prev.filter(id => id !== recipe.packageId)
+                                : prev.length >= PRESET_DOWNLOAD_MAX_JOBS
+                                  ? prev
+                                  : [...prev, recipe.packageId]
+                            ));
+                            invalidatePreview();
+                          }}
+                          className="w-4 h-4 rounded text-emerald-600"
+                        />
+                        <span className="font-bold text-slate-900 dark:text-white">{recipe.name}</span>
+                        <span className={`rounded px-1.5 py-0.5 text-[10.5px] font-bold ${
+                          sourceType === 'live'
+                            ? 'bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-200'
+                            : sourceType === 'mixed'
+                              ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200'
+                              : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
+                        }`}>
+                          {sourceType === 'live' ? 'Live-only · No download' : sourceType === 'mixed' ? 'Mixed (Recorded parts)' : sourceType === 'empty' ? 'Empty Draft' : 'Recorded'}
+                        </span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => onOpenPresetEditor?.({ packageId: recipe.packageId, originLabel: `Audio Download · ${recipe.name}` })}
+                        className="text-xs font-semibold text-indigo-600 dark:text-indigo-300 hover:underline"
+                      >
+                        Edit Preset
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
 
           <div className="flex justify-end">
             <button
               type="button"
               data-b7-preset-preview-btn="true"
-              disabled={!selectedPresetIds.length || !presetChannels.length || previewLoading || Boolean(execProgress)}
+              disabled={
+                !selectedPresetIds.length
+                || selectedPresetIds.length > PRESET_DOWNLOAD_MAX_JOBS
+                || !presetChannels.length
+                || previewLoading
+                || Boolean(execProgress)
+              }
               onClick={handleRunPreview}
               className={`min-h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
             >

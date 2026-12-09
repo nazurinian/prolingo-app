@@ -47,6 +47,14 @@ export default function AudioTtsArea({
   const [subTab, setSubTab] = useState('default'); // 'default' | 'preset'
   const [engineFilter, setEngineFilter] = useState('all');
   const [focusedRole, setFocusedRole] = useState(initialRole || 'narratorSplit');
+  const [prevInitialRole, setPrevInitialRole] = useState(initialRole);
+  if (initialRole !== prevInitialRole) {
+    setPrevInitialRole(initialRole);
+    if (initialRole) {
+      setFocusedRole(initialRole);
+      setSubTab('default');
+    }
+  }
   const [errorMsg, setErrorMsg] = useState('');
 
   const roleList = useMemo(() => getRoleListForBook(workspace), [workspace]);
@@ -119,6 +127,15 @@ export default function AudioTtsArea({
   const handleCopyToLivePreset = () => {
     if (!connection?.presetDrafts || !workspace) return;
     setErrorMsg('');
+    if (connection.presetDrafts.get(workspace.uid)) {
+      onOpenPresetEditor?.({
+        packageId: null,
+        originLabel: 'Audio TTS · Copy as Live Preset',
+        forceGuard: true,
+        onRetryAfterDiscard: handleCopyToLivePreset
+      });
+      return;
+    }
     try {
       const draft = connection.presetDrafts.open(workspace.uid, null);
       const next = structuredClone(draft.recipe);
@@ -141,6 +158,14 @@ export default function AudioTtsArea({
       const replaced = connection.presetDrafts.replace(draft, next);
       onOpenPresetEditor?.({ packageId: null, existingDraft: replaced, originLabel: 'Audio TTS · Copy as Live Preset' });
     } catch (err) {
+      if (err?.code === 'PRESET_DRAFT_OPEN') {
+        onOpenPresetEditor?.({
+          packageId: null,
+          originLabel: 'Audio TTS · Copy as Live Preset',
+          onRetryAfterDiscard: handleCopyToLivePreset
+        });
+        return;
+      }
       setErrorMsg(err?.message || 'Could not initialize live preset draft.');
     }
   };
