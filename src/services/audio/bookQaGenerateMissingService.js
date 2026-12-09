@@ -15,6 +15,7 @@ import { isEdgeVoiceUnavailable } from '../../constants/voiceConstants.js';
 import { getBookRecordedProfileFromDescriptor, getBookRecordedProfileKey, resolveBookRecordedProfile } from '../../domain/text/bookQaRecordedProfileDomain.js';
 
 const channelOrder = ['text', 'meaning'];
+export const BOOK_HOLDER_MAX_ROWS = 16384;
 const ownerFields = ['cardId', 'cardUid', 'unitId', 'unitUid', 'segmentId', 'segmentUid', 'role', 'speakerId', 'heading'];
 const validId = value => typeof value === 'string' && value.length > 0 && value.length <= 128 && value.trim() === value;
 const plain = value => value && Object.getPrototypeOf(value) === Object.prototype;

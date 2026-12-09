@@ -11,7 +11,7 @@ import { exportBookPackagePortable, exportBookPortableAudio, importBookPortableA
 import { exportBookNormalAudio } from './audio/bookNormalAudioService.js';
 import { readBoundBookAudioBytes } from './audio/bookQaBodyAudioService.js';
 import { createBookAudioCoverageVerifier, verifyBookAudioCoverage, verifyBookRecordedProfileCatalog } from './audio/bookQaAudioCoverageService.js';
-import { assertBookGenerationPackage, captureBookGenerateMissing, planBookGenerateMissing, planBookPackageAdoption,
+import { assertBookGenerationPackage, BOOK_HOLDER_MAX_ROWS, captureBookGenerateMissing, planBookGenerateMissing, planBookPackageAdoption,
   summarizeBookDownloadPlans } from './audio/bookQaGenerateMissingService.js';
 import { getBookPackageContext, isBookAudioPackageId, updateBookAudioPackageMetadata } from '../domain/text/bookQaAudioPackageDomain.js';
 import { remapBookPackageCompanion, requireBookPackageWorkspace } from '../domain/text/bookPortablePackageDomain.js';
@@ -28,7 +28,6 @@ const checkCancelled = signal => {
   if (signal?.aborted) fail('AUDIO_CANCELLED', 'Audio operation was cancelled');
 };
 const BOOK_HOLDER_MAX_JOBS = 2048;
-const BOOK_HOLDER_MAX_ROWS = 16384;
 const errorCode = (error, status) => error?.code && typeof error.code === 'string' ? error.code
   : error?.name === 'QuotaExceededError' ? 'AUDIO_QUOTA'
     : status === 'uncertain' ? 'AUDIO_COMMIT_UNCERTAIN'

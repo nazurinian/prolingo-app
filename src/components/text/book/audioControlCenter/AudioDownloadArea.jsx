@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import LocalMissingDownloadConfiguration from './LocalMissingDownloadConfiguration.jsx';
 import {
   Download, Upload, ArrowLeft, Plus, Minus, ChevronDown, ChevronRight,
   CheckCircle2, AlertTriangle, Loader2, RefreshCcw, Save, BookmarkPlus, Layers, XCircle
@@ -22,6 +23,7 @@ import {
   formatChannelShort,
   formatCompactVoiceName,
   formatRenderVariantBadge,
+  groupLocalMissingTargets,
   getEligibleEdgeVoicesForChannel,
   getOtherBatchDuplicateMap,
   getRoleListForBook,
@@ -79,6 +81,9 @@ export default function AudioDownloadArea({
     return true;
   });
   const [method, setMethod] = useState(() => persistedState?.method || 'default'); // 'default' | 'preset'
+  const [localRoute, setLocalRoute] = useState(null);
+  const [localChoices, setLocalChoices] = useState({});
+  const [localChoicesDirty, setLocalChoicesDirty] = useState(false);
   const [arrangement, setArrangement] = useState(() => persistedState?.arrangement || 'single'); // 'single' | 'combination'
 
   // B7 §3.2: 1–4 independent batch holders with ONE shared editor surface
@@ -113,8 +118,8 @@ export default function AudioDownloadArea({
   latestPersistRef.current = {
     infoChannel,
     expandedProfiles,
-    editorOpen,
-    method,
+    editorOpen: method === 'local-missing' ? false : editorOpen,
+    method: method === 'local-missing' ? 'default' : method,
     arrangement,
     batchCount,
     activeBatchIdx,
@@ -139,7 +144,10 @@ export default function AudioDownloadArea({
 
   const activeHolders = useMemo(() => holders.slice(0, batchCount), [holders, batchCount]);
   const currentHolder = activeHolders[activeBatchIdx] || activeHolders[0];
-  const anyDirty = editorOpen && activeHolders.some(h => h.dirty);
+  const anyDirty = editorOpen && (activeHolders.some(h => h.dirty) || localChoicesDirty);
+  const localGroups = useMemo(() => localRoute ? groupLocalMissingTargets(localRoute, workspace) : [], [localRoute, workspace]);
+  const localReviewBlocked = !localRoute || !localGroups.length || localGroups.some(group =>
+    group.unresolved.some(representation => !localChoices[group.key]?.[representation]));
 
   useEffect(() => {
     onDirtyChange?.(anyDirty);
@@ -163,6 +171,10 @@ export default function AudioDownloadArea({
     setPresetScopeMode('all');
     setPresetTargets([]);
     setPresetReps(DEFAULT_REPS);
+    setLocalRoute(null);
+    setLocalChoices({});
+    setLocalChoicesDirty(false);
+    setMethod('default');
     activeRouteRef.current = null;
   }, [workspace?.uid]);
 
@@ -176,7 +188,12 @@ export default function AudioDownloadArea({
     setPreviewError(null);
     setExecOutcome(null);
 
-    if (contextualRoute.view === 'preset' && contextualRoute.packageContext) {
+    if (contextualRoute.view === 'local-missing') {
+      setMethod('local-missing');
+      setLocalRoute(contextualRoute);
+      setLocalChoices({});
+      setLocalChoicesDirty(false);
+    } else if (contextualRoute.view === 'preset' && contextualRoute.packageContext) {
       setMethod('preset');
       setPresetRoute(contextualRoute);
       setSelectedPresetIds([contextualRoute.packageContext.packageId]);
@@ -381,6 +398,10 @@ export default function AudioDownloadArea({
   const handleReturnToLanding = () => {
     const close = () => {
       setEditorOpen(false);
+      if (method === 'local-missing') setMethod('default');
+      setLocalRoute(null);
+      setLocalChoices({});
+      setLocalChoicesDirty(false);
       invalidatePreview();
       setConfirmDialog(null);
     };
@@ -409,14 +430,25 @@ export default function AudioDownloadArea({
   // Run authoritative C2-HF1 Preview (Default or Preset)
   const handleRunPreview = async () => {
     if (!connection?.presetDownloads || !workspace) return;
-    if (method === 'default' && holderReviewIssue) return;
+    if ((method === 'default' && holderReviewIssue) || (method === 'local-missing' && localReviewBlocked)) return;
     const stamp = makeStamp(++reviewRevision.current);
     setPreviewState(null);
     setPreviewLoading(true);
     setPreviewError(null);
     setExecOutcome(null);
     try {
-      if (method === 'default') {
+      if (method === 'local-missing') {
+        const edgeCatalog = edgeVoices.map(({ id, available, unavailable }) => ({ id, available, unavailable }));
+        const optionsByChannel = Object.fromEntries(['text', 'meaning'].map(channel => [channel, { preferences: { edgeVoices: edgeCatalog } }]));
+        const plan = await connection.presetDownloads.previewLocalMissing(localRoute, { choices: localChoices, optionsByChannel, ...stamp });
+        if (!stamp.isCurrent()) return;
+        const { totals, jobs } = plan.preview;
+        setLocalChoicesDirty(false);
+        setPreviewState({ plan, kind: 'local-missing', totals, jobs, isCurrent: stamp.isCurrent });
+        if (totals.uniqueNewSynthesis === 0 && totals.reusable === 0 && totals.composable === 0 && totals.blocked === 0) {
+          setExecOutcome({ status: 'noop', committed: 0, remaining: 0, message: 'All selected audio is already verified on this device.' });
+        }
+      } else if (method === 'default') {
         const rawVariants = buildDirectVariantsFromHolders({
           holders: activeHolders,
           arrangement,
@@ -490,7 +522,8 @@ export default function AudioDownloadArea({
 
   // Confirm authoritative download via C2 presetDownloads.confirm
   const handleConfirmDownload = async () => {
-    if (!previewState?.isCurrent() || !connection?.presetDownloads || (previewState.kind === 'default' && holderReviewIssue)) return;
+    if (!previewState?.isCurrent() || !connection?.presetDownloads || (previewState.kind === 'default' && holderReviewIssue)
+      || (previewState.kind === 'local-missing' && localReviewBlocked)) return;
     const controller = new AbortController();
     abortRef.current = controller;
     setExecProgress({ phase: 'starting', committed: 0, remaining: previewState.totals.uniqueNewSynthesis + previewState.totals.reusable + previewState.totals.composable });
@@ -923,6 +956,7 @@ export default function AudioDownloadArea({
             type="button"
             data-b7-back-landing-btn="true"
             onClick={handleReturnToLanding}
+            disabled={Boolean(execProgress)}
             className={`min-h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 ${SHARED_CONTROL_TOKENS.focusRing}`}
           >
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
@@ -933,10 +967,11 @@ export default function AudioDownloadArea({
             <button
               type="button"
               role="tab"
-              aria-selected={method === 'default'}
+              aria-selected={method !== 'preset'}
               data-b7-method-tab="default"
-            onClick={() => { setMethod('default'); invalidatePreview(); }}
-              className={`min-h-8 px-3 rounded-lg text-xs font-bold ${method === 'default' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'}`}
+              disabled={Boolean(execProgress)}
+              onClick={() => { if (method === 'preset') { setMethod('default'); setExecOutcome(null); invalidatePreview(); } }}
+              className={`min-h-8 px-3 rounded-lg text-xs font-bold ${method !== 'preset' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'}`}
             >
               Default
             </button>
@@ -945,7 +980,8 @@ export default function AudioDownloadArea({
               role="tab"
               aria-selected={method === 'preset'}
               data-b7-method-tab="preset"
-              onClick={() => { setMethod('preset'); invalidatePreview(); }}
+              disabled={Boolean(execProgress)}
+              onClick={() => { setMethod('preset'); setExecOutcome(null); invalidatePreview(); }}
               className={`min-h-8 px-3 rounded-lg text-xs font-bold ${method === 'preset' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'}`}
             >
               Preset
@@ -978,6 +1014,26 @@ export default function AudioDownloadArea({
           </div>
         )}
       </div>
+
+      {method === 'default' && localRoute && <button type="button" data-d1-resume-missing="true" disabled={Boolean(execProgress)}
+        className="text-xs font-semibold underline" onClick={() => { setMethod('local-missing'); setExecOutcome(null); invalidatePreview(); }}>
+        Return to selected missing scope
+      </button>}
+      {method === 'local-missing' && localRoute && <LocalMissingDownloadConfiguration groups={localGroups} choices={localChoices}
+        workspace={workspace} edgeVoices={edgeVoices} reviewing={previewLoading} locked={Boolean(execProgress)}
+        disabled={localReviewBlocked || previewLoading || Boolean(execProgress)} onReview={handleRunPreview}
+        onConfigureOther={() => { setMethod('default'); setExecOutcome(null); invalidatePreview(); }}
+        onChange={(key, choice) => {
+          setLocalChoices(previous => {
+            const updated = { ...previous };
+            if (choice) updated[key] = choice;
+            else delete updated[key];
+            return updated;
+          });
+          setLocalChoicesDirty(true);
+          setExecOutcome(null);
+          invalidatePreview();
+        }} />}
 
       {/* ==================== DEFAULT WORKFLOW: 1–4 BATCH HOLDERS + ONE SHARED EDITOR ==================== */}
       {method === 'default' && (

@@ -24,11 +24,11 @@ const validScoped = (values, kind) => Array.isArray(values) && values.length <= 
     && (value.voice === undefined || isBookBrowserIdentity(value.voice));
 }) && new Set(values.map(scopeKey)).size === values.length;
 const defaultPreferences = Object.freeze({ schemaVersion: 1, packageId: null, source: 'local', rates: [], tts: [], policy: null, policies: [] });
-const valid = value => fields(value, [...Object.keys(defaultPreferences), 'ordinary']) && value.schemaVersion === 1
+const valid = (value, extended = false) => fields(value, [...Object.keys(defaultPreferences), 'ordinary']) && value.schemaVersion === 1
   && (value.packageId === null || isBookAudioPackageId(value.packageId)) && ['local', 'tts-only'].includes(value.source)
   && (value.policy === null || isBookPackagePolicy(value.policy)) && validScoped(value.rates, 'rate')
   && validScoped(value.tts, 'tts') && validScoped(value.policies, 'policy')
-  && (value.ordinary === undefined || isBookOrdinaryPlayback(value.ordinary));
+  && (value.ordinary === undefined || isBookOrdinaryPlayback(value.ordinary, extended));
 const changedEntries = (before, after) => {
   const remaining = new Map(before.map(value => [scopeKey(value), value]));
   const changed = [];
@@ -81,7 +81,7 @@ const selectable = recipe => recipe && (recipe.recipeVersion !== 2 || getBookPre
 const withoutPackage = value => ({ ...value, packageId: null, source: 'local' });
 
 export const createBookQaPackagePlaybackPreferences = ({
-  library, getWorkspace, getWorkspaceTree = getWorkspace, getDurableWorkspace = getWorkspace,
+  library, allowBrowserSpeed = false, getWorkspace, getWorkspaceTree = getWorkspace, getDurableWorkspace = getWorkspace,
   getDurableWorkspaceTree = getWorkspaceTree,
   storage = () => globalThis.localStorage, locks = globalThis.navigator?.locks, storageEvents = globalThis.window
 }) => {
@@ -127,10 +127,15 @@ export const createBookQaPackagePlaybackPreferences = ({
         const saved = parse(rawProtected);
         memory.delete(uid);
         pendingProtection.delete(uid);
-        if (fields(saved, ['schemaVersion', 'preferences']) && saved.schemaVersion === 2
-          && saved.preferences?.ordinary !== undefined && valid(saved.preferences)) {
+        const v2 = fields(saved, ['schemaVersion', 'preferences']) && saved.schemaVersion === 2
+          && saved.preferences?.ordinary !== undefined && valid(saved.preferences);
+        const v3 = allowBrowserSpeed && fields(saved, ['schemaVersion', 'preferences', 'rollback']) && saved.schemaVersion === 3
+          && saved.preferences?.ordinary?.browser?.speed !== undefined && valid(saved.preferences, true)
+          && fields(saved.rollback, ['schemaVersion', 'preferences']) && saved.rollback.schemaVersion === 2
+          && saved.rollback.preferences?.ordinary !== undefined && valid(saved.rollback.preferences);
+        if (v2 || v3) {
           protectedValues.set(uid, saved.preferences);
-          return hasLock() ? { value: saved.preferences, warning: null, partition: 'protected' }
+          return hasLock() ? { value: saved.preferences, warning: null, partition: 'protected', rollback: saved.rollback }
             : blocked(saved.preferences, protectedLockWarning);
         }
         if (!protectedValues.has(uid)) protectedValues.set(uid, defaultPreferences);
@@ -185,7 +190,13 @@ export const createBookQaPackagePlaybackPreferences = ({
     const value = structuredClone(next);
     if (protect && locked && stored.warning !== memoryWarning) {
       try {
-        storage().setItem(protectedKey(uid), JSON.stringify({ schemaVersion: 2, preferences: value }));
+        const rollback = stored.rollback ?? { schemaVersion: 2, preferences: {
+          ...stored.value, ordinary: stored.value.ordinary ?? createBookOrdinaryPlayback()
+        } };
+        const envelope = value.ordinary?.browser?.speed
+          ? { schemaVersion: 3, preferences: value, rollback }
+          : { schemaVersion: 2, preferences: value };
+        storage().setItem(protectedKey(uid), JSON.stringify(envelope));
       } catch {
         throw storageError('BOOK_AUDIO_PREFERENCE_WRITE_FAILED', enrollmentWarning);
       }
@@ -250,6 +261,8 @@ export const createBookQaPackagePlaybackPreferences = ({
     const requested = structuredClone(command);
     return runUpdate(uid, async (stored, locked) => {
       if (stored.warning && stored.warning !== memoryWarning) throw new Error(stored.warning);
+      const speed = requested?.type === 'set-browser-speed';
+      if (speed && !allowBrowserSpeed) throw storageError('OUT_OF_SCOPE', 'Browser speed defaults require an isolated C2 Book QA library.');
       const tree = await getDurableWorkspaceTree(uid);
       lifetime.signal.throwIfAborted();
       if (!getWorkspace(uid) || tree?.uid !== uid) throw new Error('Book is unavailable. Refresh the Book library.');
@@ -265,7 +278,7 @@ export const createBookQaPackagePlaybackPreferences = ({
         operation = { ...requested, expected: requested.expected.system };
       }
       const ordinary = applyBookOrdinaryPlaybackCommand(stored.value.ordinary, operation, tree);
-      return persist(uid, { ...stored.value, ordinary }, stored, locked);
+      return persist(uid, { ...stored.value, ordinary }, stored, locked, speed);
     });
   };
 
@@ -293,7 +306,7 @@ export const createBookQaPackagePlaybackPreferences = ({
       if (candidate.ordinary?.system && (resumeLocal || Object.hasOwn(patch, 'packageId') || Object.hasOwn(patch, 'source'))) {
         candidate.ordinary = { ...candidate.ordinary, system: null };
       }
-      if (!valid(candidate)) throw new Error('Invalid Book playback settings');
+      if (!valid(candidate, allowBrowserSpeed)) throw new Error('Invalid Book playback settings');
       const next = candidate.packageId ? candidate : withoutPackage(candidate);
       if (!resumeLocal && next.packageId !== previous.packageId && (previous.source === 'tts-only' || next.source === 'tts-only')) {
         throw new Error('Active Playback Package is locked during Browser TTS Only');
@@ -331,7 +344,7 @@ export const createBookQaPackagePlaybackPreferences = ({
     if (!same(actual, expected)) throw storageError('STALE_PRESET_ACTIVATION', 'Playback selection changed. Review again.');
     const durable = await getDurableWorkspace(uid);
     const recipe = findRecipe(durable, packageId);
-    if (recipe?.recipeVersion !== 2 || recipe.revision !== revision || !selectable(recipe)) {
+    if (!selectable(recipe) || recipe.revision !== revision) {
       throw storageError('STALE_PRESET_ACTIVATION', 'This preset is empty or its revision changed.');
     }
     await verify(stored.value, durable);

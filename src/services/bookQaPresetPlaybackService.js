@@ -1,6 +1,6 @@
 import { BOOK_PORTABLE_KINDS } from '../domain/text/bookPortableAudioManifestDomain.js';
 import { bookAudioLanguage } from '../domain/text/bookQaAudioOverrideDomain.js';
-import { getBookPresetSourceType, isBookPresetLiveIntent, readBookAudioPackages, resolveBookPackageSlot }
+import { getBookPresetSourceType, isBookPresetLiveIntent, readBookAudioPackages, resolveBookPackageSlot, resolveBookPackageTts }
   from '../domain/text/bookQaAudioPackageDomain.js';
 import { getBookFullPlaybackRequests, getBookSplitPlaybackRequests } from '../domain/text/bookQaBodyAudioDomain.js';
 import { planBookAtomicPlayback, resolveBookAtomicHeading } from '../domain/text/bookQaHeadingAudioDomain.js';
@@ -34,11 +34,11 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
   const assess = async ({ request, snapshot, value, temporary }) => {
     const { scope, channels, representations, packageContext } = request;
     const recipe = packageFor(snapshot, packageContext);
-    if (recipe?.recipeVersion !== 2) fail('STALE_AUDIO_PACKAGE', 'Review a current versioned preset.');
+    if (!recipe) fail('STALE_AUDIO_PACKAGE', 'Review a current saved preset.');
     const { targets, union } = selectBookAudioTargets(snapshot, scope, representations, channels);
     const synth = globalThis.speechSynthesis;
     const inventory = readBrowserVoices(synth);
-    const options = { packageContext: { ...packageContext, playback: value } };
+    const options = { packageContext: { ...packageContext, playback: { ...value, source: 'local' } } };
     const rows = [];
     for (const target of targets) {
       for (const channel of union.get(target)) {
@@ -57,7 +57,9 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
           const override = temporary?.get(slotKey);
           let effective = null;
           let primaryStatus = slot.primarySource === 'unassigned' ? 'unassigned' : 'unavailable';
-          for (const step of bookPresetPlaybackOrder(slot, override)) {
+          const primary = slot.versioned ? slot.primarySource : 'recorded';
+          const order = slot.versioned ? bookPresetPlaybackOrder(slot, override) : ['recorded', ...slot.policy];
+          for (const step of order) {
             if (step === 'skip') break;
             if (step === 'recorded' || step === 'alternative-local') {
               const clips = step === 'recorded' ? requests.slice(0, exactCount) : requests.slice(exactCount);
@@ -71,16 +73,21 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
                 }
               }
             } else {
-              const speech = resolveBookPresetSpeech(slot, step, { ordinary: value.ordinary, document: doc, block, override,
-                segment: entry.segment, channel, representation: kind, inventory, loaded: true, language: bookAudioLanguage(doc, channel) });
+              const language = bookAudioLanguage(doc, channel);
+              const speech = slot.versioned ? resolveBookPresetSpeech(slot, step, { ordinary: value.ordinary, document: doc, block, override,
+                segment: entry.segment, channel, representation: kind, inventory, loaded: true, language })
+                : resolveBookPackageTts(slot, step, inventory, { loaded: true, language, rate: 1 });
               if (step === 'live') primaryStatus = speech.status;
               if (speech.voice) effective = { source: 'live', origin: speech.origin ?? step, voice: speech.voice.name,
                 identity: { voiceURI: speech.voice.voiceURI, name: speech.voice.name, lang: speech.voice.lang },
                 rate: speech.rate ?? 1, pitch: speech.pitch ?? 1 };
+              if (!slot.versioned && speech.usesNativeDefault && inventory.some(voice => voice.lang?.split('-')[0] === language?.split('-')[0])) {
+                effective = { source: 'live', origin: 'native-default', rate: speech.rate ?? 1 };
+              }
             }
             if (effective) break;
           }
-          paths.push({ primary: slot.primarySource, primaryStatus, slotKey,
+          paths.push({ primary, primaryStatus, slotKey,
             owner: entry.segment ? { id: entry.segment.id, uid: entry.segment.uid } : null, effective });
         }
         rows.push({ target: target.native, channel, representation, paths });

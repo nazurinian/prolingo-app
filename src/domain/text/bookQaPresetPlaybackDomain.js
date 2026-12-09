@@ -23,8 +23,9 @@ export const resolveBookPresetSpeech = (slot, step, {
       origin: step === 'live' ? 'preset-primary' : step === 'override-live' ? 'preset-override' : 'preset-custom-tts' };
   }
   if (step === 'ordinary-combination' || step === 'custom-tts' && slot.followOrdinary) {
-    return { ...resolveBookOrdinaryLive({ live: ordinary?.browser.combination }, document, block, segment,
-      channel, representation, inventory, loaded), origin: 'ordinary-combination' };
+    const speech = resolveBookOrdinaryLive({ live: ordinary?.browser.combination }, document, block, segment,
+      channel, representation, inventory, loaded);
+    return { ...speech, rate: speech.rate ?? ordinary?.browser.speed?.[channel], origin: 'ordinary-combination' };
   }
   return { status: 'unavailable', voice: null };
 };

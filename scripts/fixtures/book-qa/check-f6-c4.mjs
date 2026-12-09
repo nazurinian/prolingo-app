@@ -348,28 +348,28 @@ export async function checkBookAudioControlCenterC4({ evaluate, wait, call }) {
     return { enOptions: enSel.options.length, idOptions: idSel.options.length };
   })()`);
   await wait(`!document.querySelector('[data-c4-sample-btn="player-local-single-text"]').disabled && !document.querySelector('[data-c4-sample-btn="player-local-single-meaning"]').disabled`, 'Player Local Single Sample buttons enabled for verified EN & ID');
+  await evaluate(`document.querySelector('[data-d1-local-coverage] summary').click(); document.querySelector('[data-d1-coverage-channel="meaning"]').click(); true`);
+  await wait(`(/^(Partial|Complete)/u).test(document.querySelector('[data-d1-coverage-role="narratorSplit"] dd')?.textContent ?? '')`, 'imported ID recording contributes to configured Local coverage');
   await capture('02-desktop-player-local-sample-selectors.png');
 
-  // Test contextual "Download Missing ->" from Player Settings Local Audio Single EN (must NOT auto-execute!)
+  // Contextual Download Missing is consolidated under Local Audio Coverage.
   const synthBeforeMissingNav = await evaluate(`fixtureSynthesisCalls`);
-  await evaluate(`document.querySelector('[data-c4-local-single-missing="text"]').click(); true`);
-  await wait(`Boolean(document.querySelector('[data-b7-download-editor="true"]')) && Boolean(document.querySelector('[data-c4-return-banner="true"]'))`, 'Download Missing prefilled editor without auto-gen');
+  await evaluate(`document.querySelector('[data-d1-local-missing]').click(); true`);
+  await evaluate(`document.querySelector('[data-d1-missing-channel="text"]').click(); true`);
+  await evaluate(`document.querySelector('[data-d1-open-missing]').click(); true`);
+  await wait(`Boolean(document.querySelector('[data-d1-local-download]')) && Boolean(document.querySelector('[data-c4-return-banner="true"]'))`, 'Download Missing prefilled without auto-gen');
   const missingPrefill = await evaluate(`({
     synthCalls: fixtureSynthesisCalls,
-    enChecked: document.querySelector('[data-b7-lang-toggle="text"] input')?.checked,
-    idChecked: document.querySelector('[data-b7-lang-toggle="meaning"] input')?.checked,
-    voiceText: document.querySelector('[data-b7-voice-dropdown="single-text"]')?.textContent || ''
+    channels: [...new Set(fixtureProps('[data-d1-local-download]', 'groups').map(group => group.channel))],
+    voiceText: document.querySelector('[data-d1-local-download]').textContent
   })`);
   assert.equal(missingPrefill.synthCalls, synthBeforeMissingNav, 'Download Missing must NEVER auto-execute synthesis');
-  assert.equal(missingPrefill.enChecked, true, 'Download Missing prefills exact EN channel');
-  assert.equal(missingPrefill.idChecked, false, 'Download Missing does not turn on unrelated ID channel');
+  assert.deepEqual(missingPrefill.channels, ['text'], 'Download Missing uses only the explicitly selected EN channel');
   assert(missingPrefill.voiceText.includes('Sonia'), `Expected Sonia prefilled, got: ${missingPrefill.voiceText}`);
 
-  // Discard & return back to Player Settings
+  // Return without generating or modifying the selected voice.
   await evaluate(`document.querySelector('[data-c4-return-back-btn="true"]').click(); true`);
-  await wait(`document.body.innerText.includes('Unsaved Changes')`, 'Leave guard intercepts contextual Return when Download Missing draft is dirty');
-  await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Discard & Continue').click(); true`);
-  await wait(`Boolean(document.querySelector('[data-b7-player-area="true"]'))`, 'Returned to Player Settings after discarding prefilled draft');
+  await wait(`document.activeElement?.matches('[data-d1-local-missing]')`, 'Returned to Player Settings and restored focus');
 
   // Open Shared Preset Editor -> configure EN as VERIFIED Sonia (Sample enabled) and ID as UNDOWNLOADED Ardi (Sample disabled!)
   await evaluate(`document.querySelector('[data-b7-create-preset-btn="true"]').click(); true`);

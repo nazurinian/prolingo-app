@@ -87,7 +87,7 @@ export default function BookQaQuickAudioPopover({
           generationPreferences={generationPreferences}
           activeDocumentTree={activeDocumentTree}
           onApplyGlobalAudio={onApplyGlobalAudio}
-          onOpenWorkspaceAudio={() => {
+          onOpenWorkspaceAudio={connection?.presetAudio ? undefined : () => {
             onClose();
             onOpenAudioStudio?.('workspace');
           }}

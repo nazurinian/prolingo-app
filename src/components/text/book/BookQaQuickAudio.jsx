@@ -5,6 +5,8 @@ import { SHARED_CONTROL_TOKENS } from '../presentation/sharedDesignTokens.js';
 import { isBookGlobalAudioDirty } from '../../../domain/text/bookQaGlobalAudioDomain.js';
 import { readBookAudioPackages, resolveBookPackageLocalRate } from '../../../domain/text/bookQaAudioPackageDomain.js';
 import { TEXT_STRUCTURED_AUDIO_SOURCE_MODES } from '../../../domain/text/textStructuredPlaybackPreferenceDomain.js';
+import { BookPlaybackSpeed, PresetActivationReview } from './audioControlCenter/BookPlaybackSystemControls.jsx';
+import { reviewBookPresetActivation, selectBookPlaybackSystem } from './audioControlCenter/audioControlCenterUtils.js';
 import {
   BOOK_QA_SOURCE_OPTIONS,
   collectActiveWorkspaceAudioOverrides,
@@ -28,7 +30,77 @@ const resolveQuickMissingId = policy => {
   return QUICK_MISSING_OPTIONS.find(opt => JSON.stringify(opt.value) === key)?.id || 'saved';
 };
 
-export default function BookQaQuickAudio({
+export default function BookQaQuickAudio(props) {
+  if (props.connection?.presetAudio) {
+    return props.activeDocumentTree?.uid ? <BookQuickPlayback key={props.activeDocumentTree.uid} {...props} /> : <p>Choose a Book to use Quick Audio.</p>;
+  }
+  return <LegacyQuickAudio {...props} />;
+}
+
+function BookQuickPlayback({ connection, activeDocumentTree: workspace, packagePlaybackState, playbackPreferences,
+  onOpenWorkspaceAudio, disabled = false }) {
+  const [showPresets, setShowPresets] = useState(false);
+  const [review, setReview] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const { system, banks, presets, warning } = connection.presetAudio.read(workspace.uid);
+  const playback = packagePlaybackState?.value ?? connection.ordinaryPlayback.get(workspace.uid).value;
+  const activePreset = presets.find(row => row.active);
+  const choices = presets.filter(row => row.sourceType !== 'empty');
+  const run = async action => {
+    setError('');
+    setBusy(true);
+    try { await action(); }
+    catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  };
+  const start = value => {
+    setReview(null);
+    if (value === 'preset') { setShowPresets(true); return; }
+    setShowPresets(false);
+    void run(() => selectBookPlaybackSystem(connection, workspace, value, playback));
+  };
+  const choosePreset = packageId => {
+    setReview(null);
+    const recipe = choices.find(row => row.recipe.packageId === packageId && !row.active)?.recipe;
+    if (recipe) void run(async () => setReview({ recipe, preview: await reviewBookPresetActivation(connection, workspace, recipe) }));
+  };
+  return (
+    <section data-book-qa-quick-audio="true" data-d1-quick-system={system} aria-label="Quick Audio" className="space-y-2 text-xs">
+      <div role="group" aria-label="Playback system" className="flex flex-wrap gap-2">
+        {Object.entries({ browser: 'Browser TTS', local: 'Local Audio', preset: 'Preset' }).map(([value, label]) => (
+          <button type="button" key={value} data-d1-quick-choose={value} aria-pressed={system === value}
+            disabled={disabled || busy} onClick={() => start(value)} className="rounded border px-2 py-1 aria-pressed:font-bold">
+            {label}
+          </button>
+        ))}
+      </div>
+      {system === 'legacy' && <p>{playback.source === 'tts-only' ? 'Using legacy Browser TTS Only.' : 'Using existing Book playback.'} Choose a system to change it.</p>}
+      {banks?.[system] && <p>{banks[system].selected === 'combination' ? 'Voice Combination' : 'Single Voice'}</p>}
+      {(showPresets || system === 'preset') && <label className="block">
+        <span>Saved Preset </span>
+        <select aria-label="Quick Audio Preset" disabled={disabled || busy} value={review?.recipe.packageId ?? activePreset?.recipe.packageId ?? ''}
+          onChange={event => choosePreset(event.target.value)}>
+          <option value="">{choices.length ? 'Choose a preset' : 'No eligible saved presets'}</option>
+          {choices.map(({ recipe }) => <option key={recipe.packageId} value={recipe.packageId}>{recipe.name}</option>)}
+        </select>
+      </label>}
+      {review && <PresetActivationReview {...review} pending={busy} onCancel={() => setReview(null)} onConfirm={() => void run(async () => {
+        const { preview } = review;
+        setReview(null);
+        await connection.presetPlayback.activate(preview);
+        setShowPresets(false);
+      })} />}
+      {system !== 'legacy' && <BookPlaybackSpeed key={system} system={system} connection={connection} workspace={workspace}
+        playback={playback} playbackPreferences={playbackPreferences} preset={activePreset} disabled={disabled || busy} />}
+      {warning && <p role="status">{warning}</p>}
+      {error && <p role="alert">{error}</p>}
+      {onOpenWorkspaceAudio && <button type="button" className="underline" onClick={onOpenWorkspaceAudio}>Open Audio Control Center</button>}
+    </section>
+  );
+}
+
+function LegacyQuickAudio({
   connection = null,
   packagePlaybackState = null,
   activeAudioPackage = null,

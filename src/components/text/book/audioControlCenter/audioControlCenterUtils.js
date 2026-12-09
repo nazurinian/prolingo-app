@@ -5,6 +5,7 @@ import { planBookConversationFullGeneration } from '../../../../domain/text/book
 import { resolveBookAtomicHeading } from '../../../../domain/text/bookQaHeadingAudioDomain.js';
 import { getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry } from '../../../../domain/text/textStructuredSpeakerIdentityDomain.js';
 import { isEdgeVoiceUnavailable } from '../../../../constants/voiceConstants.js';
+import { localDownloadChoiceKey } from '../../../../services/bookQaPresetNavigationService.js';
 import { formatEdgeVoiceFriendlyName, formatSignedHz, formatSignedPercent } from '../bookQaAudioUiUtils.js';
 
 export const B7_MAX_BATCHES = 4;
@@ -17,6 +18,21 @@ export const B7_ALL_REPRESENTATIONS = Object.freeze([
   'full-paragraph',
   'full-conversation'
 ]);
+
+export const selectBookPlaybackSystem = (connection, workspace, value, playback) => {
+  if (playback.ordinary?.system === value) return;
+  return connection.ordinaryPlayback.dispatch(workspace.uid, {
+    type: 'select-system', value,
+    expected: { system: playback.ordinary?.system ?? null, packageId: playback.packageId, source: playback.source }
+  });
+};
+
+export const reviewBookPresetActivation = (connection, workspace, recipe) =>
+  connection.presetPlayback.previewActivation({
+    scope: { workspaceId: workspace.id, workspaceUid: workspace.uid },
+    channels: B7_CHANNELS, representations: B7_ALL_REPRESENTATIONS,
+    packageContext: { workspaceUid: workspace.uid, packageId: recipe.packageId, revision: recipe.revision }
+  });
 
 export const REPRESENTATION_LABELS = Object.freeze({
   'main-title': 'Main Title',
@@ -67,6 +83,15 @@ export const getRoleListForBook = workspace => {
   });
   return roles;
 };
+
+export function groupLocalMissingTargets(route, workspace) {
+  const roleNames = new Map(getRoleListForBook(workspace).map(role => [role.key, role.shortLabel]));
+  return [...Map.groupBy(route.localTargets, localDownloadChoiceKey)].map(([key, targets]) => ({
+    key, channel: targets[0].channel, label: roleNames.get(targets[0].role), targets,
+    unresolved: [...new Set(targets.filter(target => target.profile === null).map(target => target.representation))],
+    known: [...new Map(targets.flatMap(({ profile }) => profile ? [[getBookRecordedProfileKey(profile), profile]] : [])).values()]
+  }));
+}
 
 /**
  * Compute authoritative canonical recorded profile + key via bookQaRecordedProfileDomain.js.
@@ -507,8 +532,7 @@ export const evaluateConversationForHolder = (slot, workspace, leaf, config, arr
   return stored?.status === 'ready' ? 'ready' : stored ? 'repair' : 'missing';
 };
 
-const hasLeafContent = (workspace, leaf, channel) => {
-  const block = workspace.blocks.find(item => item.uid === leaf.owner.cardUid);
+export const hasLeafContent = (workspace, leaf, channel, block = workspace.blocks.find(item => item.uid === leaf.owner.cardUid)) => {
   if (leaf.representation === 'main-title' || leaf.representation.endsWith('-heading')) {
     return Boolean(resolveBookAtomicHeading(workspace, block, block ? 'heading' : 'mainTitle', channel));
   }

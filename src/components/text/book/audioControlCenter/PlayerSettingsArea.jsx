@@ -1,13 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import {
   ChevronDown, ChevronRight, Volume2, HardDrive, Sparkles, Plus,
-  SlidersHorizontal, Trash2, Copy, Edit3, Zap, Download, CheckCircle2, AlertTriangle
+  SlidersHorizontal, Trash2, Copy, Edit3, Zap, Download
 } from 'lucide-react';
 import { getBookPresetSourceType } from '../../../../domain/text/bookQaAudioPackageDomain.js';
 import { getBookRecordedProfileKey } from '../../../../domain/text/bookQaRecordedProfileDomain.js';
 import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
 import { formatBookQaError } from '../bookQaAudioUiUtils.js';
 import SampleAuditionButton from './SampleAuditionButton.jsx';
+import { BookPlaybackSpeed, PresetActivationReview } from './BookPlaybackSystemControls.jsx';
+import BookLocalCoverage from './BookLocalCoverage.jsx';
 import {
   B7_ALL_REPRESENTATIONS,
   formatChannelShort,
@@ -16,6 +18,8 @@ import {
   formatRenderVariantBadge,
   getLocalPlaybackProfiles,
   getRoleListForBook,
+  reviewBookPresetActivation,
+  selectBookPlaybackSystem,
   summarizeBrowserEnvironment
 } from './audioControlCenterUtils.js';
 
@@ -50,7 +54,7 @@ export default function PlayerSettingsArea({
   onUiStateChange = null,
   onNavigateTts,
   onNavigateDownloadRoute,
-  onNavigateDownloadLanding,
+  onReloadInventory,
   onOpenPresetEditor
 }) {
   const [localSubview, setLocalSubview] = useState('system'); // 'system' | 'behaviour'
@@ -92,6 +96,7 @@ export default function PlayerSettingsArea({
   const banks = presetAudioState?.banks || null;
   const presets = presetAudioState?.presets || [];
   const activePresetRow = presets.find(p => p.active) || null;
+  const playback = packagePlaybackState?.value;
   const roleList = useMemo(() => getRoleListForBook(workspace), [workspace]);
   const envLabel = useMemo(() => summarizeBrowserEnvironment(), []);
 
@@ -116,7 +121,9 @@ export default function PlayerSettingsArea({
     return [...map.values()];
   }, [englishBrowserVoices, indonesianBrowserVoices]);
 
-  const localSpeed = packagePlaybackState?.value?.localRate ?? playbackPreferences?.localAudioPlaybackRate ?? 1;
+  const speedFor = (which, preset) => <BookPlaybackSpeed key={`${workspace?.uid}:${which}:${preset?.recipe.packageId ?? ''}`}
+    system={which} preset={preset} connection={connection} workspace={workspace} playback={playback} playbackPreferences={playbackPreferences}
+    onEditPreset={recipe => onOpenPresetEditor?.({ packageId: recipe.packageId, originLabel: 'Player Settings · Playback Speed' })} />;
 
   const runAction = async (fn, successText = '') => {
     setErrorMsg('');
@@ -130,28 +137,13 @@ export default function PlayerSettingsArea({
   };
 
   const handleSelectSystem = nextSystem => {
-    if (!connection?.ordinaryPlayback || !workspace) return;
+    if (!connection?.ordinaryPlayback || !workspace || !playback || nextSystem === system) return;
     if (nextSystem === 'preset') {
-      if (!presets.length) {
-        setErrorMsg('Create a preset first before activating Preset playback.');
-        return;
-      }
-      const target = activePresetRow || presets[0];
-      void handleStartActivate(target.recipe);
+      setExpanded(prev => ({ ...prev, preset: true }));
       return;
     }
-    const snap = connection.ordinaryPlayback.get(workspace.uid).value;
-    void runAction(async () => {
-      await connection.ordinaryPlayback.dispatch(workspace.uid, {
-        type: 'select-system',
-        value: nextSystem,
-        expected: {
-          system: snap.ordinary?.system ?? null,
-          packageId: snap.packageId,
-          source: snap.source
-        }
-      });
-    }, `Playback system set to ${nextSystem === 'browser' ? 'Browser TTS' : 'Local Audio'} (applies on next Play).`);
+    void runAction(() => selectBookPlaybackSystem(connection, workspace, nextSystem, playback),
+      `Playback system set to ${nextSystem === 'browser' ? 'Browser TTS' : 'Local Audio'} (applies on next Play).`);
   };
 
   const handleLocalArrangement = nextArr => {
@@ -230,50 +222,15 @@ export default function PlayerSettingsArea({
     });
   };
 
-  const handleRouteLocalMissing = (channel, profile, roleMeta = null) => {
-    if (!connection?.presetAudio || !workspace || !profile) return;
-    try {
-      const isFull = profile.derivationVersion !== null;
-      const reps = roleMeta?.representations?.length
-        ? roleMeta.representations
-        : (isFull ? ['full-paragraph'] : ['split']);
-      const scope = {
-        workspaceId: workspace.id,
-        workspaceUid: workspace.uid,
-        ...(roleMeta?.kind === 'speaker' && roleMeta.speakerId ? { speakerId: roleMeta.speakerId } : {})
-      };
-      const route = connection.presetAudio.describeNavigation({
-        action: 'download',
-        scope,
-        channels: [channel],
-        representations: reps,
-        profile,
-        focusOrigin: {
-          area: 'player',
-          section: 'local',
-          ...(roleMeta ? { roleKey: roleMeta.key } : {})
-        }
-      });
-      onNavigateDownloadRoute?.(
-        route,
-        roleMeta
-          ? `[data-c4-local-combo-missing="${roleMeta.key}-${channel}"]`
-          : `[data-c4-local-single-missing="${channel}"]`
-      );
-    } catch (err) {
-      setErrorMsg(formatBookQaError(err)?.message || err?.message);
-    }
-  };
+  const handleRouteLocalMissing = localTargets => void runAction(() => {
+    const route = connection.presetAudio.describeNavigation({ action: 'download',
+      scope: { workspaceId: workspace.id, workspaceUid: workspace.uid }, localTargets,
+      focusOrigin: { area: 'player', section: 'local' } });
+    onNavigateDownloadRoute?.(route, '[data-d1-local-missing="true"]');
+  });
 
-  // Preset activation (V2 uses previewActivation -> activate; V1 legacy uses packages.resumeLocalAndActivate)
   const handleStartActivate = async recipe => {
     if (!workspace || !recipe) return;
-    if (recipe.recipeVersion !== 2) {
-      void runAction(async () => {
-        await connection.packages.resumeLocalAndActivate(workspace.uid, recipe.packageId);
-      }, `Activated legacy preset "${recipe.name}".`);
-      return;
-    }
     const sourceType = getBookPresetSourceType(recipe);
     if (sourceType === 'empty') {
       setErrorMsg('Empty preset draft cannot be activated. Add at least one voice first.');
@@ -282,12 +239,7 @@ export default function PlayerSettingsArea({
     setModalBusy(true);
     setErrorMsg('');
     try {
-      const preview = await connection.presetPlayback.previewActivation({
-        scope: { workspaceId: workspace.id, workspaceUid: workspace.uid },
-        channels: ['text', 'meaning'],
-        representations: B7_ALL_REPRESENTATIONS,
-        packageContext: { workspaceUid: workspace.uid, packageId: recipe.packageId, revision: recipe.revision }
-      });
+      const preview = await reviewBookPresetActivation(connection, workspace, recipe);
       setModal({ type: 'activate', recipe, preview });
     } catch (err) {
       setErrorMsg(formatBookQaError(err)?.message || err?.message);
@@ -569,31 +521,7 @@ export default function PlayerSettingsArea({
             </section>
 
             <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 text-xs">
-              <div className="font-black text-slate-900 dark:text-white">Local Listening Speed &amp; Repeat</div>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-slate-600 dark:text-slate-300">Saved Local Audio Speed</span>
-                  <strong className="text-emerald-700 dark:text-emerald-300">{Number(localSpeed).toFixed(2)}×</strong>
-                </div>
-                <input
-                  type="range"
-                  min={0.5}
-                  max={2}
-                  step={0.05}
-                  value={localSpeed}
-                  onChange={e => {
-                    const nextRate = Number(e.target.value);
-                    onUpdatePlaybackBehaviour?.({ localAudioPlaybackRate: nextRate });
-                    if (connection?.packages && workspace) {
-                      void connection.packages.updatePlayback(workspace.uid, { localRate: nextRate }).catch(() => {});
-                    }
-                  }}
-                  className="w-full accent-emerald-600"
-                />
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Applies to saved recordings (including Presets). Live TTS speed and render rate stay independent.
-                </p>
-              </div>
+              <div className="font-black text-slate-900 dark:text-white">Repeat</div>
               <div>
                 <div className="text-[11px] font-bold text-slate-500 mb-1">Repeat Mode</div>
                 <div className="inline-flex gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5">
@@ -708,6 +636,7 @@ export default function PlayerSettingsArea({
 
             {expanded.browser && (
               <div className="border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/25 px-4 py-3 space-y-2.5 text-xs">
+                {speedFor('browser')}
                 <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600 dark:text-slate-300">
                   <span>
                     Arrangement: <strong>{browserConfig.selected === 'single' ? 'Single Voice' : 'Voice Combination'}</strong> · Detected voices: <strong>{englishBrowserVoices.length} EN</strong> · <strong>{indonesianBrowserVoices.length} ID</strong>
@@ -784,14 +713,6 @@ export default function PlayerSettingsArea({
                 {inventoryStatus === 'ready' && totalVerifiedProfiles === 0 && (
                   <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 text-center space-y-2">
                     <p className="font-bold text-slate-800 dark:text-slate-100">No verified local recordings available yet.</p>
-                    <button
-                      type="button"
-                      onClick={() => onNavigateDownloadLanding?.()}
-                      className="min-h-8 px-3 rounded-lg bg-emerald-600 text-white font-bold inline-flex items-center gap-1"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      Open Audio Download
-                    </button>
                   </div>
                 )}
                     <div role="tablist" aria-label="Local Audio Arrangement" className="inline-flex rounded-xl bg-slate-200/80 dark:bg-slate-800 p-0.5">
@@ -846,16 +767,6 @@ export default function PlayerSettingsArea({
                                     unavailableReason={current ? 'No verified local recording saved for this exact profile' : 'Select a verified local voice first'}
                                     testId={`player-local-single-${ch}`}
                                   />
-                                  {current && (
-                                    <button
-                                      type="button"
-                                      data-c4-local-single-missing={ch}
-                                      onClick={() => handleRouteLocalMissing(ch, current)}
-                                      className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:underline"
-                                    >
-                                      Download Missing →
-                                    </button>
-                                  )}
                                 </div>
                               </div>
                               <select
@@ -933,16 +844,6 @@ export default function PlayerSettingsArea({
                                           unavailableReason={existing ? 'No verified local recording saved for this exact profile' : 'Select a verified local voice first'}
                                           testId={`player-local-combo-${rm.key}-${ch}`}
                                         />
-                                        {existing && (
-                                          <button
-                                            type="button"
-                                            data-c4-local-combo-missing={`${rm.key}-${ch}`}
-                                            onClick={() => handleRouteLocalMissing(ch, existing, rm)}
-                                            className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:underline"
-                                          >
-                                            Download Missing →
-                                          </button>
-                                        )}
                                       </div>
                                     </div>
                                     <select
@@ -973,6 +874,7 @@ export default function PlayerSettingsArea({
                       </div>
                     )}
 
+                    {speedFor('local')}
                     {/* Explicit Missing & Unassigned Fallback Toggles (B6 §3/§7) */}
                     <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 space-y-2">
                       <div className="font-bold text-slate-800 dark:text-slate-100">
@@ -997,6 +899,8 @@ export default function PlayerSettingsArea({
                         </label>
                       </div>
                     </div>
+                {workspace && <BookLocalCoverage key={workspace.uid} workspace={workspace} bank={activeLocalBank} inventory={inventory}
+                  inventoryStatus={inventoryStatus} onOpenDownload={handleRouteLocalMissing} onReloadInventory={onReloadInventory} />}
               </div>
             )}
           </section>
@@ -1057,6 +961,7 @@ export default function PlayerSettingsArea({
 
             {expanded.preset && (
               <div className="border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/25 px-4 py-3 space-y-2.5">
+                {activePresetRow && speedFor('preset', activePresetRow)}
                 {presets.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 py-6 px-4 text-center space-y-2">
                     <p className="text-xs font-bold text-slate-800 dark:text-slate-100">No presets saved for this Book yet.</p>
@@ -1208,24 +1113,8 @@ export default function PlayerSettingsArea({
         <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
           <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-2xl text-xs">
             {modal.type === 'activate' && (
-              <>
-                <h4 className="text-sm font-black text-slate-900 dark:text-white">Activate &ldquo;{modal.recipe.name}&rdquo;?</h4>
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3 space-y-1">
-                  <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-100">
-                    {modal.preview.playable ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <AlertTriangle className="w-4 h-4 text-amber-600" />}
-                    {modal.preview.playable ? 'Playable in this Book' : 'No playable path in current scope'}
-                  </div>
-                  <p className="text-slate-500 dark:text-slate-400">
-                    Activating takes effect at your next explicit Play without downloading or modifying saved voices.
-                  </p>
-                </div>
-                <div className="flex justify-end gap-2">
-                  <button type="button" onClick={() => setModal(null)} className="min-h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold">Cancel</button>
-                  <button type="button" disabled={!modal.preview.playable || modalBusy} onClick={handleConfirmActivate} className="min-h-9 px-4 rounded-lg bg-indigo-600 text-white font-bold disabled:opacity-45">
-                    Confirm Activation
-                  </button>
-                </div>
-              </>
+              <PresetActivationReview recipe={modal.recipe} preview={modal.preview} pending={modalBusy}
+                onCancel={() => setModal(null)} onConfirm={handleConfirmActivate} />
             )}
 
             {modal.type === 'rename' && (

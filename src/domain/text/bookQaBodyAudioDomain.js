@@ -2,7 +2,7 @@ import { buildTextStructuredAudioDownloadProfileMetadata, resolveTextStructuredE
 import { buildTextStructuredAudioRenderFingerprint } from './textStructuredAudioRenderFingerprintDomain.js';
 import { buildTextStructuredVoiceOverrideMetadata, resolveTextStructuredConversationSyncedVoiceProfile } from './textStructuredVoiceAssignmentDomain.js';
 import { buildTextStructuredSegmentSpeakerIdentityMetadata, buildTextStructuredSpeakerVoiceProfileV2Metadata, getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry, resolveTextStructuredConversationMasterSpeaker } from './textStructuredSpeakerIdentityDomain.js';
-import { buildTextStructuredPlaybackRateProfileMetadata, resolveTextStructuredEffectivePlaybackRate, resolveTextStructuredEffectivePlaybackRateProfile } from './textStructuredPlaybackRateProfileDomain.js';
+import { buildTextStructuredPlaybackRateProfileMetadata, resolveTextStructuredEffectivePlaybackRateProfile } from './textStructuredPlaybackRateProfileDomain.js';
 import { buildTextStructuredLocalAudioProfileMetadata, getTextStructuredLocalAudioProfile } from './textStructuredLocalAudioProfileDomain.js';
 import { getTextStructuredAudioSyncProfile } from './textStructuredAudioSyncProfileDomain.js';
 import { normalizeTextStructuredSpeakerKey } from './textStructuredAudioIdentityDomain.js';
@@ -13,7 +13,7 @@ import { isBookBodyAudioCard } from './bookQaAudioDomain.js';
 import { BOOK_BODY_PROFILES, BOOK_BODY_CHANNELS, bookAudioLanguage, getBookCardScopeProfile, getBookWorkspaceScopeProfile, getBookScopedPriority } from './bookQaAudioOverrideDomain.js';
 import { getBookRecordedProfileKey, resolveBookRecordedProfile } from './bookQaRecordedProfileDomain.js';
 import { readBookOrdinaryRecorded } from './bookQaOrdinaryPlaybackDomain.js';
-import { getBookPackageContext, resolveBookPackageSlot, resolveBookPackageLocalRate } from './bookQaAudioPackageDomain.js';
+import { getBookPackageContext, resolveBookPackageSlot, resolveBookPackageLocalRate, readBookScopedLocalRate } from './bookQaAudioPackageDomain.js';
 
 export { BOOK_BODY_PROFILES, BOOK_BODY_CHANNELS, updateBookBodyProfileMetadata } from './bookQaAudioOverrideDomain.js';
 const own = (value, key) => Object.hasOwn(value ?? {}, key);
@@ -186,13 +186,27 @@ const splitPlaybackRequests = (owner, block, segment, channel, options) =>
   orderedProfiles(owner, block, segment, channel, options, 'split').map(profile =>
     splitRequest(owner, block, segment, channel, profile, options.preferences ?? {})).filter(Boolean);
 
+export const resolveBookOrdinaryListeningRate = (document, block, segment, channel, representation, options) => {
+  const role = representation === 'heading' ? 'heading' : block?.blockType === 'paragraph' ? 'narrator' : 'speaker';
+  const { ordinaryListening, globalRate } = options;
+  const exact = readBookScopedLocalRate(ordinaryListening, block, segment, channel, role, getTextStructuredSegmentSpeakerId(segment), false);
+  if (exact !== null) return exact;
+  const listeningDefault = readBookScopedLocalRate(ordinaryListening, null, null, channel, 'global', null);
+  if (representation === 'heading') return listeningDefault ?? globalRate;
+  const effective = resolveTextStructuredEffectivePlaybackRateProfile({
+    documentTree: projectBookBodyAudioDocument(document, block.blockType), block, segment, channel,
+    globalRate, respectConversationSync: options.respectConversationSync ?? block.blockType === 'conversation'
+  });
+  return (effective.underlyingSource ?? effective.source) === 'global' && listeningDefault !== null ? listeningDefault : effective.rate;
+};
+
 export const resolveBookFullCardMediaRate = (document, block, channel, options) => {
   const context = getBookPackageContext(document, options);
-  if (block.blockType !== 'conversation') return context ? resolveBookPackageSlot(document, block, null, channel, 'full', options).rate : null;
-  const owner = projectBookBodyAudioDocument(document, block.blockType);
+  if (block.blockType !== 'conversation') return context ? resolveBookPackageSlot(document, block, null, channel, 'full', options).rate
+    : options.ordinaryListening ? resolveBookOrdinaryListeningRate(document, block, null, channel, 'full', options) : null;
   const rates = new Set(block.segments.filter(segment => segment[channel]?.trim()).map(segment => context
     ? resolveBookPackageLocalRate(context.playback, block, segment, channel, 'speaker', getTextStructuredSegmentSpeakerId(segment))
-    : resolveTextStructuredEffectivePlaybackRate({ documentTree: owner, block, segment, channel, globalRate: options.globalRate, respectConversationSync: true })));
+    : resolveBookOrdinaryListeningRate(document, block, segment, channel, 'split', options)));
   return rates.size === 1 ? [...rates][0] : null;
 };
 

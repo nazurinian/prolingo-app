@@ -616,15 +616,7 @@ export default function BookAudioControlCenter({
                 }
               });
             }}
-            onNavigateDownloadLanding={(focusSelector = '[data-b7-expand-system="local"]') => {
-              requestAreaSwitch('download', {
-                nextReturnContext: {
-                  fromArea: 'player',
-                  label: 'Navigated from Player Settings → Local Audio',
-                  focusSelector
-                }
-              });
-            }}
+            onReloadInventory={() => runInventoryVerification({ force: true })}
             onOpenPresetEditor={handleOpenPresetEditor}
           />
         )}
@@ -634,6 +626,7 @@ export default function BookAudioControlCenter({
             connection={connection}
             workspace={workspace}
             presetAudioState={presetAudioState}
+            playbackPreferences={playbackPreferences}
             presets={presetAudioState?.presets || []}
             englishBrowserVoices={englishBrowserVoices}
             indonesianBrowserVoices={indonesianBrowserVoices}

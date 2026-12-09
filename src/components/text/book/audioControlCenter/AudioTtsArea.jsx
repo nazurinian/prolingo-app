@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { resolveTextStructuredPlaybackRate } from '../../../../domain/text/textStructuredPlaybackPreferenceDomain.js';
 import { Volume2, AlertTriangle, CheckCircle2, BookmarkPlus } from 'lucide-react';
 import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
 import {
@@ -38,6 +39,7 @@ export default function AudioTtsArea({
   connection,
   workspace,
   presetAudioState,
+  playbackPreferences,
   presets = [],
   englishBrowserVoices = [],
   indonesianBrowserVoices = [],
@@ -174,7 +176,7 @@ export default function AudioTtsArea({
     const saved = entry?.value || null;
     const savedAvail = saved?.voice ? isAvailableOnDevice(saved.voice) : true;
     const grouped = groupBrowserVoicesByEngine(voicesList);
-    const rate = saved?.rate ?? 1;
+    const rate = saved?.rate ?? browserConfig.speed?.[ch] ?? resolveTextStructuredPlaybackRate(playbackPreferences, ch);
     const pitch = saved?.pitch ?? 1;
 
     return (
@@ -211,7 +213,7 @@ export default function AudioTtsArea({
             if (!picked) return;
             void handleUpdateEntry(arr, target, entry, {
               voice: { voiceURI: picked.voiceURI, name: picked.name, lang: picked.lang },
-              rate,
+              ...(saved?.rate === undefined ? {} : { rate: saved.rate }),
               pitch
             });
           }}
@@ -232,14 +234,18 @@ export default function AudioTtsArea({
 
         {saved?.voice && (
           <div className="grid grid-cols-2 gap-2.5">
-            <label className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5">
-              <span>Live Speed: <strong>{Number(rate).toFixed(2)}×</strong></span>
-              <input
-                type="range" min={0.5} max={2} step={0.05} value={rate}
-                onChange={e => void handleUpdateEntry(arr, target, entry, { ...saved, rate: Number(e.target.value) })}
-                className="w-full accent-purple-600"
-              />
-            </label>
+            <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5">
+              <label>
+                <span>Live Speed: <strong>{Number(rate).toFixed(2)}×</strong>{saved.rate === undefined ? ' · Browser default' : ''}</span>
+                <input type="range" min={0.5} max={2} step={0.05} value={rate}
+                  onChange={e => void handleUpdateEntry(arr, target, entry, { ...saved, rate: Number(e.target.value) })}
+                  className="w-full accent-purple-600" />
+              </label>
+              {saved.rate !== undefined && <button type="button" className="underline" onClick={() => {
+                const { voice, pitch } = saved;
+                void handleUpdateEntry(arr, target, entry, { voice, ...(pitch === undefined ? {} : { pitch }) });
+              }}>Use Browser default</button>}
+            </div>
             <label className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5">
               <span>Live Pitch: <strong>{Number(pitch).toFixed(2)}</strong></span>
               <input

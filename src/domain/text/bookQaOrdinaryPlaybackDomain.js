@@ -60,11 +60,15 @@ const validBank = (bank, system, arrangement) => plain(bank, ['entries', 'follow
 
 const initialSystem = () => ({ selected: 'single', single: { entries: [] }, combination: { entries: [] } });
 export const createBookOrdinaryPlayback = () => ({ system: null, browser: initialSystem(), local: initialSystem() });
-export const isBookOrdinaryPlayback = value => plain(value, ['system', ...systems])
+const validSpeed = value => plain(value, ['text', 'meaning', 'linked']) && typeof value.linked === 'boolean'
+  && channels.every(channel => Number.isFinite(value[channel]) && value[channel] >= 0.5 && value[channel] <= 2)
+  && (!value.linked || value.text === value.meaning);
+export const isBookOrdinaryPlayback = (value, extended = false) => plain(value, ['system', ...systems])
   && (value.system === null || systems.includes(value.system))
   && systems.every(system => {
     const config = value[system];
-    return plain(config, ['selected', ...arrangements]) && arrangements.includes(config.selected)
+    return plain(config, ['selected', ...arrangements, ...(extended && system === 'browser' ? ['speed'] : [])])
+      && (config.speed === undefined || validSpeed(config.speed)) && arrangements.includes(config.selected)
       && arrangements.every(arrangement => validBank(config[arrangement], system, arrangement));
   });
 
@@ -90,6 +94,12 @@ export const applyBookOrdinaryPlaybackCommand = (previous, command, document) =>
   if (!document || !plain(command, ['type', 'system', 'arrangement', 'target', 'expected', 'value', 'channel'])
     || !Object.hasOwn(command, 'expected')) return invalid();
   const current = previous ?? createBookOrdinaryPlayback();
+  if (command.type === 'set-browser-speed') {
+    if (command.system !== undefined || command.arrangement !== undefined || command.target !== undefined || command.channel !== undefined
+      || !validSpeed(command.value)) return invalid();
+    if (!same(current.browser.speed ?? null, command.expected)) return conflict();
+    return { ...current, browser: { ...current.browser, speed: command.value } };
+  }
   if (command.type === 'select-system') {
     if (command.system !== undefined || command.arrangement !== undefined || command.target !== undefined || command.channel !== undefined
       || !(command.value === null || systems.includes(command.value))) return invalid();

@@ -1,9 +1,8 @@
 import { BOOK_AUDIO_MAX_ITEMS, bookAudioError, isBookBodyAudioCard, readBookAudioBinding } from '../../domain/text/bookQaAudioDomain.js';
-import { getBookBodyGenerationRequests, getBookSplitPlaybackRequests, projectBookBodyAudioDocument,
-  resolveBookBodyRecordedPreferences } from '../../domain/text/bookQaBodyAudioDomain.js';
+import { getBookBodyGenerationRequests, getBookSplitPlaybackRequests,
+  resolveBookBodyRecordedPreferences, resolveBookOrdinaryListeningRate } from '../../domain/text/bookQaBodyAudioDomain.js';
 import { getBookRecordedProfileFromDescriptor, getBookRecordedProfileKey } from '../../domain/text/bookQaRecordedProfileDomain.js';
 import { canonicalJsonStringify } from '../../domain/text/textCanonicalFingerprintDomain.js';
-import { resolveTextStructuredEffectivePlaybackRate } from '../../domain/text/textStructuredPlaybackRateProfileDomain.js';
 import { inspectBookSplitAudioDuration } from './bookQaAudioBytes.js';
 import { findBookUnitCompositionInputs } from './bookNormalAudioService.js';
 import { buildDerivedTextFullAudioWav } from './textStructuredFullAudioExportService.js';
@@ -16,7 +15,7 @@ export const BOOK_UNIT_RUNTIME_LIMITS = Object.freeze({
 const limit = BOOK_UNIT_RUNTIME_LIMITS;
 
 export const selectBookUnitRuntimeInputs = async ({ snapshot, doc, block, unit, channel, options = {}, read, assertCurrent,
-  retainBlobs = false, resolveRate = resolveTextStructuredEffectivePlaybackRate, inspectDuration = inspectBookSplitAudioDuration }) => {
+  retainBlobs = false, inspectDuration = inspectBookSplitAudioDuration }) => {
   assertCurrent();
   if (!isBookBodyAudioCard(block) || !unit.uid) return { status: 'out-of-scope' };
   const segments = unit.segments.filter(segment => segment[channel]?.trim());
@@ -24,11 +23,9 @@ export const selectBookUnitRuntimeInputs = async ({ snapshot, doc, block, unit, 
   const context = getBookPackageContext(doc, options);
   if (context ? context.playback?.source === 'tts-only' : options.audioSourceMode === 'tts-only') return { status: 'source-disabled' };
   if (segments.length > limit.inputs) return { status: 'resource-limit' };
-  const owner = projectBookBodyAudioDocument(doc, block.blockType);
   const packageSlots = context ? segments.map(segment => resolveBookPackageSlot(doc, block, segment, channel, 'split', options)) : null;
   const rates = new Set(segments.map((segment, index) => packageSlots ? packageSlots[index].rate
-    : resolveRate({ documentTree: owner, block, segment, channel,
-    globalRate: options.globalRate, respectConversationSync: block.blockType === 'conversation' })));
+    : resolveBookOrdinaryListeningRate(doc, block, segment, channel, 'split', options)));
   if (rates.size !== 1) return { status: 'unequal-speed' };
 
   const inputs = [], profiles = new Map();
@@ -113,7 +110,6 @@ export const verifyBookUnitListeningZipEligibility = async ({ snapshot, doc, blo
   }
   const entries = new Map([...current.values()].map(row => [row.ref.fingerprint, row.entry]));
   const { status } = await findBookUnitCompositionInputs({ doc, block, unit, channel, signal,
-    ...(packageContext ? { resolveRate: () => 1 } : {}),
     currentSplit: uid => current.get(uid),
     readExact: async fingerprint => {
       const result = await read(entries.get(fingerprint));

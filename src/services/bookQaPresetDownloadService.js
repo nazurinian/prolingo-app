@@ -2,7 +2,7 @@ import { getBookRecordedProfileFromDescriptor } from '../domain/text/bookQaRecor
 import { canonicalJsonStringify } from '../domain/text/textCanonicalFingerprintDomain.js';
 import { resolveTextLibraryDocumentTree } from '../domain/text/textLibraryDomain.js';
 import { freezeTextManagementView } from '../domain/text/textDataManagementDomain.js';
-import { captureBookContextualRequirement, describeBookPresetNavigation, narrowBookDownloadScope } from './bookQaPresetNavigationService.js';
+import { captureBookContextualRequirement, compileLocalDownloadJobs, describeBookPresetNavigation, narrowBookDownloadScope } from './bookQaPresetNavigationService.js';
 import { bookDirectPresetScopes, bookDirectPresetSlotKey, buildBookDirectPresetRecipe } from './bookQaDirectPresetRecipeService.js';
 
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
@@ -44,6 +44,11 @@ export const createBookQaPresetDownloads = ({ audio, drafts, getSnapshot, getDur
       return captureDirect({ arrangement, variants, ...stamp }, audio.previewHolderBatch, holders.length === 1);
     },
     previewDirect: request => captureDirect(request, audio.previewGenerationBatch),
+    previewLocalMissing(route, { choices, optionsByChannel, ...stamp }) {
+      if (route?.view !== 'local-missing') fail('INVALID_PRESET_ROUTE', 'Open Local Audio Coverage again.');
+      const jobs = compileLocalDownloadJobs(getSnapshot(), route, choices, optionsByChannel);
+      return downloads.previewHolders({ arrangement: 'combination', holders: [jobs], ...stamp });
+    },
     previewContext(route, { channels = route.channels, optionsByChannel, arrangement = 'combination', ...stamp } = {}) {
       if (route.area !== 'audio-download') fail('INVALID_PRESET_ROUTE', 'Open a Download route before reviewing it.');
       const checked = describeBookPresetNavigation(getSnapshot(), { ...route, action: 'download',

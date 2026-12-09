@@ -372,7 +372,7 @@ export const resolveBookPackageSlot = (document, block, segment, channel, repres
   };
 };
 
-const resolveScopedSetting = (settings, block, segment, channel, role, speakerId, field) => {
+const resolveScopedSetting = (settings, block, segment, channel, role, speakerId, field, includeGlobal = true) => {
   const matches = (settings ?? []).filter(value => value.channel === channel && value[field] !== undefined);
   const unit = segment && block?.units?.find(value => value.id === segment.unitId);
   const cardMatches = value => value.cardId === block?.id && value.cardUid === block?.uid;
@@ -380,7 +380,9 @@ const resolveScopedSetting = (settings, block, segment, channel, role, speakerId
     && value.segmentId === segment.id && value.segmentUid === segment.uid)?.[field])
     ?? matches.find(value => value.scope === 'card' && cardMatches(value))?.[field]
     ?? matches.find(value => value.scope === role && (role !== 'speaker' || value.speakerId === speakerId))?.[field]
-    ?? matches.find(value => value.scope === 'global')?.[field] ?? null;
+    ?? (includeGlobal ? matches.find(value => value.scope === 'global')?.[field] : null) ?? null;
 };
+export const readBookScopedLocalRate = (playback, block, segment, channel, role, speakerId, includeGlobal = true) =>
+  resolveScopedSetting(playback?.rates, block, segment, channel, role, speakerId, 'rate', includeGlobal);
 export const resolveBookPackageLocalRate = (playback, block, segment, channel, role, speakerId) =>
-  resolveScopedSetting(playback?.rates, block, segment, channel, role, speakerId, 'rate') ?? 1;
+  readBookScopedLocalRate(playback, block, segment, channel, role, speakerId) ?? 1;

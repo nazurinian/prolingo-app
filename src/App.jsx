@@ -44,8 +44,8 @@ import { MemoizedRow } from './components/table/MemoizedRow';
 import { MemoizedTextRow } from './components/table/MemoizedTextRow';
 import { TextHydrationGate } from './components/text/TextHydrationGate.jsx';
 import { TextStructuredPlayer } from './components/text/TextStructuredPlayer.jsx';
-import { getBookFullPlaybackRequests, getBookSplitPlaybackRequests, projectBookBodyAudioDocument, resolveBookFullCardMediaRate } from './domain/text/bookQaBodyAudioDomain.js';
-import { resolveBookPackageSlot, resolveBookPackageTts } from './domain/text/bookQaAudioPackageDomain.js';
+import { getBookFullPlaybackRequests, getBookSplitPlaybackRequests, projectBookBodyAudioDocument, resolveBookFullCardMediaRate, resolveBookOrdinaryListeningRate } from './domain/text/bookQaBodyAudioDomain.js';
+import { getBookPresetSourceType, readBookScopedLocalRate, resolveBookPackageSlot, resolveBookPackageTts } from './domain/text/bookQaAudioPackageDomain.js';
 import { bookPresetPlaybackOrder, bookPresetSlotKey, resolveBookPresetSpeech } from './domain/text/bookQaPresetPlaybackDomain.js';
 import { getBookRecordedProfileFromDescriptor } from './domain/text/bookQaRecordedProfileDomain.js';
 import { applyBookGlobalAudioChange } from './domain/text/bookQaGlobalAudioDomain.js';
@@ -1200,10 +1200,12 @@ const MainApp = ({
     edgeVoices,
     browserVoiceName: channel === 'meaning' ? textStructuredPreferences.browserMeaningVoiceName : textStructuredPreferences.browserTextVoiceName,
     globalRate: resolveTextStructuredPlaybackRate(textStructuredPreferences, channel),
-    ...(forPackage && packageContext ? { packageContext: { ...packageContext, playback: readPackagePlayback()?.value ?? packagePlayback } } : {})
+    ...(forPackage && packageContext ? { packageContext: { ...packageContext, playback: bookQaConnection?.presetAudio
+      ? packageContext.playback : readPackagePlayback()?.value ?? packagePlayback } } : {})
   });
   const bookRuntimeOptions = (channel, forPackage = false) => ({
     ...bookBodyOptionsForChannel(channel, forPackage),
+    ...(bookQaConnection?.presetAudio && ordinaryBookPlayback?.system === 'local' ? { ordinaryListening: packagePlayback } : {}),
     ...(ordinaryBookPlayback ? { ordinaryPlayback: ordinaryBookPlayback,
       audioSourceMode: ordinaryBookPlayback.system === 'browser' ? 'tts-only' : 'custom-local' } : {})
   });
@@ -4426,7 +4428,8 @@ const MainApp = ({
       }
       voiceState = { ttsVoice: choice.voice, requestedVoiceId: choice.identity.name };
       resolveVoice = () => readVoice(readBrowserVoices(synth), true).voice;
-      rateOverride = choice.rate ?? 1;
+      rateOverride = choice.rate ?? packagePlayback?.ordinary?.browser.speed?.[normalizedChannel]
+        ?? resolveTextStructuredPlaybackRate(textStructuredPreferences, normalizedChannel);
       pitch = choice.pitch ?? 1;
     }
     const targetVoice = voiceState?.ttsVoice || null;
@@ -4640,7 +4643,7 @@ const MainApp = ({
       const { voiceId, engine } = recorded.request.descriptor;
       const result = await playStructuredRecording({
         url: recorded.runtime.url, currentAudioObjRef, playbackResolveRef, stopSignalRef, playbackSessionRef, waitWhilePaused,
-        playbackRate: options.globalRate,
+        playbackRate: resolveBookOrdinaryListeningRate(document, block, null, channel, 'heading', options),
         continuous: true,
         canStart: () => current() && canStartVerifiedBookAudio(getBookPlaybackReadStamp(), recorded.request, recorded.runtime),
         onNowPlaying: bindStructuredRuntime({ heading, cardId: heading.blockId, channel, representation: 'heading' }, playbackSessionId, prepareFollowing),
@@ -4678,7 +4681,7 @@ const MainApp = ({
       const runtimeFull = step?.runtimeFull || null;
       const runtime = runtimeFull?.runtime || null;
       const bookFullRate = bookQaMode && block ? resolveBookFullCardMediaRate(activeTextDocumentTree, block, normalizedChannel,
-        bookBodyOptionsForChannel(normalizedChannel, true)) : null;
+        bookRuntimeOptions(normalizedChannel, true)) : null;
       let runtimeUrl = runtime?.url || null;
       if (!bookQaMode && !runtimeUrl && runtime?.stagingBacked && runtime?.stagingId) {
         try { runtimeUrl = await getTextAudioStagingObjectUrl(runtime.stagingId); }
@@ -4928,7 +4931,10 @@ const MainApp = ({
             stopSignalRef,
             playbackSessionRef,
             waitWhilePaused,
-            playbackRate: resolveStructuredTextItemPlaybackRate(item, channel),
+            playbackRate: block && bookQaConnection?.presetAudio && ordinaryBookPlayback?.system === 'local'
+              ? resolveBookOrdinaryListeningRate(activeTextDocumentTree, block, block.segments.find(row => row.id === item.segmentId || row.id === item.id),
+                normalizedChannel, 'split', { ...bookRuntimeOptions(normalizedChannel), respectConversationSync: Boolean(structuredTextAudioSyncProfile?.rate?.[normalizedChannel]) })
+              : resolveStructuredTextItemPlaybackRate(item, channel),
             continuous: bookQaMode,
             canStart: bookRuntime ? () => playbackStillCurrent()
               && canStartVerifiedBookAudio(getBookPlaybackReadStamp(), bookRuntime.request, bookRuntime.runtime) : null,
@@ -8608,10 +8614,20 @@ const MainApp = ({
   }, [bookQaMode, bookQaEdgeHealth.status, structuredTextAudioGenerationPreferences.edgeTextVoiceId, defaultStructuredTextVoiceId, edgeVoices, addLog]);
 
   const bookQaQuickAudioSpeedLabel = useMemo(() => {
-    const en = Number(textStructuredPreferences?.browserTextRate ?? 1).toFixed(1);
-    const id = Number(textStructuredPreferences?.browserMeaningRate ?? 1).toFixed(1);
+    const system = packagePlayback?.ordinary?.system;
+    if (bookQaConnection?.presetAudio && !system && packagePlayback?.source === 'tts-only') return 'Choose audio';
+    if (bookQaConnection?.presetAudio && activeAudioPackage && getBookPresetSourceType(activeAudioPackage) === 'live') return 'Preset';
+    if (bookQaConnection?.presetAudio && !system && !activeAudioPackage) return 'Choose audio';
+    const speeds = ['text', 'meaning'].map(channel => {
+      const inherited = resolveTextStructuredPlaybackRate(textStructuredPreferences, channel);
+      if (bookQaConnection?.presetAudio && (system === 'local' || activeAudioPackage)) {
+        return readBookScopedLocalRate(packagePlayback, null, null, channel, 'global', null) ?? (activeAudioPackage ? 1 : inherited);
+      }
+      return packagePlayback?.ordinary?.browser.speed?.[channel] ?? inherited;
+    });
+    const [en, id] = speeds.map(speed => Number(speed.toFixed(2)));
     return en === id ? `${en}×` : `${en}/${id}×`;
-  }, [textStructuredPreferences?.browserTextRate, textStructuredPreferences?.browserMeaningRate]);
+  }, [bookQaConnection, packagePlayback, activeAudioPackage, textStructuredPreferences]);
 
   const bookQaNavProps = bookQaMode ? {
     bookQaConnection,

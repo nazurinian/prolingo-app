@@ -1,5 +1,7 @@
 import { freezeTextManagementView } from '../domain/text/textDataManagementDomain.js';
-import { assertBookGenerationPackage, captureBookGenerateMissing, selectBookAudioTargets,
+import { listBookPortableTargets } from '../domain/text/bookPortableAudioDomain.js';
+import { getTextStructuredSegmentSpeakerId } from '../domain/text/textStructuredSpeakerIdentityDomain.js';
+import { assertBookGenerationPackage, BOOK_HOLDER_MAX_ROWS, captureBookGenerateMissing, selectBookAudioTargets,
   validateBookExactRequirement } from './audio/bookQaGenerateMissingService.js';
 
 const invalidRoute = message => { throw Object.assign(new Error(message), { code: 'INVALID_PRESET_ROUTE' }); };
@@ -12,7 +14,66 @@ export const narrowBookDownloadScope = (scope, channels, representations) => sco
   })
 } : scope;
 
-export const describeBookPresetNavigation = (snapshot, { action, scope, packageContext, channels, representations, focusOrigin, profile, requirements }) => {
+export const localDownloadChoiceKey = ({ channel, role }) => JSON.stringify([channel, role]);
+const localTargetKey = ({ ownerUid, representation }) => JSON.stringify([ownerUid, representation]);
+const localRepresentations = ['main-title', 'paragraph-heading', 'scene-heading', 'full-paragraph', 'split'];
+const identifyLocalRole = row => {
+  if (row.representation === 'main-title') return 'title';
+  if (row.representation.endsWith('-heading')) return 'heading';
+  if (row.representation === 'full-paragraph') return 'narratorFull';
+  if (row.block?.blockType === 'paragraph') return 'narratorSplit';
+  const speaker = getTextStructuredSegmentSpeakerId(row.segment);
+  return speaker && `speaker:${speaker}`;
+};
+
+const captureLocalTargets = (snapshot, book, localTargets) => {
+  if (!Array.isArray(localTargets) || !localTargets.length || localTargets.length > BOOK_HOLDER_MAX_ROWS) {
+    invalidRoute('Choose a smaller set of identified Local Audio targets.');
+  }
+  const native = new Map(listBookPortableTargets(snapshot, book.workspaceId).map(row =>
+    [localTargetKey({ ownerUid: row.owner.uid, representation: row.representation }), row]));
+  const seen = new Set();
+  return localTargets.map(target => {
+    if (!target || Object.getPrototypeOf(target) !== Object.prototype
+      || Object.keys(target).some(key => !['ownerUid', 'representation', 'channel', 'role', 'profile'].includes(key))
+      || !['text', 'meaning'].includes(target.channel) || !localRepresentations.includes(target.representation)
+      || !Object.hasOwn(target, 'profile')) invalidRoute('Choose an exact Local Audio target or an explicit unassigned slot.');
+    const key = localTargetKey(target);
+    const row = native.get(key);
+    const role = row && identifyLocalRole(row);
+    const binding = JSON.stringify([key, target.channel]);
+    if (!role || role !== target.role || seen.has(binding)) invalidRoute('Review the current Local Audio targets again.');
+    seen.add(binding);
+    if (target.profile !== null) validateBookExactRequirement(row, target.channel, { profile: target.profile });
+    const { cardId, cardUid, segmentId, segmentUid } = row.native;
+    const owner = target.representation === 'main-title' ? { heading: 'main-title' }
+      : { cardId, cardUid, ...(segmentId ? { segmentId, segmentUid } : {}) };
+    return { target, owner };
+  });
+};
+
+export const compileLocalDownloadJobs = (snapshot, route, choices, optionsByChannel) => {
+  const { workspaceId, workspaceUid } = route.scope ?? {};
+  const book = { workspaceId, workspaceUid };
+  assertBookGenerationPackage(snapshot, { scope: book });
+  const captured = captureLocalTargets(snapshot, book, route.localTargets);
+  const pending = new Set(captured.flatMap(({ target }) => target.profile === null ? [localDownloadChoiceKey(target)] : []));
+  if (!choices || Object.getPrototypeOf(choices) !== Object.prototype || Object.keys(choices).length !== pending.size
+    || Object.keys(choices).some(key => !pending.has(key))) invalidRoute('Choose a recording voice for each unassigned role and language.');
+  const jobs = new Map();
+  for (const { target, owner } of captured) {
+    const { channel, representation } = target;
+    const profile = target.profile ?? choices[localDownloadChoiceKey(target)]?.[representation];
+    if (!profile) invalidRoute('Choose an exact voice for each unassigned audio format.');
+    const key = JSON.stringify([channel, representation, profile]);
+    if (!jobs.has(key)) jobs.set(key, { scope: { ...book, selected: [] }, channels: [channel], representations: [representation],
+      exactRequirement: { profile }, optionsByChannel });
+    jobs.get(key).scope.selected.push(owner);
+  }
+  return [...jobs.values()];
+};
+
+export const describeBookPresetNavigation = (snapshot, { action, scope, packageContext, channels, representations, focusOrigin, profile, requirements, localTargets }) => {
   if (!['download', 'import', 'edit'].includes(action) || action === 'edit' && !packageContext) {
     invalidRoute('Choose a contextual Download, Import or Edit destination.');
   }
@@ -22,6 +83,13 @@ export const describeBookPresetNavigation = (snapshot, { action, scope, packageC
   const book = { workspaceId, workspaceUid };
   assertBookGenerationPackage(snapshot, { scope: book, packageContext });
   const focus = structuredClone(focusOrigin ?? null);
+  if (localTargets !== undefined) {
+    if (action !== 'download' || packageContext || profile !== undefined || requirements !== undefined
+      || Object.keys(scope).some(key => !['workspaceId', 'workspaceUid'].includes(key))) invalidRoute('Open an exact Local Audio download scope.');
+    captureLocalTargets(snapshot, book, localTargets);
+    return freezeTextManagementView({ area: 'audio-download', view: 'local-missing', scope: book,
+      localTargets: structuredClone(localTargets), focusOrigin: focus });
+  }
   if (action === 'import') return freezeTextManagementView({ area: 'audio-import-export', view: 'import', scope: book, focusOrigin: focus });
   const target = captureBookGenerateMissing({ scope, channels, representations, packageContext });
   const { targets, union } = selectBookAudioTargets(snapshot, target.scope, target.representations, target.channels);
