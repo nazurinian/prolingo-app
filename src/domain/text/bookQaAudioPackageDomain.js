@@ -11,7 +11,8 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 export const isBookAudioPackageId = value => typeof value === 'string' && uuid.test(value);
 export const BOOK_PACKAGE_CHANNELS = ['text', 'meaning'];
 const slots = { narrator: ['split', 'full'], speaker: ['split'], heading: ['heading'] };
-const roles = Object.keys(slots);
+const recipeFields = ['name', 'narrator', 'heading', 'speakers', 'exceptions', 'policy'];
+const intentFields = ['recipeVersion', 'arrangement', 'unassignedPolicy'];
 const policies = ['auto', 'custom-tts', 'alternative-local', 'skip'];
 const plain = (value, fields) => isBookProfileObject(value) && Object.keys(value).every(field => fields.includes(field));
 const token = (value, max = 128) => typeof value === 'string' && value.length > 0 && value.length <= max && value === value.trim();
@@ -49,19 +50,39 @@ const validAssignment = (assignment, language, representation) => {
       && browser.method === 'confirmed' && browser.providerVoiceId === profile.voiceId));
 };
 
+export const isBookPresetLiveIntent = (value, language) => plain(value, ['identity', 'rate', 'pitch'])
+  && isBookBrowserIdentity(value.identity) && sameSpokenLanguage(value.identity.lang, language)
+  && (value.rate === undefined || Number.isFinite(value.rate) && value.rate >= 0.5 && value.rate <= 2)
+  && (value.pitch === undefined || Number.isFinite(value.pitch) && value.pitch >= 0 && value.pitch <= 2);
+
+const validIntent = (value, language, representation) => {
+  if (!isBookProfileObject(value)) return false;
+  const { source, live, customLive, followOrdinary, policy, ...recorded } = value;
+  if (source === 'unassigned') return plain(value, ['source']);
+  if (customLive !== undefined && !isBookPresetLiveIntent(customLive, language)
+    || followOrdinary !== undefined && typeof followOrdinary !== 'boolean'
+    || customLive && followOrdinary) return false;
+  if (source === 'live') {
+    return plain(value, ['source', 'live', 'policy', 'customLive', 'followOrdinary'])
+      && isBookPresetLiveIntent(live, language)
+      && (policy === undefined || isBookPackagePolicy(policy));
+  }
+  return source === 'recorded' && live === undefined && validAssignment({ ...recorded, policy }, language, representation);
+};
+
 const followsNarrator = value => value?.mode === 'follow-narrator';
-const validRole = (value, document, role) => plain(value, BOOK_PACKAGE_CHANNELS) && Object.entries(value).every(([channel, bySlot]) =>
+const validRole = (value, document, role, validateSlot) => plain(value, BOOK_PACKAGE_CHANNELS) && Object.entries(value).every(([channel, bySlot]) =>
   plain(bySlot, slots[role]) && Object.entries(bySlot).every(([slot, value]) => slot === 'heading' && followsNarrator(value)
     ? plain(value, ['mode', 'policy']) && (value.policy === undefined || isBookPackagePolicy(value.policy))
-    : validAssignment(value, bookAudioLanguage(document, channel), slot)));
+    : validateSlot(value, bookAudioLanguage(document, channel), slot)));
 const ownerFields = ['cardId', 'cardUid', 'unitId', 'unitUid', 'segmentId', 'segmentUid'];
 const hasSegment = value => value.segmentId !== undefined;
 const exceptionKey = value => JSON.stringify([...ownerFields.map(key => value[key] ?? null), value.speakerId ?? null, value.channel, value.representation]);
-const validException = (value, document, strictOwners) => {
+const validException = (value, document, strictOwners, validateSlot) => {
   if (!plain(value, [...ownerFields, 'speakerId', 'channel', 'representation', 'assignment'])
     || !token(value.cardId) || !token(value.cardUid) || !BOOK_PACKAGE_CHANNELS.includes(value.channel)
     || !['full', 'split', 'heading'].includes(value.representation)
-    || !validAssignment(value.assignment, bookAudioLanguage(document, value.channel), value.representation)) return false;
+    || !validateSlot(value.assignment, bookAudioLanguage(document, value.channel), value.representation)) return false;
   if (Object.hasOwn(value, 'speakerId') && (!token(value.speakerId) || hasSegment(value) || value.representation !== 'split')) return false;
   if (hasSegment(value) ? (value.representation !== 'split' || !ownerFields.slice(2).every(key => token(value[key])))
     : ownerFields.slice(2).some(key => Object.hasOwn(value, key))) return false;
@@ -76,27 +97,46 @@ const validException = (value, document, strictOwners) => {
   return Boolean(unit?.segments.some(segment => segment.id === value.segmentId && segment.uid === value.segmentUid));
 };
 
+const singleVoiceKey = intent => intent?.source === 'live' ? canonicalJsonStringify(intent.live.identity)
+  : intent?.source === 'recorded' ? canonicalJsonStringify([intent.profile.engine, intent.profile.voiceId]) : null;
+const validSingle = recipe => Object.keys(recipe.heading).length === 0 && recipe.speakers.length === 0
+  && Object.values(recipe.narrator).every(channel => uniqueOrSameVoice(channel));
+const uniqueOrSameVoice = channel => new Set(Object.values(channel).map(singleVoiceKey).filter(Boolean)).size <= 1;
+
 const validateRecipe = (recipe, document, strictOwners = false) => {
-  if (!plain(recipe, ['packageId', 'workspaceUid', 'revision', 'name', 'narrator', 'heading', 'speakers', 'exceptions', 'policy'])
+  const intent = recipe?.recipeVersion === 2;
+  const validateSlot = intent ? validIntent : validAssignment;
+  if (!plain(recipe, ['packageId', 'workspaceUid', 'revision', ...recipeFields, ...(intent ? intentFields : [])])
     || !isBookAudioPackageId(recipe.packageId) || !revision(recipe.revision) || !token(recipe.name) || recipe.workspaceUid !== document.uid
-    || !validRole(recipe.narrator, document, 'narrator') || !validRole(recipe.heading, document, 'heading')
+    || (intent && (!['single', 'combination'].includes(recipe.arrangement) || !['skip', 'ordinary-combination'].includes(recipe.unassignedPolicy)))
+    || !validRole(recipe.narrator, document, 'narrator', validateSlot) || !validRole(recipe.heading, document, 'heading', validateSlot)
     || !isBookPackagePolicy(recipe.policy) || !array(recipe.speakers, 128) || !array(recipe.exceptions, 256)) return false;
   const registry = strictOwners ? new Set(getTextStructuredSpeakerRegistry(document).map(speaker => speaker.id)) : null;
   return recipe.speakers.every(value => plain(value, ['speakerId', 'channels']) && token(value.speakerId)
-      && (!registry || registry.has(value.speakerId)) && validRole(value.channels, document, 'speaker'))
+      && (!registry || registry.has(value.speakerId)) && validRole(value.channels, document, 'speaker', validateSlot))
     && unique(recipe.speakers.map(value => value.speakerId))
-    && recipe.exceptions.every(value => validException(value, document, strictOwners))
-    && unique(recipe.exceptions.map(exceptionKey)) && size(recipe) <= 64 * 1024;
+    && recipe.exceptions.every(value => validException(value, document, strictOwners, validateSlot))
+    && unique(recipe.exceptions.map(exceptionKey)) && (!intent || recipe.arrangement !== 'single' || validSingle(recipe))
+    && size(recipe) <= 64 * 1024;
 };
 export { validateRecipe as isBookAudioPackageRecipe };
+
+export const getBookPresetSourceType = recipe => {
+  const roles = [recipe.narrator, recipe.heading, ...recipe.speakers.map(speaker => speaker.channels)];
+  const types = new Set([...roles.flatMap(role => Object.values(role).flatMap(Object.values)),
+    ...recipe.exceptions.map(exception => exception.assignment)]
+    .map(slot => slot.source ?? (slot.profile && 'recorded')).filter(source => source === 'recorded' || source === 'live'));
+  return types.size === 2 ? 'mixed' : [...types][0] ?? 'empty';
+};
 
 const readRecords = document => {
   const value = document?.metadata?.[BOOK_AUDIO_PACKAGES];
   if (value === undefined) return { packages: [], valid: true };
-  if (!plain(value, ['schemaVersion', 'packages']) || value.schemaVersion !== 1 || !array(value.packages, 16)) return { packages: [], valid: false };
-  const packages = value.packages.filter(recipe => validateRecipe(recipe, document));
-  if (!unique(packages.map(recipe => recipe.packageId)) || size({ schemaVersion: 1, packages }) > 512 * 1024) return { packages: [], valid: false };
-  return { packages, valid: packages.length === value.packages.length };
+  if (!plain(value, ['schemaVersion', 'packages']) || ![1, 2].includes(value.schemaVersion) || !array(value.packages, 16)) return { packages: [], valid: false };
+  const packages = value.packages.filter(recipe => (value.schemaVersion === 2 || recipe?.recipeVersion === undefined) && validateRecipe(recipe, document));
+  if (!unique(packages.map(recipe => recipe.packageId)) || size({ schemaVersion: value.schemaVersion, packages }) > 512 * 1024
+    || (value.schemaVersion === 2 && packages.length !== value.packages.length)) return { packages: [], valid: false };
+  return { packages, valid: packages.length === value.packages.length, schemaVersion: value.schemaVersion };
 };
 
 const cachedRecords = new WeakMap();
@@ -114,15 +154,23 @@ export const readBookAudioPackages = document => {
 };
 
 export const updateBookAudioPackageMetadata = (document, payload) => {
-  if (!plain(payload, ['workspaceUid', 'action', 'packageId', 'expectedRecipeRevision', 'recipe']) || payload.workspaceUid !== document.uid) {
+  if (!plain(payload, ['workspaceUid', 'action', 'packageId', 'expectedRecipeRevision', 'recipe', 'basedOn']) || payload.workspaceUid !== document.uid) {
     fail('Package must belong to the selected Workspace', 'OUT_OF_SCOPE');
   }
-  const { action, packageId, expectedRecipeRevision, recipe } = payload;
-  if (!isBookAudioPackageId(packageId) || !['create', 'update', 'duplicate', 'delete'].includes(action)) fail('Invalid package command');
+  const { action, packageId, expectedRecipeRevision, recipe, basedOn } = payload;
+  if (!isBookAudioPackageId(packageId) || !['create', 'update', 'duplicate', 'rename', 'delete'].includes(action)) fail('Invalid package command');
   const stored = readRecords(document);
   if (!stored.valid) fail('Package metadata requires reconciliation');
   const index = stored.packages.findIndex(value => value.packageId === packageId);
   const existing = stored.packages[index];
+  if (basedOn !== undefined) {
+    if (action !== 'create' || !plain(basedOn, ['packageId', 'revision']) || !isBookAudioPackageId(basedOn.packageId) || !revision(basedOn.revision)) {
+      fail('Save As requires a captured source package and revision');
+    }
+    if (!stored.packages.some(value => value.packageId === basedOn.packageId && value.revision === basedOn.revision)) {
+      fail('The source package changed. Refresh and review the draft.', 'STALE_AUDIO_PACKAGE');
+    }
+  }
   if (action === 'create' ? existing || expectedRecipeRevision != null : !existing || existing.revision !== expectedRecipeRevision) {
     fail('The package changed. Refresh and review the draft.', 'STALE_AUDIO_PACKAGE');
   }
@@ -134,18 +182,24 @@ export const updateBookAudioPackageMetadata = (document, payload) => {
     if (!isBookProfileObject(recipe)) fail('A plain package recipe is required');
     if (action === 'duplicate' && (!plain(recipe, ['packageId', 'name']) || recipe.packageId === packageId
       || packages.some(value => value.packageId === recipe.packageId))) fail('Duplicate needs a new package ID and name');
-    if (action !== 'duplicate' && !plain(recipe, [...roles.filter(role => role !== 'speaker'), 'name', 'speakers', 'exceptions', 'policy'])) {
+    if (action === 'rename' ? !plain(recipe, ['name'])
+      : action !== 'duplicate' && !plain(recipe, [...recipeFields, ...intentFields])) {
       fail('Invalid package recipe fields');
+    }
+    if (action === 'update' && existing.recipeVersion === 2 && recipe.recipeVersion !== 2) {
+      fail('This preset requires the version-aware editor.');
     }
     const next = action === 'duplicate'
       ? { ...existing, packageId: recipe.packageId, name: typeof recipe.name === 'string' ? recipe.name.trim() : recipe.name, revision: 1 }
+      : action === 'rename' ? { ...existing, name: typeof recipe.name === 'string' ? recipe.name.trim() : recipe.name, revision: existing.revision + 1 }
       : { ...recipe, packageId, name: typeof recipe.name === 'string' ? recipe.name.trim() : recipe.name,
         workspaceUid: document.uid, revision: action === 'create' ? 1 : existing.revision + 1 };
     if (!validateRecipe(next, document, true)) fail('Invalid, oversized or out-of-scope package recipe');
-    if (action === 'update') packages[index] = next;
+    if (action === 'update' || action === 'rename') packages[index] = next;
     else packages.push(next);
   }
-  const value = { schemaVersion: 1, packages };
+  const schemaVersion = stored.schemaVersion === 2 || packages.some(value => value.recipeVersion === 2) ? 2 : 1;
+  const value = { schemaVersion, packages };
   if (packages.length > 16 || size(value) > 512 * 1024) fail('Workspace audio package limit exceeded');
   return { ...document.metadata, [BOOK_AUDIO_PACKAGES]: value };
 };

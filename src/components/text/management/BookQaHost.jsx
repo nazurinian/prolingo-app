@@ -235,7 +235,7 @@ export default function BookQaHost({ uatTabSlot }) {
         <label className="block text-xs font-bold">Disposable database name
           <input aria-label="Book QA database name" value={databaseName} onChange={event => setDatabaseName(event.target.value)} className="mt-1 block min-h-11 w-full rounded border border-slate-300 bg-white px-3 font-mono text-sm dark:border-slate-700 dark:bg-slate-950" />
         </label>
-        <p className="text-[11px] text-slate-500">Required form: <code>prolingo_text_library_d3b_qa_*</code>. Initialize uses create-only semantics and refuses to replace an existing database.</p>
+        <p className="text-[11px] text-slate-500">Use <code>prolingo_text_library_d3b_qa_*</code> for existing Book QA or <code>prolingo_book_d3b_qa_c2_*</code> for isolated preset testing. Initialize creates a fresh library.</p>
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={!optIn || busy || !originAllowed} onClick={handleConnect} className="min-h-11 rounded bg-indigo-600 px-3 text-xs font-bold text-white disabled:opacity-40">Load / Connect existing v2 library</button>
           <button type="button" disabled={!optIn || busy || !originAllowed} onClick={() => handleInitialize(emptyV2Snapshot, 'an empty v2 library')} className="min-h-11 rounded border border-indigo-300 px-3 text-xs font-bold text-indigo-700 disabled:opacity-40 dark:text-indigo-300">Initialize empty v2 library</button>

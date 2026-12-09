@@ -29,7 +29,7 @@ export const validateBookPackageCompanion = value => {
     || !token(value.workspace.id) || !uid(value.workspace.uid, 'WORKSPACE')
     || !token(value.workspace.textLanguage) || !token(value.workspace.meaningLanguage)
     || !Array.isArray(value.recipes) || !value.recipes.length || value.recipes.length > 16
-    || !Array.from(value.recipes).every(recipe => isBookAudioPackageRecipe(recipe, value.workspace))
+    || !Array.from(value.recipes).every(recipe => recipe?.recipeVersion === undefined && isBookAudioPackageRecipe(recipe, value.workspace))
     || !unique(value.recipes.map(recipe => recipe.packageId)) || bytes({ schemaVersion: 1, packages: value.recipes }) > 512 * 1024) {
     fail('Invalid Workspace or recipe records in the package companion');
   }

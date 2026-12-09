@@ -32,12 +32,14 @@ import { normalizeTextSourceAttachments } from '../../domain/text/textSourceAtta
 import { normalizeTextExternalImportRegistry } from '../../domain/text/textExternalJsonDomain.js';
 import { getTextLibraryIdSequence } from '../../domain/text/textLibraryDomain.js';
 import { applyBookQaAudioOperation, bookAudioCommitKey, bookAudioError, isBookAudioOperationId } from '../../domain/text/bookQaAudioDomain.js';
+import { BOOK_AUDIO_PACKAGES } from '../../domain/text/bookQaAudioPackageDomain.js';
 import {
   assertDisposableQaDatabaseHandle,
   assertDisposableQaDatabaseName,
   openDisposableTextLibraryV2Database,
   createV1BaseStores,
   createTextLibraryContentUnitStores,
+  isBookPresetIntentLibrary,
   TEXT_DISPOSABLE_QA_DB_PREFIX
 } from './textContentUnitPersistenceService.js';
 
@@ -58,6 +60,15 @@ const KNOWN_SIDECAR_META_KEYS = new Set([
 
 const activeWriteLocks = new Set();
 const BOOK_AUDIO_TRANSACTION = Symbol('Bound Book audio transaction');
+
+const assertPresetStorage = (library, snapshot) => {
+  if (!isBookPresetIntentLibrary(library) && snapshot.documents.some(doc => {
+    const record = doc.metadata?.[BOOK_AUDIO_PACKAGES];
+    return record && (record.schemaVersion !== 1 || record.packages?.some?.(recipe => recipe?.recipeVersion !== undefined));
+  })) {
+    typedFail('PRESET_ISOLATION_REQUIRED', 'Versioned presets require a separate C2 Book QA library.');
+  }
+};
 
 const typedFail = (code, message) => {
   throw new TextDataManagementError(code, message);
@@ -443,6 +454,7 @@ export const seedDisposableTextManagementDatabase = async ({
 } = {}) => {
   const safeName = assertDisposablePersistenceOptions({ dbName, ...restOptions });
   const validatedSnapshot = validateTextManagementSnapshot(snapshot);
+  assertPresetStorage(safeName, validatedSnapshot);
   const targetVersion = version ?? (
     validatedSnapshot.schemaVersion === TEXT_LIBRARY_V2_SCHEMA_VERSION
       ? TEXT_LIBRARY_V2_DB_VERSION
@@ -735,6 +747,7 @@ export const executeDisposableTextManagementTransaction = async ({
           now
         });
 
+        assertPresetStorage(safeName, outcome.snapshot);
         writeRecordDiff(
           tx.objectStore(TEXT_LIBRARY_STORES.COLLECTIONS),
           beforeState.snapshot.collections,
@@ -889,6 +902,7 @@ export const restoreDisposableTextManagementDatabaseBackup = async ({
     now
   });
   const validatedSnapshot = validateTextManagementSnapshot(validated.snapshot);
+  assertPresetStorage(safeName, validatedSnapshot);
   const targetDbVersion = validated.backup.database.dbVersion;
   const release = acquireWriteLock(safeName);
   let db;

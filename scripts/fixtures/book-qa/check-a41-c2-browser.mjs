@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const origin = process.env.PROLINGO_QA_ORIGIN || 'http://127.0.0.1:5173';
-const library = `prolingo_text_library_d3b_qa_a41_c2_${Date.now()}`;
+const extendedPresetFixture = process.argv.some(arg => /^--f6-c2-[abcd]$/u.test(arg));
+const library = (extendedPresetFixture ? 'prolingo_book_d3b_qa_c2_fixture_' : 'prolingo_text_library_d3b_qa_a41_c2_') + Date.now();
 const targetUrl = `${origin}/?qa=book-qa&db=${library}`;
 
 const profile = await mkdtemp(join(tmpdir(), 'prolingo-a41-c2-'));
@@ -167,7 +168,10 @@ try {
   `;
   await evaluate(reactHelper);
 
-  if (process.argv.includes('--f6-c1')) {
+  if (process.argv.includes('--f6-c2-a')) {
+    const { checkBookPresetDrafts } = await import('./check-f6-c2-a.mjs');
+    await checkBookPresetDrafts({ evaluate });
+  } else if (process.argv.includes('--f6-c1')) {
     const { checkBookOrdinaryPlayback } = await import('./check-f6-c1.mjs');
     await checkBookOrdinaryPlayback({ evaluate, wait, call });
   } else if (process.argv.includes('--f6-a-hf1')) {

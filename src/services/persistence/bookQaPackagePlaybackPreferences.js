@@ -299,6 +299,7 @@ export const createBookQaPackagePlaybackPreferences = ({
       }
       const recipe = findRecipe(doc, next.packageId);
       if (next.packageId && !recipe) throw new Error('Package is unavailable');
+      if (recipe?.recipeVersion === 2) throw new Error('Versioned presets cannot be activated yet.');
       if (next.packageId && next.packageId !== previous.packageId) {
         const durable = await getDurableWorkspace(uid);
         lifetime.signal.throwIfAborted();

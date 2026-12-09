@@ -23,6 +23,8 @@ import { normalizeTextLibraryRuntimeSnapshot } from '../../domain/text/textLibra
 
 export const TEXT_DISPOSABLE_QA_DB_PREFIX = 'prolingo_text_library_d3b_qa_';
 const VALID_QA_DB_NAME_PATTERN = /^prolingo_text_library_d3b_qa_[a-z0-9_-]+$/i;
+export const isBookPresetIntentLibrary = name => typeof name === 'string'
+  && /^prolingo_book_d3b_qa_c2_[a-z0-9_-]+$/u.test(name);
 const activeQaWriteDbNames = new Set();
 
 const requestToPromise = request => new Promise((resolve, reject) => {
@@ -59,7 +61,8 @@ export const assertDisposableQaDatabaseName = (dbName, options = {}) => {
       'Canonical ProLingo Text database is hard-blocked in Gate D3-B; use a scoped disposable QA database.'
     );
   }
-  if (cleanName !== TEXT_DISPOSABLE_QA_DB_NAME && !VALID_QA_DB_NAME_PATTERN.test(cleanName)) {
+  if (cleanName !== TEXT_DISPOSABLE_QA_DB_NAME && !VALID_QA_DB_NAME_PATTERN.test(cleanName)
+    && !isBookPresetIntentLibrary(cleanName)) {
     throw new Error(
       `Database "${cleanName}" is outside the Gate D3-B disposable QA scope (${TEXT_DISPOSABLE_QA_DB_PREFIX}*).`
     );
