@@ -99,8 +99,8 @@ const validException = (value, document, strictOwners, validateSlot) => {
 
 const singleVoiceKey = intent => intent?.source === 'live' ? canonicalJsonStringify(intent.live.identity)
   : intent?.source === 'recorded' ? canonicalJsonStringify([intent.profile.engine, intent.profile.voiceId]) : null;
-const validSingle = recipe => Object.keys(recipe.heading).length === 0 && recipe.speakers.length === 0
-  && Object.values(recipe.narrator).every(channel => uniqueOrSameVoice(channel));
+const validSingle = recipe => recipe.speakers.length === 0 && BOOK_PACKAGE_CHANNELS.every(channel =>
+  uniqueOrSameVoice({ ...recipe.narrator[channel], ...recipe.heading[channel] }));
 const uniqueOrSameVoice = channel => new Set(Object.values(channel).map(singleVoiceKey).filter(Boolean)).size <= 1;
 
 const validateRecipe = (recipe, document, strictOwners = false) => {
@@ -282,7 +282,7 @@ const resolvePackageAssignment = (recipe, block, segment, channel, representatio
   const savedRole = single ? recipe.narrator : role === 'speaker'
     ? recipe.speakers.find(value => value.speakerId === speakerId)?.channels : recipe[role];
   const title = role === 'heading' && !block ? recipe.mainTitle?.[channel]?.heading : null;
-  const fallback = title ?? (single && role === 'heading' ? { mode: 'follow-narrator' }
+  const fallback = title ?? (single && role === 'heading' ? recipe.heading[channel]?.heading ?? { mode: 'follow-narrator' }
     : savedRole?.[channel]?.[representation] ?? (single && savedRole?.[channel]?.[representation === 'full' ? 'split' : 'full']?.source === 'live'
       ? savedRole[channel][representation === 'full' ? 'split' : 'full'] : null));
   return { assignment: recipe.recipeVersion !== 2 && role === 'speaker' && !savedRole ? null : exception?.assignment ?? fallback, exception };

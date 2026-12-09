@@ -200,11 +200,12 @@ const buildConversationFullRequest = (owner, block, channel, options, generation
   const audible = block.segments.filter(segment => segment[channel]?.trim());
   if (!audible.length) return { entry: null, inputs: [], reason: 'no-content' };
   const inputs = [];
-  for (const segment of audible) {
+  for (const [index, segment] of audible.entries()) {
     const scoped = resolveBookPackageSlot(owner, block, segment, channel, 'split', options);
     if (scoped && !generation && scoped.mode === 'tts-only') return { entry: null, inputs: [], reason: 'source-disabled' };
-    const input = options.generationRender
-      ? splitRequest(owner, block, segment, channel, options.generationRender, {})
+    const target = options.generationInputs?.[index] ?? options.generationRender;
+    const input = target
+      ? splitRequest(owner, block, segment, channel, target, {})
       : scoped
       ? (scoped.exactProfile ? splitRequest(owner, block, segment, channel, scoped.exactProfile, {}) : null)
       : splitPlaybackRequests(owner, block, segment, channel, options)[0];

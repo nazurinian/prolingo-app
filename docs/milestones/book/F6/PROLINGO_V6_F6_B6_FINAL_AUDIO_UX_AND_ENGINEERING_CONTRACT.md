@@ -175,4 +175,13 @@ Retain every B4 O01–O25 as implementation acceptance, with B6 precise policies
 
 Use disposable isolated QA databases, controlled local fixtures, no paid calls. Record actual observed vs proposed/simulated, exact scope and browser/viewport, test outcomes and gaps. Physical Android remains mandatory before R3. No claim of runtime PASS from mockups. Final design decisions in this file are binding for implementation; later deviations require explicit owner approval and documented contract amendment.
 
+## 12. Owner amendment for F6-C2-HF1 and C3-B — independent language selection
+
+This amendment records the owner’s final interface alignment after accepting the C3-A visual direction. It applies alongside §§1–8. The accepted C3-A prototype remains historical evidence. A further full prototype iteration is unnecessary.
+
+- EN and ID information tabs or filters are read-only views. Changing the information view leaves playback, ordinary banks, preset assignments and the current Download channel selection untouched. Player and Available Local Audio use the same verified catalog for both languages, including exact profiles and variants, scope coverage, missing requirements, stored Full audio and composition eligibility. Available Local Audio remains the landing overview of Audio Download. Download configuration opens on request.
+- Download selects EN, ID or EN + ID independently of the information view and the active playback system. This applies to Direct Single Voice, Direct Voice Combination, and single- and multi-preset downloads. Excluding a language preserves its saved configuration. Saved preset downloads honor the selected channels and exclude live primaries. Contextual Download prefills validated channel, scope, representation and profile requirements, including multiple role profiles and ordered Conversation inputs. Preview and explicit confirmation remain required.
+- Saving a Direct batch to a draft places uniform, authorized book- or role-wide choices in their base slots. Card and Sentence choices retain their proven scope. Preserve exact primary and ordered alternatives per channel. Role overrides are temporary and require review of the exact affected slots, with atomic application and the existing playback ownership and expiry rules. Historical V1 presets retain their existing controls and playback.
+- C3-B owns the information tabs, download checkboxes, progressive disclosure, and centralized Audio TTS and Create Preset routing. Managed sample audition remains a C4 gate.
+
 End of F6-B6.

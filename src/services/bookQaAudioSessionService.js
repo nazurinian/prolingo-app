@@ -501,8 +501,9 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
       for (const capture of captures) results.push(await planBookGenerateMissing({ ...capture, ...runtime, snapshot }));
       return results;
     }, combined);
-    const jobs = captures.map(({ scope, channels, representations, packageContext, customProfilesByChannel }, index) => ({
+    const jobs = captures.map(({ scope, channels, representations, packageContext, customProfilesByChannel, exactRequirement }, index) => ({
       scope, channels, representations, ...(packageContext ? { packageContext } : {}), ...(customProfilesByChannel ? { customProfilesByChannel } : {}),
+      ...(exactRequirement ? { exactRequirement } : {}),
       rows: plans[index].rows, summary: plans[index].summary
     }));
     const revisions = { revision: expectedRevision, coverageRevision: expectedCoverageRevision };

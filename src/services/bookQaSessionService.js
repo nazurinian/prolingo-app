@@ -169,7 +169,24 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
           audioPackage: { workspaceUid, action, packageId, expectedRecipeRevision, ...(recipe === undefined ? {} : { recipe }) }
         } }, { expectedRevision, confirmed });
       },
-      verifyCatalog: audio.verifyProfileCatalog
+      verifyCatalog: audio.verifyProfileCatalog,
+      async verifyInventory(request) {
+        const scope = structuredClone(request.scope ?? {});
+        const catalog = await audio.verifyProfileCatalog({ ...request, scope: { ...scope, includeHeadings: true, includeComposition: true } });
+        const byChannel = Object.fromEntries((scope.channels ?? ['text', 'meaning']).map(channel => {
+          const slots = catalog.slots.filter(slot => slot.channel === channel);
+          const profiles = catalog.profiles.flatMap(profile => {
+            const readySlots = profile.readySlots.filter(slot => slot.channel === channel);
+            return readySlots.length ? [{ ...profile, readySlots }] : [];
+          });
+          return [channel, { slots, profiles,
+            missing: slots.filter(slot => ['missing', 'other-profile'].includes(slot.generation?.status)),
+            storedFull: slots.filter(slot => slot.representation.startsWith('full-') && slot.stored.some(recording => recording.status === 'ready')),
+            compositions: slots.filter(slot => slot.composition) }];
+        }));
+        return freezeTextManagementView({ ...catalog, byChannel });
+      },
+      verifyFullUnitEligibility: audio.verifyFullUnitEligibility
     } } : {}),
     ...(packagePlayback ? { ordinaryPlayback: {
       get: packagePlayback.get,

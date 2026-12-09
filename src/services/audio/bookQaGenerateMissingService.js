@@ -22,7 +22,7 @@ const pair = (value, key) => Object.hasOwn(value, key + 'Id') === Object.hasOwn(
 const validOwner = owner => Object.entries(owner).every(([key, value]) => ownerFields.includes(key) && validId(value))
   && ['card', 'unit', 'segment'].every(key => pair(owner, key))
   && (!owner.unitId || owner.cardId) && (!owner.segmentId || owner.cardId)
-  && (owner.role === undefined || ['narrator', 'speaker'].includes(owner.role))
+  && (owner.role === undefined || ['narrator', 'speaker', 'heading'].includes(owner.role))
   && (Boolean(owner.speakerId) === (owner.role === 'speaker'))
   && (!owner.role || !owner.unitId && !owner.segmentId)
   && (owner.heading === undefined || owner.heading === 'main-title' && !owner.cardId && !owner.role);
@@ -34,7 +34,7 @@ const validCustomRender = value => plain(value) && Object.keys(value).every(key 
   && validId(value.voiceId) && Number.isInteger(value.rate) && Math.abs(value.rate) <= 50
   && Number.isInteger(value.pitch) && Math.abs(value.pitch) <= 20;
 
-export const captureBookGenerateMissing = ({ scope, channels, representations, optionsByChannel, packageContext, customProfilesByChannel }) => {
+export const captureBookGenerateMissing = ({ scope, channels, representations, optionsByChannel, packageContext, customProfilesByChannel, exactRequirement }) => {
   const { workspaceId, workspaceUid, selected: items, ...owner } = scope ?? {};
   if (!plain(scope) || !validId(workspaceId) || !validId(workspaceUid) || !validOwner(owner)
     || !validList(channels, channelOrder) || !validList(representations, Object.keys(BOOK_PORTABLE_KINDS))
@@ -57,20 +57,27 @@ export const captureBookGenerateMissing = ({ scope, channels, representations, o
   if (customProfilesByChannel !== undefined && (!plain(customProfilesByChannel)
     || Object.keys(customProfilesByChannel).length !== channels.length
     || !channels.every(channel => validCustomRender(customProfilesByChannel[channel])))) fail('INVALID_AUDIO_PROFILE', 'Capture an explicit Edge voice, rate and pitch for each selected channel');
+  if (exactRequirement !== undefined && (!plain(exactRequirement) || channels.length !== 1 || representations.length !== 1
+    || customProfilesByChannel || packageContext || Object.keys(exactRequirement).length !== 1
+    || !Object.hasOwn(exactRequirement, representations[0] === 'full-conversation' ? 'inputs' : 'profile'))) {
+    fail('INVALID_AUDIO_PROFILE', 'Capture one exact channel and representation for each recording requirement.');
+  }
   const selected = channelOrder.filter(channel => channels.includes(channel));
   const options = Object.fromEntries(selected.map(channel => {
     const source = optionsByChannel?.[channel] ?? {};
     if (Object.hasOwn(source, 'packageContext')) fail('INVALID_AUDIO_PACKAGE', 'Provide the package identity at the generation request boundary');
     const { preferences = {}, audioSourceMode, globalRate, globalPlaybackOrder, globalRecordedPins } = source;
-    if (packageContext || customProfilesByChannel) {
+    if (packageContext || customProfilesByChannel || exactRequirement) {
       const edgeVoices = (Array.isArray(preferences.edgeVoices) ? preferences.edgeVoices : [])
         .map(({ id, available, unavailable }) => ({ id, available, unavailable }));
       return [channel, { preferences: { edgeVoices }, ...(packageContext ? { packageContext } : {}),
-        ...(customProfilesByChannel ? { generationRender: { engine: 'edge', ...customProfilesByChannel[channel] } } : {}) }];
+        ...(customProfilesByChannel ? { generationRender: { engine: 'edge', ...customProfilesByChannel[channel] } } : {}),
+        ...(exactRequirement ? { exactRequirement } : {}) }];
     }
     return [channel, { preferences, audioSourceMode, globalRate, globalPlaybackOrder, globalRecordedPins }];
   }));
-  return structuredClone({ scope, channels: selected, representations, optionsByChannel: options, packageContext, customProfilesByChannel });
+  return structuredClone({ scope, channels: selected, representations, optionsByChannel: options,
+    packageContext, customProfilesByChannel, exactRequirement });
 };
 
 export const assertBookGenerationPackage = (snapshot, { scope, packageContext }) => {
@@ -95,6 +102,7 @@ export const selectBookAudioTargets = (snapshot, scope, representations, channel
       && (!owner.unitId || segment?.unitId === owner.unitId && block.units.some(unit => unit.id === owner.unitId && unit.uid === owner.unitUid))
       && (!owner.segmentId || segment?.id === owner.segmentId && segment.uid === owner.segmentUid)
       && (owner.role !== 'narrator' || block?.blockType === 'paragraph' && ['split', 'full-paragraph'].includes(representation))
+      && (owner.role !== 'heading' || representation === 'paragraph-heading' || representation === 'scene-heading')
       && (owner.role !== 'speaker' || getTextStructuredSegmentSpeakerId(segment) === owner.speakerId));
     const applicable = matches.filter(target => (owner.representations ?? representations).includes(target.representation));
     if (!applicable.length) fail('OUT_OF_SCOPE', 'A selected owner has no applicable native generation target');
@@ -106,8 +114,48 @@ export const selectBookAudioTargets = (snapshot, scope, representations, channel
   return { all, targets: all.filter(target => union.has(target)), union };
 };
 
-const describeTarget = ({ doc, block, segment, native, representation }, channel, options) => {
+const exactProfile = (candidate, doc, channel, precision) => {
+  const language = channel === 'text' ? doc.textLanguage : doc.meaningLanguage;
+  if (!plain(candidate) || !validCustomRender({ voiceId: candidate.voiceId, rate: candidate.rate, pitch: candidate.pitch })) {
+    fail('INVALID_AUDIO_PROFILE', 'Choose an exact supported recording profile.');
+  }
+  const { profile, status } = resolveBookRecordedProfile(candidate, language, precision, {}, { exact: true });
+  if (status !== 'compatible' || canonicalJsonStringify(candidate) !== canonicalJsonStringify(profile)) {
+    fail('INVALID_AUDIO_PROFILE', 'The exact recording variant does not match this language or representation.');
+  }
+  return profile;
+};
+
+export const validateBookExactRequirement = (row, channel, requirement) => {
+  const { doc, block, representation, segment } = row;
+  if (Object.hasOwn(requirement, 'profile')) {
+    return exactProfile(requirement.profile, doc, channel, representation === 'full-paragraph' ? 'full' : 'split');
+  }
+  if (!Array.isArray(requirement.inputs) || requirement.inputs.length === 0 || requirement.inputs.length > 256) {
+    fail('INVALID_AUDIO_PROFILE', 'Capture the ordered Split inputs of one Full Conversation Card.');
+  }
+  if (representation === 'split') {
+    const input = requirement.inputs.find(input => input.segmentId === segment.id && input.segmentUid === segment.uid);
+    return exactProfile(input?.profile, doc, channel, 'split');
+  }
+  const audible = block.segments.filter(segment => segment[channel]?.trim());
+  if (audible.length !== requirement.inputs.length || audible.some((segment, index) => {
+    const input = requirement.inputs[index];
+    return !plain(input) || Object.keys(input).length !== 3 || input.segmentId !== segment.id || input.segmentUid !== segment.uid;
+  })) fail('STALE_AUDIO_PLAN', 'The ordered Conversation inputs changed. Review the Card again.');
+  return audible.map((segment, index) => exactProfile(requirement.inputs[index].profile, doc, channel, 'split'));
+};
+
+const renderBlocker = (render, catalog = []) => render && (isEdgeVoiceUnavailable(render.voiceId, catalog)
+  || catalog.length && !catalog.some(voice => voice.id === render.voiceId)) ? 'unreproducible-profile' : null;
+
+const describeTarget = (row, channel, options) => {
+  const { doc, block, segment, native, representation } = row;
   if (representation === 'full-conversation') {
+    if (options.exactRequirement) {
+      const profiles = validateBookExactRequirement(row, channel, options.exactRequirement);
+      return planBookConversationFullGeneration(doc, block, channel, { ...options, generationInputs: profiles });
+    }
     const plan = planBookConversationFullGeneration(doc, block, channel, options);
     if (plan.entry || options.generationRender || getBookPackageContext(doc, options)?.recipe.recipeVersion !== 2) return plan;
     const audible = block.segments.filter(item => item[channel]?.trim());
@@ -130,6 +178,9 @@ const describeTarget = ({ doc, block, segment, native, representation }, channel
     hasContent = segment ? segment[channel]?.trim() : block.segments.some(item => item[channel]?.trim());
   }
   if (!hasContent) return { reason: 'no-content' };
+  if (options.exactRequirement) {
+    options = { ...options, generationRender: validateBookExactRequirement(row, channel, options.exactRequirement) };
+  }
   const slot = options.packageContext && !options.generationRender ? resolveBookPackageSlot(doc, block, segment, channel, kind, options) : null;
   const entry = kind === 'heading' ? (options.generationRender
     ? buildBookAtomicAudioRequest(doc, block, native.slot, channel, options.generationRender)
@@ -137,8 +188,7 @@ const describeTarget = ({ doc, block, segment, native, representation }, channel
     : getBookBodyGenerationRequests(doc, block, channel, { segment, full: kind === 'full', options, coverage: true })[0];
   const render = options.generationRender;
   const catalog = options.preferences.edgeVoices;
-  const blocker = slot?.blocker ?? (render && (isEdgeVoiceUnavailable(render.voiceId, catalog)
-    || catalog.length && !catalog.some(voice => voice.id === render.voiceId)) ? 'unreproducible-profile' : null);
+  const blocker = slot?.blocker ?? renderBlocker(render, catalog);
   return entry ? { entry, blocker } : { reason: blocker ?? 'unsupported-generation-profile' };
 };
 

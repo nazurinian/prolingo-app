@@ -1,7 +1,7 @@
-import { bookAudioError, readBookAudioBinding } from '../../domain/text/bookQaAudioDomain.js';
+import { BOOK_AUDIO_MAX_BYTES, bookAudioError, readBookAudioBinding } from '../../domain/text/bookQaAudioDomain.js';
 import {
   BOOK_BODY_CHANNELS, getBookBodyGenerationRequests, getBookFullPlaybackRequests, getBookSplitPlaybackRequests,
-  resolveBookBodyEffectiveAudio, resolveBookFullCardMediaRate
+  planBookConversationFullGeneration, resolveBookBodyEffectiveAudio, resolveBookFullCardMediaRate
 } from '../../domain/text/bookQaBodyAudioDomain.js';
 import { planBookAtomicGeneration, planBookAtomicPlayback, resolveBookAtomicHeading } from '../../domain/text/bookQaHeadingAudioDomain.js';
 import { getBookPackageContext, resolveBookPackageSlot } from '../../domain/text/bookQaAudioPackageDomain.js';
@@ -122,7 +122,8 @@ export const verifyBookAudioCoverage = async ({ snapshot, workspaceId = null, ca
 
 const outOfScope = () => { throw bookAudioError('OUT_OF_SCOPE', 'Choose a matching Book Workspace, Body Card, Speaker or Sentence'); };
 export const verifyBookRecordedProfileCatalog = async ({ snapshot, scope, optionsByChannel, read, signal }) => {
-  const { workspaceId, workspaceUid, cardId, cardUid, segmentId, segmentUid, kind, speakerId, channels = BOOK_BODY_CHANNELS } = scope ?? {};
+  const { workspaceId, workspaceUid, cardId, cardUid, segmentId, segmentUid, kind, speakerId,
+    channels = BOOK_BODY_CHANNELS, includeHeadings = false, includeComposition = false } = scope ?? {};
   if (snapshot?.schemaVersion !== 2 || !snapshot.documents.some(item => item.id === workspaceId && item.uid === workspaceUid
     && item.editorModel === 'structured-v1' && ['mixed', 'paragraph', 'conversation'].includes(item.documentType))
     || Boolean(cardId) !== Boolean(cardUid) || Boolean(segmentId) !== Boolean(segmentUid)
@@ -146,7 +147,7 @@ export const verifyBookRecordedProfileCatalog = async ({ snapshot, scope, option
     const options = optionsByChannel?.[channel] ?? {};
     const context = getBookPackageContext(doc, options);
     const channelTargets = targets.filter(target => target.representation === 'split' || target.representation.startsWith('full-')
-      || (context && !kind && !speakerId && !sentence));
+      || ((context || includeHeadings) && !kind && !speakerId && !sentence));
     const rowsBySlot = groupCoverageReferences(snapshot, channelTargets, options.preferences);
     for (const { block, segment, owner, representation, native } of channelTargets) {
       checkCancelled(signal);
@@ -158,7 +159,8 @@ export const verifyBookRecordedProfileCatalog = async ({ snapshot, scope, option
         : getBookBodyGenerationRequests(doc, block, channel, { segment, full, options, coverage: true })[0];
       const hasContent = heading ? resolveBookAtomicHeading(doc, block, native.slot, channel)
         : segment ? segment[channel]?.trim() : block.segments.some(item => item[channel]?.trim());
-      if (!generation && !(hasContent && (context || representation === 'full-conversation'))) continue;
+      const hasStored = includeHeadings && rowsBySlot.has(slotKey({ representation, ownerUid: owner.uid, channel }));
+      if (!generation && !(hasContent && (context || representation === 'full-conversation')) && !hasStored) continue;
       const liveComposition = representation === 'full-conversation' && context?.recipe.recipeVersion === 2
         && !generation && block.segments.some(item => item[channel]?.trim()
           && resolveBookPackageSlot(doc, block, item, channel, 'split', options).primarySource === 'live');
@@ -183,6 +185,20 @@ export const verifyBookRecordedProfileCatalog = async ({ snapshot, scope, option
       const allowed = [];
       for (const request of requests) allowed.push(await describe(request));
       const current = generation ? await describe(generation) : null;
+      let composition;
+      if (includeComposition && representation === 'full-conversation') {
+        const plan = planBookConversationFullGeneration(doc, block, channel, options);
+        const inputs = [];
+        let bytes = 0;
+        for (const entry of plan.inputs) {
+          const recording = await describe(entry);
+          inputs.push({ ...recording, owner: entry.target });
+          if (recording.status === 'ready') bytes += readBookAudioBinding(snapshot, entry).binary.bytes;
+        }
+        composition = { inputs, status: liveComposition ? 'live-primary' : !plan.entry ? plan.reason
+          : inputs.some(input => input.status !== 'ready') ? 'missing-inputs'
+            : bytes > BOOK_AUDIO_MAX_BYTES ? 'resource-limit' : 'verified-inputs' };
+      }
       const stored = [];
       const rows = rowsBySlot.get(slotKey({ representation, ownerUid: owner.uid, channel })) ?? [];
       for (const row of rows) {
@@ -205,6 +221,7 @@ export const verifyBookRecordedProfileCatalog = async ({ snapshot, scope, option
       const permittedAlternates = allowed.slice(first && first.status !== 'compatible' ? 0 : 1);
       slots.push({
         cardId: block?.id ?? null, cardUid: block?.uid ?? null, segmentId: segment?.id ?? null, ownerUid: owner.uid,
+        target: native, ...(composition ? { composition } : {}),
         speakerId: getTextStructuredSegmentSpeakerId(segment), channel, representation, effective, generation: current,
         ...(context ? { generationBlocker: policy?.blocker
           ?? (generation ? null : liveComposition ? 'live-primary' : 'unavailable-prerequisites') } : {}),
