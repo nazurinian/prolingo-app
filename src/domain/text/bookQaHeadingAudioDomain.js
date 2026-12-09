@@ -5,6 +5,7 @@ import { buildTextStructuredAudioRenderFingerprint } from './textStructuredAudio
 import { bookAudioLanguage } from './bookQaAudioOverrideDomain.js';
 import { resolveBookRecordedProfile } from './bookQaRecordedProfileDomain.js';
 import { resolveBookPackageSlot } from './bookQaAudioPackageDomain.js';
+import { readBookOrdinaryRecorded } from './bookQaOrdinaryPlaybackDomain.js';
 
 export const BOOK_HEADING_LABELS = Object.freeze({
   mainTitle: 'Main Title', paragraph: 'Paragraph Heading', scene: 'Conversation Scene Heading'
@@ -67,6 +68,11 @@ export const planBookAtomicPlayback = (document, block, slot, channel, options) 
   const scoped = resolveHeadingPackage(document, block, slot, channel, options);
   if (scoped) return scoped.local.filter(entry => entry.status === 'compatible')
     .map(entry => buildBookAtomicAudioRequest(document, block, slot, channel, entry.profile)).filter(Boolean);
+  if (options.ordinaryPlayback) {
+    const selected = readBookOrdinaryRecorded(options.ordinaryPlayback, document, slot === 'mainTitle' ? null : block, null, channel, 'heading');
+    const request = selected?.status === 'compatible' && buildBookAtomicAudioRequest(document, block, slot, channel, selected.profile);
+    return request ? [request] : [];
+  }
   if (options.audioSourceMode === 'tts-only') return [];
   const preferences = options.preferences ?? {};
   const fallback = globalRender(preferences, channel);

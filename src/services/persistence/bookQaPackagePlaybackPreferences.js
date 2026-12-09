@@ -2,6 +2,7 @@ import { isBookAudioPackageId, isBookBrowserIdentity, isBookPackagePolicy, readB
   resolveBookPackageScopeControls } from '../../domain/text/bookQaAudioPackageDomain.js';
 import { getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry } from '../../domain/text/textStructuredSpeakerIdentityDomain.js';
 import { canonicalJsonStringify } from '../../domain/text/textCanonicalFingerprintDomain.js';
+import { applyBookOrdinaryPlaybackCommand, isBookOrdinaryPlayback } from '../../domain/text/bookQaOrdinaryPlaybackDomain.js';
 
 const fields = (value, names) => value && Object.getPrototypeOf(value) === Object.prototype
   && Object.keys(value).every(key => names.includes(key));
@@ -23,10 +24,11 @@ const validScoped = (values, kind) => Array.isArray(values) && values.length <= 
     && (value.voice === undefined || isBookBrowserIdentity(value.voice));
 }) && new Set(values.map(scopeKey)).size === values.length;
 const defaultPreferences = Object.freeze({ schemaVersion: 1, packageId: null, source: 'local', rates: [], tts: [], policy: null, policies: [] });
-const valid = value => fields(value, Object.keys(defaultPreferences)) && value.schemaVersion === 1
+const valid = value => fields(value, [...Object.keys(defaultPreferences), 'ordinary']) && value.schemaVersion === 1
   && (value.packageId === null || isBookAudioPackageId(value.packageId)) && ['local', 'tts-only'].includes(value.source)
   && (value.policy === null || isBookPackagePolicy(value.policy)) && validScoped(value.rates, 'rate')
-  && validScoped(value.tts, 'tts') && validScoped(value.policies, 'policy');
+  && validScoped(value.tts, 'tts') && validScoped(value.policies, 'policy')
+  && (value.ordinary === undefined || isBookOrdinaryPlayback(value.ordinary));
 const changedEntries = (before, after) => {
   const remaining = new Map(before.map(value => [scopeKey(value), value]));
   const changed = [];
@@ -74,6 +76,7 @@ const withoutPackage = value => ({ ...value, packageId: null, source: 'local' })
 
 export const createBookQaPackagePlaybackPreferences = ({
   library, getWorkspace, getWorkspaceTree = getWorkspace, getDurableWorkspace = getWorkspace,
+  getDurableWorkspaceTree = getWorkspaceTree,
   storage = () => globalThis.localStorage, locks = globalThis.navigator?.locks, storageEvents = globalThis.window
 }) => {
   const entries = new Map();
@@ -134,12 +137,60 @@ export const createBookQaPackagePlaybackPreferences = ({
   };
   storageEvents?.addEventListener('storage', onStorage, { signal: lifetime.signal });
 
+  const persist = (uid, next, stored, locked) => {
+    if (same(next, stored.value)) return publish(uid, stored);
+    const value = structuredClone(next);
+    // A read/modify/write without the origin-wide lock can lose data.
+    if (locked && !memory.has(uid) && stored.warning !== memoryWarning) {
+      try {
+        storage().setItem(key(uid), JSON.stringify(value));
+        return publish(uid, { value, warning: null });
+      } catch {
+        // Keep changes usable in this connection if storage cannot commit.
+      }
+    }
+    memory.set(uid, value);
+    return publish(uid, { value, warning: memoryWarning });
+  };
+
+  const runUpdate = (uid, apply) => {
+    const locked = typeof locks?.request === 'function';
+    const run = () => {
+      lifetime.signal.throwIfAborted();
+      return apply(readStored(uid), locked);
+    };
+    if (locked) return locks.request(key(uid), { mode: 'exclusive', signal: lifetime.signal }, run);
+    const pending = memoryQueue.then(run);
+    memoryQueue = pending.catch(() => {});
+    return pending;
+  };
+
+  const updateOrdinary = (uid, command) => {
+    const requested = structuredClone(command);
+    return runUpdate(uid, async (stored, locked) => {
+      if (stored.warning && stored.warning !== memoryWarning) throw new Error(stored.warning);
+      const tree = await getDurableWorkspaceTree(uid);
+      lifetime.signal.throwIfAborted();
+      if (!getWorkspace(uid) || tree?.uid !== uid) throw new Error('Book is unavailable. Refresh the Book library.');
+      // An ordinary system selection and a legacy Package activation choose
+      // the same playback authority. A stale selection must see either change.
+      let operation = requested;
+      if (requested?.type === 'select-system') {
+        const { ordinary, packageId, source } = stored.value;
+        if (!same(requested.expected, { system: ordinary?.system ?? null, packageId, source })) {
+          throw Object.assign(new Error('Book playback selection changed. Review the current system and retry.'),
+            { code: 'STALE_BOOK_ORDINARY_AUDIO' });
+        }
+        operation = { ...requested, expected: requested.expected.system };
+      }
+      const ordinary = applyBookOrdinaryPlaybackCommand(stored.value.ordinary, operation, tree);
+      return persist(uid, { ...stored.value, ordinary }, stored, locked);
+    });
+  };
+
   const update = (uid, requested, resumeLocal = false) => {
     const base = get(uid).value;
-    const locked = typeof locks?.request === 'function';
-    const apply = async () => {
-      lifetime.signal.throwIfAborted();
-      const stored = readStored(uid);
+    return runUpdate(uid, async (stored, locked) => {
       const doc = getWorkspace(uid);
       const saved = stored.value;
       let previous = saved;
@@ -158,6 +209,9 @@ export const createBookQaPackagePlaybackPreferences = ({
         throw new Error('Book playback settings changed. Review the current settings and retry.');
       }
       const candidate = { ...previous, ...patch };
+      if (candidate.ordinary?.system && (resumeLocal || Object.hasOwn(patch, 'packageId') || Object.hasOwn(patch, 'source'))) {
+        candidate.ordinary = { ...candidate.ordinary, system: null };
+      }
       if (!valid(candidate)) throw new Error('Invalid Book playback settings');
       const next = candidate.packageId ? candidate : withoutPackage(candidate);
       if (!resumeLocal && next.packageId !== previous.packageId && (previous.source === 'tts-only' || next.source === 'tts-only')) {
@@ -184,29 +238,14 @@ export const createBookQaPackagePlaybackPreferences = ({
           throw new Error('Playback control is locked by the selected audio source and missing policy');
         }
       }
-      if (same(next, saved)) return publish(uid, stored);
-      const value = structuredClone(next);
-      // A read/modify/write without the origin-wide lock can lose data.
-      if (locked && !memory.has(uid) && stored.warning !== memoryWarning) {
-        try {
-          storage().setItem(key(uid), JSON.stringify(value));
-          return publish(uid, { value, warning: null });
-        } catch {
-          // Keep changes usable in this connection if storage cannot commit.
-        }
-      }
-      memory.set(uid, value);
-      return publish(uid, { value, warning: memoryWarning });
-    };
-    if (locked) return locks.request(key(uid), { mode: 'exclusive', signal: lifetime.signal }, apply);
-    const pending = memoryQueue.then(apply);
-    memoryQueue = pending.catch(() => {});
-    return pending;
+      return persist(uid, next, stored, locked);
+    });
   };
   return {
     get,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     update: (uid, patch) => update(uid, patch),
+    updateOrdinary,
     resumeLocalAndActivate: (uid, packageId) => update(uid, { packageId, source: 'local' }, true),
     reconcile,
     refresh,

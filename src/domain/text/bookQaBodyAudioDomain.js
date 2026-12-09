@@ -12,6 +12,7 @@ import { TEXT_STRUCTURED_SPEAKER_VOICE_METADATA_KEY } from './textStructuredSpea
 import { isBookBodyAudioCard } from './bookQaAudioDomain.js';
 import { BOOK_BODY_PROFILES, BOOK_BODY_CHANNELS, bookAudioLanguage, getBookCardScopeProfile, getBookWorkspaceScopeProfile, getBookScopedPriority } from './bookQaAudioOverrideDomain.js';
 import { getBookRecordedProfileKey, resolveBookRecordedProfile } from './bookQaRecordedProfileDomain.js';
+import { readBookOrdinaryRecorded } from './bookQaOrdinaryPlaybackDomain.js';
 import { getBookPackageContext, resolveBookPackageSlot, resolveBookPackageLocalRate } from './bookQaAudioPackageDomain.js';
 
 export { BOOK_BODY_PROFILES, BOOK_BODY_CHANNELS, updateBookBodyProfileMetadata } from './bookQaAudioOverrideDomain.js';
@@ -118,6 +119,14 @@ const findBookPin = (document, block, segment, channel, globalPin) => {
 const resolveRecordedPreferences = (owner, block, segment, channel, options, representation) => {
   const scoped = resolveBookPackageSlot(owner, block, segment, channel, representation, options);
   if (scoped) return { mode: scoped.mode, pin: null, priority: { source: scoped.origin, explicit: true, entries: scoped.local }, selected: scoped.local };
+  if (options.ordinaryPlayback) {
+    const ordinary = options.ordinaryPlayback;
+    const pin = readBookOrdinaryRecorded(ordinary, owner, block, segment, channel, representation);
+    const entries = pin ? [pin] : [];
+    const source = `ordinary-${ordinary.arrangement}`;
+    return { mode: ordinary.system === 'browser' ? 'tts-only' : 'custom-local',
+      pin, priority: { source, explicit: true, entries }, selected: entries };
+  }
   const { preferences = {}, audioSourceMode = 'local-first', globalPlaybackOrder, globalRecordedPins } = options;
   const language = bookAudioLanguage(owner, channel);
   const target = representation === 'full' && block.blockType === 'paragraph' ? null : segment;

@@ -48,6 +48,7 @@ import { getBookSplitPlaybackRequests, projectBookBodyAudioDocument, resolveBook
 import { resolveBookPackageSlot, resolveBookPackageTts } from './domain/text/bookQaAudioPackageDomain.js';
 import { getBookRecordedProfileFromDescriptor } from './domain/text/bookQaRecordedProfileDomain.js';
 import { applyBookGlobalAudioChange } from './domain/text/bookQaGlobalAudioDomain.js';
+import { readBookOrdinaryRuntime, resolveBookOrdinaryLive } from './domain/text/bookQaOrdinaryPlaybackDomain.js';
 import { bookHeadingBoundarySteps, planBookAtomicPlayback } from './domain/text/bookQaHeadingAudioDomain.js';
 import { BOOK_HEADING_DEFAULTS } from './domain/text/textBookHeadingDomain.js';
 import { canStartVerifiedBookAudio, findBookBodyRuntime, prepareBookFullPlayback } from './services/audio/bookQaBodyAudioService.js';
@@ -1163,7 +1164,10 @@ const MainApp = ({
   const readPackagePlayback = useCallback(() => packageApi?.getPlayback(packageWorkspaceUid) ?? null, [packageApi, packageWorkspaceUid]);
   const packagePlaybackState = useSyncExternalStore(subscribePackagePlayback, readPackagePlayback, emptyPackagePlayback);
   const packagePlayback = packagePlaybackState?.value;
-  const activeAudioPackage = packageApi?.list(packageWorkspaceUid).find(recipe => recipe.packageId === packagePlayback?.packageId);
+  const ordinaryBookPlayback = readBookOrdinaryRuntime(packagePlayback?.ordinary);
+  const ordinaryBookAuthority = JSON.stringify(ordinaryBookPlayback);
+  const activeAudioPackage = ordinaryBookPlayback ? null
+    : packageApi?.list(packageWorkspaceUid).find(recipe => recipe.packageId === packagePlayback?.packageId);
   useEffect(() => { if (packageWorkspaceUid) packageApi?.reconcilePlayback(packageWorkspaceUid); }, [packageApi, packageWorkspaceUid, activeAudioPackage]);
   const packageContext = useMemo(() => activeAudioPackage ? {
     workspaceUid: packageWorkspaceUid, packageId: activeAudioPackage.packageId, revision: activeAudioPackage.revision, playback: packagePlayback
@@ -1173,7 +1177,7 @@ const MainApp = ({
   ]) : null;
   const readPackageAuthority = workspaceUid => {
     const current = packageApi?.getPlayback(workspaceUid);
-    if (!current?.value.packageId) return null;
+    if (!current?.value.packageId || current.value.ordinary?.system) return null;
     const recipe = packageApi.list(workspaceUid).find(value => value.packageId === current.value.packageId);
     return recipe ? JSON.stringify([workspaceUid, recipe.packageId, recipe.revision, current.epoch]) : null;
   };
@@ -1196,6 +1200,16 @@ const MainApp = ({
     globalRate: resolveTextStructuredPlaybackRate(textStructuredPreferences, channel),
     ...(forPackage && packageContext ? { packageContext: { ...packageContext, playback: readPackagePlayback()?.value ?? packagePlayback } } : {})
   });
+  const bookRuntimeOptions = (channel, forPackage = false) => ({
+    ...bookBodyOptionsForChannel(channel, forPackage),
+    ...(ordinaryBookPlayback ? { ordinaryPlayback: ordinaryBookPlayback,
+      audioSourceMode: ordinaryBookPlayback.system === 'browser' ? 'tts-only' : 'custom-local' } : {})
+  });
+  const bookBodyUsesBrowserOnly = block => ordinaryBookPlayback ? ordinaryBookPlayback.system === 'browser'
+    : resolveTextStructuredEffectiveTtsOnly({
+      documentTree: activeTextDocumentTree, block,
+      globalTtsOnly: textStructuredPreferences.audioSourceMode === TEXT_STRUCTURED_AUDIO_SOURCE_MODES.TTS_ONLY
+    }).enabled;
   const standardBookAuthority = bookQaMode ? JSON.stringify([
     structuredTextSingleEdgePreferences, structuredTextGlobalAudioPlaybackOrder, textStructuredPreferences.bookRecordedPins,
     textStructuredPreferences.audioSourceMode, textStructuredPreferences.browserTextVoiceName, textStructuredPreferences.browserMeaningVoiceName
@@ -1204,7 +1218,7 @@ const MainApp = ({
   useLayoutEffect(() => { bookEnvironment.current = { connection: bookQaConnection, standardBookAuthority }; },
     [bookQaConnection, standardBookAuthority]);
   const unitPolicy = bookQaMode ? JSON.stringify([
-    standardBookAuthority, textStructuredPreferences.browserTextRate, textStructuredPreferences.browserMeaningRate,
+    standardBookAuthority, ordinaryBookAuthority, textStructuredPreferences.browserTextRate, textStructuredPreferences.browserMeaningRate,
     defaultStructuredTextVoiceId, defaultStructuredMeaningVoiceId, edgeVoices
   ]) : null;
   const unitView = useMemo(() => ({ snapshot: textLibrarySnapshot, policy: unitPolicy }), [textLibrarySnapshot, unitPolicy]);
@@ -4225,7 +4239,7 @@ const MainApp = ({
     if (!bookReadStamp && !packageContext) return plan;
     return prepareBookFullPlayback({
       audio: bookQaConnection.audio, snapshot: bookReadStamp, document: activeTextDocumentTree, block: targetBlock, channel: normalizedChannel,
-      options: bookBodyOptionsForChannel(normalizedChannel, true), fallback: plan,
+      options: bookRuntimeOptions(normalizedChannel, true), fallback: plan,
       stillCurrent: () => isCurrentBookPlayback(token)
     });
   };
@@ -4240,12 +4254,9 @@ const MainApp = ({
     const block = givenBlock || activeTextDocumentTree.blocks.find(candidate => candidate.id === item?.blockId);
     const segment = block?.segments.find(candidate => candidate.id === (item?.segmentId || item?.id));
     const snapshot = getBookPlaybackReadStamp();
-    if (!segment || !snapshot || resolveTextStructuredEffectiveTtsOnly({
-      documentTree: activeTextDocumentTree, block,
-      globalTtsOnly: textStructuredPreferences.audioSourceMode === TEXT_STRUCTURED_AUDIO_SOURCE_MODES.TTS_ONLY
-    }).enabled) return null;
+    if (!segment || !snapshot || bookBodyUsesBrowserOnly(block)) return null;
     return findBookBodyRuntime(bookQaConnection.audio, snapshot,
-      getBookSplitPlaybackRequests(activeTextDocumentTree, block, segment, channel, bookBodyOptionsForChannel(channel)), onUnavailable);
+      getBookSplitPlaybackRequests(activeTextDocumentTree, block, segment, channel, bookRuntimeOptions(channel)), onUnavailable);
   };
 
   const bindStructuredRuntime = (target, token, prepareFollowing, fallbackReason) => {
@@ -4275,7 +4286,7 @@ const MainApp = ({
     const prepared = await bookQaConnection.audio.prepareFullUnit({
       target: { workspaceId: activeTextDocumentTree.id, workspaceUid: activeTextDocumentTree.uid,
         cardId: step.block.id, cardUid: step.block.uid, unitId: step.unit.id, unitUid: step.unit.uid },
-      channel: step.channel, options: bookBodyOptionsForChannel(step.channel, true), signal,
+      channel: step.channel, options: bookRuntimeOptions(step.channel, true), signal,
       isCurrent
     });
     if (!isCurrent() || prepared.status === 'discarded') return { status: 'discarded' };
@@ -4299,7 +4310,7 @@ const MainApp = ({
     } finally { lease.release(); }
   };
 
-  const speakStructuredTextBrowserTts = ({
+  const speakStructuredTextBrowserTts = async ({
     textToRead,
     voiceState,
     channel,
@@ -4324,9 +4335,39 @@ const MainApp = ({
       return Promise.resolve();
     }
     const normalizedChannel = channel === 'meaning' ? 'meaning' : 'text';
+    const speechSupported = isBrowserTtsSpeechSupported({ synth });
+    let pitch = 1;
+    if (ordinaryBookPlayback && speechSupported) {
+      const block = activeTextDocumentTree.blocks.find(value => value.id === blockId);
+      const segment = block?.segments.find(value => value.id === segmentId);
+      const precision = heading ? 'heading' : representation === 'full' ? 'full' : 'split';
+      const readVoice = (inventory, loaded) =>
+        resolveBookOrdinaryLive(ordinaryBookPlayback, activeTextDocumentTree, block, segment, normalizedChannel, precision, inventory, loaded);
+      let choice = readVoice(readBrowserVoices(synth), false);
+      if (choice.status === 'checking') {
+        const book = playbackContextRef.current?.book;
+        if (book) {
+          book.voiceInventoryWait ??= waitForBrowserVoices(synth, { signal: book.cancel.signal });
+          const initial = await book.voiceInventoryWait;
+          const current = readBrowserVoices(synth);
+          choice = readVoice(current.length ? current : initial, true);
+        }
+      }
+      if (!isCurrentBookPlayback(resolvedSessionId) || canStart?.() === false) return;
+      if (!choice.voice) {
+        const reason = choice.status === 'unassigned'
+          ? (ordinaryBookPlayback.system === 'local' ? 'missing' : 'policy-skip')
+          : choice.status === 'ambiguous' ? 'ambiguous' : 'voice-unavailable';
+        noteBookPlaybackIssue(resolvedSessionId, normalizedChannel, reason);
+        return;
+      }
+      voiceState = { ttsVoice: choice.voice, requestedVoiceId: choice.identity.name };
+      resolveVoice = () => readVoice(readBrowserVoices(synth), true).voice;
+      rateOverride = choice.rate ?? 1;
+      pitch = choice.pitch ?? 1;
+    }
     const targetVoice = voiceState?.ttsVoice || null;
     const targetVoiceId = voiceState?.requestedVoiceId || null;
-    const speechSupported = isBrowserTtsSpeechSupported({ synth });
     const statusBase = {
       channel: normalizedChannel,
       ...(representation ? { representation } : {}),
@@ -4395,7 +4436,7 @@ const MainApp = ({
       playbackResolveRef,
       rateRef: null,
       rate: rateOverride ?? resolveStructuredTextItemPlaybackRate(item, normalizedChannel),
-      pitch: 1,
+      pitch,
       continuous: bookQaMode,
       canStart: bookQaMode ? () => isCurrentBookPlayback(resolvedSessionId) && (canStart?.() ?? true) : canStart,
       resolveVoice,
@@ -4506,7 +4547,7 @@ const MainApp = ({
     const { channel, content, slot } = heading;
     if (packageContext) return playPackageSlot({ block, heading, channel, content, playbackSessionId, prepareFollowing });
     const current = () => isCurrentBookPlayback(playbackSessionId);
-    const options = bookBodyOptionsForChannel(channel);
+    const options = bookRuntimeOptions(channel);
     const recorded = await findBookBodyRuntime(bookQaConnection.audio, textLibrarySnapshot,
       planBookAtomicPlayback(document, block, slot, channel, options),
       result => noteBookPlaybackIssue(playbackSessionId, channel, result.status));
@@ -4675,13 +4716,7 @@ const MainApp = ({
     const segment = (block?.segments || []).find(candidate => candidate.id === (item?.segmentId || item?.id)) || item;
     if (packageContext && block) return playPackageSlot({ block, segment, channel, content: textToRead, playbackSessionId,
       prepareFollowing: options.prepareFollowing, isPlaybackCurrent: options.isPlaybackCurrent });
-    const effectiveTtsOnly = resolveTextStructuredEffectiveTtsOnly({
-      documentTree: activeTextDocumentTree,
-      block,
-      globalTtsOnly: textStructuredPreferences.audioSourceMode === TEXT_STRUCTURED_AUDIO_SOURCE_MODES.TTS_ONLY
-    });
-
-    if (!effectiveTtsOnly.enabled) {
+    if (!bookBodyUsesBrowserOnly(block)) {
       const generatedVoice = resolveTextStructuredEffectiveDownloadVoice({
         documentTree: activeTextDocumentTree,
         block,
@@ -4907,6 +4942,7 @@ const MainApp = ({
       const environment = bookEnvironment.current;
       return environment.connection === bookQaConnection && !bookQaSession.getState().disposed
         && readPackageAuthority(bookPlan.workspaceUid) === packageAuthorityKey
+        && JSON.stringify(readBookOrdinaryRuntime(packageApi?.getPlayback(bookPlan.workspaceUid)?.value.ordinary)) === ordinaryBookAuthority
         && (Boolean(packageContext) || (environment.standardBookAuthority === standardBookAuthority
           && readBookUnitSettingsStamp(bookPlan.workspaceId, false) === standardSettings));
     } : null;

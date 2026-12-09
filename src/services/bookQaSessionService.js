@@ -110,6 +110,11 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
   const packagePlayback = authorized ? createBookQaPackagePlaybackPreferences({
     library: adapter.dbName, getWorkspace: workspaceByUid,
     getWorkspaceTree: uid => resolveTextLibraryDocumentTree(session.getSnapshot(), workspaceByUid(uid)?.id),
+    getDurableWorkspaceTree: async uid => {
+      const { snapshot } = await adapter.loadState();
+      const document = snapshot?.documents.find(item => item.uid === uid && isBookQaWorkspace(item));
+      return document ? resolveTextLibraryDocumentTree(snapshot, document.id) : null;
+    },
     getDurableWorkspace: async uid => (await adapter.loadState()).snapshot?.documents.find(
       document => document.uid === uid && isBookQaWorkspace(document))
   }) : null;
@@ -123,6 +128,11 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
   });
   return {
     dbName: adapter.dbName,
+    ...(packagePlayback ? { ordinaryPlayback: {
+      get: packagePlayback.get,
+      subscribe: packagePlayback.subscribe,
+      dispatch: packagePlayback.updateOrdinary
+    } } : {}),
     ...(packagePlayback ? { packages: {
       list: uid => readBookAudioPackages(workspaceByUid(uid)),
       getPlayback: packagePlayback.get,
