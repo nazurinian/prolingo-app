@@ -107,7 +107,15 @@ export const selectBookAudioTargets = (snapshot, scope, representations, channel
 };
 
 const describeTarget = ({ doc, block, segment, native, representation }, channel, options) => {
-  if (representation === 'full-conversation') return planBookConversationFullGeneration(doc, block, channel, options);
+  if (representation === 'full-conversation') {
+    const plan = planBookConversationFullGeneration(doc, block, channel, options);
+    if (plan.entry || options.generationRender || getBookPackageContext(doc, options)?.recipe.recipeVersion !== 2) return plan;
+    const audible = block.segments.filter(item => item[channel]?.trim());
+    const hasLive = audible.some(item => resolveBookPackageSlot(doc, block, item, channel, 'split', options).primarySource === 'live');
+    if (!hasLive) return plan;
+    return { reason: 'live-primary', independentInputs: audible.flatMap(segment =>
+      getBookBodyGenerationRequests(doc, block, channel, { segment, options, coverage: true })) };
+  }
   const kind = BOOK_PORTABLE_KINDS[representation];
   let hasContent;
   if (kind === 'heading') {
@@ -143,6 +151,32 @@ const exactBinding = (snapshot, entry) => {
 };
 const describeState = status => status === 'bound' || status === 'conflict' ? 'corrupt'
   : status === 'legacy-unverified' ? 'metadata-only' : status;
+
+export const summarizeBookDownloadPlans = plans => {
+  const rows = new Map();
+  const actionable = new Map();
+  for (const plan of plans) {
+    for (const row of plan.rows) {
+      const id = row.request ? canonicalJsonStringify(row.request) : row.id;
+      if (!rows.has(id) || row.status === 'ready') rows.set(id, row);
+    }
+    for (const { entry, row } of [...plan.edge, ...plan.compositions]) {
+      actionable.set(canonicalJsonStringify(entry), row);
+    }
+  }
+  const logical = [...rows.values()].filter(row => !['live-primary', 'no-content'].includes(row.status));
+  const actions = [...actionable.values()];
+  return {
+    logicalRequirements: logical.length,
+    ready: logical.filter(row => row.status === 'ready').length,
+    reusable: actions.filter(row => row.action === 'bind-existing').length,
+    missing: logical.filter(row => row.request && row.status !== 'ready').length,
+    uniqueNewSynthesis: new Set(actions.filter(row => row.action === 'synthesize').map(row => row.fingerprint)).size,
+    composable: actions.filter(row => row.action === 'compose').length,
+    blocked: logical.filter(row => row.action === 'blocked' && (!row.request || !actionable.has(canonicalJsonStringify(row.request)))).length,
+    liveOmitted: [...rows.values()].filter(row => row.status === 'live-primary').length
+  };
+};
 
 export const planBookGenerateMissing = async ({ snapshot, scope, channels, representations, optionsByChannel, packageContext, read, signal, assertCurrent }) => {
   assertBookGenerationPackage(snapshot, { scope, packageContext });
@@ -205,7 +239,7 @@ export const planBookGenerateMissing = async ({ snapshot, scope, channels, repre
   };
   const makeRow = async (target, channel, description, requested) => {
     assertCurrent();
-    const { entry, reason, inputs, blocker } = description;
+    const { entry, reason, inputs, blocker, independentInputs } = description;
     const { representation, owner, block, segment } = target;
     const slot = canonicalJsonStringify([representation, owner.uid, channel]);
     const id = canonicalJsonStringify([representation, owner.uid, channel, entry?.fingerprint ?? null]);
@@ -229,15 +263,18 @@ export const planBookGenerateMissing = async ({ snapshot, scope, channels, repre
     const siblings = rowsBySlot.get(slot) ?? [];
     siblings.push(row);
     rowsBySlot.set(slot, siblings);
-    if (reason !== 'no-content') {
+    if (!['no-content', 'live-primary'].includes(reason)) {
       for (const other of scopedReferences.get(slot) ?? []) {
         if (other.entry.fingerprint !== entry?.fingerprint && ['current', 'other-profile'].includes(other.state)
           && (await inspect(other.entry)) === 'ready') row.otherVerifiedFingerprints.push(other.entry.fingerprint);
       }
     }
     if (!entry) {
-      row.status = reason === 'no-content' || reason === 'unassigned' ? reason : 'unsupported';
-      if (row.status !== 'no-content') row.action = 'blocked';
+      row.status = ['no-content', 'unassigned', 'live-primary'].includes(reason) ? reason : 'unsupported';
+      if (!['no-content', 'live-primary'].includes(row.status)) row.action = 'blocked';
+      for (const input of independentInputs ?? []) {
+        await makeRow(segments.get(input.target.segmentId), channel, { entry: input }, true);
+      }
       return row;
     }
     if (!inputs) {
@@ -308,7 +345,8 @@ export const planBookGenerateMissing = async ({ snapshot, scope, channels, repre
   const summary = {
     requested: ordered.filter(row => row.requested).length,
     noContent: ordered.filter(row => row.status === 'no-content').length,
-    logicalRequirements: ordered.filter(row => row.status !== 'no-content').length,
+    logicalRequirements: ordered.filter(row => !['no-content', 'live-primary'].includes(row.status)).length,
+    liveOmitted: ordered.filter(row => row.status === 'live-primary').length,
     prerequisites: ordered.filter(row => row.prerequisiteFor.length).length,
     alreadyAvailable: ordered.filter(row => row.status === 'ready').length,
     missingExact: ordered.filter(row => ['missing', 'stale', 'other-profile', 'metadata-only', 'corrupt', 'unverified-composition']

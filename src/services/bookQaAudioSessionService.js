@@ -11,7 +11,8 @@ import { exportBookPackagePortable, exportBookPortableAudio, importBookPortableA
 import { exportBookNormalAudio } from './audio/bookNormalAudioService.js';
 import { readBoundBookAudioBytes } from './audio/bookQaBodyAudioService.js';
 import { createBookAudioCoverageVerifier, verifyBookAudioCoverage, verifyBookRecordedProfileCatalog } from './audio/bookQaAudioCoverageService.js';
-import { assertBookGenerationPackage, captureBookGenerateMissing, planBookGenerateMissing, planBookPackageAdoption } from './audio/bookQaGenerateMissingService.js';
+import { assertBookGenerationPackage, captureBookGenerateMissing, planBookGenerateMissing, planBookPackageAdoption,
+  summarizeBookDownloadPlans } from './audio/bookQaGenerateMissingService.js';
 import { getBookPackageContext, isBookAudioPackageId, updateBookAudioPackageMetadata } from '../domain/text/bookQaAudioPackageDomain.js';
 import { remapBookPackageCompanion, requireBookPackageWorkspace } from '../domain/text/bookPortablePackageDomain.js';
 import { resolveTextLibraryDocumentTree } from '../domain/text/textLibraryDomain.js';
@@ -504,7 +505,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
       rows: plans[index].rows, summary: plans[index].summary
     }));
     const revisions = { revision: expectedRevision, coverageRevision: expectedCoverageRevision };
-    const preview = freezeTextManagementView(batch ? { ...revisions, jobs } : { ...jobs[0], ...revisions });
+    const preview = freezeTextManagementView(batch ? { ...revisions, jobs, totals: summarizeBookDownloadPlans(plans) } : { ...jobs[0], ...revisions });
     generationPreviews.set(preview, { captures, stamp, plans, batch });
     return preview;
   };
@@ -579,9 +580,9 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
           fail('INVALID_AUDIO_RECEIPT', 'The accepted generation baseline could not be attributed to this operation');
         }
         Object.assign(owner, { snapshot: next, revision: accepted.afterRevision, coverage: accepted.afterCoverageRevision });
-        for (const { binary, trustedComposition, ...entry } of entries) {
-          owner.accepted.set(canonicalJsonStringify(entry), binary);
-          owner.physical.set(entry.fingerprint, binary);
+        for (const { binary, kind, target, fingerprint, descriptor } of entries) {
+          owner.accepted.set(canonicalJsonStringify({ kind, target, fingerprint, descriptor }), binary);
+          owner.physical.set(fingerprint, binary);
         }
         return trackReceipts ? accepted : null;
       },

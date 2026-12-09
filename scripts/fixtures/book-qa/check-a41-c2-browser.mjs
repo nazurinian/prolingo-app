@@ -123,9 +123,11 @@ try {
       });
       ${a6Hooks ? '(' + a6Hooks + ')();' : ''}
       const origFetch = window.fetch.bind(window);
+      window.fixtureSynthesisCalls = 0;
       window.fetch = async (input, init) => {
         const url = typeof input === 'string' ? input : (input?.url || '');
         if (url.includes('/api/tts')) {
+          window.fixtureSynthesisCalls++;
           await new Promise(r => setTimeout(r, 25));
           return new Response(window.fixtureToneBytes.slice(), {
             status: 200,
@@ -168,7 +170,10 @@ try {
   `;
   await evaluate(reactHelper);
 
-  if (process.argv.includes('--f6-c2-b')) {
+  if (process.argv.includes('--f6-c2-c')) {
+    const { checkBookPresetDownloads } = await import('./check-f6-c2-c.mjs');
+    await checkBookPresetDownloads({ evaluate });
+  } else if (process.argv.includes('--f6-c2-b')) {
     const { checkBookPresetPlayback } = await import('./check-f6-c2-b.mjs');
     await checkBookPresetPlayback({ evaluate, wait });
   } else if (process.argv.includes('--f6-c2-a')) {

@@ -12,7 +12,7 @@ export const isBookAudioPackageId = value => typeof value === 'string' && uuid.t
 export const BOOK_PACKAGE_CHANNELS = ['text', 'meaning'];
 const slots = { narrator: ['split', 'full'], speaker: ['split'], heading: ['heading'] };
 const recipeFields = ['name', 'narrator', 'heading', 'speakers', 'exceptions', 'policy'];
-const intentFields = ['recipeVersion', 'arrangement', 'unassignedPolicy'];
+const intentFields = ['recipeVersion', 'arrangement', 'unassignedPolicy', 'mainTitle'];
 const policies = ['auto', 'custom-tts', 'alternative-local', 'skip'];
 const plain = (value, fields) => isBookProfileObject(value) && Object.keys(value).every(field => fields.includes(field));
 const token = (value, max = 128) => typeof value === 'string' && value.length > 0 && value.length <= max && value === value.trim();
@@ -109,6 +109,7 @@ const validateRecipe = (recipe, document, strictOwners = false) => {
   if (!plain(recipe, ['packageId', 'workspaceUid', 'revision', ...recipeFields, ...(intent ? intentFields : [])])
     || !isBookAudioPackageId(recipe.packageId) || !revision(recipe.revision) || !token(recipe.name) || recipe.workspaceUid !== document.uid
     || (intent && (!['single', 'combination'].includes(recipe.arrangement) || !['skip', 'ordinary-combination'].includes(recipe.unassignedPolicy)))
+    || (intent && recipe.mainTitle !== undefined && !validRole(recipe.mainTitle, document, 'heading', validateSlot))
     || !validRole(recipe.narrator, document, 'narrator', validateSlot) || !validRole(recipe.heading, document, 'heading', validateSlot)
     || !isBookPackagePolicy(recipe.policy) || !array(recipe.speakers, 128) || !array(recipe.exceptions, 256)) return false;
   const registry = strictOwners ? new Set(getTextStructuredSpeakerRegistry(document).map(speaker => speaker.id)) : null;
@@ -122,7 +123,7 @@ const validateRecipe = (recipe, document, strictOwners = false) => {
 export { validateRecipe as isBookAudioPackageRecipe };
 
 export const getBookPresetSourceType = recipe => {
-  const roles = [recipe.narrator, recipe.heading, ...recipe.speakers.map(speaker => speaker.channels)];
+  const roles = [recipe.narrator, recipe.heading, recipe.mainTitle ?? {}, ...recipe.speakers.map(speaker => speaker.channels)];
   const types = new Set([...roles.flatMap(role => Object.values(role).flatMap(Object.values)),
     ...recipe.exceptions.map(exception => exception.assignment)]
     .map(slot => slot.source ?? (slot.profile && 'recorded')).filter(source => source === 'recorded' || source === 'live'));
@@ -274,9 +275,10 @@ const resolvePackageAssignment = (recipe, block, segment, channel, representatio
   const single = recipe.arrangement === 'single';
   const savedRole = single ? recipe.narrator : role === 'speaker'
     ? recipe.speakers.find(value => value.speakerId === speakerId)?.channels : recipe[role];
-  const fallback = single && role === 'heading' ? { mode: 'follow-narrator' }
+  const title = role === 'heading' && !block ? recipe.mainTitle?.[channel]?.heading : null;
+  const fallback = title ?? (single && role === 'heading' ? { mode: 'follow-narrator' }
     : savedRole?.[channel]?.[representation] ?? (single && savedRole?.[channel]?.[representation === 'full' ? 'split' : 'full']?.source === 'live'
-      ? savedRole[channel][representation === 'full' ? 'split' : 'full'] : null);
+      ? savedRole[channel][representation === 'full' ? 'split' : 'full'] : null));
   return { assignment: recipe.recipeVersion !== 2 && role === 'speaker' && !savedRole ? null : exception?.assignment ?? fallback, exception };
 };
 

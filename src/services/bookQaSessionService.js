@@ -11,6 +11,7 @@ import { readBookAudioPackages } from '../domain/text/bookQaAudioPackageDomain.j
 import { resolveTextLibraryDocumentTree } from '../domain/text/textLibraryDomain.js';
 import { createBookQaPresetDrafts } from './bookQaPresetDraftService.js';
 import { createBookQaPresetPlayback } from './bookQaPresetPlaybackService.js';
+import { createBookQaPresetDownloads } from './bookQaPresetDownloadService.js';
 import { isBookPresetIntentLibrary } from './persistence/textContentUnitPersistenceService.js';
 
 const origins = new Set(['https://text-uat.prolingo.web.id']);
@@ -138,11 +139,15 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
   const presetPlayback = presetDrafts ? createBookQaPresetPlayback({
     getSnapshot: session.getSnapshot, getDurableSnapshot: adapter.loadState, audio, preferences: packagePlayback
   }) : null;
+  const presetDownloads = presetDrafts ? createBookQaPresetDownloads({
+    audio, drafts: presetDrafts, getSnapshot: session.getSnapshot, getDurableSnapshot: adapter.loadState
+  }) : null;
   const connection = {
     dbName: adapter.dbName,
     protectPlaybackPreferences,
     ...(presetDrafts ? { presetDrafts } : {}),
     ...(presetPlayback ? { presetPlayback } : {}),
+    ...(presetDownloads ? { presetDownloads } : {}),
     ...(packagePlayback ? { ordinaryPlayback: {
       get: packagePlayback.get,
       subscribe: packagePlayback.subscribe,
