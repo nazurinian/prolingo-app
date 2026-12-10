@@ -91,6 +91,7 @@ export default function BookQaQuickAudioPopover({
             onClose();
             onOpenAudioStudio?.('workspace');
           }}
+          onNavigateSystem={section => { onClose(); onOpenAudioStudio?.(section); }}
           onOpenGenerate={genReq => {
             onClose();
             onOpenAudioStudio?.('library', null, genReq);

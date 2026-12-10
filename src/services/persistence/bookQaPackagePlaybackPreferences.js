@@ -82,7 +82,7 @@ const withoutPackage = value => ({ ...value, packageId: null, source: 'local' })
 
 export const createBookQaPackagePlaybackPreferences = ({
   library, allowBrowserSpeed = false, getWorkspace, getWorkspaceTree = getWorkspace, getDurableWorkspace = getWorkspace,
-  getDurableWorkspaceTree = getWorkspaceTree,
+  getDurableWorkspaceTree = getWorkspaceTree, verifyLocalPlayback,
   storage = () => globalThis.localStorage, locks = globalThis.navigator?.locks, storageEvents = globalThis.window
 }) => {
   const entries = new Map();
@@ -95,7 +95,7 @@ export const createBookQaPackagePlaybackPreferences = ({
   const legacyKey = uid => 'prolingo-book-package-playback-v1:' + JSON.stringify([library, uid]);
   const protectedKey = uid => 'prolingo-book-package-playback-v2:' + JSON.stringify([library, uid]);
   const hasLock = () => typeof locks?.request === 'function';
-  const snapshot = (value, epoch, warning) => Object.freeze({ value: freeze(value), epoch, warning });
+  const snapshot = (value, epoch, warning, fresh = false) => Object.freeze({ value: freeze(value), epoch, warning, fresh });
   function freeze(value) {
     if (value && typeof value === 'object' && !Object.isFrozen(value)) {
       Object.values(value).forEach(freeze);
@@ -163,9 +163,10 @@ export const createBookQaPackagePlaybackPreferences = ({
     // effective A4 fallback must not write over the saved selection.
     const effective = selectable(findRecipe(getWorkspace(uid), value.packageId)) ? value : withoutPackage(value);
     const previous = entries.get(uid);
-    if (previous?.warning === warning && same(previous.value, effective)) return previous;
-    const epoch = previous ? previous.epoch + Number(!same(authority(previous.value), authority(effective))) : 0;
-    const next = snapshot(effective, epoch, warning);
+    const fresh = allowBrowserSpeed && stored === empty;
+    if (previous?.warning === warning && previous.fresh === fresh && same(previous.value, effective)) return previous;
+    const epoch = previous ? previous.epoch + Number(previous.fresh !== fresh || !same(authority(previous.value), authority(effective))) : 0;
+    const next = snapshot(effective, epoch, warning, fresh);
     entries.set(uid, next);
     if (notify) listeners.forEach(listener => listener());
     return next;
@@ -276,8 +277,13 @@ export const createBookQaPackagePlaybackPreferences = ({
             { code: 'STALE_BOOK_ORDINARY_AUDIO' });
         }
         operation = { ...requested, expected: requested.expected.system };
+        if (verifyLocalPlayback && requested.value === 'local' && ordinary?.system !== 'local') {
+          await verifyLocalPlayback(tree, ordinary);
+          lifetime.signal.throwIfAborted();
+        }
       }
-      const ordinary = applyBookOrdinaryPlaybackCommand(stored.value.ordinary, operation, tree);
+      let ordinary = applyBookOrdinaryPlaybackCommand(stored.value.ordinary, operation, tree);
+      if (allowBrowserSpeed && stored === empty && requested.type !== 'select-system') ordinary = { ...ordinary, system: 'browser' };
       return persist(uid, { ...stored.value, ordinary }, stored, locked, speed);
     });
   };
@@ -357,8 +363,9 @@ export const createBookQaPackagePlaybackPreferences = ({
     if (stored.value.packageId !== packageId) return publish(uid, stored);
     const durable = await getDurableWorkspace(uid);
     lifetime.signal.throwIfAborted();
-    return selectable(findRecipe(durable, packageId)) ? publish(uid, stored)
-      : persist(uid, withoutPackage(stored.value), stored, locked);
+    const next = withoutPackage(stored.value);
+    if (allowBrowserSpeed && !next.ordinary?.system) next.ordinary = { ...(next.ordinary ?? createBookOrdinaryPlayback()), system: 'browser' };
+    return selectable(findRecipe(durable, packageId)) ? publish(uid, stored) : persist(uid, next, stored, locked);
   });
   return {
     get,

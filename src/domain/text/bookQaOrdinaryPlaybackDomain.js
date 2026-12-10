@@ -145,7 +145,10 @@ export const applyBookOrdinaryPlaybackCommand = (previous, command, document) =>
   return { ...current, [system]: { ...config, [arrangement]: next } };
 };
 
-export const readBookOrdinaryRuntime = ordinary => {
+const freshBrowserPlayback = createBookOrdinaryPlayback();
+freshBrowserPlayback.system = 'browser';
+export const readBookOrdinaryRuntime = (ordinary, fresh = false) => {
+  if (fresh) ordinary = freshBrowserPlayback;
   if (!ordinary?.system) return null;
   const { browser, system } = ordinary;
   const arrangement = ordinary[system].selected;
@@ -154,8 +157,8 @@ export const readBookOrdinaryRuntime = ordinary => {
   return { system, arrangement, bank, live: system === 'browser' ? bank : canUseLive ? browser[arrangement] : null };
 };
 
-export const readBookPlaybackSystem = playback => playback?.ordinary?.system
-  ?? (playback?.packageId && playback.source !== 'tts-only' ? 'preset' : 'legacy');
+export const readBookPlaybackSystem = (playback, fresh = false) => playback?.ordinary?.system
+  ?? (playback?.packageId && playback.source !== 'tts-only' ? 'preset' : fresh ? 'browser' : 'legacy');
 
 const selectEntry = (bank, block, segment, channel, representation) => {
   const speakerId = getTextStructuredSegmentSpeakerId(segment);

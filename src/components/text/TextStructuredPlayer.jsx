@@ -1210,7 +1210,7 @@ export const TextStructuredPlayer = ({
   const bookAudioAuthority = useMemo(() => {
     if (bookHasAudioControlCenter) {
       const playback = bookPackagePlaybackState?.value;
-      const system = readBookPlaybackSystem(playback);
+      const system = readBookPlaybackSystem(playback, bookPackagePlaybackState?.fresh);
       if (system === 'preset' && bookActiveAudioPackage) return {
         label: `Preset · ${bookActiveAudioPackage.name}`, shortLabel: 'Preset', isPackage: true, isTtsOnly: false
       };

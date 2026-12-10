@@ -95,7 +95,7 @@ export async function checkPlaybackSystemAlignment({ evaluate, wait, call, legac
   };
 
   await click(quick);
-  await wait(`document.querySelector('${quickScope}')?.dataset.d1QuickSystem === 'legacy'`, 'unenrolled system disclosed without migration');
+  await wait(`document.querySelector('${quickScope}')?.dataset.d1QuickSystem === 'browser'`, 'fresh Browser TTS without migration');
   assert.equal(await evaluate(`Boolean(document.querySelector('${quickPanel} [data-book-qa-quick-package-switcher]'))`), false);
   await click(`${quickPanel} [data-d1-quick-choose="browser"]`);
   await wait(`${system} === 'browser'`, 'Quick selects Browser');
@@ -154,11 +154,11 @@ export async function checkPlaybackSystemAlignment({ evaluate, wait, call, legac
   await stop();
 
   await click('[data-book-qa-collapsed-studio-trigger="desktop"]');
-  await click('[data-b7-expand-system="browser"]');
+  await wait(`document.querySelector('[data-b7-expand-system="browser"]')?.getAttribute('aria-expanded') === 'true'`, 'active Browser is expanded');
   assert.equal(await evaluate('document.querySelector(\'[data-b7-player-area] [data-d1-speed-system="browser"] input[type=range]\').value'), '1.35');
   await click('[data-b7-activate-system="local"]');
   await wait(`${system} === 'local'`, 'Player Settings selects Local');
-  await click('[data-b7-expand-system="local"]');
+  await wait(`document.querySelector('[data-b7-expand-system="local"]')?.getAttribute('aria-expanded') === 'true'`, 'active Local is expanded');
   const playerLocal = '[data-b7-player-area] [data-d1-speed-system="local"]';
   await set(`${playerLocal} [data-d1-speed-value="text"]`, 1.4);
   await wait(`${read}.rates.some(row => row.channel === 'text' && row.rate === 1.4)`, 'Player Settings writes EN listening rate');
@@ -208,6 +208,7 @@ export async function checkPlaybackSystemAlignment({ evaluate, wait, call, legac
   await evaluate(`Array.from(document.querySelectorAll('${review} button')).find(item => item.textContent === 'Cancel').click(); true`);
   assert.equal(await evaluate(system), 'local');
   const activate = async packageId => {
+    if (!await evaluate(`Boolean(document.querySelector('${picker}'))`)) await click(`${quickPanel} [data-d1-quick-choose="preset"]`);
     await set(picker, packageId);
     await wait(`document.querySelector('${review} button:last-child')?.disabled === false`, 'playable reviewed preset');
     await click(`${review} button:last-child`);

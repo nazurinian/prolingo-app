@@ -8,7 +8,7 @@ import { createBookJsonExport } from '../domain/text/bookQaTransferDomain.js';
 import { createBookQaAudioSession } from './bookQaAudioSessionService.js';
 import { createBookQaPackagePlaybackPreferences } from './persistence/bookQaPackagePlaybackPreferences.js';
 import { hasCompatibleBookAudioPackages, readBookAudioPackages } from '../domain/text/bookQaAudioPackageDomain.js';
-import { readBookPlaybackSystem } from '../domain/text/bookQaOrdinaryPlaybackDomain.js';
+import { readBookOrdinaryRuntime, readBookPlaybackSystem } from '../domain/text/bookQaOrdinaryPlaybackDomain.js';
 import { describeBookPresetNavigation } from './bookQaPresetNavigationService.js';
 import { resolveTextLibraryDocumentTree } from '../domain/text/textLibraryDomain.js';
 import { createBookQaPresetDrafts } from './bookQaPresetDraftService.js';
@@ -116,6 +116,20 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
   const packagePlayback = authorized ? createBookQaPackagePlaybackPreferences({
     library: adapter.dbName, getWorkspace: workspaceByUid,
     allowBrowserSpeed: isBookPresetIntentLibrary(adapter.dbName),
+    verifyLocalPlayback: isBookPresetIntentLibrary(adapter.dbName) ? async (workspace, ordinary) => {
+      const arrangement = ordinary?.local.selected;
+      const bank = arrangement && ordinary.local[arrangement];
+      const options = bank ? { ordinaryPlayback: readBookOrdinaryRuntime({ ...ordinary, system: 'local' }), audioSourceMode: 'custom-local' } : {};
+      const result = await audio.verifyProfileCatalog({ scope: { workspaceId: workspace.id, workspaceUid: workspace.uid, includeHeadings: true },
+        optionsByChannel: { text: options, meaning: options }, expectedRevision: session.getState().revision,
+        isCurrent: () => session.getState().view?.selection?.workspaceId === workspace.id });
+      if (bank?.entries.length && result.slots.some(slot => slot.representationStatus === 'ready')) return;
+      const repair = result.slots.some(slot => slot.stored.some(row => !['ready', 'other-profile', 'missing'].includes(row.status)));
+      const reason = result.profiles.length ? 'select' : repair ? 'repair' : 'download';
+      const message = reason === 'select' ? 'Select a verified recording for the current arrangement.' : reason === 'repair'
+        ? 'Verify or restore your recordings before selecting Local Audio.' : 'Download or import a recording to use Local Audio.';
+      throw Object.assign(failure('BOOK_LOCAL_CONFIGURATION_REQUIRED', message), { reason });
+    } : undefined,
     getWorkspaceTree: uid => resolveTextLibraryDocumentTree(session.getSnapshot(), workspaceByUid(uid)?.id),
     getDurableWorkspaceTree: async uid => {
       const { snapshot } = await adapter.loadState();
@@ -155,9 +169,10 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
       read(workspaceUid) {
         const workspace = workspaceByUid(workspaceUid);
         if (!workspace) throw failure('OUT_OF_SCOPE', 'Select a current Book.');
-        const { value, warning } = packagePlayback.get(workspaceUid);
-        const system = readBookPlaybackSystem(value);
+        const { value, warning, fresh } = packagePlayback.get(workspaceUid);
+        const system = readBookPlaybackSystem(value, fresh);
         return freezeTextManagementView({ workspaceUid, system, warning, banks: value.ordinary ?? null,
+          lastPresetId: value.packageId,
           recipeStatus: hasCompatibleBookAudioPackages(workspace) ? 'supported' : 'unsupported',
           presets: presetDrafts.list(workspaceUid).map(row => ({ ...row, active: system === 'preset' && value.packageId === row.recipe.packageId })) });
       },

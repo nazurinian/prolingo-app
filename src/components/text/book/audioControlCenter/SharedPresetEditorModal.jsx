@@ -16,22 +16,10 @@ import {
   formatRenderVariantBadge,
   getEligibleEdgeVoicesForChannel,
   getRoleListForBook,
+  readPresetRoleSlot,
   groupEdgeVoicesByRegionList,
   groupLiveVoicesByEngineAndRegion
 } from './audioControlCenterUtils.js';
-
-const readRecipeSlot = (recipe, roleMeta, ch) => {
-  if (!recipe) return null;
-  if (roleMeta.kind === 'title') return recipe.mainTitle?.[ch]?.heading || null;
-  if (roleMeta.kind === 'heading') return recipe.heading?.[ch]?.heading || null;
-  if (roleMeta.key === 'narratorSplit') return recipe.narrator?.[ch]?.split || null;
-  if (roleMeta.key === 'narratorFull') return recipe.narrator?.[ch]?.full || null;
-  if (roleMeta.kind === 'speaker') {
-    const sp = (recipe.speakers || []).find(s => s.speakerId === roleMeta.speakerId);
-    return sp?.channels?.[ch]?.split || null;
-  }
-  return null;
-};
 
 const writeRecipeSlot = (recipe, roleMeta, ch, value) => {
   const next = structuredClone(recipe);
@@ -159,7 +147,7 @@ export default function SharedPresetEditorModal({
   };
 
   const renderChannelSlot = (roleMeta, ch) => {
-    const slot = readRecipeSlot(recipe, roleMeta, ch);
+    const slot = readPresetRoleSlot(recipe, roleMeta, ch);
     const src = slot?.source === 'live' ? 'live' : slot?.source === 'recorded' ? 'recorded' : 'unassigned';
     const livePool = ch === 'meaning' ? indonesianBrowserVoices : englishBrowserVoices;
     const genPool = getEligibleEdgeVoicesForChannel(edgeVoices, workspace, ch);
@@ -422,8 +410,8 @@ export default function SharedPresetEditorModal({
           {/* Clickable Role Overview -> Focused Editor */}
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
             {visibleRoles.map(role => {
-              const en = readRecipeSlot(recipe, role, 'text');
-              const id = readRecipeSlot(recipe, role, 'meaning');
+              const en = readPresetRoleSlot(recipe, role, 'text');
+              const id = readPresetRoleSlot(recipe, role, 'meaning');
               const active = activeRoleMeta?.key === role.key;
               const fmt = (s, chPool) => (
                 s?.source === 'live' ? `Live · ${formatLiveVoiceOptionLabel(s.live?.identity, chPool)}`

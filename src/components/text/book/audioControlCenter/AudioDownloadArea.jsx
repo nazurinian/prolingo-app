@@ -87,6 +87,7 @@ export default function AudioDownloadArea({
   persistedState = null,
   onPersistState = null,
   contextualRoute = null,
+  initialDefault = false,
   onConsumeContextualRoute,
   onNavigateImport,
   onNavigatePlayer,
@@ -100,7 +101,7 @@ export default function AudioDownloadArea({
   // Download editor visibility (B7 §2 / B7-01: hidden until explicit Download Audio or contextual route!)
   const [holders, setHolders] = useState(() => restoreHoldersFromSnapshot(persistedState));
   const [editorOpen, setEditorOpen] = useState(() => {
-    if (!persistedState?.editorOpen) return false;
+    if (!persistedState?.editorOpen) return initialDefault;
     return true;
   });
   const [method, setMethod] = useState(() => persistedState?.method || 'default'); // 'default' | 'preset'
@@ -274,7 +275,9 @@ export default function AudioDownloadArea({
     setPreviewError(null);
     setExecOutcome(null);
 
-    if (contextualRoute.view === 'local-missing') {
+    if (contextualRoute.view === 'default-blank') {
+      setMethod('default');
+    } else if (contextualRoute.view === 'local-missing') {
       setMethod('local-missing');
       setLocalRoute(contextualRoute);
       setLocalChoices({});

@@ -241,6 +241,7 @@ export function BookQaNavigationContent({
           activeDocumentTree={activeTextDocumentTree}
           onApplyGlobalAudio={onApplyGlobalAudio}
           onOpenWorkspaceAudio={openAudioControlCenter}
+          onNavigateSystem={section => { onOpenAudioStudio?.(section); onAfterNavigate?.(); }}
           onOpenGenerate={genReq => {
             onOpenAudioStudio?.('library', null, genReq);
             onAfterNavigate?.();

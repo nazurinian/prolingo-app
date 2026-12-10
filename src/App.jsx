@@ -1167,7 +1167,7 @@ const MainApp = ({
   const readPackagePlayback = useCallback(() => packageApi?.getPlayback(packageWorkspaceUid) ?? null, [packageApi, packageWorkspaceUid]);
   const packagePlaybackState = useSyncExternalStore(subscribePackagePlayback, readPackagePlayback, emptyPackagePlayback);
   const packagePlayback = packagePlaybackState?.value;
-  const ordinaryBookPlayback = readBookOrdinaryRuntime(packagePlayback?.ordinary);
+  const ordinaryBookPlayback = readBookOrdinaryRuntime(packagePlayback?.ordinary, packagePlaybackState?.fresh);
   const ordinaryBookAuthority = JSON.stringify(ordinaryBookPlayback);
   const activeAudioPackage = ordinaryBookPlayback ? null
     : packageApi?.list(packageWorkspaceUid).find(recipe => recipe.packageId === packagePlayback?.packageId);
@@ -5072,12 +5072,23 @@ const MainApp = ({
     // recheck that Book's authority even while another Workspace is visible.
     const isBookAuthorityCurrent = bookPlan ? () => {
       const environment = bookEnvironment.current;
-      return environment.connection === bookQaConnection && !bookQaSession.getState().disposed
-        && readPackageAuthority(bookPlan.workspaceUid) === packageAuthorityKey
-        && JSON.stringify(readBookOrdinaryRuntime(packageApi?.getPlayback(bookPlan.workspaceUid)?.value.ordinary)) === ordinaryBookAuthority
+      if (environment.connection !== bookQaConnection || bookQaSession.getState().disposed) return false;
+      const owner = playbackContextRef.current;
+      if (bookQaConnection?.presetAudio && owner?.book?.isAuthorityCurrent === isBookAuthorityCurrent && !owner.pending) {
+        return !packageContext || packageApi.list(bookPlan.workspaceUid).some(recipe => recipe.packageId === packageContext.packageId
+          && recipe.revision === packageContext.revision);
+      }
+      return readPackageAuthority(bookPlan.workspaceUid) === packageAuthorityKey
+        && (() => {
+          const prefs = packageApi?.getPlayback(bookPlan.workspaceUid);
+          return JSON.stringify(readBookOrdinaryRuntime(prefs?.value.ordinary, prefs?.fresh)) === ordinaryBookAuthority;
+        })()
         && (Boolean(packageContext) || (environment.standardBookAuthority === standardBookAuthority
           && readBookUnitSettingsStamp(bookPlan.workspaceId, false) === standardSettings));
     } : null;
+    const unitLaunchView = unitViewRef.current;
+    const readCapturedUnitView = () => bookQaConnection?.presetAudio && unitViewRef.current.snapshot === unitLaunchView.snapshot
+      ? unitLaunchView : unitViewRef.current;
     const isManualUnitScope = [TEXT_STRUCTURED_PLAYBACK_SCOPES.SEGMENT, TEXT_STRUCTURED_PLAYBACK_SCOPES.UNIT, TEXT_STRUCTURED_PLAYBACK_SCOPES.CARD].includes(scope)
       || (scope === TEXT_STRUCTURED_PLAYBACK_SCOPES.FROM_HERE && [TEXT_STRUCTURED_PLAYBACK_SCOPES.UNIT, TEXT_STRUCTURED_PLAYBACK_SCOPES.CARD].includes(boundary));
     const globalShuffleActive = textStructuredPreferences.playbackOrderMode === TEXT_STRUCTURED_ORDER_MODES.SHUFFLE;
@@ -5163,8 +5174,8 @@ const MainApp = ({
       prepareSplitStep: bookQaConnection?.audio ? prepareBookSplitStep : null,
       getPreparationStamp: bookQaConnection?.audio ? getBookPlaybackReadStamp : null,
       playFullUnit: bookQaConnection?.audio?.prepareFullUnit ? playBookFullUnitStep : null,
-      readUnitView: () => unitViewRef.current,
-      unitLaunchView: unitViewRef.current,
+      readUnitView: readCapturedUnitView,
+      unitLaunchView,
       readUnitSettingsStamp: bookQaMode ? () => readBookUnitSettingsStamp(activeTextDocumentTree.id) : null,
       unitLaunchSettings: bookQaMode ? readBookUnitSettingsStamp(activeTextDocumentTree.id) : null,
       continuePlayback: bookQaConnection?.audio ? continueBookPlayback : null,

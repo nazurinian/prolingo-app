@@ -27,7 +27,7 @@ const FOUR_AREAS = Object.freeze([
 
 const mapIncomingSectionToArea = section => {
   if (section === 'tts') return 'tts';
-  if (section === 'download' || section === 'library') return 'download';
+  if (section === 'download' || section === 'library' || section === 'download-default') return 'download';
   if (section === 'transfer') return 'transfer';
   return 'player';
 };
@@ -74,7 +74,7 @@ export default function BookAudioControlCenter({
   const [playerUiState, setPlayerUiState] = useState(() => ({
     workspaceUid: workspace?.uid || null,
     subview: 'system',
-    expanded: { browser: false, local: false, preset: true },
+    expanded: request?.section === 'local' || request?.section === 'preset' ? { [request.section]: true } : null,
     expandedPresets: {},
     localRoleFocus: 'narratorSplit'
   }));
@@ -86,7 +86,7 @@ export default function BookAudioControlCenter({
     setPlayerUiState({
       workspaceUid: workspace?.uid || null,
       subview: 'system',
-      expanded: { browser: false, local: false, preset: true },
+      expanded: null,
       expandedPresets: {},
       localRoleFocus: 'narratorSplit'
     });
@@ -145,6 +145,7 @@ export default function BookAudioControlCenter({
     setPrevRequest(request);
     if (request?.section) {
       setArea(mapIncomingSectionToArea(request.section));
+      setPlayerUiState(previous => ({ ...previous, expanded: ['local', 'preset'].includes(request.section) ? { [request.section]: true } : null }));
     }
   }
 
@@ -291,6 +292,9 @@ export default function BookAudioControlCenter({
     pendingFocusRestoreRef.current = restoreFocusSelector;
     setReturnContext(nextReturnContext);
     setTransferArrivalTarget(nextTransferArrival);
+    if (nextArea === 'player') setPlayerUiState(previous => ({ ...previous,
+      expanded: restoreFocusSelector?.includes('local') ? { local: true }
+        : restoreFocusSelector?.includes('preset') ? { preset: true } : null }));
     setArea(nextArea);
   };
 
@@ -649,6 +653,10 @@ export default function BookAudioControlCenter({
                 }
               });
             }}
+            onOpenDefaultDownload={() => {
+              setDownloadRoute({ view: 'default-blank' });
+              requestAreaSwitch('download', { nextReturnContext: { fromArea: 'player', label: 'From Local Audio', focusSelector: '[data-b7-expand-system="local"]' } });
+            }}
             onReloadInventory={() => runInventoryVerification({ force: true })}
             onOpenPresetEditor={handleOpenPresetEditor}
             openDraft={openDraft}
@@ -695,6 +703,7 @@ export default function BookAudioControlCenter({
               setDownloadSnapshot(snapshot);
             }}
             contextualRoute={downloadRoute}
+            initialDefault={request?.section === 'download-default'}
             onConsumeContextualRoute={() => setDownloadRoute(null)}
             onNavigateImport={handleNavigateImportFromDownload}
             onNavigatePlayer={() => requestAreaSwitch('player')}

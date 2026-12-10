@@ -176,6 +176,9 @@ try {
   if (process.argv.includes('--f6-e-hf2-a')) {
     const { checkDraftClosure } = await import('./check-f6-e-hf2-a.mjs');
     await checkDraftClosure({ evaluate, wait, call });
+  } else if (process.argv.includes('--f6-e-hf2-b')) {
+    const { checkSystemClosure } = await import('./check-f6-e-hf2-b.mjs');
+    await checkSystemClosure({ evaluate, wait, call });
   } else if (process.argv.includes('--f6-e-hf1-a')) {
     const { checkOwnerPlaybackCorrections } = await import('./check-f6-e-hf1-a.mjs');
     await checkOwnerPlaybackCorrections({ evaluate, wait, call });

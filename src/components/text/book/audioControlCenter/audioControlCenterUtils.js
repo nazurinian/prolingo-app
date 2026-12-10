@@ -904,3 +904,16 @@ export const formatPresetSourceLabel = recipe => {
   if (type === 'mixed') return 'Mixed';
   return 'Empty Draft';
 };
+
+export const readPresetRoleSlot = (recipe, roleMeta, ch) => {
+  if (!recipe) return null;
+  if (roleMeta.kind === 'title') return recipe.mainTitle?.[ch]?.heading || null;
+  if (roleMeta.kind === 'heading') return recipe.heading?.[ch]?.heading || null;
+  if (roleMeta.key === 'narratorSplit') return recipe.narrator?.[ch]?.split || null;
+  if (roleMeta.key === 'narratorFull') return recipe.narrator?.[ch]?.full || null;
+  if (roleMeta.kind === 'speaker') {
+    const sp = (recipe.speakers || []).find(s => s.speakerId === roleMeta.speakerId);
+    return sp?.channels?.[ch]?.split || null;
+  }
+  return null;
+};

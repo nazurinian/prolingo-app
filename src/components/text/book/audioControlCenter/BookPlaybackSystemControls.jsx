@@ -61,6 +61,18 @@ export function PresetActivationReview({ recipe, preview, pending, onCancel, onC
   );
 }
 
+export function BackToBrowserReview({ pending, onCancel, onConfirm }) {
+  return <div role="group" aria-label="Back to Browser TTS" data-hf2-browser-review
+    className="space-y-2 rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-xs dark:border-indigo-800 dark:bg-indigo-950/40">
+    <p className="font-bold">Back to Browser TTS?</p>
+    <p>Your next Play uses Browser TTS. Your saved audio settings are kept.</p>
+    <div className="flex justify-end gap-2">
+      <button type="button" disabled={pending} onClick={onCancel} className="min-h-8 rounded-lg border border-slate-300 px-3 font-semibold">Cancel</button>
+      <button type="button" disabled={pending} onClick={onConfirm} className="min-h-8 rounded-lg bg-indigo-600 px-3 font-bold text-white">Confirm</button>
+    </div>
+  </div>;
+}
+
 export function BookPlaybackSpeed({ system, connection, workspace, playback, playbackPreferences, preset, disabled = false, onEditPreset }) {
   const [channel, setChannel] = useState('text');
   const [busy, setBusy] = useState(false);
