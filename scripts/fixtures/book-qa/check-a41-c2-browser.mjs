@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const origin = process.env.PROLINGO_QA_ORIGIN || 'http://127.0.0.1:5173';
-const extendedPresetFixture = ['--final-correction', '--closing-correction', '--global-player-target'].some(flag => process.argv.includes(flag))
+const r0 = process.argv.includes('--r0-migration');
+const extendedPresetFixture = r0 || ['--final-correction', '--closing-correction', '--global-player-target'].some(flag => process.argv.includes(flag))
   || process.argv.some(arg => /^--f6-(?:c2-(?:[abcd]|hf1)|c3-b(?:-hf1)?|c4|c5-(?:sample|batch)|d1-(?:local|playback)|d2|e-hf[12]-[abcd]|e-hf3-(?:readiness|copy|library)|e-hf4-[abcd])$/u.test(arg));
 const library = (extendedPresetFixture ? 'prolingo_book_d3b_qa_c2_fixture_' : 'prolingo_text_library_d3b_qa_a41_c2_') + Date.now();
 const targetUrl = `${origin}/?qa=book-qa&db=${library}`;
@@ -81,6 +82,18 @@ try {
   await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await call('Page.addScriptToEvaluateOnNewDocument', {
     source: `
+      ${r0 ? `
+      window.fixtureCanonicalTouches = 0;
+      for (const method of ['open', 'deleteDatabase']) {
+        const original = indexedDB[method].bind(indexedDB);
+        indexedDB[method] = (name, ...args) => {
+          if (name === 'prolingo_text_library' || method === 'deleteDatabase') {
+            window.fixtureCanonicalTouches++;
+            throw new Error('R0 forbids canonical database access and database deletion');
+          }
+          return original(name, ...args);
+        };
+      }` : ''}
       window.fixtureProps = (selector, prop) => {
         const node = document.querySelector(selector);
         if (!node) return undefined;
@@ -181,7 +194,10 @@ try {
   `;
   await evaluate(reactHelper);
 
-  if (process.argv.includes('--global-player-target')) {
+  if (r0) {
+    const { checkR0Migration } = await import('./check-r0-migration.mjs');
+    await checkR0Migration({ evaluate });
+  } else if (process.argv.includes('--global-player-target')) {
     const { checkGlobalPlayerTarget } = await import('./check-global-player-target.mjs');
     await checkGlobalPlayerTarget({ evaluate, wait, call });
   } else if (process.argv.includes('--closing-correction')) {
