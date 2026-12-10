@@ -229,10 +229,20 @@ const playbackIssueMessages = {
 
 export const presentBookPlaybackOutcome = outcome => {
   if (!outcome || outcome.status === 'completed') return null;
+  if (outcome.status === 'continuing') return 'Skipping unavailable audio — continuing to the next playable audio…'
+    + (outcome.overrideUnavailable ? ' Temporary voice unavailable.' : '');
+  if (outcome.status === 'override-unavailable') return 'Temporary voice unavailable. Using the preset’s permitted audio.';
   if (outcome.status === 'rejected') return 'Playback could not start from this selection.';
   if (outcome.status === 'stale') return 'Playback stopped because the Book or its audio settings changed.';
   const channel = outcome.issue?.channel === 'text' ? 'EN' : outcome.issue?.channel === 'meaning' ? 'ID' : null;
   const reason = playbackIssueMessages[outcome.issue?.reason] ?? 'No eligible audio source is available.';
-  const lead = outcome.status === 'partial' ? 'Some audio did not play.' : outcome.status === 'failed' ? 'Playback failed.' : 'No audio played.';
-  return [lead, channel && `(${channel})`, reason].filter(Boolean).join(' ');
+  if (!outcome.hasControlCenter) {
+    const lead = outcome.status === 'partial' ? 'Some audio did not play.' : outcome.status === 'failed' ? 'Playback failed.' : 'No audio played.';
+    return [lead, channel && `(${channel})`, reason].filter(Boolean).join(' ');
+  }
+  const lead = outcome.status === 'partial' ? (outcome.trailingSkips ? 'Playback ended. Unavailable audio at the end was skipped.' : 'Playback ended. Some audio did not play.')
+    : outcome.status === 'failed' ? 'Playback failed.' : outcome.status === 'single-unavailable' ? 'Audio not available.' : 'No playable audio available.';
+  const guidance = ['single-unavailable', 'zero-start', 'skipped'].includes(outcome.status)
+    ? 'Download audio, configure a voice, or apply a temporary override when using a preset.' : '';
+  return [lead, channel && `(${channel})`, reason, guidance].filter(Boolean).join(' ');
 };

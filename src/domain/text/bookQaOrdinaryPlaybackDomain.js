@@ -3,6 +3,7 @@ import { bookAudioLanguage } from './bookQaAudioOverrideDomain.js';
 import { resolveBookRecordedProfile, validateBookExplicitRecordedProfile } from './bookQaRecordedProfileDomain.js';
 import { getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry } from './textStructuredSpeakerIdentityDomain.js';
 import { canonicalJsonStringify } from './textCanonicalFingerprintDomain.js';
+import { resolveDefaultEnglishBrowserVoice, resolveDefaultIndonesianBrowserVoice } from '../audio/browserTtsVoiceDecisionDomain.js';
 
 const systems = ['browser', 'local'];
 const arrangements = ['single', 'combination'];
@@ -184,6 +185,14 @@ export const readBookOrdinaryRecorded = (runtime, document, block, segment, chan
     representation === 'full' ? 'full' : 'split', {}, { exact: true }) : null;
 };
 
+export const resolveDefaultBookBrowserVoice = (document, channel, inventory, browser) => {
+  const language = bookAudioLanguage(document, channel);
+  const compatible = (inventory ?? []).filter(voice => isBookBrowserIdentity({ voiceURI: voice.voiceURI, name: voice.name, lang: voice.lang })
+    && sameSpokenLanguage(voice.lang, language));
+  return channel === 'meaning' ? resolveDefaultIndonesianBrowserVoice(compatible, browser)
+    : resolveDefaultEnglishBrowserVoice(compatible, browser);
+};
+
 export const resolveBookOrdinaryLive = (runtime, document, block, segment, channel, representation, inventory, loaded) => {
   if (runtime?.system === 'local') {
     const assigned = selectEntry(runtime.bank, block, segment, channel, representation);
@@ -191,6 +200,11 @@ export const resolveBookOrdinaryLive = (runtime, document, block, segment, chann
     if (!permitted) return { status: 'unassigned', voice: null };
   }
   const row = selectEntry(runtime?.live, block, segment, channel, representation);
+  if (!row && runtime?.system === 'browser' && runtime.arrangement === 'single') {
+    const voice = resolveDefaultBookBrowserVoice(document, channel, inventory);
+    return { status: voice ? 'available' : !loaded && !inventory?.length ? 'checking' : 'unavailable',
+      voice, identity: voice };
+  }
   if (!row) return { status: 'unassigned', voice: null };
   const { voice, rate, pitch } = row.value;
   const resolved = sameSpokenLanguage(voice.lang, bookAudioLanguage(document, channel))

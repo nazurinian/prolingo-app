@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const origin = process.env.PROLINGO_QA_ORIGIN || 'http://127.0.0.1:5173';
-const extendedPresetFixture = process.argv.some(arg => /^--f6-(?:c2-(?:[abcd]|hf1)|c3-b(?:-hf1)?|c4|c5-(?:sample|batch)|d1-(?:local|playback)|d2)$/u.test(arg));
+const extendedPresetFixture = process.argv.some(arg => /^--f6-(?:c2-(?:[abcd]|hf1)|c3-b(?:-hf1)?|c4|c5-(?:sample|batch)|d1-(?:local|playback)|d2|e-hf1-[abc])$/u.test(arg));
 const library = (extendedPresetFixture ? 'prolingo_book_d3b_qa_c2_fixture_' : 'prolingo_text_library_d3b_qa_a41_c2_') + Date.now();
 const targetUrl = `${origin}/?qa=book-qa&db=${library}`;
 
@@ -170,7 +170,10 @@ try {
   `;
   await evaluate(reactHelper);
 
-  if (process.argv.includes('--f6-d2')) {
+  if (process.argv.includes('--f6-e-hf1-a')) {
+    const { checkOwnerPlaybackCorrections } = await import('./check-f6-e-hf1-a.mjs');
+    await checkOwnerPlaybackCorrections({ evaluate, wait, call });
+  } else if (process.argv.includes('--f6-d2')) {
     const { checkF6D2Polish } = await import('./check-f6-d2.mjs');
     await checkF6D2Polish({ evaluate, wait, call });
   } else if (process.argv.includes('--f6-d1-playback') || process.argv.includes('--f6-d1-legacy')) {

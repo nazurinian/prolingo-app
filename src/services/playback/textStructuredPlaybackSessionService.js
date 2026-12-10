@@ -91,6 +91,7 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
     bookContentStamp, readBookContentStamp, isBookAuthorityCurrent = () => true, bookConnection, bookPreset,
     onBookCompleted, onBookLaunch, finishBookPlayback = () => args.forceStopAll()
   } = args;
+  const hasControlCenter = Boolean(bookConnection?.presetAudio);
   const hasCurrentAuthority = () => readBookContentStamp() === bookContentStamp && isBookAuthorityCurrent();
   if (!plan.entries.length || !bookContentStamp || !hasCurrentAuthority()) {
     args.onBookOutcome?.(plan, { status: plan.entries.length && bookContentStamp ? 'stale' : 'rejected' });
@@ -120,6 +121,14 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
       book.cursor = book.attempt;
       book.attemptIssue = null;
       book.navigation = null;
+      if (book.pendingSkips || book.attemptOverrideUnavailable) {
+        args.onBookOutcome?.(plan, { status: book.pendingSkips ? 'continuing' : 'override-unavailable',
+          skipped: book.pendingSkips, overrideUnavailable: book.attemptOverrideUnavailable });
+        book.pendingSkips = 0;
+      } else if (book.attemptOverrideUnavailable === false && book.overrideNotice) {
+        args.onBookOutcome?.(plan, null);
+      }
+      book.overrideNotice = book.attemptOverrideUnavailable;
       const { step, pass } = book.cursor;
       const owner = playbackContextRef.current;
       owner.cursorSegmentId = step.item?.id ?? null;
@@ -208,6 +217,7 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
       missedCount++;
       const reason = attemptedIssue ?? { reason: 'missing', channel: step.channel };
       if (!issue || issue.reason === 'policy-skip') issue = reason;
+      if (hasControlCenter && reason.reason !== 'policy-skip' && !reason.failure) book.pendingSkips = (book.pendingSkips ?? 0) + 1;
     };
     for (let pass = start?.pass ?? 0; pass < plan.repeatLimit && current(); pass++) {
       const passStarted = Date.now();
@@ -240,11 +250,15 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
         let unitWork = null;
         for (let offset = 0; offset < steps.length && current(); offset++) {
           const step = steps[offset];
-          if (!consumedEdge && !await wait(resolveBookStepDelay(last?.step, step, plan.timing, last?.pass !== pass))) break;
+          if (!consumedEdge && last && (!hasControlCenter || !last.delayConsumed)) {
+            if (!await wait(resolveBookStepDelay(last.step, step, plan.timing, last.pass !== pass))) break;
+            last.delayConsumed = true;
+          }
           consumedEdge = false;
           if (!await pause()) break;
           book.attempt = bookCursor(pass, index, step);
           book.attemptIssue = null;
+          book.attemptOverrideUnavailable = false;
           resumeSilentAnchor({ silentAudioRef });
           const following = steps[offset + 1] ?? plan.entries[index + 1];
           const prepareFollowing = () => prepare(following, steps[offset + 1] ? index : index + 1);
@@ -298,7 +312,7 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
             });
           }
           if (book.cursor === book.attempt) {
-            last = book.cursor;
+            last = { ...book.cursor, delayConsumed: false };
             played = true;
             startedCount++;
           }
@@ -318,9 +332,10 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
     book.completed = startedCount > 0;
     if (book.completed) onBookCompleted?.(book);
     setPlayingIndex(null);
+    const single = hasControlCenter && missedCount === 1 && !['document', 'from-here'].includes(plan.scope) && !start;
     const status = startedCount ? (missedCount ? 'partial' : 'completed')
-      : issue?.reason === 'policy-skip' ? 'skipped' : issue?.failure ? 'failed' : 'zero-start';
-    finishBookPlayback(plan, { status, issue, startedCount, missedCount });
+      : issue?.reason === 'policy-skip' ? 'skipped' : issue?.failure ? 'failed' : single ? 'single-unavailable' : 'zero-start';
+    finishBookPlayback(plan, { status, issue, startedCount, missedCount, trailingSkips: book.pendingSkips, hasControlCenter });
   }, context, previous);
   return true;
 };

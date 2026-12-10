@@ -34,6 +34,7 @@ export default function BookPlaybackInfo({ snapshot = {}, workspaceUid, reader =
     className={`flex min-h-12 min-w-0 items-center break-words text-[11px] leading-4 [overflow-wrap:anywhere] sm:min-h-8
       ${reader ? 'px-2.5' : 'mt-1'}
       ${warning ? 'font-medium text-amber-900 dark:text-amber-200' : 'text-slate-600 dark:text-slate-300'}`}>
-    <span>{bookOutcomeMessage || (buffering ? `${warning} · ${info.label}` : info.label)}</span>
+    <span>{bookOutcomeMessage ? (['continuing', 'override-unavailable'].includes(bookOutcome?.status) && visible
+      ? `${bookOutcomeMessage} ${info.label}` : bookOutcomeMessage) : (buffering ? `${warning} · ${info.label}` : info.label)}</span>
   </p>;
 }

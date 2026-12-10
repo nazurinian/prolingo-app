@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { resolveDefaultBookBrowserVoice } from '../../../../domain/text/bookQaOrdinaryPlaybackDomain.js';
 import { resolveTextStructuredPlaybackRate } from '../../../../domain/text/textStructuredPlaybackPreferenceDomain.js';
 import { Volume2, AlertTriangle, CheckCircle2, BookmarkPlus } from 'lucide-react';
 import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
@@ -176,6 +177,8 @@ export default function AudioTtsArea({
 
   const renderChannelEditor = (arr, target, entry, ch, voicesList) => {
     const saved = entry?.value || null;
+    const inherited = !saved && arr === 'single';
+    const defaultVoice = inherited ? resolveDefaultBookBrowserVoice(workspace, ch, allLiveVoices) : null;
     const savedAvail = saved?.voice ? isAvailableOnDevice(saved.voice) : true;
     const groupedByEngineRegion = groupLiveVoicesByEngineAndRegion(voicesList, ch);
     const rate = saved?.rate ?? browserConfig.speed?.[ch] ?? resolveTextStructuredPlaybackRate(playbackPreferences, ch);
@@ -192,7 +195,7 @@ export default function AudioTtsArea({
               ? <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" /> Available</span>
               : <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300 inline-flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> Unavailable on this browser</span>
           ) : (
-            <span className="text-[11px] text-slate-400">Not configured</span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">{inherited ? (defaultVoice ? 'Browser default' : 'Voice unavailable') : 'Not configured'}</span>
           )}
         </div>
 
@@ -222,7 +225,7 @@ export default function AudioTtsArea({
           }}
           className={`w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 ${SHARED_CONTROL_TOKENS.focusRing}`}
         >
-          <option value="">— Not Configured —</option>
+          <option value="">{inherited ? (defaultVoice ? `Browser default · ${formatLiveVoiceOptionLabel(defaultVoice, allLiveVoices)}` : 'Browser default · Unavailable') : '— Not Configured —'}</option>
           {saved?.voice && !savedAvail && (
             <option value={saved.voice.voiceURI}>
               [Unavailable] {formatLiveVoiceOptionLabel(saved.voice, allLiveVoices)}

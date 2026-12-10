@@ -3,7 +3,9 @@ import {
   ChevronDown, ChevronRight, Volume2, HardDrive, Sparkles, Plus,
   SlidersHorizontal, Trash2, Copy, Edit3, Zap, Download
 } from 'lucide-react';
-import { getBookPresetSourceType } from '../../../../domain/text/bookQaAudioPackageDomain.js';
+import { getBookPresetSourceType, isBookPresetLiveIntent } from '../../../../domain/text/bookQaAudioPackageDomain.js';
+import { bookAudioLanguage } from '../../../../domain/text/bookQaAudioOverrideDomain.js';
+import { resolveDefaultBookBrowserVoice } from '../../../../domain/text/bookQaOrdinaryPlaybackDomain.js';
 import { getBookRecordedProfileKey } from '../../../../domain/text/bookQaRecordedProfileDomain.js';
 import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
 import { formatBookQaError } from '../bookQaAudioUiUtils.js';
@@ -34,6 +36,9 @@ const findEntry = (entries = [], scope, channel, representation = undefined, spe
     && (speakerId === undefined ? true : e.speakerId === speakerId)
   )) || null
 );
+const voiceIdentity = ({ voiceURI, name, lang }) => ({ voiceURI, name, lang });
+const voiceKey = voice => JSON.stringify(voiceIdentity(voice));
+const overrideBanks = (applied) => ({ full: {}, part: {}, ...(applied ? { [applied.mode]: applied.choices } : {}) });
 
 /**
  * Area 1: Player Settings (B7 §1 + B6 §3)
@@ -350,40 +355,40 @@ export default function PlayerSettingsArea({
     }
   };
 
-  // V2 Role Override (HF1 previewRoleOverride -> applyRoleOverride)
-  const handleStartRoleOverride = recipe => {
-    const defaultVoice = englishBrowserVoices[0] || allLiveVoices[0] || null;
+  const overrideContext = recipe => ({ workspaceUid: workspace.uid, packageId: recipe.packageId, revision: recipe.revision });
+  const overrideRoles = roleList.filter(role => role.key !== 'narratorFull').map(role => role.key === 'narratorSplit'
+    ? { key: 'narrator', shortLabel: 'Narrator' } : role);
+  const overrideBank = activePresetRow?.recipe.recipeVersion === 2
+    ? connection.presetPlayback.readExplicitOverride(overrideContext(activePresetRow.recipe)) : null;
+  const overrideSummary = (choices, counts) => Object.entries(choices).flatMap(([role, channels]) => {
+    const voices = Object.entries(channels).map(([channel, live]) => `${formatChannelShort(channel)} ${formatLiveVoiceOptionLabel(live.identity, allLiveVoices)}`
+      + (counts ? ` (${counts[role][channel]})` : ''));
+    const label = role === 'all' ? 'Full · All roles' : overrideRoles.find(row => row.key === role)?.shortLabel ?? role;
+    return voices.length ? [<li key={role}><strong>{label}</strong> · {voices.join(' · ')}</li>] : [];
+  });
+
+  const handleStartRoleOverride = (recipe, clear = false) => {
+    const { base, applied } = connection.presetPlayback.readExplicitOverride(overrideContext(recipe));
+    setErrorMsg('');
     setModal({
-      type: 'override',
-      recipe,
-      role: 'narrator',
+      type: 'override', recipe, base, applied,
+      role: overrideRoles[0]?.key,
       channel: 'text',
-      voiceURI: defaultVoice?.voiceURI || '',
+      mode: applied?.mode ?? 'full',
+      banks: overrideBanks(clear ? null : applied),
       preview: null
     });
   };
 
   const handlePreviewOverride = async () => {
     if (!modal || !workspace) return;
-    const picked = allLiveVoices.find(v => v.voiceURI === modal.voiceURI);
-    if (!picked) {
-      setErrorMsg('Choose an available browser voice for the temporary override.');
-      return;
-    }
     setModalBusy(true);
     setErrorMsg('');
     try {
-      const target = modal.role.startsWith('speaker:')
-        ? { workspaceId: workspace.id, workspaceUid: workspace.uid, role: 'speaker', speakerId: modal.role.slice(8) }
-        : { workspaceId: workspace.id, workspaceUid: workspace.uid, role: modal.role };
-      const preview = await connection.presetPlayback.previewRoleOverride({
-        target,
-        channel: modal.channel,
-        representation: modal.role === 'heading' ? 'paragraph-heading' : 'split',
-        packageContext: { workspaceUid: workspace.uid, packageId: modal.recipe.packageId, revision: modal.recipe.revision },
-        live: { identity: { voiceURI: picked.voiceURI, name: picked.name, lang: picked.lang }, rate: 1, pitch: 1 }
+      const preview = await connection.presetPlayback.previewExplicitOverride({
+        packageContext: overrideContext(modal.recipe), base: modal.base, mode: modal.mode, choices: modal.banks[modal.mode]
       });
-      setModal(prev => ({ ...prev, preview }));
+      setModal(prev => prev === modal ? { ...prev, preview } : prev);
     } catch (err) {
       setErrorMsg(formatBookQaError(err)?.message || err?.message);
     } finally {
@@ -395,19 +400,14 @@ export default function PlayerSettingsArea({
     if (!modal?.preview) return;
     setModalBusy(true);
     try {
-      const keys = await connection.presetPlayback.applyRoleOverride(modal.preview);
-      setStatusMsg(`Temporary override applied to ${keys.length} slot${keys.length === 1 ? '' : 's'}. Saved preset unchanged.`);
+      const applied = await connection.presetPlayback.applyExplicitOverride(modal.preview);
+      setStatusMsg(overrideSummary(applied.choices).length ? 'Temporary override applied for the next Play.' : 'Temporary overrides cleared.');
       setModal(null);
     } catch (err) {
       setErrorMsg(formatBookQaError(err)?.message || err?.message);
     } finally {
       setModalBusy(false);
     }
-  };
-
-  const handleClearPresetOverrides = recipe => {
-    connection.presetPlayback.clearOverride({ workspaceUid: workspace.uid, packageId: recipe.packageId, revision: recipe.revision });
-    setStatusMsg(`Cleared temporary overrides for "${recipe.name}".`);
   };
 
   const handleRoutePresetDownload = recipe => {
@@ -426,13 +426,22 @@ export default function PlayerSettingsArea({
     }
   };
 
-  const activeOverridesCount = activePresetRow && activePresetRow.recipe.recipeVersion === 2
-    ? connection.presetPlayback.captureOverrides({
-        workspaceUid: workspace.uid,
-        packageId: activePresetRow.recipe.packageId,
-        revision: activePresetRow.recipe.revision
-      }).size
-    : 0;
+  const overrideRole = modal?.mode === 'full' ? 'all' : modal?.role;
+  const overrideChoices = modal?.banks?.[modal.mode];
+  const currentOverrideVoice = overrideChoices?.[overrideRole]?.[modal.channel]?.identity;
+  const overrideVoices = modal?.type === 'override' ? (modal.channel === 'meaning' ? indonesianBrowserVoices : englishBrowserVoices)
+    .filter(voice => isBookPresetLiveIntent({ identity: voiceIdentity(voice) }, bookAudioLanguage(workspace, modal.channel))) : [];
+  const suggestedOverrideVoice = modal?.type === 'override'
+    ? resolveDefaultBookBrowserVoice(workspace, modal.channel, overrideVoices) : null;
+  const updateOverrideVoice = voice => setModal(previous => {
+    const channels = { ...overrideChoices[overrideRole] };
+    if (voice) channels[modal.channel] = { identity: voiceIdentity(voice), rate: 1, pitch: 1 };
+    else delete channels[modal.channel];
+    const choices = { ...overrideChoices };
+    if (Object.keys(channels).length) choices[overrideRole] = channels;
+    else delete choices[overrideRole];
+    return { ...previous, preview: null, banks: { ...previous.banks, [previous.mode]: choices } };
+  });
 
   return (
     <div data-b7-player-area="true" className="space-y-4">
@@ -681,7 +690,8 @@ export default function PlayerSettingsArea({
                     const entry = browserConfig.selected === 'single'
                       ? findEntry(browserConfig.single.entries, 'all', ch)
                       : findEntry(browserConfig.combination.entries, 'narrator', ch, 'split');
-                    const voice = entry?.value?.voice;
+                    const inherited = !entry && browserConfig.selected === 'single';
+                    const voice = entry?.value?.voice ?? (inherited ? resolveDefaultBookBrowserVoice(workspace, ch, allLiveVoices) : null);
                     const compactVoice = voice ? formatLiveVoiceOptionLabel(voice, allLiveVoices) : '';
                     return (
                       <button
@@ -693,8 +703,8 @@ export default function PlayerSettingsArea({
                         className={`rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 p-2.5 text-left flex items-center justify-between gap-2 hover:border-purple-400 ${SHARED_CONTROL_TOKENS.focusRing}`}
                       >
                         <div className="min-w-0">
-                          <div className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">{formatChannelShort(ch)} Intended Voice</div>
-                          <strong className="text-slate-900 dark:text-white truncate block">{compactVoice || 'Not set in Audio TTS'}</strong>
+                          <div className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">{formatChannelShort(ch)} {inherited ? 'Browser default' : 'Intended Voice'}</div>
+                          <strong className="text-slate-900 dark:text-white truncate block">{compactVoice || (inherited ? 'Voice unavailable' : 'Not set in Audio TTS')}</strong>
                         </div>
                         <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-300 shrink-0">Open →</span>
                       </button>
@@ -1166,7 +1176,8 @@ export default function PlayerSettingsArea({
                             {active && isV2 && sourceType !== 'empty' && (
                               <div className="rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50/60 dark:bg-sky-950/30 p-2.5 flex flex-wrap items-center justify-between gap-2">
                                 <div className="text-[11.5px] text-slate-700 dark:text-slate-200">
-                                  <strong>Temporary Override:</strong> {activeOverridesCount > 0 ? `${activeOverridesCount} active slot override(s)` : 'None'} · Preferred preset voices stay unchanged.
+                                  <strong>Temporary Override</strong>
+                                  {overrideBank?.applied ? <ul>{overrideSummary(overrideBank.applied.choices)}</ul> : ' · None'}
                                 </div>
                                 <div className="flex items-center gap-1.5">
                                   <button
@@ -1175,12 +1186,12 @@ export default function PlayerSettingsArea({
                                     className="min-h-7 px-2.5 rounded-lg bg-amber-500/20 border border-amber-400 text-amber-800 dark:text-amber-200 text-[11px] font-bold inline-flex items-center gap-1"
                                   >
                                     <Zap className="w-3 h-3" />
-                                    Override Role
+                                    {overrideBank?.applied ? 'Edit Override' : 'Temporary Override'}
                                   </button>
-                                  {activeOverridesCount > 0 && (
+                                  {overrideBank?.applied && (
                                     <button
                                       type="button"
-                                      onClick={() => handleClearPresetOverrides(recipe)}
+                                      onClick={() => handleStartRoleOverride(recipe, true)}
                                       className="min-h-7 px-2 rounded-lg border border-slate-300 dark:border-slate-600 text-[11px] font-semibold"
                                     >
                                       Clear All
@@ -1242,7 +1253,10 @@ export default function PlayerSettingsArea({
       {/* Modals: Activate Preview, Rename, Delete, Role Override */}
       {modal && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-          <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-2xl text-xs">
+          <div role="dialog" aria-modal="true" aria-labelledby={modal.type === 'override' ? 'book-temporary-override-title' : undefined}
+            onKeyDown={event => {
+              if (event.key === 'Escape' && modal.type === 'override' && !modalBusy) { setModal(null); setErrorMsg(''); }
+            }} className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-2xl text-xs">
             {modal.type === 'activate' && (
               <PresetActivationReview recipe={modal.recipe} preview={modal.preview} pending={modalBusy}
                 onCancel={() => setModal(null)} onConfirm={handleConfirmActivate} />
@@ -1312,73 +1326,82 @@ export default function PlayerSettingsArea({
 
             {modal.type === 'override' && (
               <>
-                <h4 className="text-sm font-black text-slate-900 dark:text-white">Temporary Role Override</h4>
-                <p className="text-slate-500 dark:text-slate-400">
-                  Temporarily substitute a live browser voice for one role in &ldquo;{modal.recipe.name}&rdquo;. Preferred preset voices stay unchanged.
+                <h4 id="book-temporary-override-title" className="text-sm font-black text-slate-900 dark:text-white">Temporary Override</h4>
+                <p className="text-slate-600 dark:text-slate-300">
+                  Temporarily replace recordings, live voices or unconfigured slots in ?{modal.recipe.name}?.
                 </p>
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="space-y-1">
-                    <span className="font-bold text-slate-500">Role</span>
-                    <select
-                      value={modal.role}
-                      onChange={e => setModal(prev => ({ ...prev, role: e.target.value, preview: null }))}
-                      className="w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 font-semibold"
-                    >
-                      <option value="narrator">Narrator</option>
-                      <option value="heading">Headings</option>
-                      {roleList.filter(r => r.kind === 'speaker').map(r => (
-                        <option key={r.key} value={r.key}>{r.shortLabel}</option>
+                <fieldset disabled={modalBusy} className="min-w-0 space-y-2">
+                  <div role="group" aria-label="Override mode" className="inline-flex gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+                    {['full', 'part'].map(mode => (
+                      <button key={mode} type="button" autoFocus={mode === modal.mode} aria-pressed={mode === modal.mode}
+                        onClick={() => setModal({ ...modal, mode, preview: null })}
+                        className={`min-h-7 rounded-md px-3 font-bold ${SHARED_CONTROL_TOKENS.focusRing} ${mode === modal.mode ? 'bg-indigo-600 text-white' : ''}`}>
+                        {mode === 'full' ? 'Full' : 'Part'}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div role="group" aria-label="Override language" className="inline-flex shrink-0 gap-1">
+                      {['text', 'meaning'].map(channel => (
+                        <button key={channel} type="button" aria-pressed={channel === modal.channel}
+                          onClick={() => setModal({ ...modal, channel })}
+                          className={`min-h-9 rounded-lg border border-slate-300 px-2.5 font-bold dark:border-slate-700 ${SHARED_CONTROL_TOKENS.focusRing} ${channel === modal.channel ? 'bg-indigo-600 text-white' : ''}`}>
+                          {formatChannelShort(channel)}
+                        </button>
+                      ))}
+                    </div>
+                    {modal.mode === 'part' && (
+                      <select aria-label="Override role" value={modal.role} onChange={e => setModal({ ...modal, role: e.target.value })}
+                        className="min-h-9 min-w-0 flex-1 rounded-lg border border-slate-300 bg-slate-50 px-2 font-semibold dark:border-slate-700 dark:bg-slate-800">
+                        {overrideRoles.map(role => <option key={role.key} value={role.key}>{role.shortLabel}</option>)}
+                      </select>
+                    )}
+                  </div>
+                  <label className="block space-y-1">
+                    <span className="font-bold text-slate-600 dark:text-slate-300">Temporary live voice</span>
+                    <select value={currentOverrideVoice ? voiceKey(currentOverrideVoice) : ''}
+                      onChange={e => updateOverrideVoice(overrideVoices.find(voice => voiceKey(voice) === e.target.value))}
+                      className="min-h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-2 font-semibold dark:border-slate-700 dark:bg-slate-800">
+                      <option value="">No Override</option>
+                      {currentOverrideVoice && !overrideVoices.some(voice => voiceKey(voice) === voiceKey(currentOverrideVoice)) && (
+                        <option value={voiceKey(currentOverrideVoice)}>Unavailable ? {currentOverrideVoice.name}</option>
+                      )}
+                      {groupLiveVoicesByEngineAndRegion(overrideVoices, modal.channel).map(({ flatLabel, voices }) => (
+                        <optgroup key={flatLabel} label={flatLabel}>
+                          {voices.map(voice => <option key={voiceKey(voice)} value={voiceKey(voice)} title={voice.name}>
+                            {formatLiveVoiceOptionLabel(voice, allLiveVoices)}
+                          </option>)}
+                        </optgroup>
                       ))}
                     </select>
                   </label>
-                  <label className="space-y-1">
-                    <span className="font-bold text-slate-500">Language</span>
-                    <select
-                      value={modal.channel}
-                      onChange={e => setModal(prev => ({ ...prev, channel: e.target.value, preview: null }))}
-                      className="w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 font-semibold"
-                    >
-                      <option value="text">EN</option>
-                      <option value="meaning">ID</option>
-                    </select>
-                  </label>
+                  {!currentOverrideVoice && suggestedOverrideVoice && (
+                    <button type="button" onClick={() => updateOverrideVoice(suggestedOverrideVoice)}
+                      className="min-h-7 rounded-md px-1 font-bold text-indigo-700 dark:text-indigo-300">
+                      Use suggested voice ? {formatLiveVoiceOptionLabel(suggestedOverrideVoice, allLiveVoices)}
+                    </button>
+                  )}
+                  {!overrideVoices.length && <p className="text-amber-800 dark:text-amber-200">No compatible browser voices available.</p>}
+                </fieldset>
+                <div className="rounded-lg border border-sky-200 bg-sky-50 p-2.5 text-sky-900 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-100">
+                  <strong>{modal.preview ? 'Review affected slots' : 'Selected Overrides'}</strong>
+                  {overrideSummary(overrideChoices).length
+                    ? <ul className="mt-1 max-h-24 space-y-0.5 overflow-y-auto">{overrideSummary(overrideChoices, modal.preview?.counts)}</ul>
+                    : <p className="mt-1">None{modal.applied ? ' ? Apply to clear current overrides.' : ''}</p>}
+                  {modal.applied && modal.applied.mode !== modal.mode && (
+                    <p className="mt-1">Applying {modal.mode === 'full' ? 'Full' : 'Part'} replaces the current {modal.applied.mode === 'full' ? 'Full' : 'Part'} choices.</p>
+                  )}
                 </div>
-                <label className="block space-y-1">
-                  <span className="font-bold text-slate-500">Temporary Live Voice</span>
-                  <select
-                    value={modal.voiceURI}
-                    onChange={e => setModal(prev => ({ ...prev, voiceURI: e.target.value, preview: null }))}
-                    className="w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 font-semibold"
-                  >
-                    {groupLiveVoicesByEngineAndRegion(
-                      modal.channel === 'meaning' ? indonesianBrowserVoices : englishBrowserVoices,
-                      modal.channel
-                    ).map(({ flatLabel, voices: list }) => (
-                      <optgroup key={flatLabel} label={flatLabel}>
-                        {list.map(v => (
-                          <option key={v.voiceURI} value={v.voiceURI} title={v.name}>
-                            {formatLiveVoiceOptionLabel(v, allLiveVoices)}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
-                </label>
-                {modal.preview && (
-                  <div className="rounded-lg bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 p-2.5 text-sky-900 dark:text-sky-100">
-                    Affects <strong>{modal.preview.rows.length}</strong> exact slot{modal.preview.rows.length === 1 ? '' : 's'} atomically. Clears when playback ends or exact audio becomes ready.
-                  </div>
-                )}
+                {errorMsg && <p role="alert" className="text-rose-700 dark:text-rose-300">{errorMsg}</p>}
                 <div className="flex justify-end gap-2">
-                  <button type="button" onClick={() => setModal(null)} className="min-h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold">Cancel</button>
+                  <button type="button" disabled={modalBusy} onClick={() => { setModal(null); setErrorMsg(''); }}
+                    className="min-h-9 rounded-lg border border-slate-200 px-3 font-semibold dark:border-slate-700">Cancel</button>
                   {!modal.preview ? (
-                    <button type="button" disabled={modalBusy || !modal.voiceURI} onClick={handlePreviewOverride} className="min-h-9 px-3.5 rounded-lg bg-indigo-600 text-white font-bold">
-                      Review Affected Slots
-                    </button>
+                    <button type="button" disabled={modalBusy || (!modal.applied && !overrideSummary(overrideChoices).length)}
+                      onClick={handlePreviewOverride} className="min-h-9 rounded-lg bg-indigo-600 px-3.5 font-bold text-white disabled:opacity-50">Review</button>
                   ) : (
-                    <button type="button" disabled={modalBusy} onClick={handleApplyOverride} className="min-h-9 px-3.5 rounded-lg bg-amber-600 text-white font-bold">
-                      Apply Temporary Override
-                    </button>
+                    <button type="button" disabled={modalBusy} onClick={handleApplyOverride}
+                      className="min-h-9 rounded-lg bg-indigo-600 px-3.5 font-bold text-white disabled:opacity-50">Apply</button>
                   )}
                 </div>
               </>

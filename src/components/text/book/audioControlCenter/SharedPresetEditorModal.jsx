@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { X, Save, CopyPlus, Trash2, AlertTriangle } from 'lucide-react';
 import { getBookPresetSourceType } from '../../../../domain/text/bookQaAudioPackageDomain.js';
+import { resolveDefaultBookBrowserVoice } from '../../../../domain/text/bookQaOrdinaryPlaybackDomain.js';
 import { getBookRecordedProfileKey } from '../../../../domain/text/bookQaRecordedProfileDomain.js';
 import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
 import { formatBookQaError } from '../bookQaAudioUiUtils.js';
@@ -149,10 +150,11 @@ export default function SharedPresetEditorModal({
     const precision = roleMeta.key === 'narratorFull' ? 'full' : 'split';
 
     const setSource = nextSrc => {
+      if (nextSrc === src) return;
       if (nextSrc === 'unassigned') {
         replaceRecipe(writeRecipeSlot(recipe, roleMeta, ch, null));
       } else if (nextSrc === 'live') {
-        const v = livePool[0];
+        const v = resolveDefaultBookBrowserVoice(workspace, ch, livePool);
         if (!v) {
           setErrorMsg(`No ${ch === 'meaning' ? 'ID' : 'EN'} live browser voices detected on this device.`);
           return;

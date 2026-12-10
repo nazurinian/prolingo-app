@@ -1,5 +1,25 @@
 import { readBookPackageBrowserVoice, resolveBookPackageTts } from './bookQaAudioPackageDomain.js';
 import { resolveBookOrdinaryLive } from './bookQaOrdinaryPlaybackDomain.js';
+import { getTextStructuredSegmentSpeakerId } from './textStructuredSpeakerIdentityDomain.js';
+
+export const BOOK_EXPLICIT_OVERRIDE = Symbol('explicit Book preset override');
+
+export const bookOverrideRole = (block, segment, representation, headingSlot) => {
+  if (representation === 'heading') return headingSlot === 'mainTitle' ? 'title' : 'heading';
+  if (block?.blockType === 'paragraph') return 'narrator';
+  const speaker = getTextStructuredSegmentSpeakerId(segment);
+  return speaker ? `speaker:${speaker}` : null;
+};
+
+export const readBookPresetOverride = (overrides, { block, segment, channel, representation, headingSlot }) => {
+  const explicit = overrides?.get(BOOK_EXPLICIT_OVERRIDE);
+  if (explicit) {
+    const role = explicit.mode === 'full' ? 'all' : bookOverrideRole(block, segment, representation, headingSlot);
+    const live = explicit.choices[role]?.[channel];
+    return live ? { ...live, explicit: true } : null;
+  }
+  return overrides?.get(bookPresetSlotKey({ block, segment, channel, representation }));
+};
 
 export const bookPresetSlotKey = ({ block, segment, channel, representation }) => {
   const unit = segment && block?.units?.find(row => row.id === segment.unitId);
@@ -7,10 +27,11 @@ export const bookPresetSlotKey = ({ block, segment, channel, representation }) =
 };
 
 export const bookPresetPlaybackOrder = (slot, override) => {
-  if (slot.primarySource === 'unassigned') {
-    return slot.unassignedPolicy === 'ordinary-combination' ? ['ordinary-combination', 'skip'] : ['skip'];
-  }
-  return [slot.primarySource, ...(override ? ['override-live'] : []), ...slot.policy];
+  const policy = slot.primarySource === 'unassigned'
+    ? slot.unassignedPolicy === 'ordinary-combination' ? ['ordinary-combination', 'skip'] : ['skip']
+    : [slot.primarySource, ...(override && !override.explicit ? ['override-live'] : []), ...slot.policy];
+  if (override?.explicit) return ['override-live', ...policy];
+  return policy;
 };
 
 export const resolveBookPresetSpeech = (slot, step, {

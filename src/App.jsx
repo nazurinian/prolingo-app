@@ -46,7 +46,7 @@ import { TextHydrationGate } from './components/text/TextHydrationGate.jsx';
 import { TextStructuredPlayer } from './components/text/TextStructuredPlayer.jsx';
 import { getBookFullPlaybackRequests, getBookSplitPlaybackRequests, projectBookBodyAudioDocument, resolveBookFullCardMediaRate, resolveBookOrdinaryListeningRate } from './domain/text/bookQaBodyAudioDomain.js';
 import { getBookPresetSourceType, readBookScopedLocalRate, resolveBookPackageSlot, resolveBookPackageTts } from './domain/text/bookQaAudioPackageDomain.js';
-import { bookPresetPlaybackOrder, bookPresetSlotKey, resolveBookPresetSpeech } from './domain/text/bookQaPresetPlaybackDomain.js';
+import { bookPresetPlaybackOrder, bookPresetSlotKey, readBookPresetOverride, resolveBookPresetSpeech } from './domain/text/bookQaPresetPlaybackDomain.js';
 import { getBookRecordedProfileFromDescriptor } from './domain/text/bookQaRecordedProfileDomain.js';
 import { applyBookGlobalAudioChange } from './domain/text/bookQaGlobalAudioDomain.js';
 import { readBookOrdinaryRuntime, resolveBookOrdinaryLive } from './domain/text/bookQaOrdinaryPlaybackDomain.js';
@@ -2463,6 +2463,7 @@ const MainApp = ({
     book?.unitWork?.controller.abort();
     book?.cancel.abort();
     book?.preset?.expireUsedOverrides();
+    if (book) setBookPlaybackOutcome(null);
     if (book && book.stamp === readBookContentStamp(book.plan.workspaceId)) {
       bookReadyRef.current = {
         connection: book.connection, plan: book.plan, stamp: book.stamp, completed: book.completed === true,
@@ -4302,6 +4303,9 @@ const MainApp = ({
     return prepareBookFullPlayback({
       audio: bookQaConnection.audio, snapshot: bookReadStamp, document: activeTextDocumentTree, block: targetBlock, channel: normalizedChannel,
       options: bookRuntimeOptions(normalizedChannel, true), fallback: plan,
+      hasExplicitOverride: segment => readBookPresetOverride(preset?.overrides, {
+        block: targetBlock, segment, channel: normalizedChannel, representation: 'split'
+      })?.explicit === true,
       stillCurrent: () => isCurrentBookPlayback(token)
     });
   };
@@ -4321,12 +4325,13 @@ const MainApp = ({
       getBookSplitPlaybackRequests(activeTextDocumentTree, block, segment, channel, bookRuntimeOptions(channel)), onUnavailable);
   };
 
-  const bindStructuredRuntime = (target, token, prepareFollowing, fallbackReason) => {
+  const bindStructuredRuntime = (target, token, prepareFollowing, fallbackReason, onStart) => {
     if (!bookQaMode) return bindNowPlayingRuntime(nowPlayingRefs, target, token);
     let started = false;
     const publish = bindNowPlayingRuntime(nowPlayingRefs, target, token, owner => {
       if (started) return;
       started = true;
+      onStart?.();
       owner.acceptStarted?.();
       prepareFollowing?.();
     });
@@ -4347,6 +4352,9 @@ const MainApp = ({
     const playbackSessionId = playbackSessionRef.current;
     const preset = playbackContextRef.current?.book?.preset;
     if (preset && preset.snapshot !== getBookPlaybackReadStamp()) return { status: 'fallback' };
+    if (preset && step.unit.segments.some(segment => segment[step.channel]?.trim() && readBookPresetOverride(preset.overrides, {
+      block: step.block, segment, channel: step.channel, representation: 'split'
+    })?.explicit)) return { status: 'fallback' };
     const prepared = await bookQaConnection.audio.prepareFullUnit({
       target: { workspaceId: activeTextDocumentTree.id, workspaceUid: activeTextDocumentTree.uid,
         cardId: step.block.id, cardUid: step.block.uid, unitId: step.unit.id, unitUid: step.unit.uid },
@@ -4392,7 +4400,8 @@ const MainApp = ({
     canStart = null,
     resolveVoice = null,
     allowNativeDefault = false,
-    onSpeechError = null
+    onSpeechError = null,
+    onSpeechStart = null
   }) => {
     const resolvedDocumentId = documentId || activeTextDocumentTree?.id || item?.documentId || null;
     const resolvedSessionId = playbackSessionId ?? playbackSessionRef.current;
@@ -4488,7 +4497,7 @@ const MainApp = ({
     const publishRuntime = bindStructuredRuntime({
       cardId: blockId, segmentId, channel: normalizedChannel,
       representation: representation ?? (heading ? 'heading' : segmentId ? 'split' : 'full'), ...(heading ? { heading } : {})
-    }, resolvedSessionId, prepareFollowing, voiceState?.fallbackReason);
+    }, resolvedSessionId, prepareFollowing, voiceState?.fallbackReason, onSpeechStart);
     return executeBrowserTtsPlaybackService({
       textToRead: textToRead || '',
       overrideVoice: targetVoice,
@@ -4538,10 +4547,12 @@ const MainApp = ({
       : representation === 'full' ? getBookFullPlaybackRequests(document, block, channel, options)
         : getBookSplitPlaybackRequests(document, block, segment, channel, options);
     const overrideKey = slot.versioned && bookPresetSlotKey({ block, segment, channel, representation });
-    const override = slot.versioned && book.preset?.overrides.get(overrideKey);
-    if (override) book.preset.usedOverrides.add(overrideKey);
+    const override = slot.versioned && readBookPresetOverride(book.preset?.overrides, {
+      block, segment, channel, representation, headingSlot: heading?.slot
+    });
+    if (override && !override.explicit) book.preset.usedOverrides.add(overrideKey);
     const expireOverride = () => {
-      if (override) bookQaConnection.presetPlayback.clearOverride(packageContext, overrideKey, override);
+      if (override && !override.explicit) bookQaConnection.presetPlayback.clearOverride(packageContext, overrideKey, override);
     };
     const playLocal = async candidates => {
       for (const request of candidates) {
@@ -4578,7 +4589,7 @@ const MainApp = ({
       }
       if (step === 'recorded') {
         if (await playLocal(exact)) { expireOverride(); return; }
-        note('missing');
+        if (!book.attemptIssue) note('missing');
         continue;
       }
       if (step === 'alternative-local') {
@@ -4587,6 +4598,7 @@ const MainApp = ({
       }
       const audition = slot.versioned ? null : getPackageAuditionOptions({ block, segment, channel, heading: Boolean(heading) });
       const language = channel === 'meaning' ? document.meaningLanguage : document.textLanguage;
+      if (step === 'override-live' && override?.explicit) book.attemptOverrideUnavailable = true;
       if (!isBrowserTtsSpeechSupported({ synth })) { note('speech-unsupported'); continue; }
       const resolveTts = (inventory, loaded) => slot.versioned
         ? resolveBookPresetSpeech(slot, step, { override, ordinary: book.preset?.ordinary, document, block, segment,
@@ -4610,11 +4622,15 @@ const MainApp = ({
       let failed = false;
       await speakStructuredTextBrowserTts({
         textToRead: content, voiceState: { ttsVoice: tts.voice, requestedVoiceId: tts.voice?.name,
-          ...(slot.versioned && step !== 'live' ? { fallbackUsed: true, fallbackReason: tts.origin ?? step } : {}) }, channel, representation,
+        ...(slot.versioned && step !== 'live' ? { fallbackUsed: true, fallbackReason: tts.origin ?? step } : {}) }, channel, representation,
         blockId: target.cardId, segmentId: target.segmentId, heading, documentId: document.id, playbackSessionId,
         rateOverride: tts.rate, pitchOverride: tts.pitch, prepareFollowing, canStart: current,
         resolveVoice: () => resolveTts(readBrowserVoices(synth), true).voice,
-        allowNativeDefault: tts.usesNativeDefault, onSpeechError: () => { failed = true; }
+        allowNativeDefault: tts.usesNativeDefault, onSpeechError: () => {
+          failed = true;
+          if (step === 'override-live' && override?.explicit) book.attemptOverrideUnavailable = true;
+        },
+        ...(step === 'override-live' && override?.explicit ? { onSpeechStart: () => { book.attemptOverrideUnavailable = false; } } : {})
       });
       if (!failed) { if (step === 'live') expireOverride(); return; }
     }

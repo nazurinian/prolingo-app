@@ -53,7 +53,7 @@ export const canStartVerifiedBookAudio = (snapshot, request, runtime) => {
     && (request.descriptor.engine !== 'derived' || binding.trustedComposition);
 };
 
-export const prepareBookFullPlayback = async ({ audio, snapshot, document, block, channel, options, fallback, stillCurrent }) => {
+export const prepareBookFullPlayback = async ({ audio, snapshot, document, block, channel, options, fallback, stillCurrent, hasExplicitOverride }) => {
   const context = getBookPackageContext(document, options);
   if (!isBookBodyAudioCard(block) || (!context && options.audioSourceMode === 'tts-only')) return fallback;
   if (context?.recipe.recipeVersion === 2 && block.blockType === 'paragraph') {
@@ -85,6 +85,10 @@ export const prepareBookFullPlayback = async ({ audio, snapshot, document, block
     }
     return anyRecorded ? steps : fallback.steps;
   };
+  if (context?.recipe.recipeVersion === 2 && block.blockType === 'conversation'
+    && block.segments.some(segment => segment[channel]?.trim() && hasExplicitOverride?.(segment))) {
+    return { steps: await resolveFallback() };
+  }
   const rate = resolveBookFullCardMediaRate(document, block, channel, options);
   const requests = block.blockType === 'conversation' && rate === null ? [] : getBookFullPlaybackRequests(document, block, channel, options);
   const ready = await findBookBodyRuntime(audio, snapshot, requests);
