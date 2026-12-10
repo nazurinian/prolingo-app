@@ -1,6 +1,6 @@
 import BookPlaybackButton from './presentation/BookPlaybackButton.jsx';
 import BookPlaybackInfo from './presentation/BookPlaybackInfo.jsx';
-import BookSplitCoverageIndicator from './book/BookSplitCoverageIndicator.jsx';
+import BookSplitCoverageIndicator, { bookCoverageSystemTone } from './book/BookSplitCoverageIndicator.jsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { matchesStructuredPlaybackControl } from '../../domain/playback/nowPlayingDomain.js';
@@ -748,6 +748,7 @@ export const TextStructuredPlayer = ({
   playbackSourceStatus = null,
   documentCoverage = null,
   bookCoverageLabel = 'Split recordings',
+  bookBrowserReadiness = null,
   onAttachAudioFile,
   onRemoveAudioVariant,
   englishVoices = [],
@@ -1212,6 +1213,7 @@ export const TextStructuredPlayer = ({
     ? SHARED_SEMANTIC_COLORS.paragraph.badge
     : SHARED_SEMANTIC_COLORS.conversation.badge;
 
+  const bookCoverageSystem = bookHasAudioControlCenter ? readBookPlaybackSystem(bookPackagePlaybackState?.value, bookPackagePlaybackState?.fresh) : null;
   const bookAudioAuthority = useMemo(() => {
     if (bookHasAudioControlCenter) {
       const playback = bookPackagePlaybackState?.value;
@@ -1366,11 +1368,11 @@ export const TextStructuredPlayer = ({
                   data-book-audio-authority-badge="true"
                   title={bookHasAudioControlCenter ? `Selected playback system · ${bookAudioAuthority.label}` : undefined}
                   className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase ${
-                    bookAudioAuthority.isTtsOnly
+                    bookCoverageSystemTone(bookCoverageSystem) ?? (bookAudioAuthority.isTtsOnly
                       ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
                       : bookAudioAuthority.isPackage
                         ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200'
-                        : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                        : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300')
                   }`}
                 >
                   {bookAudioAuthority.shortLabel}
@@ -1387,7 +1389,7 @@ export const TextStructuredPlayer = ({
               <div className={['mt-1 flex min-w-0 items-center gap-1.5 text-[9px] text-slate-500 dark:text-slate-400',
                   !bookQaAudioDisabled && 'flex-wrap'].filter(Boolean).join(' ')} data-text-workspace-compact-readiness="true">
                 <span className="truncate font-medium">{blocks.length} cards • {playableList.length}/{playbackList.length} playable{documentTree?.documentType === 'conversation' ? ` • ${conversationSpeakers.length} speakers` : documentTree?.documentType === 'mixed' ? ` • narrator + ${conversationSpeakers.length} speakers` : ' • single narrator'}</span>
-                {bookQaAudioDisabled ? (documentCoverage && <BookSplitCoverageIndicator coverage={documentCoverage} label={bookCoverageLabel} />) : <>
+                {bookQaAudioDisabled ? ((documentCoverage || bookCoverageSystem === 'browser') && <BookSplitCoverageIndicator coverage={documentCoverage} label={bookCoverageLabel} system={bookCoverageSystem} browserReadiness={bookBrowserReadiness} />) : <>
                   <span className="rounded-md bg-emerald-100 dark:bg-emerald-950/40 px-1.5 py-0.5 font-black text-emerald-700 dark:text-emerald-300">READY {documentCoverage?.covered || 0}/{documentCoverage?.total || 0}</span>
                   {documentCoverage?.needDownload ? <span className="rounded-md bg-amber-100 dark:bg-amber-950/40 px-1.5 py-0.5 font-black text-amber-700 dark:text-amber-300">MISSING {documentCoverage.needDownload}</span> : null}
                   {documentCoverage?.stale ? <span className="rounded-md bg-rose-100 dark:bg-rose-950/40 px-1.5 py-0.5 font-black text-rose-700 dark:text-rose-300">STALE {documentCoverage.stale}</span> : null}
@@ -1530,19 +1532,24 @@ export const TextStructuredPlayer = ({
                     <span className="hidden sm:inline">{blocks.length} {blocks.length === 1 ? 'card' : 'cards'} · {playableList.length} segs</span>
                     <span className="hidden lg:inline">
                       {' · '}{effectiveRepresentationMode === 'full' ? 'Full' : 'Split'} · {getStructuredTextPlaybackModeLabel(playbackChannelMode)}
-                      {documentCoverage?.total ? ` · ${documentCoverage.covered}/${documentCoverage.total} ready` : ''}
+                      {!bookHasAudioControlCenter && documentCoverage?.total ? ` · ${documentCoverage.covered}/${documentCoverage.total} ready` : ''}
                     </span>
                   </span>
 
+                  {bookHasAudioControlCenter && (documentCoverage?.total || bookCoverageSystem === 'browser') && (
+                    <span className="hidden lg:inline-flex w-[124px] shrink-0 [&>span]:w-full" data-text-book-system-readiness="true">
+                      <BookSplitCoverageIndicator coverage={documentCoverage} label={bookCoverageLabel} system={bookCoverageSystem} browserReadiness={bookBrowserReadiness} />
+                    </span>
+                  )}
                   <span
                     data-book-audio-authority-badge="true"
                     title={bookHasAudioControlCenter ? `Selected playback system · ${bookAudioAuthority.label}` : bookAudioAuthority.label}
                     className={`hidden md:inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold truncate max-w-[220px] shrink-0 ${
-                      bookAudioAuthority.isTtsOnly
+                      bookCoverageSystemTone(bookCoverageSystem) ?? (bookAudioAuthority.isTtsOnly
                         ? 'bg-amber-100/90 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200'
                         : bookAudioAuthority.isPackage
                           ? 'bg-indigo-100/90 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200 border border-indigo-200/80 dark:border-indigo-800/80'
-                          : 'bg-emerald-100/80 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
+                          : 'bg-emerald-100/80 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200')
                     }`}
                   >
                     {bookAudioAuthority.label}

@@ -4,6 +4,7 @@ import {
   Settings, Sun, Laptop, Moon, RefreshCcw, Activity, Terminal, ChevronDown, ChevronRight, X
 } from 'lucide-react';
 import { getTextWorkspaceBadge } from '../../../domain/text/textWorkspaceTaxonomyDomain.js';
+import { readBookPlaybackSystem } from '../../../domain/text/bookQaOrdinaryPlaybackDomain.js';
 import { SHARED_CONTROL_TOKENS } from '../presentation/sharedDesignTokens.js';
 import BookQaQuickAudio, { BookAudioControlCenterButton } from './BookQaQuickAudio.jsx';
 import BookSplitCoverageIndicator from './BookSplitCoverageIndicator.jsx';
@@ -50,6 +51,7 @@ export function BookQaNavigationContent({
   const [logsOpen, setLogsOpen] = useState(false);
   const [qaSamplesOpen, setQaSamplesOpen] = useState(false);
   const hasControlCenter = Boolean(bookQaConnection?.presetAudio);
+  const coverageSystem = hasControlCenter ? readBookPlaybackSystem(packagePlaybackState?.value, packagePlaybackState?.fresh) : null;
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -128,8 +130,8 @@ export function BookQaNavigationContent({
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-5 text-[10px] text-slate-500 dark:text-slate-400">
           <span>{counts.cards} {counts.cards === 1 ? 'Card' : 'Cards'} · {counts.sentences} {counts.sentences === 1 ? 'Sentence' : 'Sentences'}</span>
-          {active && activeCoverage.hasEntries && <div className="basis-full min-w-0">
-            <BookSplitCoverageIndicator coverage={activeCoverage} label={bookCoverageLabel} workspaceCard />
+          {active && (activeCoverage.hasEntries || coverageSystem === 'browser') && <div className="basis-full min-w-0">
+            <BookSplitCoverageIndicator coverage={activeCoverage} label={bookCoverageLabel} system={coverageSystem} browserReadiness={readiness?.browser} workspaceCard />
           </div>}
         </div>
       </button>

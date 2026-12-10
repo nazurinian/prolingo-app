@@ -8961,6 +8961,7 @@ const MainApp = ({
         audioCoverageMap={structuredTextAudioCoverageMap}
         documentCoverage={structuredTextDocumentCoverage}
         bookCoverageLabel={bookCoverageLabel}
+        bookBrowserReadiness={bookQaMode ? bookPlaybackReadiness.browser : null}
         onAttachAudioFile={handleStructuredTextAttachAudioFile}
         onRemoveAudioVariant={handleStructuredTextRemoveAudioVariant}
         englishVoices={voices}

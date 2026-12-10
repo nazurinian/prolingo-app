@@ -86,15 +86,18 @@ export async function checkClosingBookCorrection({ evaluate, wait, call }) {
   assert.match(await evaluate(q(badge) + '.title'), /Unassigned 37/u);
 
   await selectSystem('browser');
-  await waitCoverage('2/74 ready');
-  assert.match(await evaluate(q(coverage) + '.innerText'), /Download profiles/u);
+  await waitCoverage('Live');
+  assert.match(await evaluate(q(coverage) + '.innerText'), /ready/u);
+  assert.match(await evaluate(q(badge) + '.innerText'), /Live.*ready/u);
+  assert.equal(await evaluate(q(coverage) + '.dataset.bookCoverageSystem'), 'browser');
+  assert.match(await evaluate(q(coverage) + '.className'), /bg-purple-100/u);
   const proofCount = await evaluate('closing.checks.length');
   await evaluate('window.fixtureSpeechDuration=8000; true');
   await click(play(seed.card));
   const transport = 'fixtureProps("[data-global-player]","readPlayer")()';
   await wait(transport + '.transport.phase==="playing"', 'Browser playback running');
   const playback = await evaluate(transport + '.nowPlaying.sessionId');
-  for (const [name, expected] of [['preset', '1/74 ready'], ['local', '1/74 ready'], ['browser', '2/74 ready'],
+  for (const [name, expected] of [['preset', '1/74 ready'], ['local', '1/74 ready'], ['browser', 'Live'],
     ['local', '1/74 ready'], ['preset', '1/74 ready']]) {
     await selectSystem(name);
     await waitCoverage(expected);
