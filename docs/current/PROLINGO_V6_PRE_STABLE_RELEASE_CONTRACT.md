@@ -53,6 +53,17 @@ This is outside frozen Book feature/UI scope. Neon owns the visual design, produ
 - **Legacy:** provide only accurate purpose/status information and a coming-soon notice; data format examples and creation prompts are deferred until Legacy implementation defines its supported import contract.
 - **Accuracy and acceptance:** derive all schemas, constraints, templates and examples from the final integrated implementation and authoritative validators, not assumptions or obsolete v1 formats. Distinguish content imports from audio/preset transfer formats. Explain how to save and import AI-generated output and interpret validation errors; do not require new AI integrations or redesign import engines. Verify every published example and representative generated output through the actual Table/Book import paths in disposable data, confirming expected content and no unintended overwrites. Neon owns guide UI, wording and examples; Codex reviews technical accuracy and import compatibility as part of R2. Keep the README and any public format references consistent with the in-app guides.
 
+
+### 4.2 Scoped Book Audio Download visual polish (Owner feedback, 2026-12-11)
+
+Owner screenshots of A Journey to London / Aku Laa show three remaining presentation issues in Book Audio Control Center → Audio Download → Configure Download / Ready to Download:
+
+- The Ready to Download summary displays literal question marks between language, voice, action and count (e.g. `EN ? Maisie (UK - Child) ? generate ? 5`). Trace the actual rendering cause and use correct, readable separators; do not alter voice names, counts, job grouping or download behavior.
+- Language selectors, All Missing / Selected controls, format checkboxes and adjacent buttons feel crowded. Polish gaps, grouping, alignment and responsive wrapping consistently with accepted Book controls.
+- Bright white button outlines / borders and separator treatments are inconsistent with the existing dark theme. Use the established theme-aware border and interaction tokens, retaining clear focus, selection, hover and accessible contrast in supported themes.
+
+Neon owns this explicitly authorized, presentation-only follow-up during Pre-Stable Application Shell Polish. Preserve the frozen Reader and accepted Download workflow, selection, preset composition/coverage, review/confirmation, draft lifecycle and audio generation semantics. Verify only the affected visual states on desktop/mobile and supported themes, then obtain Owner acceptance. No R0/R1 runtime changes for these cosmetic observations.
+
 ## 5. Workflow and protections
 
 - Keep R0–R3 separately gated. Commit completed scoped milestones locally and report exact SHAs; push, canonical activation, production promotion and release require explicit owner authorization.
