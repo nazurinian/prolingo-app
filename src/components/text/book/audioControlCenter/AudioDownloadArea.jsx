@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import LocalMissingDownloadConfiguration from './LocalMissingDownloadConfiguration.jsx';
 import {
   Download, Upload, ArrowLeft, Plus, Minus, ChevronDown, ChevronRight,
@@ -88,6 +88,7 @@ const presetConfigKey = (ids, configs) => canonicalJsonStringify([...ids].sort()
 }));
 
 const methodLabels = { default: 'Default download', preset: 'Preset download', 'local-missing': 'Local Missing download' };
+const bookChanged = 'book-changed';
 
 export default function AudioDownloadArea({
   connection,
@@ -101,6 +102,7 @@ export default function AudioDownloadArea({
   presets = [],
   edgeVoices = [],
   sampleAudition = null,
+  currentBook,
   active,
   command,
   onConsumeCommand,
@@ -122,6 +124,7 @@ export default function AudioDownloadArea({
   const [presetStage, setPresetStage] = useState('select');
   const presetHeadingRef = useRef(null);
   const approvalHeadingRef = useRef(null);
+  const activityRef = useRef(null);
   const focusPresetStage = useRef(false);
   useEffect(() => {
     if (!focusPresetStage.current || !presetHeadingRef.current) return;
@@ -182,6 +185,9 @@ export default function AudioDownloadArea({
     abortRef.current?.abort();
     abortRef.current = null;
   }, []);
+  useEffect(() => {
+    if (!currentBook) abortRef.current?.abort(bookChanged);
+  }, [currentBook]);
 
   const hierarchy = useMemo(() => buildBookTargetHierarchy(workspace), [workspace]);
   const roleList = useMemo(() => getRoleListForBook(workspace), [workspace]);
@@ -252,18 +258,20 @@ export default function AudioDownloadArea({
   const dirtyMethod = dirtyMethods.includes(method) ? method : dirtyMethods[0];
   const draftMethod = dirtyMethod || parkedDraft?.method;
   const draftLabel = draftMethod ? methodLabels[draftMethod] : null;
+  const draftBatchCount = dirtyMethod === 'default' ? batchCount : parkedDraft?.configuration?.batchCount;
   const draftDetail = draftMethod === 'preset'
     ? (dirtyMethod ? selectedPresetIds : parkedDraft.ids)
       .map(id => presets.find(row => row.recipe.packageId === id)?.recipe.name ?? 'Removed preset').join(', ') || 'Preset selection changed'
-    : draftMethod === 'default' ? `${dirtyMethod ? batchCount : parkedDraft.configuration.batchCount} download batches`
+    : draftMethod === 'default' ? `${draftBatchCount} download ${draftBatchCount === 1 ? 'batch' : 'batches'}`
       : 'Scoped recording and format choices';
   const localGroups = useMemo(() => localRoute ? groupLocalMissingTargets(localRoute, workspace) : [], [localRoute, workspace]);
   const localReviewBlocked = !localRoute || !localGroups.length || localGroups.some(group =>
     group.unresolved.some(representation => !localChoices[group.key]?.[representation]));
 
-  useEffect(() => {
-    onActivityChange?.({ draft: draftLabel, running });
-  }, [draftLabel, running, onActivityChange]);
+  const outcome = execOutcome && execOutcome.status !== 'noop' ? execOutcome : null;
+  useLayoutEffect(() => {
+    onActivityChange?.(workspace, { draft: draftLabel, running, outcome });
+  }, [workspace, draftLabel, running, outcome, onActivityChange]);
 
   const restoreDefault = value => {
     setArrangement(value.arrangement);
@@ -303,7 +311,6 @@ export default function AudioDownloadArea({
       setParkedDraft(null);
     }
     setEditorOpen(true);
-    setExecOutcome(null);
     invalidatePreview();
   };
 
@@ -430,6 +437,7 @@ export default function AudioDownloadArea({
   const consumeCommand = useEffectEvent(({ action }) => {
     onConsumeCommand?.();
     if (action === 'resume') resumeDraft();
+    else if (action === 'show-activity') activityRef.current?.focus();
     else if (!running) handleReturnToLanding();
   });
   useEffect(() => {
@@ -721,8 +729,10 @@ export default function AudioDownloadArea({
     const counts = `${committed} saved${remaining == null ? '' : ` · ${remaining} ${stopped?.reloadRequired ? 'pending verification or save' : 'remaining'}`}`;
     setPreviewState(null);
     setExecProgress({ ...latest, phase: 'refreshing' });
+    const ownsBook = () => connection.session.getState().view?.selection?.workspaceId === workspace?.id;
+    const interrupted = Boolean(stopped && (controller.signal.reason === bookChanged || !ownsBook()));
     let refreshFailed = false;
-    try { refreshFailed = Boolean(onReloadInventory && !await onReloadInventory()); }
+    try { refreshFailed = Boolean(ownsBook() && onReloadInventory && !await onReloadInventory()); }
     catch { refreshFailed = true; }
     if (abortRef.current !== controller) return;
     const target = stopped?.failedTarget;
@@ -730,14 +740,16 @@ export default function AudioDownloadArea({
       composition: 'The ordered recordings could not be composed.', 'invalid-audio': 'The audio bytes did not pass validation.' }[target.reason];
     const cancelled = stopped?.code === 'AUDIO_CANCELLED';
     const failed = Boolean(stopped || refreshFailed || blocked || remaining);
-    const message = cancelled ? `Download cancelled. ${counts}.${stopped.reloadRequired ? ' Refresh the Book to reconcile pending audio.' : ''}`
+    const message = interrupted
+      ? `Download stopped when you switched Books. ${counts}.${stopped.reloadRequired ? ' Refresh this Book to reconcile pending audio.' : ' Review remaining targets before downloading again.'}`
+      : cancelled ? `Download cancelled. ${counts}.${stopped.reloadRequired ? ' Refresh the Book to reconcile pending audio.' : ''}`
       : stopped ? `${targetReason ?? (stopped.reloadRequired ? 'Download stopped. Refresh the Book to reconcile pending audio.'
         : 'Download stopped before all audio could be verified and saved.')} ${counts}.`
         : blocked || remaining ? `Download incomplete. ${counts}.${blocked ? ` ${blocked} requirements need attention.` : ''}`
           : refreshFailed ? `Audio saved. ${counts}.` : `Download complete. ${committed} verified audio ${committed === 1 ? 'item' : 'items'} saved.`;
     setExecOutcome({ status: cancelled ? 'cancelled' : failed ? 'failed' : 'completed', committed, remaining,
       message: `${message}${refreshFailed ? ' Verified inventory could not refresh.' : ''}`,
-      targetLabel: describeDownloadFailure(workspace, target, edgeVoices), refreshFailed, reloadRequired: stopped?.reloadRequired });
+      targetLabel: describeDownloadFailure(workspace, target, edgeVoices), refreshFailed, interrupted, reloadRequired: stopped?.reloadRequired });
     if (!failed) {
       if (method === 'default') setDefaultBaseline(currentDefault);
       else if (method === 'preset') setPresetBaseline({ ids: selectedPresetIds, configs: presetConfigs, routes: presetRoutes });
@@ -868,6 +880,7 @@ export default function AudioDownloadArea({
   };
 
   // ==================== VIEW 1: AVAILABLE LOCAL AUDIO LANDING (B7 §2 / B7-01) ====================
+  if (!currentBook) return null;
   if (!editorOpen) {
     const channelView = channelLibrary || { slots: [], profiles: [], missing: [], storedFull: [], compositions: [] };
     const filteredProfiles = filterLocalAudioProfiles(profileRows, filters, infoChannel);
@@ -888,13 +901,18 @@ export default function AudioDownloadArea({
     return (
       <div data-b7-download-landing="true" className="space-y-4">
         {draftLabel && <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
-          <div><h3 className="font-bold">Unfinished {draftLabel.toLowerCase()}</h3><p>{draftDetail} ? this connected session</p></div>
+          <div><h3 className="font-bold">Unfinished {draftLabel.toLowerCase()}</h3><p>{draftDetail} {'\u00b7'} This connected session</p></div>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={resumeDraft} className="min-h-8 rounded-lg border px-2 font-bold">Resume</button>
             <button type="button" onClick={discardDraft} className="min-h-8 rounded-lg px-2 font-semibold underline">Discard</button>
           </div>
         </section>}
-        {execOutcome && <p role="status" data-b7-download-outcome={execOutcome.status} className="rounded-lg border p-2.5 text-xs">{execOutcome.message}</p>}
+        {execOutcome && <div className="flex flex-wrap items-center gap-2 rounded-lg border p-2.5 text-xs">
+          <p role="status" tabIndex={-1} ref={activityRef} data-b7-download-outcome={execOutcome.status}>{execOutcome.message}</p>
+          {execOutcome.interrupted && !execOutcome.reloadRequired && <button type="button" className="min-h-8 rounded-lg border px-2 font-semibold"
+            onClick={() => setEditorOpen(true)}>Review Remaining</button>}
+          <button type="button" onClick={() => setExecOutcome(null)} className="min-h-8 px-2 font-semibold underline">Dismiss</button>
+        </div>}
         {previewError && <p role="alert" className="rounded-lg border border-rose-300 p-2.5 text-xs">{previewError.message}</p>}
         {/* Header + Always-Visible Primary Actions (D05 aligned surface) */}
         <section className="rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 p-4 space-y-3.5 shadow-xs">
@@ -2011,7 +2029,7 @@ export default function AudioDownloadArea({
 
       {/* Active Progress + Neutral Cancel */}
       {execProgress && (
-        <div data-b7-download-progress="true" className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 p-3 flex items-center gap-3">
+        <div ref={activityRef} tabIndex={-1} data-b7-download-progress="true" className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 p-3 flex items-center gap-3">
           <div className="min-w-0 flex-1 space-y-1 text-xs text-indigo-800 dark:text-indigo-200">
             <p role="status">
               {execProgress.phase === 'refreshing' ? 'Refreshing verified audio…' : execProgress.phase === 'saving' ? 'Saving audio…'
@@ -2041,6 +2059,8 @@ export default function AudioDownloadArea({
       {execOutcome && (
         <div
           role="status"
+          ref={activityRef}
+          tabIndex={-1}
           data-b7-download-outcome={execOutcome.status}
           className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2 text-xs ${
             execOutcome.status === 'completed' || execOutcome.status === 'noop'

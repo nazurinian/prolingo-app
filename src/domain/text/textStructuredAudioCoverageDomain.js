@@ -167,6 +167,8 @@ export const summarizeTextStructuredAudioCoverage = ({ documentTree, coverageMap
         else if (slot.status === 'unverified') counts.unverified = (counts.unverified ?? 0) + 1;
         else if (slot.status === 'corrupt') counts.corrupt = (counts.corrupt ?? 0) + 1;
         else if (slot.status === 'reconciliation-required') counts.reconciliationRequired = (counts.reconciliationRequired ?? 0) + 1;
+        else if (slot.status === 'unassigned') counts.unassigned = (counts.unassigned ?? 0) + 1;
+        else if (slot.status === 'live-primary') counts.live = (counts.live ?? 0) + 1;
         else counts.missing += 1;
       });
     });
@@ -180,7 +182,8 @@ export const summarizeTextStructuredAudioCoverage = ({ documentTree, coverageMap
 export const describeBookSplitCoverage = counts => [
   ['Reconciliation required', counts?.reconciliationRequired], ['Verifying', counts?.verifying], ['Missing', counts?.missing], ['Stale', counts?.stale],
   ['Other profile', counts?.otherProfile], ['Metadata only', counts?.metadataOnly],
-  ['Unverified', (counts?.unverified ?? 0) + (counts?.legacyUnverified ?? 0)], ['Corrupt', counts?.corrupt]
+  ['Unverified', (counts?.unverified ?? 0) + (counts?.legacyUnverified ?? 0)], ['Corrupt', counts?.corrupt],
+  ['Live', counts?.live], ['Unassigned', counts?.unassigned]
 ].filter(([, count]) => count > 0).map(([label, count]) => `${label} ${count}`).join(' · ');
 
 export const shouldDownloadTextStructuredCoverageSlot = slot => !slot || slot.status !== TEXT_AUDIO_COVERAGE_STATUS.READY;

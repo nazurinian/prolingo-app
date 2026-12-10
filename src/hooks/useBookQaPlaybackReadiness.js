@@ -13,6 +13,7 @@ const zero = () => 0;
 const noop = () => {};
 const subscribeNoop = () => noop;
 const noVoices = [];
+const noVerifiedRecording = () => undefined;
 const inventoryKey = (uid, revision, coverage) => `${uid}|${revision}|${coverage}`;
 const recordingKey = (target, channel, fingerprint) => JSON.stringify([
   target.documentUid, target.cardUid, target.segmentUid, target.slot, channel, fingerprint
@@ -134,17 +135,18 @@ export default function useBookQaPlaybackReadiness({ connection, workspace, snap
     [verified, rememberedId, rememberedRevision, catalog, overrideRevision, browserConfig, legacyFallback]);
   const [presetProof, setPresetProof] = useState(null);
   useEffect(() => {
-    if (!presetService || !rememberedId || !verified) return undefined;
+    if (!presetService || !rememberedId || (!verified && !catalog && isBrowserTtsSpeechSupported({ synth }))) return undefined;
     const controller = new AbortController();
-    void presetService.isRememberedPlayable(scope, verified, controller.signal).then(ready => {
+    void presetService.isRememberedPlayable(scope, verified ?? noVerifiedRecording, controller.signal).then(ready => {
       if (!controller.signal.aborted) setPresetProof({ stamp: presetStamp, ready });
     }, () => {
       if (!controller.signal.aborted) setPresetProof({ stamp: presetStamp, ready: false });
     });
     return () => controller.abort();
-  }, [presetService, presetStamp, rememberedId, scope, verified]);
-  const preset = !rememberedId || currentInventory?.status === 'error' ? 'unavailable'
-    : presetProof?.stamp !== presetStamp ? 'checking' : presetProof.ready ? 'ready' : 'unavailable';
+  }, [presetService, presetStamp, rememberedId, scope, verified, catalog, synth]);
+  const preset = !rememberedId ? 'unavailable'
+    : presetProof?.stamp !== presetStamp ? 'checking' : presetProof.ready ? 'ready'
+      : verified || currentInventory?.status === 'error' ? 'unavailable' : 'checking';
   return { browser, local: localProof.status, localChannels: localProof.channels, preset, voices: catalog?.voices ?? noVoices, inventory, inventoryStatus: currentInventory?.status ?? 'checking',
     inventoryError: currentInventory?.error, coverageRevision, verify };
 }

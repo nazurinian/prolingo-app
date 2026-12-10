@@ -6,6 +6,7 @@ import {
 import { getTextWorkspaceBadge } from '../../../domain/text/textWorkspaceTaxonomyDomain.js';
 import { SHARED_CONTROL_TOKENS } from '../presentation/sharedDesignTokens.js';
 import BookQaQuickAudio, { BookAudioControlCenterButton } from './BookQaQuickAudio.jsx';
+import BookSplitCoverageIndicator from './BookSplitCoverageIndicator.jsx';
 import {
   countWorkspaceAuthoredItems,
   summarizeActiveWorkspaceSplitCoverage
@@ -25,6 +26,7 @@ export function BookQaNavigationContent({
   textLibraryCommandBusy = false,
   onSelectWorkspace,
   bookBodyCoverage,
+  bookCoverageLabel = 'Split recordings',
   playbackPreferences,
   generationPreferences,
   onApplyGlobalAudio,
@@ -126,24 +128,9 @@ export function BookQaNavigationContent({
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-5 text-[10px] text-slate-500 dark:text-slate-400">
           <span>{counts.cards} {counts.cards === 1 ? 'Card' : 'Cards'} · {counts.sentences} {counts.sentences === 1 ? 'Sentence' : 'Sentences'}</span>
-          {active && activeCoverage.hasEntries && (
-            <span
-              data-book-qa-active-readiness="true"
-              className={`inline-flex items-center rounded-full px-1.5 py-0.25 text-[9px] font-bold ${
-                activeCoverage.verifying > 0
-                  ? 'bg-slate-200/80 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
-                  : activeCoverage.ready === activeCoverage.total
-                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                    : activeCoverage.ready > 0
-                      ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200'
-                      : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-              }`}
-            >
-              {activeCoverage.verifying > 0
-                ? `Checking ${activeCoverage.ready}/${activeCoverage.total} Split`
-                : `${activeCoverage.ready}/${activeCoverage.total} Split ready`}
-            </span>
-          )}
+          {active && activeCoverage.hasEntries && <div className="basis-full min-w-0">
+            <BookSplitCoverageIndicator coverage={activeCoverage} label={bookCoverageLabel} workspaceCard />
+          </div>}
         </div>
       </button>
     );

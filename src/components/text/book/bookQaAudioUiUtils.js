@@ -192,7 +192,7 @@ export const formatBookQaError = error => {
  */
 export const summarizeActiveWorkspaceSplitCoverage = (documentTree, coverageMap) => {
   const blocks = documentTree?.blocks ?? [];
-  const counts = { total: 0, ready: 0, verifying: 0, missing: 0, otherProfile: 0, attention: 0, unverified: 0 };
+  const counts = { total: 0, ready: 0, verifying: 0, missing: 0, otherProfile: 0, attention: 0, unverified: 0, unassigned: 0, live: 0 };
   for (const block of blocks) {
     if (!['paragraph', 'conversation'].includes(block?.blockType)) continue;
     for (const segment of block.segments || []) {
@@ -201,7 +201,8 @@ export const summarizeActiveWorkspaceSplitCoverage = (documentTree, coverageMap)
         counts.total += 1;
         const key = buildTextStructuredRuntimeAudioKey(segment.id, channel);
         const status = coverageMap?.[key]?.status || 'missing';
-        if (['ready', 'verifying', 'missing'].includes(status)) counts[status] += 1;
+        if (['ready', 'verifying', 'missing', 'unassigned'].includes(status)) counts[status] += 1;
+        else if (status === 'live-primary') counts.live += 1;
         else if (status === 'other-profile') counts.otherProfile += 1;
         else if (['stale', 'corrupt', 'conflict', 'metadata-only', 'bytes-missing', 'reconciliation-required'].includes(status)) counts.attention += 1;
         else counts.unverified += 1;

@@ -16,6 +16,7 @@ import AudioTtsArea from './AudioTtsArea.jsx';
 import AudioDownloadArea from './AudioDownloadArea.jsx';
 import SharedPresetEditorModal from './SharedPresetEditorModal.jsx';
 
+const emptyPresets = [];
 const FOUR_AREAS = Object.freeze([
   { id: 'player', label: 'Player Settings', icon: SlidersHorizontal },
   { id: 'tts', label: 'Audio TTS', icon: Volume2 },
@@ -65,7 +66,24 @@ export default function BookAudioControlCenter({
   const [returnContext, setReturnContext] = useState(null); // { fromArea, label, focusSelector }
   const [ttsInitialRole, setTtsInitialRole] = useState(null);
   const [downloadRoute, setDownloadRoute] = useState(() => request?.section === 'download-default' ? { view: 'default-blank' } : null);
-  const [downloadActivity, setDownloadActivity] = useState(null);
+  const [downloadOwner, setDownloadOwner] = useState(() => ({ connection, epoch: 0, books: new Map() }));
+  if (downloadOwner.connection !== connection) {
+    setDownloadOwner({ connection, epoch: downloadOwner.epoch + 1, books: new Map() });
+  }
+  const recordDownloadActivity = useCallback((book, { draft, running, outcome }) => {
+    if (!book?.uid) return;
+    setDownloadOwner(previous => {
+      if (previous.connection !== connection) return previous;
+      const old = previous.books.get(book.uid);
+      if (old?.book === book && old.draft === draft && old.running === running && old.outcome === outcome) return previous;
+      if (!old && !draft && !running && !outcome) return previous;
+      const books = new Map(previous.books);
+      if (draft || running || outcome) books.set(book.uid, { book, draft, running, outcome });
+      else books.delete(book.uid);
+      return { ...previous, books };
+    });
+  }, [connection]);
+  const downloadActivity = downloadOwner.books.get(workspace?.uid);
   const [downloadCommand, setDownloadCommand] = useState(null);
   const [transferArrivalTarget, setTransferArrivalTarget] = useState(null);
 
@@ -78,24 +96,6 @@ export default function BookAudioControlCenter({
     localRoleFocus: 'narratorSplit'
   }));
 
-  const [prevWorkspaceUid, setPrevWorkspaceUid] = useState(workspace?.uid || null);
-  if ((workspace?.uid || null) !== prevWorkspaceUid) {
-    setPrevWorkspaceUid(workspace?.uid || null);
-    setPlayerUiState({
-      workspaceUid: workspace?.uid || null,
-      subview: 'system',
-      expanded: null,
-      expandedPresets: {},
-      localRoleFocus: 'narratorSplit'
-    });
-    setDownloadActivity(null);
-    setDownloadCommand(null);
-    setDownloadRoute(null);
-    setReturnContext(null);
-    setTransferArrivalTarget(null);
-  }
-  useEffect(() => { scrollPosByAreaRef.current = { player: 0, tts: 0, download: 0, transfer: 0 }; }, [workspace?.uid]);
-
   const { inventory, inventoryStatus, inventoryError, coverageRevision, verify: runInventoryVerification } = readiness;
   const englishBrowserVoices = useMemo(() => getCompatibleBookBrowserVoices(readiness.voices, bookAudioLanguage(workspace, 'text')), [readiness.voices, workspace]);
   const indonesianBrowserVoices = useMemo(() => getCompatibleBookBrowserVoices(readiness.voices, bookAudioLanguage(workspace, 'meaning')), [readiness.voices, workspace]);
@@ -106,6 +106,27 @@ export default function BookAudioControlCenter({
   const [draftRevision, setDraftRevision] = useState(0);
   const [draftGuard, setDraftGuard] = useState(null); // { message, onDiscardAndContinue }
   const [leaveGuard, setLeaveGuard] = useState(null); // { message, onConfirm }
+
+  const [prevWorkspaceUid, setPrevWorkspaceUid] = useState(workspace?.uid || null);
+  if ((workspace?.uid || null) !== prevWorkspaceUid) {
+    setPrevWorkspaceUid(workspace?.uid || null);
+    setPlayerUiState({
+      workspaceUid: workspace?.uid || null,
+      subview: 'system',
+      expanded: null,
+      expandedPresets: {},
+      localRoleFocus: 'narratorSplit'
+    });
+    setDownloadCommand(null);
+    setDownloadRoute(null);
+    setReturnContext(null);
+    setTransferArrivalTarget(null);
+    setEditorState(null);
+    setDraftGuard(null);
+    setLeaveGuard(null);
+    setTtsInitialRole(null);
+  }
+  useEffect(() => { scrollPosByAreaRef.current = { player: 0, tts: 0, download: 0, transfer: 0 }; }, [workspace?.uid]);
 
   const [prevRequest, setPrevRequest] = useState(request);
   if (request !== prevRequest) {
@@ -233,7 +254,7 @@ export default function BookAudioControlCenter({
 
   const resumeDownload = () => {
     requestAreaSwitch('download');
-    setDownloadCommand({ action: 'resume' });
+    setDownloadCommand({ action: downloadActivity?.draft && !downloadActivity.running ? 'resume' : 'show-activity' });
   };
 
   const handleOpenPresetEditor = ({ packageId = null, existingDraft = null, originLabel = '', notice, forceGuard = false, onRetryAfterDiscard = null } = {}) => {
@@ -302,6 +323,21 @@ export default function BookAudioControlCenter({
     });
   };
 
+  // Keep only Books with real download activity mounted outside the selected Book.
+  const catalog = sessionState.view?.catalog;
+  const presentIds = useMemo(() => catalog ? new Set([
+    ...catalog.rootDocuments, ...catalog.collections.flatMap(collection => collection.documents)
+  ].map(book => book.uid)) : null, [catalog]);
+  if (downloadOwner.connection === connection && presentIds) {
+    const books = new Map([...downloadOwner.books].filter(([uid]) => presentIds.has(uid)));
+    if (books.size !== downloadOwner.books.size) setDownloadOwner({ ...downloadOwner, books });
+  }
+  const downloadBooks = new Map();
+  for (const [uid, { book }] of downloadOwner.books) {
+    if (!presentIds || presentIds.has(uid)) downloadBooks.set(uid, book);
+  }
+  if (workspace?.uid) downloadBooks.set(workspace.uid, workspace);
+
   const workspaceBadge = workspace ? getTextWorkspaceBadge(workspace) : null;
 
   return (
@@ -336,10 +372,10 @@ export default function BookAudioControlCenter({
                   {workspaceBadge}
                 </span>
               )}
-              {(downloadActivity?.running || downloadActivity?.draft) && (
+              {(downloadActivity?.running || downloadActivity?.draft || downloadActivity?.outcome) && (
                 <button type="button" onClick={resumeDownload}
                   className="min-h-8 rounded-lg border border-amber-300 bg-amber-50 px-2 text-[11px] font-bold text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200">
-                  {downloadActivity.running ? 'View Download Progress' : 'Resume Download Draft'}
+                  {downloadActivity.running ? 'View Download Progress' : downloadActivity.draft ? 'Resume Download Draft' : 'View Download Result'}
                 </button>
               )}
               {openDraft && (
@@ -586,32 +622,36 @@ export default function BookAudioControlCenter({
         )}
 
         <div hidden={area !== 'download'}>
-          <AudioDownloadArea
-            key={workspace?.uid}
-            active={open && area === 'download'}
-            command={downloadCommand}
-            onConsumeCommand={() => setDownloadCommand(null)}
-            onActivityChange={setDownloadActivity}
-            browserVoices={readiness.voices}
-            libraryFilters={libraryFilters}
-            onLibraryFiltersChange={onLibraryFiltersChange}
-            connection={connection}
-            workspace={workspace}
-            inventory={inventory}
-            inventoryStatus={inventoryStatus}
-            inventoryError={inventoryError}
-            sessionRevision={sessionRevision}
-            coverageRevision={coverageRevision}
-            onReloadInventory={() => runInventoryVerification({ force: true })}
-            presets={presetAudioState?.presets || []}
-            edgeVoices={edgeVoices}
-            sampleAudition={sampleAudition}
-            contextualRoute={downloadRoute}
-            onConsumeContextualRoute={() => setDownloadRoute(null)}
-            onNavigateImport={handleNavigateImportFromDownload}
-            onNavigatePlayer={() => requestAreaSwitch('player')}
-            onOpenPresetEditor={handleOpenPresetEditor}
-          />
+          {Array.from(downloadBooks.values(), book => {
+            const current = book.uid === workspace?.uid;
+            return <AudioDownloadArea
+              key={downloadOwner.epoch + ':' + book.uid}
+              currentBook={current}
+              active={current && open && area === 'download'}
+              command={current ? downloadCommand : null}
+              onConsumeCommand={() => setDownloadCommand(null)}
+              onActivityChange={recordDownloadActivity}
+              browserVoices={readiness.voices}
+              libraryFilters={libraryFilters}
+              onLibraryFiltersChange={onLibraryFiltersChange}
+              connection={connection}
+              workspace={book}
+              inventory={current ? inventory : null}
+              inventoryStatus={inventoryStatus}
+              inventoryError={inventoryError}
+              sessionRevision={sessionRevision}
+              coverageRevision={coverageRevision}
+              onReloadInventory={current ? () => runInventoryVerification({ force: true }) : undefined}
+              presets={current ? presetAudioState?.presets || [] : emptyPresets}
+              edgeVoices={edgeVoices}
+              sampleAudition={sampleAudition}
+              contextualRoute={current ? downloadRoute : null}
+              onConsumeContextualRoute={() => setDownloadRoute(null)}
+              onNavigateImport={handleNavigateImportFromDownload}
+              onNavigatePlayer={() => requestAreaSwitch('player')}
+              onOpenPresetEditor={handleOpenPresetEditor}
+            />;
+          })}
         </div>
 
         {area === 'transfer' && (

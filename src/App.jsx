@@ -1168,7 +1168,8 @@ const MainApp = ({
   const readPackagePlayback = useCallback(() => packageApi?.getPlayback(packageWorkspaceUid) ?? null, [packageApi, packageWorkspaceUid]);
   const packagePlaybackState = useSyncExternalStore(subscribePackagePlayback, readPackagePlayback, emptyPackagePlayback);
   const packagePlayback = packagePlaybackState?.value;
-  const ordinaryBookPlayback = readBookOrdinaryRuntime(packagePlayback?.ordinary, packagePlaybackState?.fresh);
+  const ordinaryBookPlayback = useMemo(() => readBookOrdinaryRuntime(packagePlayback?.ordinary, packagePlaybackState?.fresh),
+    [packagePlayback?.ordinary, packagePlaybackState?.fresh]);
   const ordinaryBookAuthority = JSON.stringify(ordinaryBookPlayback);
   const activeAudioPackage = ordinaryBookPlayback || !packageApi ? null
     : packagePlayback?.source === 'tts-only'
@@ -1337,8 +1338,11 @@ const MainApp = ({
         })
       : EMPTY_STRUCTURED_MAP
   ), [bookQaMode, structuredTextModeActive, activeTextDocumentTree, textLibrarySnapshot?.audioVariants, structuredTextAudioRuntimeUrls, defaultStructuredTextVoiceId, defaultStructuredMeaningVoiceId, structuredTextSpeakerVoiceMap, structuredTextDownloadResolutionPreferences, structuredTextGlobalAudioPlaybackOrder]);
+  const localBookCoverage = ordinaryBookPlayback?.system === 'local' ? ordinaryBookPlayback : null;
+  const bookCoverageLabel = activeAudioPackage ? 'Preset Split'
+    : localBookCoverage ? 'Local Split' : 'Download profiles · Split';
   const bookBodyCoverage = useBookQaBodyCoverage(bookQaConnection?.audio,
-    textLibrarySnapshot, activeTextDocumentTree, structuredTextDownloadResolutionPreferences, packageContext);
+    textLibrarySnapshot, activeTextDocumentTree, structuredTextDownloadResolutionPreferences, packageContext, localBookCoverage);
   const normalStructuredTextAudioCoverageMap = useMemo(() => (
     !bookQaMode && structuredTextModeActive && activeTextDocumentTree
       ? buildTextStructuredAudioCoverageMap({
@@ -1367,9 +1371,9 @@ const MainApp = ({
     return summarizeTextStructuredAudioCoverage({
       documentTree: activeTextDocumentTree,
       coverageMap: structuredTextAudioCoverageMap,
-      channels
+      channels: bookQaMode ? null : channels
     });
-  }, [structuredTextModeActive, activeTextDocumentTree, structuredTextAudioCoverageMap, structuredTextAudioGenerationPreferences?.generateText, structuredTextAudioGenerationPreferences?.generateMeaning]);
+  }, [bookQaMode, structuredTextModeActive, activeTextDocumentTree, structuredTextAudioCoverageMap, structuredTextAudioGenerationPreferences?.generateText, structuredTextAudioGenerationPreferences?.generateMeaning]);
   const structuredTextBatchCollectionOptions = useMemo(() => {
     if (!textLibrarySnapshot) return [];
     const structuredCounts = new Map();
@@ -8694,6 +8698,7 @@ const MainApp = ({
     textLibraryCommandBusy: (textLibraryCommandBusy || structuredTextAudioGenerationState.running),
     onSelectWorkspace: handleTextLibrarySelectDocument,
     bookBodyCoverage: structuredTextAudioCoverageMap,
+    bookCoverageLabel,
     playbackPreferences: textStructuredPreferences,
     generationPreferences: structuredTextAudioGenerationPreferences,
     onApplyGlobalAudio: handleApplyBookGlobalAudio,
@@ -8955,6 +8960,7 @@ const MainApp = ({
         playbackSourceStatus={scopedStructuredTextPlaybackSourceStatus}
         audioCoverageMap={structuredTextAudioCoverageMap}
         documentCoverage={structuredTextDocumentCoverage}
+        bookCoverageLabel={bookCoverageLabel}
         onAttachAudioFile={handleStructuredTextAttachAudioFile}
         onRemoveAudioVariant={handleStructuredTextRemoveAudioVariant}
         englishVoices={voices}

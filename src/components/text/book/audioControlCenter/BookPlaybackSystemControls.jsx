@@ -46,14 +46,15 @@ export function BookSystemSummary({ system, state, readiness, edgeVoices }) {
 }
 
 export function BookRepresentationChoice({ value = 'split', onChange, disabled, compact = false }) {
-  return <div className={compact ? 'flex w-full items-center justify-between gap-2 px-1' : ''}>
+  return <div className={compact
+    ? 'flex w-full items-center justify-between gap-2 rounded-lg px-2 ring-1 ring-inset ring-slate-200 dark:ring-slate-700' : ''}>
     <span className={`${compact ? 'whitespace-nowrap ' : ''}text-[11px] font-semibold text-slate-600 dark:text-slate-300`}>{compact ? 'Representation' : 'Audio Representation'}</span>
     <div role="group" aria-label="Audio Representation" className={compact
-      ? 'inline-flex shrink-0 rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800/80'
+      ? 'inline-flex shrink-0 rounded-md bg-slate-100 p-0.5 ring-1 ring-inset ring-slate-200 dark:bg-slate-800 dark:ring-slate-600'
       : 'mt-1 flex w-fit gap-1 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800'}>
       {['split', 'full'].map(option => <button key={option} type="button" aria-pressed={value === option} disabled={disabled}
         data-hf4-representation={option} onClick={() => onChange?.({ playbackRepresentationMode: option })}
-        className={`min-h-8 font-bold disabled:opacity-45 ${compact ? 'whitespace-nowrap rounded-md px-2' : 'rounded-lg px-2.5'} ${SHARED_CONTROL_TOKENS.focusRing} ${value === option ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'}`}>
+        className={`min-h-8 font-bold disabled:opacity-45 ${compact ? 'whitespace-nowrap rounded-md px-2 text-[11px]' : 'rounded-lg px-2.5'} ${SHARED_CONTROL_TOKENS.focusRing} ${value === option ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'}`}>
         {compact ? (option === 'split' ? 'Split' : 'Full') : (option === 'split' ? 'Split Sentences' : 'Full Card / Unit')}
       </button>)}
     </div>
