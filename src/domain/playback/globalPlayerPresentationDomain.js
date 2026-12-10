@@ -55,6 +55,12 @@ export const describeAuthoredPlayback = ({ card, precision, unit: activeUnit, se
   };
 };
 
+const describeBookTarget = ({ identity, channel }, label) => {
+  const { cardCode, unitCode, segmentCode } = describeAuthoredPlayback(identity);
+  return join(label, identity.heading && BOOK_HEADING_LABELS[identity.heading.key], cardCode, unitCode, segmentCode,
+    identity.precision === 'card' && 'Full Card', identity.precision === 'unit' && unitLabel(identity.unit?.kind), channelLabel(channel));
+};
+
 export const describeBookMedia = ({ source, voice, recordingProfiles } = {}) => ({
   source: !source ? null : source === 'tts' ? 'Browser TTS' : BOOK_LOCAL_AUDIO_LABEL,
   voice: recordingProfiles?.length > 1 ? 'Multiple recording profiles' : voice
@@ -73,7 +79,7 @@ const resolveBookPlaybackRole = (nowPlaying, speaker) => {
 export const presentBookPlaybackInformation = (nowPlaying, phase) => {
   if (!nowPlaying?.playbackPolicy || !nowPlaying.source) {
     return {
-      label: phase === 'pending' || phase === 'waiting' ? stateLabels[phase] : 'Ready to play',
+      label: ['pending', 'waiting', 'paused'].includes(phase) ? stateLabels[phase] : 'Ready to play',
       title: null
     };
   }
@@ -105,7 +111,10 @@ export const presentBookPlaybackInformation = (nowPlaying, phase) => {
   };
 };
 
-export const presentGlobalPlayer = ({ nowPlaying = {}, transport, bookMode = false, bookOutcome }) => {
+export const presentGlobalPlayer = ({ nowPlaying: evidence = {}, transport, bookMode = false, bookOutcome }) => {
+  const target = transport.target;
+  // Between start events, the Book target and any retained last audio describe different things.
+  const nowPlaying = target ? { domain: 'structured-text', workspace: target.identity.workspace } : evidence;
   const { workspace, card, precision, item, queue, heading, unit } = nowPlaying;
   const { cardCode, cardPosition, unitCode, segmentCode, speaker, segment } = describeAuthoredPlayback(nowPlaying);
   const headingLabel = heading && BOOK_HEADING_LABELS[heading.key];
@@ -184,16 +193,13 @@ export const presentGlobalPlayer = ({ nowPlaying = {}, transport, bookMode = fal
     ? ({ partial: 'Ended', failed: 'Playback failed', 'single-unavailable': 'Unavailable', 'zero-start': 'Unavailable', skipped: 'Skipped' })[bookOutcome.status]
     : null;
   const state = terminal ?? (betweenSteps ? 'Between audio steps' : stateLabels[transport.phase]);
-  const readyPosition = ready && describeAuthoredPlayback(ready.identity);
-  const readyContext = ready ? join(terminal ? 'Last target' : ready.completed ? 'Completed · Ready at session start' : ready.pending ? 'Selected target' : 'Ready',
-    ready.identity.heading && BOOK_HEADING_LABELS[ready.identity.heading.key],
-    readyPosition.cardCode, readyPosition.unitCode, readyPosition.segmentCode,
-    ready.identity.precision === 'card' && 'Full Card',
-    ready.identity.precision === 'unit' && unitLabel(ready.identity.unit?.kind), channelLabel(ready.channel)) : null;
+  const readyContext = ready ? describeBookTarget(ready,
+    terminal ? 'Last target' : ready.completed ? 'Completed · Ready at session start' : ready.pending ? 'Selected target' : 'Ready') : null;
   const title = workspace?.title ?? ready?.identity.workspace?.title ?? (item?.title ? (table ? capitalizeDisplayText(item.title) : item.title) : null)
     ?? (bookMode ? transport.workspace?.title : null);
   const idleContext = bookMode && transport.phase === 'idle' ? 'Idle · No playback target selected' : null;
-  const context = authored || readyContext || join(itemContext, partLabel) || idleContext;
+  const context = target ? describeBookTarget(target, target.last ? 'Last target' : 'Target')
+    : authored || readyContext || join(itemContext, partLabel) || idleContext;
   const badgePhase = bookMode && betweenSteps ? 'playing' : transport.phase;
   return {
     title,
@@ -205,7 +211,7 @@ export const presentGlobalPlayer = ({ nowPlaying = {}, transport, bookMode = fal
     playbackStatus: book ? (betweenSteps ? 'Waiting for next audio' : stateLabels[transport.phase]) : null,
     details,
     timeline: nowPlaying.timeline,
-    timelineSlot: Boolean(nowPlaying.continuousPresentation),
+    timelineSlot: Boolean(evidence.continuousPresentation),
     navLabel: queueLabels[transport.navKind],
     canNavigate: transport.canNavigate,
     canPrevious: transport.canPrevious ?? transport.canNavigate,

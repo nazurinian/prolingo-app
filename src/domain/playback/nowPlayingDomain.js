@@ -131,7 +131,7 @@ const readStructuredIdentity = (tree, target) => {
   };
 };
 
-export const readBookReadyIdentity = (tree, step) => readStructuredIdentity(tree, {
+export const readBookTargetIdentity = (tree, step) => readStructuredIdentity(tree, {
   cardId: step.cardId, unitId: step.unitId, segmentId: step.item?.id, heading: step.heading, representation: step.kind
 });
 

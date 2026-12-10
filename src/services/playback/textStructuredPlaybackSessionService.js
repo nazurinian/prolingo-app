@@ -91,7 +91,7 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
     setCurrentIndex, setSpeakingPart, playStructuredChannel, playHeadingStep, playStructuredFullStep,
     resolveBlockChannelPlaybackPlan, prepareSplitStep, getPreparationStamp, playFullUnit, readUnitView, unitLaunchView, readUnitSettingsStamp, unitLaunchSettings,
     bookContentStamp, readBookContentStamp, isBookAuthorityCurrent = () => true, bookConnection, bookPreset,
-    onBookCompleted, onBookLaunch, finishBookPlayback = () => args.forceStopAll()
+    onBookCompleted, onBookLaunch, onBookTargetChange, finishBookPlayback = () => args.forceStopAll()
   } = args;
   const hasControlCenter = Boolean(bookConnection?.presetAudio);
   const hasCurrentAuthority = () => readBookContentStamp() === bookContentStamp && isBookAuthorityCurrent();
@@ -228,6 +228,14 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
     let startedCount = 0;
     let missedCount = 0;
     let issue = null;
+    const setAttempt = (pass, index, step) => {
+      // The attempt can be prepared before the delay. Only acceptStarted advances the resume cursor.
+      const previous = book.attempt;
+      const previousStep = previous?.step ?? book.navigation?.step ?? plan.entries[0];
+      book.attempt = bookCursor(pass, index, step);
+      if ((previous && previous === book.cursor) || step.channel !== previousStep.channel
+        || bookStepIdentity(step) !== bookStepIdentity(previousStep)) onBookTargetChange?.();
+    };
     const recordMiss = (step, attemptedIssue) => {
       missedCount++;
       const reason = attemptedIssue ?? { reason: 'missing', channel: step.channel };
@@ -248,6 +256,7 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
       const firstIndex = pass === start?.pass ? start.index : 0;
       for (let index = firstIndex; index < plan.entries.length && current(); index++) {
         const entry = plan.entries[index];
+        if (entry.kind === 'full') setAttempt(pass, index, pass === start?.pass && index === start.index ? start.step : entry);
         let steps = (entry.kind === 'full' ? await take(entry, index) : undefined) ?? await resolve(entry);
         if (!current()) break;
         if (!steps.length) recordMiss(entry);
@@ -273,13 +282,13 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
         let unitWork = null;
         for (let offset = 0; offset < steps.length && current(); offset++) {
           const step = steps[offset];
+          setAttempt(pass, index, step);
           if (!consumedEdge && last && (!hasControlCenter || !last.delayConsumed)) {
             if (!await wait(resolveBookStepDelay(last.step, step, plan.timing, last.pass !== pass))) break;
             last.delayConsumed = true;
           }
           consumedEdge = false;
           if (!await pause()) break;
-          book.attempt = bookCursor(pass, index, step);
           book.attemptIssue = null;
           book.attemptOverrideUnavailable = false;
           resumeSilentAnchor({ silentAudioRef });
@@ -344,6 +353,7 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
       }
       if (!played) break;
       if (pass + 1 < plan.repeatLimit && Date.now() - passStarted < FAST_SETTLE_PASS_THRESHOLD_MS && !plan.timing.repeatDelayMs) {
+        setAttempt(pass + 1, 0, plan.entries[0]);
         if (!await wait(FAST_PASS_BACKOFF_STEP_MS)) break;
       }
     }

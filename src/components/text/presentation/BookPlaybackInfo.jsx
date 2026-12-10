@@ -24,7 +24,8 @@ export default function BookPlaybackInfo({ snapshot = {}, workspaceUid, reader =
     };
   }, [sourceMedia]);
 
-  const info = presentBookPlaybackInformation(visible ? nowPlaying : null, visible ? transport?.phase : 'idle');
+  const showAudioEvidence = visible && (reader || !transport?.target);
+  const info = presentBookPlaybackInformation(showAudioEvidence ? nowPlaying : null, visible ? transport?.phase : 'idle');
   const buffering = Boolean(sourceMedia && sourceMedia === bufferingMedia && transport?.phase !== 'paused');
   const warning = bookOutcomeMessage || (buffering ? 'Buffering audio…' : '');
   const overrideFallback = bookOutcomeMessage && bookOutcome?.status === 'override-unavailable' && visible

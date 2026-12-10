@@ -111,7 +111,7 @@ import { clearTableAudioZipRuntimeCache, getTableAudioZipVariantObjectUrl, readT
 import { executeAudioSourcePlaybackService, executeBrowserTtsPlaybackService, isBrowserTtsSpeechSupported } from './services/audio/audioPlaybackSideEffectService';
 import { executeBrowserTtsVoiceLifecycleEffect, executeSilentAudioAnchorEffect, readBrowserVoices, waitForBrowserVoices } from './services/audio/audioRuntimeLifecycleService';
 import { executeGlobalPlaybackSessionService } from './services/playback/globalPlaybackSessionService';
-import { bindNowPlayingRuntime, matchesStructuredPlaybackControl, readBookReadyIdentity, readOwnedNowPlaying, readOwnedNowPlayingMedia, seekOwnedNowPlayingMedia } from './domain/playback/nowPlayingDomain.js';
+import { bindNowPlayingRuntime, matchesStructuredPlaybackControl, readBookTargetIdentity, readOwnedNowPlaying, readOwnedNowPlayingMedia, seekOwnedNowPlayingMedia } from './domain/playback/nowPlayingDomain.js';
 import { resolveGlobalPlayerTransport } from './domain/playback/globalPlayerPresentationDomain.js';
 import { NowPlayingContext } from './components/playback/NowPlayingContext.js';
 import { OVERLAY_SOURCES, announcePresentationOverlayOpen } from './components/text/presentation/sharedOverlayCoordinator.js';
@@ -2115,6 +2115,13 @@ const MainApp = ({
       audible: nowPlaying.state === 'playing' && nowPlaying.precision !== 'none', structuredView: structuredTextModeActive,
       savedRepresentation: textStructuredPreferences.playbackRepresentationMode
     });
+    if (owner?.book && (owner.pending || nowPlaying.waitingForAudio || !nowPlaying.source)) {
+      const { attempt, cursor, navigation, plan } = owner.book;
+      const step = attempt?.step ?? navigation?.step ?? plan.entries[0];
+      transport.target = {
+        identity: readBookTargetIdentity(owner.documentTree, step), channel: step.channel, last: Boolean(attempt && attempt === cursor)
+      };
+    }
     if (bookQaMode && !owner) {
       transport.workspace = activeTextDocumentTree;
       const pending = getExplicitBookTarget();
@@ -2123,7 +2130,7 @@ const MainApp = ({
       const step = item ? { item, cardId: item.blockId, channel: pending.channel, kind: 'split' }
         : ready?.cursor?.step ?? ready?.plan.entries[0];
       transport.ready = step ? {
-        identity: readBookReadyIdentity(activeTextDocumentTree, step), channel: step.channel,
+        identity: readBookTargetIdentity(activeTextDocumentTree, step), channel: step.channel,
         pending: Boolean(item), completed: !item && ready?.completed
       } : null;
       transport.canNavigate = false;
@@ -5201,6 +5208,7 @@ const MainApp = ({
       isBookAuthorityCurrent,
       bookConnection: bookQaConnection,
       bookPreset,
+      onBookTargetChange: refreshNowPlaying,
       onBookOutcome: recordBookOutcome,
       finishBookPlayback,
       onBookLaunch: continuing => {
