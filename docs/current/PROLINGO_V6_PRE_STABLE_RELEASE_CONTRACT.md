@@ -64,6 +64,16 @@ Owner screenshots of A Journey to London / Aku Laa show three remaining presenta
 
 Neon owns this explicitly authorized, presentation-only follow-up during Pre-Stable Application Shell Polish. Preserve the frozen Reader and accepted Download workflow, selection, preset composition/coverage, review/confirmation, draft lifecycle and audio generation semantics. Verify only the affected visual states on desktop/mobile and supported themes, then obtain Owner acceptance. No R0/R1 runtime changes for these cosmetic observations.
 
+
+### 4.3 Scoped Book header responsive polish (Owner feedback, 2026-12-11)
+
+Owner screenshot of A Journey to London in Shared Reader / Full Structured at a narrow desktop content width (DevTools docked, sidebar still visible) shows the main Book title squeezed into a very narrow column by the card/unit/segment statistics and Card Audio Settings button. Words break mid-word (e.g. "Journ / ey to / Londo / n"), and the Indonesian subtitle is also cramped.
+
+- Prioritize readable title and subtitle; allow secondary statistics and settings controls to wrap or move to a separate row when available content width is insufficient.
+- Prevent awkward mid-word breaks for ordinary title words; accommodate genuinely long titles without clipping or horizontal overflow. Preserve the existing wide-screen layout, visual hierarchy, typography, and Card Audio Settings functionality.
+- Verify the reported intermediate/narrow desktop width with sidebar open, as well as ordinary wide desktop and mobile layouts. Check representative long titles and bilingual subtitles.
+- Neon owns this explicitly scoped visual-only correction before Stable. Preserve the accepted FULL VIEW toolbar, Full Structured/Full Clear reader content layouts, audio/player behavior, and all storage/integration logic. Do not reopen general Book design or change R0/R1 scope.
+
 ## 5. Workflow and protections
 
 - Keep R0–R3 separately gated. Commit completed scoped milestones locally and report exact SHAs; push, canonical activation, production promotion and release require explicit owner authorization.
