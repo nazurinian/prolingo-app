@@ -181,8 +181,22 @@ export const prepareV1 = async (library, getLegacyAudio) => {
     assert(resolveBookAudioTarget(plan.snapshot, entry).variant?.id === variant.id, 'V1 RF could not be rebound to its exact variant');
     legacy.push({ metadata, entry, blob, digest: await digest(blob) });
   }
-  // This trial handles V1 staged Split. Preserve the source and stop on other recorded V1 paths.
-  assert(!state.snapshot.blocks.some(block => getTextStructuredFullAudioArtifacts(block).length), 'V1 Full recordings require an explicit compatibility inventory');
+  for (const card of state.snapshot.blocks) {
+    for (const artifact of getTextStructuredFullAudioArtifacts(card)) {
+      const document = plan.snapshot.documents.find(row => row.id === card.documentId);
+      const stagingId = artifact.metadata?.stagingId;
+      assert(stagingId, 'V1 Full recording has no scoped staging identity');
+      const { metadata, blob } = await getLegacyAudio(stagingId);
+      const entry = { kind: 'full', target: { documentId: document?.id, documentUid: document?.uid, cardId: card.id, cardUid: card.uid },
+        fingerprint: artifact.id, descriptor: artifact.descriptor };
+      assert(blob instanceof Blob && metadata?.id === stagingId && metadata.mode === 'text' && metadata.hasBlob
+        && metadata.mapKey === entry.fingerprint && metadata.metadata?.blockId === card.id
+        && metadata.metadata?.documentId === document?.id && metadata.metadata?.channel === artifact.descriptor.channel,
+      'Missing or unproven V1 Full staged recording');
+      resolveBookAudioTarget(plan.snapshot, entry);
+      legacy.push({ metadata, entry, blob, digest: await digest(blob) });
+    }
+  }
   return { v1: text.rows, sourceProof: proofOf(text.rows), plan, legacy };
 };
 

@@ -7,7 +7,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const origin = process.env.PROLINGO_QA_ORIGIN || 'http://127.0.0.1:5173';
 const r0Closure = process.argv.includes('--r0-closure');
-const r0 = r0Closure || process.argv.includes('--r0-migration');
+const r0Owner = process.argv.includes('--r0-owner');
+const r0 = r0Closure || r0Owner || process.argv.includes('--r0-migration');
+if (r0Owner && origin !== 'http://127.0.0.1:5173') throw Error('Owner rehearsal requires the isolated loopback fixture origin');
 const extendedPresetFixture = r0 || ['--final-correction', '--closing-correction', '--global-player-target'].some(flag => process.argv.includes(flag))
   || process.argv.some(arg => /^--f6-(?:c2-(?:[abcd]|hf1)|c3-b(?:-hf1)?|c4|c5-(?:sample|batch)|d1-(?:local|playback)|d2|e-hf[12]-[abcd]|e-hf3-(?:readiness|copy|library)|e-hf4-[abcd])$/u.test(arg));
 const library = (extendedPresetFixture ? 'prolingo_book_d3b_qa_c2_fixture_' : 'prolingo_text_library_d3b_qa_a41_c2_') + Date.now();
@@ -195,7 +197,10 @@ try {
   `;
   await evaluate(reactHelper);
 
-  if (r0Closure) {
+  if (r0Owner) {
+    const { checkR0Owner } = await import('./check-r0-owner.mjs');
+    await checkR0Owner({ evaluate, wait, call, profile });
+  } else if (r0Closure) {
     const { checkR0Closure } = await import('./check-r0-closure.mjs');
     await checkR0Closure({ evaluate, wait, call });
   } else if (r0) {
