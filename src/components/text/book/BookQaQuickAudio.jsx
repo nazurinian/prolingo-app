@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw, SlidersHorizontal, AlertCircle, Link2, Unlink2, Lock, Package, Sparkles, ChevronRight } from 'lucide-react';
 import CommitOnReleaseRange from '../../common/CommitOnReleaseRange.jsx';
 import { SHARED_CONTROL_TOKENS } from '../presentation/sharedDesignTokens.js';
@@ -48,6 +48,26 @@ export function BookAudioControlCenterButton({ onClick, disabled }) {
   </button>;
 }
 
+function QuickPresetReview({ review, pending, pickerRef, onCancel, onConfirm }) {
+  const dialogRef = useRef(null);
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    const picker = pickerRef.current;
+    dialog.showModal();
+    dialog.querySelector('button').focus({ preventScroll: true });
+    return () => {
+      dialog.close();
+      picker?.focus({ preventScroll: true });
+    };
+  }, [pickerRef]);
+  return <dialog ref={dialogRef} data-hf4-quick-review aria-label="Review preset activation"
+    onCancel={event => { event.preventDefault(); if (!pending) onCancel(); }}
+    onClick={event => { if (event.target === event.currentTarget && !pending) onCancel(); }}
+    className="m-auto w-[calc(100%-2rem)] max-w-sm overflow-visible rounded-xl bg-transparent p-0 text-slate-900 backdrop:bg-slate-950/45 dark:text-slate-100">
+    <PresetActivationReview {...review} pending={pending} onCancel={onCancel} onConfirm={onConfirm} />
+  </dialog>;
+}
+
 function BookQuickPlayback({ connection, activeDocumentTree: workspace, packagePlaybackState, playbackPreferences,
   readiness, onOpenWorkspaceAudio, onUpdatePlaybackBehaviour, representationLocked, disabled = false }) {
   const [review, setReview] = useState(null);
@@ -60,7 +80,9 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
   const activePreset = presets.find(row => row.active);
   const choices = presets.filter(row => row.sourceType !== 'empty');
   const sectionRef = useRef(null);
+  const pickerRef = useRef(null);
   const revision = useRef(0);
+  const actionPending = useRef(false);
   const cancel = () => {
     revision.current++;
     setReviewing(false);
@@ -72,23 +94,25 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
   const anyReady = Object.values(states).includes('ready');
   const checking = Object.values(states).includes('checking');
   useEffect(() => {
-    if (!inspecting) return;
+    if (!reviewing) return;
     const outside = event => {
       if (!sectionRef.current?.contains(event.target)) cancel();
     };
     document.addEventListener('pointerdown', outside);
     return () => document.removeEventListener('pointerdown', outside);
-  }, [inspecting]);
+  }, [reviewing]);
   useEffect(() => () => { revision.current++; }, []);
   const run = async action => {
+    if (actionPending.current) return;
+    actionPending.current = true;
     setError('');
     setBusy(true);
     try { await action(); }
     catch (err) { setError(err.message); }
-    finally { setBusy(false); }
+    finally { actionPending.current = false; setBusy(false); }
   };
   const start = value => {
-    if (busy || value === system || states[value] !== 'ready') return;
+    if (actionPending.current || value === system || states[value] !== 'ready') return;
     cancel();
     const turn = revision.current;
     void run(() => value === 'preset'
@@ -96,6 +120,7 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
       : selectBookPlaybackSystem(connection, workspace, value, playback));
   };
   const choosePreset = async packageId => {
+    if (actionPending.current) return;
     const turn = ++revision.current;
     setReview(null);
     setError('');
@@ -121,7 +146,7 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
 
   return (
     <section ref={sectionRef} data-book-qa-quick-audio="true" data-d1-quick-system={system} aria-label="Quick Audio" className="space-y-2.5 text-xs"
-      onKeyDown={event => { if (event.key === 'Escape' && inspecting && !busy) { event.preventDefault(); cancel(); } }}>
+      onKeyDown={event => { if (event.key === 'Escape' && inspecting && !busy) { event.preventDefault(); event.stopPropagation(); cancel(); } }}>
       {anyReady ? <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[10px] font-black uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
@@ -143,7 +168,8 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
                 key={value}
                 data-d1-quick-choose={value}
                 aria-pressed={active}
-                disabled={disabled || busy || states[value] !== 'ready'}
+                disabled={disabled || states[value] !== 'ready'}
+                aria-disabled={busy || undefined}
                 onClick={() => start(value)}
                 className={`min-h-8 rounded-lg px-1.5 py-1 text-[11px] font-bold leading-tight text-center transition-colors disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${
                   active
@@ -174,8 +200,11 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
         <label className="block space-y-1 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-800/60 p-2.5">
           <span className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300">Saved Preset</span>
           <select
+            ref={pickerRef}
             aria-label="Quick Audio Preset"
-            disabled={disabled || busy}
+            aria-busy={reviewing || undefined}
+            disabled={disabled}
+            aria-disabled={busy || undefined}
             value={review?.recipe?.packageId ?? activePreset?.recipe.packageId ?? ''}
             onChange={event => void choosePreset(event.target.value)}
             className={`w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 disabled:opacity-50 ${SHARED_CONTROL_TOKENS.focusRing}`}
@@ -187,10 +216,11 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
           </select>
         </label>
       )}
-      {reviewing && <p role="status" className="text-slate-600 dark:text-slate-300">Checking preset playback…</p>}
+      <p role="status" className="sr-only">{reviewing ? 'Checking preset playback…' : ''}</p>
       {review?.preview && (
-        <PresetActivationReview
-          {...review}
+        <QuickPresetReview
+          review={review}
+          pickerRef={pickerRef}
           pending={busy}
           onCancel={cancel}
           onConfirm={() => void run(async () => {
@@ -202,7 +232,6 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
       )}
       {states[system] === 'ready' && (
         <BookPlaybackSpeed
-          key={system}
           system={system}
           connection={connection}
           workspace={workspace}

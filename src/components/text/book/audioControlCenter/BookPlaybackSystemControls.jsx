@@ -129,7 +129,7 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
   const channel = availableChannels && !availableChannels.includes(selectedChannel) ? availableChannels[0] ?? selectedChannel : selectedChannel;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [previewRate, setPreviewRate] = useState(null);
+  const [preview, setPreview] = useState(null);
   const speed = playback?.ordinary?.browser.speed;
   const inherited = {
     text: resolveTextStructuredPlaybackRate(playbackPreferences, 'text'),
@@ -144,6 +144,7 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
   const rate = browser ? liveDefaults[channel]
     : readBookScopedLocalRate(playback, null, null, channel, 'global', null) ?? (local ? inherited[channel] : 1);
   const liveRates = livePreset ? presetLiveRates(preset.recipe, channel) : [];
+  const previewRate = preview?.system === system && preview.channel === channel ? preview.rate : null;
   const warning = disabled || busy;
   const run = async action => {
     if (warning) return null;
@@ -151,7 +152,7 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
     setBusy(true);
     try { await action(); }
     catch (err) { setError(formatBookQaError(err)?.message ?? err.message); return null; }
-    finally { setBusy(false); setPreviewRate(null); }
+    finally { setBusy(false); setPreview(null); }
   };
   const saveBrowser = value => run(() => connection.ordinaryPlayback.dispatch(workspace.uid, {
     type: 'set-browser-speed', expected: speed ?? null, value
@@ -209,7 +210,7 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
                   aria-pressed={active}
                   disabled={warning || (availableChannels && !availableChannels.includes(value))}
                   data-d1-speed-channel={value}
-                  onClick={() => { setChannel(value); setPreviewRate(null); }}
+                  onClick={() => { setChannel(value); setPreview(null); }}
                   className={`min-h-7 px-2.5 rounded-md text-[11px] font-bold transition-colors disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${
                     active ? accentPill : 'text-slate-600 dark:text-slate-400 enabled:hover:text-slate-900 dark:enabled:hover:text-slate-200'
                   }`}
@@ -233,6 +234,7 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
             </span>
           </div>
           <CommitOnReleaseRange
+            key={system}
             min={0.5}
             max={2}
             step={0.05}
@@ -240,7 +242,7 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
             disabled={warning}
             aria-label={`${browser ? 'Browser default' : 'Recorded listening'} ${formatChannelShort(channel)} speed`}
             data-d1-speed-value={channel}
-            onPreview={setPreviewRate}
+            onPreview={next => setPreview(next == null ? null : { system, channel, rate: next })}
             onCommit={saveRate}
             className={`w-full enabled:cursor-pointer h-2 disabled:opacity-45 ${accentSlider}`}
           />

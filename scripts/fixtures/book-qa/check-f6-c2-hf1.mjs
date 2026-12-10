@@ -35,8 +35,7 @@ export async function checkBookPresetInterfaceAlignment({ evaluate }) {
       { segment, options: { generationRender: { ...generationRender, engine: 'edge' } } })[0];
     await b.ordinaryPlayback.dispatch(doc.uid, { type: 'set-entry', system: 'browser', arrangement: 'single',
       target: { scope: 'all', channel: 'text' }, value: { voice: fixtureInventory[0], rate: 1.3 }, expected: null });
-    await b.ordinaryPlayback.dispatch(doc.uid, { type: 'select-system', value: 'browser',
-      expected: { system: null, packageId: null, source: 'local' } });
+    if (b.presetAudio.read(doc.uid).system !== 'browser') throw Error('Fresh Browser settings should retain Browser as the selected system');
     const initialPreferences = canon(b.packages.getPlayback(doc.uid).value);
     const initialRecipes = canon(b.packages.list(doc.uid));
     const directLanguages = [];

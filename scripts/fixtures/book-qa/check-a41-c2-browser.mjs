@@ -184,6 +184,9 @@ try {
   } else if (process.argv.includes('--f6-e-hf4-b')) {
     const { checkBookLibraryAndRepresentation } = await import('./check-f6-e-hf4-b.mjs');
     await checkBookLibraryAndRepresentation({ evaluate, wait, call });
+  } else if (process.argv.includes('--f6-e-hf4-c')) {
+    const { checkBookTransitions } = await import('./check-f6-e-hf4-c.mjs');
+    await checkBookTransitions({ evaluate, wait, call });
   } else if (process.argv.includes('--f6-e-hf3-readiness')) {
     const { checkReadiness } = await import('./check-f6-e-hf3-readiness.mjs');
     await checkReadiness({ evaluate, wait, call });

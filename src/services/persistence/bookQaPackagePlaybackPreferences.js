@@ -172,7 +172,15 @@ export const createBookQaPackagePlaybackPreferences = ({
     if (previous?.warning === warning && previous.fresh === fresh && previous.lastPresetRevision === lastPresetRevision
       && same(previous.value, effective)) return previous;
     const epoch = previous ? previous.epoch + Number(previous.fresh !== fresh || !same(authority(previous.value), authority(effective))) : 0;
-    const next = snapshot(effective, epoch, warning, fresh, lastPresetRevision);
+    const ordinary = effective.ordinary;
+    const previousOrdinary = previous?.value.ordinary;
+    // Publish unchanged banks by reference so changing only the selected system
+    // does not invalidate verified projections of those banks.
+    const stable = ordinary && previousOrdinary ? { ...effective, ordinary: { ...ordinary,
+      browser: same(ordinary.browser, previousOrdinary.browser) ? previousOrdinary.browser : ordinary.browser,
+      local: same(ordinary.local, previousOrdinary.local) ? previousOrdinary.local : ordinary.local
+    } } : effective;
+    const next = snapshot(stable, epoch, warning, fresh, lastPresetRevision);
     entries.set(uid, next);
     if (notify) listeners.forEach(listener => listener());
     return next;

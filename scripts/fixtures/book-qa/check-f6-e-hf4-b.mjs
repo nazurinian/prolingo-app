@@ -5,6 +5,7 @@ export async function checkBookLibraryAndRepresentation({ evaluate, wait, call }
   const evidence = new URL('../../../docs/milestones/book/F6/f6-e-hf4-evidence/', import.meta.url);
   await mkdir(evidence, { recursive: true });
   const capture = async name => {
+    if (process.argv.includes('--no-screenshots')) return;
     const { data } = await call('Page.captureScreenshot', { format: 'png' });
     await writeFile(new URL(name, evidence), Buffer.from(data, 'base64'));
   };
@@ -24,7 +25,8 @@ export async function checkBookLibraryAndRepresentation({ evaluate, wait, call }
       options:{generationRender:{engine:'edge',voiceId:'en-GB-'+voice+'Neural',rate:0,pitch}}})[0];
     const split=make(card,card.segments[0],'Sonia'), full=make(card,null,'Sonia'), custom=make(card,card.segments[1],'Sonia',5);
     const blob=new Blob(Array(20).fill(fixtureToneBytes),{type:'audio/mpeg'});
-    const requirements=[...voices.map(voice=>make(card,card.segments[0],voice)),full,custom,make(other,other.segments[0],'Sonia')];
+    const requirements=[...voices.map(voice=>make(card,card.segments[0],voice)),full,custom,
+      make(other,other.segments[0],'Sonia'),make(other,other.segments[1],'Sonia',5)];
     await b.audio.submit(requirements.map(entry=>({...entry,blob})));
     const profile=entry=>getBookRecordedProfileFromDescriptor(entry.descriptor);
     const setLocal=(target,recording)=>b.ordinaryPlayback.dispatch(doc.uid,{type:'set-entry',system:'local',arrangement:'single',target:{scope:'all',channel:'text',representation:target},expected:null,value:profile(recording)});
@@ -55,7 +57,7 @@ export async function checkBookLibraryAndRepresentation({ evaluate, wait, call }
   await click(shortcut('full'));
   await click(`${quick} [data-d1-quick-choose=local]`);
   await wait(`${q(quick)}.dataset.d1QuickSystem==='local'`, 'local selected');
-  const play = async card => evaluate(`fixtureProps('[data-text-structured-player]','onPlayCard')(hf4b.${card}.id,{playbackChannelMode:'text-only'}); true`);
+  const play = card => evaluate(`document.querySelector('[data-text-player-card="'+hf4b.${card}.id+'"] [data-text-card-play-compact]').click(); true`);
   const stop = () => click('[data-global-player] button[aria-label="Stop playback"]');
   await play('card');
   const fullResult = await wait(`(() => { const p=${player}; return p.nowPlaying.source ? { source:p.nowPlaying.source, actual:p.nowPlaying.actualRepresentation, requested:p.nowPlaying.requestedRepresentation, voice:p.nowPlaying.voice } : p.bookOutcome; })()`, 'full recording outcome');
@@ -106,6 +108,97 @@ export async function checkBookLibraryAndRepresentation({ evaluate, wait, call }
   assert.equal(await evaluate(`Boolean(${q('[data-b7-confirm-download-btn]')})`), true);
   await named('[aria-label="Filter and sort presets"]','Reset Filters');
   assert.equal(await evaluate(`${q(`[data-c4-preset-checkbox="${setup.local}"]`)}.checked && ${q(`[data-c4-preset-checkbox="${setup.live}"]`)}.disabled`),true);
+  if (process.argv.includes('--representation-carry')) {
+    await click(close);
+    await call('Emulation.setDeviceMetricsOverride', {width:1440,height:900,deviceScaleFactor:1,mobile:false});
+    await click(shortcut('full'));
+    await evaluate(`(async()=>{
+      const {b,doc}=hf4b;
+      await b.ordinaryPlayback.dispatch(doc.uid,{type:'set-unassigned',system:'local',arrangement:'single',expected:false,value:true});
+      await b.ordinaryPlayback.dispatch(doc.uid,{type:'set-entry',system:'browser',arrangement:'single',target:{scope:'all',channel:'meaning'},expected:null,value:{voice:fixtureInventory[1]}});
+      return true;
+    })()`);
+    const card = `[data-text-player-card="${await evaluate('hf4b.card.id')}"]`;
+    const meaning = `${card} [data-text-paragraph-play-channel=meaning], ${card} [data-shared-card-play-channel=meaning]`;
+    const playMeaning = async () => {
+      await evaluate('fixtureSpeechDuration=4000; true');
+      if (!(await evaluate(`Boolean(${q(meaning)})`))) await click(`${card} button[aria-label="Expand card"]`);
+      await click(meaning);
+    };
+    await playMeaning();
+    await wait(`${player}.nowPlaying.channel==='meaning' && ${player}.nowPlaying.voice?.includes('Gadis')`, 'permitted Local Browser fallback');
+    assert.equal(await evaluate(`${q(quick)}.dataset.d1QuickSystem`), 'local');
+    await stop();
+    await click(`${quick} [data-d1-quick-choose=browser]`);
+    await wait(`${q(quick)}.dataset.d1QuickSystem==='browser'`, 'Browser activated');
+    await playMeaning();
+    await wait(`${player}.nowPlaying.actualRepresentation==='full' && ${player}.nowPlaying.source==='tts'`, 'Browser Full paragraph speech');
+    await stop();
+    await evaluate(`(async()=>{
+      const {b,doc}=hf4b;
+      const activate=async recipe=>b.presetPlayback.activate(await b.presetPlayback.previewActivation({scope:{workspaceId:doc.id,workspaceUid:doc.uid},
+        packageContext:{workspaceUid:doc.uid,packageId:recipe.packageId,revision:recipe.revision},channels:['text'],representations:['split']}));
+      hf4b.activate=activate; await activate(hf4b.live); return true;
+    })()`);
+    await wait(`${q(quick)}.dataset.d1QuickSystem==='preset'`, 'live preset selected');
+    await play('card');
+    await wait(`${player}.nowPlaying.source==='tts' && ${player}.nowPlaying.voice?.includes('Sonia') && ${player}.nowPlaying.representationFallback`, 'live preset Split voice from Full request');
+    await stop();
+    await evaluate(`(async()=>{await hf4b.activate(hf4b.a);return true;})()`);
+    await play('other');
+    await wait(`${player}.nowPlaying.source==='generated' && ${player}.nowPlaying.representationFallback`, 'recorded preset exact Split fallback');
+    await stop();
+    await evaluate(`(async()=>{
+      const {b,doc,split,activate}=hf4b;
+      const {getBookRecordedProfileFromDescriptor}=await import('/src/domain/text/bookQaRecordedProfileDomain.js');
+      const {getTextStructuredSegmentSpeakerId}=await import('/src/domain/text/textStructuredSpeakerIdentityDomain.js');
+      const scene=doc.blocks.find(row=>row.blockType==='conversation' && new Set(row.segments.map(getTextStructuredSegmentSpeakerId).filter(Boolean)).size>1);
+      const speakers=[...new Set(scene.segments.map(getTextStructuredSegmentSpeakerId).filter(Boolean))];
+      const secondVoice={voiceURI:'fixture:james',name:'Fixture James',lang:'en-GB'};
+      fixtureSetInventory([...fixtureInventory,secondVoice]);
+      const draft=b.presetDrafts.open(doc.uid);
+      const mixed=await b.presetDrafts.publish(b.presetDrafts.replace(draft,{...draft.recipe,name:'Mixed scene',
+        narrator:{text:{split:{source:'recorded',profile:getBookRecordedProfileFromDescriptor(split.descriptor)}}},
+        speakers:speakers.map((speakerId,index)=>({speakerId,channels:{text:{split:{source:'live',live:{identity:index===0?fixtureInventory[0]:secondVoice}}}}}))}),'first-save');
+      hf4b.scene=scene;
+      await activate(mixed);
+      return true;
+    })()`);
+    await play('scene');
+    await wait(`${player}.nowPlaying.representationFallback && ${player}.nowPlaying.voice?.includes('Sonia')`, 'mixed preset Full Conversation retains first speaker');
+    const firstSpeaker = await evaluate(`${player}.nowPlaying.speaker?.name`);
+    for (let index=0;index<6 && !(await evaluate(`${player}.nowPlaying.voice === 'Fixture James'`));index++) {
+      const old = await evaluate('fixtureSpeech.length');
+      await evaluate('fixtureEndStep(); true');
+      await wait(`fixtureSpeech.length>${old}`,'next ordered speaker step');
+    }
+    assert.equal(await evaluate(`${player}.nowPlaying.voice`), 'Fixture James');
+    assert.notEqual(await evaluate(`${player}.nowPlaying.speaker?.name`), firstSpeaker);
+    await stop();
+    await evaluate(`(async()=>{
+      const {b,doc,card}=hf4b;
+      const {getBookBodyGenerationRequests}=await import('/src/domain/text/bookQaBodyAudioDomain.js');
+      const unit=card.units.find(row=>row.segments.length>1);
+      const entries=unit.segments.slice(1).map(segment=>getBookBodyGenerationRequests(doc,card,'text',{segment,
+        options:{generationRender:{engine:'edge',voiceId:'en-GB-SoniaNeural',rate:0,pitch:0}}})[0]);
+      await b.audio.submit(entries.map(entry=>({...entry,blob:new Blob(Array(15).fill(fixtureToneBytes),{type:'audio/mpeg'})})));
+      hf4b.unit=unit; return true;
+    })()`);
+    await click(`${quick} [data-d1-quick-choose=local]`);
+    await wait(`${q(quick)}.dataset.d1QuickSystem==='local'`, 'Local selected for Full Unit');
+    await evaluate(`fixtureProps('[data-text-structured-player]','onPlayUnit')({blockId:hf4b.card.id,unitId:hf4b.unit.id}); true`);
+    await wait(`${player}.nowPlaying.source==='unit-composition' && ${player}.nowPlaying.actualRepresentation==='full-unit'`, 'verified Full Unit composition');
+    await stop();
+    const fromHere = await evaluate(`(async()=>{
+      const {resolveBookPlaybackIntent}=await import('/src/domain/text/bookPlaybackDomain.js');
+      const {doc,unit}=hf4b;
+      return {start:unit.segments[1].id,steps:resolveBookPlaybackIntent({documentTree:doc,preferences:{playbackRepresentationMode:'full'},interaction:{},
+        command:{scope:'from-here',boundary:'unit',startSegmentId:unit.segments[1].id}}).entries.map(step=>[step.kind,step.item?.id])};
+    })()`);
+    assert.equal(fromHere.steps[0][1],fromHere.start);
+    assert.ok(fromHere.steps.every(([kind,id])=>kind==='split' && id !== null));
+    console.log('PASS representation carry authorized Local fallback, Browser Full speech, Live/Recorded/Mixed Preset, Full Unit and partial From Here scope');
+  }
   assert.equal(await evaluate('fixtureSynthesisCalls'),0);
   console.log('PASS HF4-B summaries, representation sync and actual Local fallback, 12 voice-group pagination, exact profiles, preset filters preserve approved targets');
 }

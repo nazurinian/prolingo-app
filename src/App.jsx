@@ -4696,8 +4696,14 @@ const MainApp = ({
       speaker: block?.segments?.[0]?.speaker || null
     };
     if (step?.presetFull && packageContext) {
-      return playPackageSlot({ block, channel: normalizedChannel, content: step.content, playbackSessionId,
+      const book = playbackContextRef.current?.book;
+      await playPackageSlot({ block, channel: normalizedChannel, content: step.content, playbackSessionId,
         representation: 'full', prepareFollowing });
+      // Full and Split use their own preset assignments and source policy. A
+      // missing Full path can try Split without altering either assignment.
+      if (returnFallback && playbackStillCurrent() && book?.cursor !== book?.attempt
+        && ['missing', 'policy-skip'].includes(book?.attemptIssue?.reason)) return step.resolveFallback?.();
+      return;
     }
 
     if (step?.type === TEXT_STRUCTURED_RUNTIME_PLAYBACK_STEP_TYPES.FULL_LOCAL) {
