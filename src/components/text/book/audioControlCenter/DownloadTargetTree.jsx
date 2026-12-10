@@ -20,6 +20,7 @@ export default function DownloadTargetTree({
   inventory,
   inventoryStatus,
   presetLeaves,
+  presetHasUnselectedRequirements = false,
   selectedIds = [],
   readOnly = false,
   onChangeSelected
@@ -206,6 +207,15 @@ export default function DownloadTargetTree({
 
   return (
     <div data-b7-target-tree="true" className="space-y-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/70 p-2.5">
+      {presetLeaves && (() => {
+        const eligible = [...presetLeaves].filter(([, state]) => state.selectable).map(([id]) => id);
+        return <div className="flex flex-wrap justify-end gap-2 text-xs">
+          <button type="button" disabled={readOnly || !presetHasUnselectedRequirements}
+            onClick={() => onChangeSelected?.(eligible, 'all')} className="min-h-8 rounded-lg border px-2 font-semibold disabled:opacity-45">Select All</button>
+          <button type="button" disabled={readOnly || !selectedSet.size} onClick={() => onChangeSelected?.([])}
+            className="min-h-8 rounded-lg border px-2 font-semibold disabled:opacity-45">Clear All</button>
+        </div>;
+      })()}
       {visibleGroups.map(group => {
         const groupLeaves = [
           ...(group.leaves || []),

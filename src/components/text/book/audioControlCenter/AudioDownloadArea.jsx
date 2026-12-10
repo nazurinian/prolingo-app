@@ -35,7 +35,17 @@ import {
 
 const DEFAULT_REPS = B7_ALL_REPRESENTATIONS;
 const PRESET_DOWNLOAD_MAX_JOBS = 8;
+const makePresetDownloadConfig = (recipe, route = null) => ({
+  revision: recipe.revision, channels: route?.channels ?? ['text', 'meaning'],
+  representations: route?.representations ?? DEFAULT_REPS, mode: 'all', targets: []
+});
+const downloadProgressPercent = progress => {
+  if (progress?.total == null) return undefined;
+  if (progress.remaining === 0 && ['finished', 'refreshing'].includes(progress.phase)) return 100;
+  return progress.total ? Math.min(99, Math.floor(progress.processed / progress.total * 100)) : 0;
+};
 const leafKey = ({ representation, ownerUid }) => JSON.stringify([representation, ownerUid]);
+const presetTargetKey = ({ representation, ownerUid, channel, fingerprint }) => JSON.stringify([representation, ownerUid, channel, fingerprint]);
 const summarizePresetRows = (model, rows, inventoryStatus) => {
   if (!model) return { label: inventoryStatus === 'error' ? 'Needs attention' : 'Checking…' };
   if (model.sourceType === 'live') return { label: 'Live Only · No download required' };
@@ -118,11 +128,9 @@ export default function AudioDownloadArea({
 
   // Preset Download method state (B7 §7)
   const [selectedPresetIds, setSelectedPresetIds] = useState(() => persistedState?.selectedPresetIds || []);
-  const [presetChannels, setPresetChannels] = useState(() => persistedState?.presetChannels || ['text', 'meaning']);
-  const [presetRoute, setPresetRoute] = useState(() => persistedState?.presetRoute || null);
-  const [presetScopeMode, setPresetScopeMode] = useState(() => persistedState?.presetScopeMode || 'all');
-  const [presetTargets, setPresetTargets] = useState(() => persistedState?.presetTargets || []);
-  const [presetReps, setPresetReps] = useState(() => persistedState?.presetReps || DEFAULT_REPS);
+  const [presetConfigs, setPresetConfigs] = useState(() => persistedState?.presetConfigs ?? {});
+  const [focusedPreset, setFocusedPreset] = useState(() => persistedState?.focusedPreset ?? null);
+  const [presetRoutes, setPresetRoutes] = useState(() => persistedState?.presetRoutes ?? {});
 
   // Authoritative preview / execution / cancellation state
   const [previewState, setPreviewState] = useState(null); // { plan, kind: 'default'|'preset'|'context', totals, jobs }
@@ -153,11 +161,9 @@ export default function AudioDownloadArea({
     holders,
     focusedComboRole,
     selectedPresetIds,
-    presetChannels,
-    presetRoute,
-    presetScopeMode,
-    presetTargets,
-    presetReps
+    presetConfigs,
+    focusedPreset,
+    presetRoutes
   };
 
   useEffect(() => () => {
@@ -173,26 +179,40 @@ export default function AudioDownloadArea({
   const leafIds = useMemo(() => new Map(allTreeLeaves.map(leaf => [leafKey(leaf), leaf.id])), [allTreeLeaves]);
   const edgeCatalog = useMemo(() => edgeVoices.map(({ id, available, unavailable }) => ({ id, available, unavailable })), [edgeVoices]);
   const inventoryCurrent = inventoryStatus === 'ready' && inventory?.revision === sessionRevision && inventory?.coverageRevision === coverageRevision;
-  const linkedPackage = presets.find(({ recipe }) => recipe.packageId === presetRoute?.packageContext.packageId)?.recipe;
-  const currentRoute = useMemo(() => presetRoute && linkedPackage?.revision ? { ...presetRoute,
-    packageContext: { ...presetRoute.packageContext, revision: linkedPackage.revision } } : presetRoute, [presetRoute, linkedPackage?.revision]);
   const running = Boolean(execProgress);
+  const progressPercent = downloadProgressPercent(execProgress);
   const projectedInventory = inventoryCurrent || running ? inventory : null;
   const projectionRevision = running ? (previewState?.plan.preview ?? previewState?.plan)?.revision : sessionRevision;
   const scope = useMemo(() => ({ workspaceId: workspace?.id, workspaceUid: workspace?.uid }), [workspace?.id, workspace?.uid]);
   const projection = useMemo(() => {
-    if (method !== 'preset' || !editorOpen || !connection?.presetDownloads || !scope.workspaceUid) return {};
-    try { return { models: connection.presetDownloads.projectPresets({ scope, inventory: projectedInventory, edgeVoices: edgeCatalog, route: currentRoute }) }; }
-    catch (error) { return { error: formatBookQaError(error) }; }
-  }, [connection, scope, method, editorOpen, projectionRevision, projectedInventory, edgeCatalog, currentRoute]);
-  const presetEligibility = useMemo(() => new Map([...(projection.models ?? [])].map(([id, model]) => {
-    const rows = model.rows.filter(row => presetReps.includes(row.representation) && presetChannels.includes(row.channel));
-    const scoped = model.scoped || presetReps.length !== DEFAULT_REPS.length || presetChannels.length !== 2;
-    return [id, { ...model, rows, ...summarizePresetRows({ ...model, scoped }, rows, inventoryStatus) }];
-  })), [projection, presetChannels, presetReps, inventoryStatus]);
-  const chosenPresets = useMemo(() => selectedPresetIds.filter(id => presetEligibility.get(id)?.selectable), [selectedPresetIds, presetEligibility]);
+    if (method !== 'preset' || !editorOpen || !connection?.presetDownloads || !scope.workspaceUid) return null;
+    return connection.presetDownloads.projectPresets({ scope, inventory: projectedInventory, edgeVoices: edgeCatalog, routes: presetRoutes });
+  }, [connection, scope, method, editorOpen, projectionRevision, projectedInventory, edgeCatalog, presetRoutes]);
+  const presetEligibility = useMemo(() => new Map([...(projection ?? [])].map(([id, model]) => [
+    id, { ...model, ...(model.staleScope ? { label: 'Linked scope changed' } : summarizePresetRows(model, model.rows, inventoryStatus)) }
+  ])), [projection, inventoryStatus]);
+  const chosenPresets = selectedPresetIds.filter(id => presets.some(({ recipe }) => recipe.packageId === id));
+  const activePresetId = chosenPresets.includes(focusedPreset) ? focusedPreset : chosenPresets[0];
+  const currentConfig = presetConfigs[activePresetId];
+  const currentRoute = presetRoutes[activePresetId];
+  const presetChannels = currentConfig?.channels ?? [];
+  const presetReps = currentConfig?.representations ?? [];
+  const presetScopeMode = currentConfig?.mode;
+  const presetSelections = useMemo(() => new Map(selectedPresetIds.map(id => {
+    const config = presetConfigs[id];
+    const model = presetEligibility.get(id);
+    const picked = new Set(config?.targets);
+    const rows = (model?.rows ?? []).filter(row => config?.representations.includes(row.representation) && config.channels.includes(row.channel));
+    const targets = rows.filter(row => row.status === 'missing' && (config.mode === 'all' || picked.has(presetTargetKey(row))));
+    return [id, { rows, targets }];
+  })), [selectedPresetIds, presetConfigs, presetEligibility]);
+  const currentPresetRows = presetSelections.get(activePresetId)?.rows;
+  const presetTargets = useMemo(() => {
+    const selected = new Set(currentConfig?.targets);
+    return [...new Set((currentPresetRows ?? []).filter(row => selected.has(presetTargetKey(row))).map(row => leafIds.get(leafKey(row))))];
+  }, [currentPresetRows, currentConfig?.targets, leafIds]);
   const presetLeaves = useMemo(() => {
-    const byLeaf = Map.groupBy(chosenPresets.flatMap(id => presetEligibility.get(id).rows), leafKey);
+    const byLeaf = Map.groupBy(currentPresetRows ?? [], leafKey);
     const map = new Map();
     for (const [key, rows] of byLeaf) {
       const selectable = rows.some(row => row.status === 'missing');
@@ -203,27 +223,41 @@ export default function AudioDownloadArea({
       const note = ready ? '' : live ? 'Live' : repair ? 'Needs attention'
         : selectable ? (presetChannels.length === 2 && missingChannels.size === 1 ? `${formatChannelShort([...missingChannels][0])} only` : '')
           : rows.some(row => row.status === 'ready') ? 'Recorded ready' : 'Not configured';
-      map.set(leafIds.get(key), { visible: true, selectable, ready, repair, live, note });
+      const id = leafIds.get(key);
+      if (id) map.set(id, { visible: true, selectable, ready, repair, live, note });
     }
     return map;
-  }, [chosenPresets, presetEligibility, presetChannels, leafIds]);
-  const presetRequests = useMemo(() => {
-    const selected = new Set(presetTargets);
-    return chosenPresets.flatMap(id => {
-      const targets = presetEligibility.get(id).rows.filter(row => row.status === 'missing' && (presetScopeMode === 'all' || selected.has(leafIds.get(leafKey(row)))));
-      return targets.length ? [{ id, targets }] : [];
-    });
-  }, [chosenPresets, presetEligibility, presetTargets, presetScopeMode, leafIds]);
+  }, [currentPresetRows, presetChannels.length, leafIds]);
+  const presetRequests = useMemo(() => selectedPresetIds.map(id => {
+    const recipe = presets.find(item => item.recipe.packageId === id)?.recipe;
+    const config = presetConfigs[id];
+    const selection = presetSelections.get(id);
+    const valid = recipe && config?.revision === recipe.revision && !presetEligibility.get(id)?.staleScope;
+    const issue = !valid ? 'Review the updated preset scope.'
+      : !config.channels.length ? 'Choose a language.' : !config.representations.length ? 'Choose an audio format.'
+        : !selection?.targets.length ? 'Choose missing targets or remove this preset.' : null;
+    return { id, recipe, config, targets: selection?.targets ?? [], issue };
+  }), [selectedPresetIds, presets, presetConfigs, presetSelections, presetEligibility]);
+  const presetReviewBlocked = !presetRequests.length || presetRequests.some(request => request.issue);
 
   useEffect(() => {
-    if (method !== 'preset' || running || !inventoryCurrent || !projection.models) return;
-    setSelectedPresetIds(previous => previous.every(id => presetEligibility.get(id)?.selectable)
-      ? previous : previous.filter(id => presetEligibility.get(id)?.selectable));
-    if (presetScopeMode === 'selected') {
-      setPresetTargets(previous => previous.every(id => presetLeaves.get(id)?.selectable)
-        ? previous : previous.filter(id => presetLeaves.get(id)?.selectable));
-    }
-  }, [method, running, inventoryCurrent, projection, presetEligibility, presetLeaves, presetScopeMode]);
+    if (method !== 'preset' || running || !inventoryCurrent || !projection) return;
+    const obsolete = selectedPresetIds.filter(id => {
+      const model = presetEligibility.get(id);
+      return !model || (model.ready && presetRequests.some(request => request.id === id && request.config?.revision === request.recipe?.revision));
+    });
+    if (obsolete.length) setSelectedPresetIds(previous => previous.filter(id => !obsolete.includes(id)));
+    setPresetConfigs(previous => {
+      let result = previous;
+      for (const { id, config, recipe } of presetRequests) {
+        if (!config || config.mode !== 'selected' || config.revision !== recipe?.revision || presetEligibility.get(id)?.staleScope) continue;
+        const eligible = new Set(presetSelections.get(id).rows.filter(row => row.status === 'missing').map(presetTargetKey));
+        const targets = config.targets.filter(target => eligible.has(target));
+        if (targets.length !== config.targets.length) result = { ...result, [id]: { ...config, targets } };
+      }
+      return result;
+    });
+  }, [method, running, inventoryCurrent, projection, selectedPresetIds, presetEligibility, presetRequests, presetSelections]);
 
   const activeHolders = useMemo(() => holders.slice(0, batchCount), [holders, batchCount]);
   const currentHolder = activeHolders[activeBatchIdx] || activeHolders[0];
@@ -254,10 +288,9 @@ export default function AudioDownloadArea({
     setExecOutcome(null);
     setExecProgress(null);
     setSelectedPresetIds([]);
-    setPresetRoute(null);
-    setPresetScopeMode('all');
-    setPresetTargets([]);
-    setPresetReps(DEFAULT_REPS);
+    setPresetConfigs({});
+    setPresetRoutes({});
+    setFocusedPreset(null);
     setLocalRoute(null);
     setLocalChoices({});
     setSavedLocalChoices({});
@@ -284,15 +317,14 @@ export default function AudioDownloadArea({
       setSavedLocalChoices({});
     } else if (contextualRoute.view === 'preset' && contextualRoute.packageContext) {
       setMethod('preset');
-      setPresetRoute(contextualRoute);
-      setSelectedPresetIds([contextualRoute.packageContext.packageId]);
-      if (contextualRoute.channels?.length) setPresetChannels([...contextualRoute.channels]);
-      setPresetReps([...contextualRoute.representations]);
-      setPresetTargets([]);
-      setPresetScopeMode('all');
+      const recipe = contextualRoute.packageContext;
+      setPresetRoutes(previous => ({ ...previous, [recipe.packageId]: contextualRoute }));
+      setPresetConfigs(previous => ({ ...previous, [recipe.packageId]: makePresetDownloadConfig(recipe, contextualRoute) }));
+      setSelectedPresetIds(previous => previous.includes(recipe.packageId) ? previous
+        : previous.length < PRESET_DOWNLOAD_MAX_JOBS ? [...previous, recipe.packageId] : previous);
+      setFocusedPreset(recipe.packageId);
     } else {
       setMethod('default');
-      setPresetRoute(null);
       const roleKey = contextualRoute.focusOrigin?.roleKey || null;
       const useCombo = Boolean(roleKey);
       setArrangement(useCombo ? 'combination' : 'single');
@@ -517,11 +549,27 @@ export default function AudioDownloadArea({
       && connection.session.getState().view?.selection?.workspaceId === workspace?.id
   }), [connection, workspace?.id]);
 
+  const updatePresetConfig = patch => {
+    setPresetConfigs(previous => ({ ...previous, [activePresetId]: { ...previous[activePresetId], ...patch } }));
+    invalidatePreview();
+  };
+
+  const refreshPresetConfig = (widen = false) => {
+    const recipe = presets.find(row => row.recipe.packageId === activePresetId)?.recipe;
+    if (!recipe || !currentConfig) return;
+    try {
+      const route = currentRoute && !widen ? connection.presetAudio.describeNavigation({ ...currentRoute, action: 'download',
+        packageContext: { ...currentRoute.packageContext, revision: recipe.revision } }) : null;
+      setPresetRoutes(previous => ({ ...previous, [activePresetId]: route }));
+      updatePresetConfig(widen ? makePresetDownloadConfig(recipe) : { revision: recipe.revision, mode: 'selected', targets: [] });
+    } catch (error) { setPreviewError(formatBookQaError(error)); }
+  };
+
   // Run authoritative C2-HF1 Preview (Default or Preset)
   const handleRunPreview = async () => {
     if (!connection?.presetDownloads || !workspace) return;
     if ((method === 'default' && holderReviewIssue) || (method === 'local-missing' && localReviewBlocked)) return;
-    if (method === 'preset' && (!inventoryCurrent || !presetRequests.length || presetRequests.length > PRESET_DOWNLOAD_MAX_JOBS)) return;
+    if (method === 'preset' && (!inventoryCurrent || presetReviewBlocked || presetRequests.length > PRESET_DOWNLOAD_MAX_JOBS)) return;
     const stamp = makeStamp(++reviewRevision.current);
     setPreviewState(null);
     setPreviewLoading(true);
@@ -567,14 +615,15 @@ export default function AudioDownloadArea({
           });
         }
       } else {
-        const optionsByChannel = Object.fromEntries(presetChannels.map(ch => [ch, { preferences: { edgeVoices: edgeCatalog } }]));
+        const channels = [...new Set(presetRequests.flatMap(request => request.config.channels))];
+        const representations = [...new Set(presetRequests.flatMap(request => request.config.representations))];
+        const optionsByChannel = Object.fromEntries(channels.map(ch => [ch, { preferences: { edgeVoices: edgeCatalog } }]));
         const preview = await connection.presetDownloads.previewPresets({
-          presets: presetRequests.map(({ id, targets }) => ({ packageId: id,
-            revision: presets.find(({ recipe }) => recipe.packageId === id)?.recipe.revision, targets })),
+          presets: presetRequests.map(({ id, config, targets }) => ({ packageId: id, revision: config.revision,
+            targets, ...(presetRoutes[id] ? { route: presetRoutes[id] } : {}) })),
           scope,
-          channels: presetChannels,
-          representations: presetReps,
-          route: currentRoute ?? undefined,
+          channels,
+          representations,
           optionsByChannel,
           ...stamp
         });
@@ -1619,57 +1668,6 @@ export default function AudioDownloadArea({
               </p>
             </div>
           </div>
-          {presetRoute && <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span>Download scope from the link</span>
-            <button type="button" data-b7-preset-use-all onClick={() => {
-              setPresetRoute(null); setPresetTargets([]); setPresetReps(DEFAULT_REPS); setPresetScopeMode('all'); invalidatePreview();
-            }} className="font-bold text-indigo-600 dark:text-indigo-300">Use Book Scope</button>
-          </div>}
-          {projection.error && <p role="alert" className="text-xs text-rose-700 dark:text-rose-300">{projection.error.message}</p>}
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              {['all', 'selected'].map(mode => <button key={mode} type="button" data-b7-preset-scope={mode}
-                aria-pressed={presetScopeMode === mode} onClick={() => { setPresetScopeMode(mode); invalidatePreview(); }}
-                className="min-h-8 px-3 rounded-lg border text-xs font-bold aria-pressed:bg-indigo-600 aria-pressed:text-white">
-                {mode === 'all' ? 'All Missing' : 'Selected'}
-              </button>)}
-              {DEFAULT_REPS.map(rep => <label key={rep} className="inline-flex items-center gap-1.5 text-xs">
-                <input type="checkbox" checked={presetReps.includes(rep)} disabled={Boolean(currentRoute && !currentRoute.representations.includes(rep))} onChange={() => {
-                  setPresetReps(previous => previous.includes(rep) ? previous.filter(value => value !== rep) : [...previous, rep]);
-                  invalidatePreview();
-                }} />
-                {REPRESENTATION_LABELS[rep]}
-              </label>)}
-            </div>
-          </div>
-
-          {/* Independent EN / ID selection for Preset download */}
-          <div className="flex flex-wrap items-center gap-2">
-            {[
-              { id: 'text', label: 'English (EN)' },
-              { id: 'meaning', label: 'Indonesian (ID)' }
-            ].map(lang => {
-              const checked = presetChannels.includes(lang.id);
-              return (
-                <label key={lang.id} className={`min-h-8 px-3 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
-                  checked ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200' : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                }`}>
-                  <input
-                    type="checkbox"
-                    disabled={Boolean(presetRoute && !presetRoute.channels.includes(lang.id))}
-                    checked={checked}
-                    onChange={() => {
-                      setPresetChannels(prev => (checked ? prev.filter(c => c !== lang.id) : ['text', 'meaning'].filter(c => c === lang.id || prev.includes(c))));
-                      invalidatePreview();
-                    }}
-                    className="w-3.5 h-3.5 rounded text-indigo-600"
-                  />
-                  {lang.label}
-                </label>
-              );
-            })}
-          </div>
-
           {presets.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center space-y-2">
               <p className="text-xs font-bold text-slate-700 dark:text-slate-200">No saved presets in this Book yet.</p>
@@ -1703,12 +1701,11 @@ export default function AudioDownloadArea({
                 {presets.map(({ recipe, sourceType: savedType }) => {
                   const eligibility = presetEligibility.get(recipe.packageId);
                   const sourceType = eligibility?.sourceType ?? savedType;
-                  const pinnedElsewhere = currentRoute && currentRoute.packageContext.packageId !== recipe.packageId;
                   const checked = chosenPresets.includes(recipe.packageId);
                   const blockedByLimit = !checked && atPresetLimit;
-                  const disabled = !eligibility?.selectable || blockedByLimit;
+                  const disabled = !checked && (!eligibility?.selectable || blockedByLimit);
                   const label = sourceType === 'live' ? 'Live Only · No download required' : sourceType === 'empty' ? 'Not configured'
-                    : pinnedElsewhere ? 'Outside linked scope' : eligibility?.label;
+                    : eligibility?.label;
                   return (
                     <div key={recipe.packageId} className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2 ${
                       disabled ? 'border-slate-200 dark:border-slate-800 opacity-70 bg-slate-50/50 dark:bg-slate-900/40' : 'border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/35'
@@ -1720,11 +1717,13 @@ export default function AudioDownloadArea({
                           disabled={disabled}
                           checked={checked}
                           onChange={() => {
-                            setSelectedPresetIds(prev => (
-                              prev.includes(recipe.packageId)
-                                ? prev.filter(id => id !== recipe.packageId)
-                                : [...chosenPresets, recipe.packageId]
-                            ));
+                            if (checked) setSelectedPresetIds(previous => previous.filter(id => id !== recipe.packageId));
+                            else {
+                              setSelectedPresetIds(previous => [...previous, recipe.packageId]);
+                              setPresetConfigs(previous => previous[recipe.packageId] ? previous
+                                : { ...previous, [recipe.packageId]: makePresetDownloadConfig(recipe, presetRoutes[recipe.packageId]) });
+                              setFocusedPreset(recipe.packageId);
+                            }
                             invalidatePreview();
                           }}
                           className="w-4 h-4 rounded text-emerald-600"
@@ -1734,12 +1733,12 @@ export default function AudioDownloadArea({
                           sourceType === 'empty' ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' : sourceType === 'live'
                             ? 'bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-200'
                             : sourceType === 'mixed'
-                              ? 'bg-violet-100 text-violet-800 dark:bg-violet-950/60 dark:text-violet-200'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
                               : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
                         }`}>
                           {sourceType === 'mixed' ? 'Mixed · Recorded parts' : ['empty', 'live'].includes(sourceType) ? label : 'Recorded'}
                         </span>
-                        {!['empty', 'live'].includes(sourceType) && label && <span className={`text-[11px] font-semibold ${eligibility?.ready && !pinnedElsewhere
+                        {!['empty', 'live'].includes(sourceType) && label && <span className={`text-[11px] font-semibold ${eligibility?.ready
                           ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-600 dark:text-slate-300'}`}>{label}</span>}
                       </label>
                       <button
@@ -1756,16 +1755,81 @@ export default function AudioDownloadArea({
             );
           })()}
 
-          {presetScopeMode === 'selected' && chosenPresets.length > 0 && <DownloadTargetTree workspace={workspace} hierarchy={hierarchy}
-            channels={presetChannels} representations={presetReps} presetLeaves={presetLeaves}
-            selectedIds={presetTargets} onChangeSelected={ids => { setPresetTargets(ids); invalidatePreview(); }} />}
-
+          {currentConfig && <section aria-label="Preset download configuration" className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+            <div role="group" aria-label="Configure selected preset" className="flex flex-wrap gap-1.5">
+              {presetRequests.map(({ id, recipe }) => <button key={id} type="button" data-hf2-preset-config-tab={id} aria-pressed={activePresetId === id}
+                onClick={() => setFocusedPreset(id)} className="min-h-8 rounded-lg border px-3 text-xs font-bold aria-pressed:bg-indigo-600 aria-pressed:text-white">
+                {recipe?.name ?? 'Removed preset'}
+              </button>)}
+            </div>
+            {currentRoute && <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span>Download scope from the link</span>
+              <button type="button" data-b7-preset-use-all onClick={() => refreshPresetConfig(true)}
+                className="min-h-8 font-bold text-indigo-700 dark:text-indigo-300">Use Book Scope</button>
+            </div>}
+            {(presetEligibility.get(activePresetId)?.staleScope || currentConfig.revision !== presetRequests.find(row => row.id === activePresetId)?.recipe?.revision)
+              ? <button type="button" onClick={() => refreshPresetConfig()} className="min-h-8 text-xs font-bold text-indigo-700 dark:text-indigo-300">
+                  Review updated preset scope
+                </button>
+              : <>
+                <div role="group" aria-label="Preset download languages" className="flex flex-wrap items-center gap-2">
+                  {['text', 'meaning'].map(channel => <label key={channel} className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2 text-xs font-semibold">
+                    <input type="checkbox" data-hf2-preset-channel={channel} checked={presetChannels.includes(channel)}
+                      disabled={Boolean(currentRoute && !currentRoute.channels.includes(channel))}
+                      onChange={() => updatePresetConfig({ channels: presetChannels.includes(channel) ? presetChannels.filter(c => c !== channel) : [...presetChannels, channel] })} />
+                    {channel === 'text' ? 'English (EN)' : 'Indonesian (ID)'}
+                  </label>)}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {['all', 'selected'].map(mode => <button key={mode} type="button" data-b7-preset-scope={mode}
+                    aria-pressed={presetScopeMode === mode} onClick={() => updatePresetConfig({ mode })}
+                    className="min-h-8 rounded-lg border px-3 text-xs font-bold aria-pressed:bg-indigo-600 aria-pressed:text-white">
+                    {mode === 'all' ? 'All Missing' : 'Selected'}
+                  </button>)}
+                  {DEFAULT_REPS.map(rep => <label key={rep} className="inline-flex items-center gap-1.5 text-xs">
+                    <input type="checkbox" data-hf2-preset-representation={rep} checked={presetReps.includes(rep)}
+                      disabled={Boolean(currentRoute && !currentRoute.representations.includes(rep))}
+                      onChange={() => updatePresetConfig({ representations: presetReps.includes(rep) ? presetReps.filter(value => value !== rep) : [...presetReps, rep] })} />
+                    {REPRESENTATION_LABELS[rep]}
+                  </label>)}
+                </div>
+                {presetScopeMode === 'selected' && <DownloadTargetTree key={activePresetId} workspace={workspace} hierarchy={hierarchy}
+                  channels={presetChannels} representations={presetReps} presetLeaves={presetLeaves} selectedIds={presetTargets}
+                  presetHasUnselectedRequirements={(currentPresetRows ?? []).some(row => row.status === 'missing' && !currentConfig.targets.includes(presetTargetKey(row)))}
+                  onChangeSelected={(ids, action) => {
+                    const chosen = new Set(ids);
+                    const kept = new Set(presetTargets);
+                    const targets = new Set(currentConfig.targets);
+                    for (const row of currentPresetRows ?? []) {
+                      if (row.status !== 'missing') continue;
+                      const leaf = leafIds.get(leafKey(row));
+                      const key = presetTargetKey(row);
+                      if (!chosen.has(leaf)) targets.delete(key);
+                      else if (action === 'all' || !kept.has(leaf)) targets.add(key);
+                    }
+                    updatePresetConfig({ targets: [...targets] });
+                  }} />}
+              </>}
+          </section>}
+          {presetRequests.length > 0 && <div aria-label="Preset download summary" className="space-y-1 text-xs">
+            <h4 className="font-bold">Download Summary</h4>
+            <ul className="space-y-1">
+              {presetRequests.map(({ id, recipe, config, issue, targets }) => <li key={id}>
+                <strong>{recipe?.name ?? 'Removed preset'}</strong>
+                <span className={issue ? 'ml-2 text-amber-800 dark:text-amber-200' : 'ml-2 text-slate-600 dark:text-slate-300'}>
+                  {issue || `${config.channels.map(formatChannelShort).join(' / ')} · ${config.mode === 'all' ? 'All Missing' : 'Selected'} · ${targets.length} targets`}
+                </span>
+                {!recipe && <button type="button" onClick={() => { setSelectedPresetIds(previous => previous.filter(key => key !== id)); invalidatePreview(); }}
+                  className="ml-2 font-semibold underline">Remove</button>}
+              </li>)}
+            </ul>
+          </div>}
           <div className="flex justify-end">
             <button
               type="button"
               data-b7-preset-preview-btn="true"
               disabled={
-                !presetRequests.length || !inventoryCurrent
+                presetReviewBlocked || !inventoryCurrent
                 || chosenPresets.length > PRESET_DOWNLOAD_MAX_JOBS
                 || previewLoading
                 || Boolean(execProgress)
@@ -1855,11 +1919,10 @@ export default function AudioDownloadArea({
             <p role="status">
               {execProgress.phase === 'refreshing' ? 'Refreshing verified audio…' : execProgress.phase === 'saving' ? 'Saving audio…'
                 : execProgress.phase === 'verify-prerequisites' ? 'Verifying recorded inputs…' : 'Downloading audio…'}
+              {progressPercent !== undefined && <span data-hf2-progress-percent className="ml-2 font-semibold tabular-nums">{progressPercent}%</span>}
             </p>
             <progress aria-label="Audio download progress" max={100}
-              value={execProgress.total == null ? undefined : execProgress.total === 0 ? 100
-                : execProgress.remaining === 0 && ['finished', 'refreshing'].includes(execProgress.phase) ? 100
-                  : Math.min(99, execProgress.processed / execProgress.total * 100)}
+              value={progressPercent}
               className="block h-1.5 w-full accent-indigo-600" />
             {execProgress.total != null && <p className="tabular-nums" data-b7-download-counts="true">
               {execProgress.processed}/{execProgress.total} processed · {execProgress.committed} saved · {execProgress.remaining} remaining
@@ -1903,7 +1966,7 @@ export default function AudioDownloadArea({
               <button
                 type="button"
                 data-b7-retry-btn="true"
-                disabled={method === 'preset' && !execOutcome.refreshFailed && (!presetRequests.length || !inventoryCurrent)}
+                disabled={method === 'preset' && !execOutcome.refreshFailed && (presetReviewBlocked || !inventoryCurrent)}
                 onClick={execOutcome.refreshFailed ? onReloadInventory : handleRunPreview}
                 className="min-h-8 px-3 rounded-lg bg-indigo-600 text-white text-xs font-bold"
               >

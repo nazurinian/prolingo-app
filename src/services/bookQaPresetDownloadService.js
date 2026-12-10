@@ -22,7 +22,7 @@ export const createBookQaPresetDownloads = ({ audio, drafts, getSnapshot, getDur
     return new Set(targets.flatMap(target => [...union.get(target)].map(channel => bookDownloadSlotKey(target.representation, target.owner.uid, channel))));
   };
   const downloads = {
-    projectPresets({ scope, inventory, edgeVoices, route }) {
+    projectPresets({ scope, inventory, edgeVoices, route, routes }) {
       const snapshot = getSnapshot();
       const targets = listBookPortableTargets(snapshot, scope.workspaceId);
       const doc = targets[0]?.doc;
@@ -31,9 +31,16 @@ export const createBookQaPresetDownloads = ({ audio, drafts, getSnapshot, getDur
       const allowed = route ? routeTargets(snapshot, route, scope) : null;
       return new Map(readBookAudioPackages(doc).map(recipe => {
         const readModel = projectBookPresetDownloadRequirements({ targets, inventoryIndex, edgeVoices, recipe });
-        const rows = route ? (route.packageContext.packageId === recipe.packageId ? readModel.rows.filter(row =>
+        const pinned = routes?.[recipe.packageId];
+        let allowedForPreset;
+        if (pinned) {
+          try { allowedForPreset = routeTargets(snapshot, pinned, scope); }
+          catch { return [recipe.packageId, { ...readModel, rows: [], scoped: true, staleScope: true }]; }
+        }
+        const rows = pinned ? readModel.rows.filter(row => allowedForPreset.has(bookDownloadSlotKey(row.representation, row.ownerUid, row.channel)))
+          : route ? (route.packageContext.packageId === recipe.packageId ? readModel.rows.filter(row =>
           allowed.has(bookDownloadSlotKey(row.representation, row.ownerUid, row.channel))) : []) : readModel.rows;
-        return [recipe.packageId, { ...readModel, rows, scoped: Boolean(route || recipe.downloadScope) }];
+        return [recipe.packageId, { ...readModel, rows, scoped: Boolean(pinned || route || recipe.downloadScope) }];
       }));
     },
     previewPresets({ presets, scope, channels, representations, optionsByChannel, route, ...stamp }) {
@@ -47,15 +54,17 @@ export const createBookQaPresetDownloads = ({ audio, drafts, getSnapshot, getDur
           [bookDownloadSlotKey(target.representation, target.owner.uid, channel), target])));
         const allowed = route ? routeTargets(snapshot, route, scope) : null;
         const recipes = readBookAudioPackages(targets[0]?.doc);
-        const jobs = presets.flatMap(({ packageId, revision, targets: selected }) => {
+        const jobs = presets.flatMap(({ packageId, revision, targets: selected, route: pinned }) => {
           const recipe = recipes.find(row => row.packageId === packageId && row.revision === revision);
-          if (!recipe || route && (packageId !== route.packageContext.packageId || revision !== route.packageContext.revision)
+          const routeValid = context => !context || (packageId === context.packageContext?.packageId && revision === context.packageContext?.revision);
+          if (!recipe || !routeValid(route) || !routeValid(pinned)
             || !Array.isArray(selected) || !selected.length) fail('INVALID_AUDIO_SCOPE', 'Review the current preset download selection.');
+          const pinnedTargets = pinned ? routeTargets(snapshot, pinned, scope) : null;
           const owners = new Map();
           for (const { representation, ownerUid, channel } of selected) {
             const key = bookDownloadSlotKey(representation, ownerUid, channel);
             const target = indexed.get(key);
-            if (!target || (allowed && !allowed.has(key)) || !bookPresetIncludesDownloadTarget(recipe, target, channel)) {
+            if (!target || (allowed && !allowed.has(key)) || (pinnedTargets && !pinnedTargets.has(key)) || !bookPresetIncludesDownloadTarget(recipe, target, channel)) {
               fail('INVALID_AUDIO_SCOPE', 'Select requirements inside the saved or linked preset scope.');
             }
             const ownerKey = bookDownloadSlotKey(representation, ownerUid, null);
@@ -68,10 +77,12 @@ export const createBookQaPresetDownloads = ({ audio, drafts, getSnapshot, getDur
             if (!owner.channels.includes(channel)) owner.channels.push(channel);
           }
           const exactOwners = [...owners.values()];
+          const exactChannels = [...new Set(exactOwners.flatMap(owner => owner.channels))];
+          const exactRepresentations = [...new Set(exactOwners.flatMap(owner => owner.representations))];
           const chunks = [];
           for (let offset = 0; offset < exactOwners.length; offset += 256) {
             chunks.push({ scope: { workspaceId: scope.workspaceId, workspaceUid: scope.workspaceUid, selected: exactOwners.slice(offset, offset + 256) },
-              channels, representations, optionsByChannel, packageContext: { workspaceUid: scope.workspaceUid, packageId, revision } });
+              channels: exactChannels, representations: exactRepresentations, optionsByChannel, packageContext: { workspaceUid: scope.workspaceUid, packageId, revision } });
           }
           return chunks;
         });

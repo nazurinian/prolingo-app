@@ -229,7 +229,7 @@ export const projectBookPresetDownloadRequirements = ({ targets, inventoryIndex,
       if (entry || primary === 'recorded') types.add('recorded');
       if (primary === 'live' || reason === 'live-primary') types.add('live');
       const proof = entry ? lookup(representation, owner.uid, channel, entry) : null;
-      const row = { ownerUid: owner.uid, representation, channel,
+      const row = { ownerUid: owner.uid, representation, channel, fingerprint: entry?.fingerprint ?? null,
         owner: representation === 'main-title' ? { heading: 'main-title' } : { cardId: native.cardId, cardUid: native.cardUid,
           ...(native.segmentId ? { segmentId: native.segmentId, segmentUid: native.segmentUid } : {}) },
         status: entry ? getStatus(proof, entry, blocker) : reason === 'live-primary' ? 'live'
