@@ -1,5 +1,7 @@
 # ProLingo V6 — Master Roadmap
 
+> **2026-12-10 — Current owner decision:** F6 / Book UI Freeze is approved at `6052640`; R0 is the next authorized stage. See the [Pre-Stable Release Contract](./PROLINGO_V6_PRE_STABLE_RELEASE_CONTRACT.md) for the authoritative current status, R0–R3 scope and Neon pre-release tasks. Historical status below is retained for context; canonical activation and Stable release remain separately gated.
+
 **Last Updated:** 2026-12-08
 **Repository:** `nazurinian/prolingo-app`
 **Active Branch / Worktree:** `test/text-v2-uat` (`prolingo-p12-integration-qa`)

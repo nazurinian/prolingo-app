@@ -1,0 +1,51 @@
+# ProLingo V6 — Pre-Stable Release Contract
+
+**Owner decision:** 2026-12-10  
+**Branch:** `test/text-v2-uat`  
+**Accepted application baseline:** `605264035f16bbdc68136d2fcc86e49709eb0152`  
+**Book feature/UI development:** CLOSED — Owner-approved UI Freeze.  
+**Next authorized stage:** R0 only. Canonical activation and production release remain gated.
+
+This contract supersedes outdated F6 status and pre-release scope in the current master roadmap, handoff and Book data/audio contract. It does not replace their accepted functional and data-safety requirements.
+
+## 1. Accepted Book baseline
+
+- Final Owner Acceptance: PASS 15/15.
+- Closing Corrections: Owner UAT PASS 6/6 at `43b294c`.
+- Owner accepted the subsequent Quick Audio Representation and playback-status polish (`723b42e`, `d67b1b3`, `f2a6ff9`).
+- Global Player target continuity at `6052640`: focused Edge desktop and 360 px verification passed, including initial start, next step, pause/resume, navigation, cross-Book browsing and superseded callbacks. Fixture speech, not physical-device/provider qualification.
+- Freeze the accepted Shared Reader design and audio workflows. Reopen only for evidenced release blockers or separately authorized scope. Do not repeat accepted UAT unnecessarily.
+
+## 2. Owner-approved production target
+
+- Book becomes a fully integrated main environment using canonical schema v2; retire the superseded canonical v1 Book/Text path and Classic Reader, including the Classic/Shared switch. Preserve Shared Reader's accepted FULL/CARD/FOCUS/SEGMENT and Full Structured/Full Clear behaviour.
+- Map dependencies before removal. Distinguish application-code retirement from deletion of user data. Protect existing data, audio, presets and preferences; rehearse migration, recovery and rollback without touching production data. No destructive data deletion without verified recovery and separate owner authorization.
+- Retire QA-only startup, banner, controls and isolation from the production user experience as appropriate; retain useful isolated engineering fixtures and tooling.
+- Preserve Table ENV functionality, its data and existing compact layout. Keep Legacy tab enabled with a simple empty/coming-soon placeholder; do not begin Legacy feature development. Preserve any underlying data or shared code still required.
+- Codex independently studies the architecture, contracts, dependency graph and existing evidence before choosing the integration plan. Do not prescribe unverified technical mechanisms.
+
+## 3. R0–R3 release gates
+
+| Stage | Owner-approved scope and exit gate |
+| --- | --- |
+| R0 — Production Integration Readiness Audit & Canonical V2 Migration Rehearsal | Codex performs independent dependency, safety and integration assessment; identify obsolete vs shared paths, realistic migration/recovery rehearsal, compatibility and remaining risks. Deliver evidence, prioritized plan and GO/NO-GO. No canonical activation or destructive changes. |
+| R1 — Canonical V2 Activation & Architecture Cleanup | Only after R0 passes and separate owner authorization. Integrate Book into main application, safely retire v1/Classic production paths, remove obsolete QA UI, enable Legacy placeholder and verify Table compatibility. |
+| Pre-Stable Application Shell Polish — Neon | Separate scoped design/copy milestone after integration and before final R2 sign-off. See section 4. Owner reviews landing-page direction before implementation. |
+| R2 — Release Hardening & Integrated Verification | Cross-environment regressions, data/recording/preset/ZIP integrity, recovery, production build, realistic library performance, physical Android playback and background-media/lock-screen qualification, live provider smoke checks, responsive and startup behaviour, PWA/manifest where applicable. Reuse valid evidence. Documentation accurate and owner sign-off required. |
+| R3 — Stable Release | Only with R2 acceptance and explicit owner release authorization. Confirm production promotion, live deployment, correct release metadata/tag and documentation. No automatic release. |
+
+## 4. Neon — Application Shell Polish (before Stable)
+
+This is outside frozen Book feature/UI scope. Neon owns the visual design, product information and application-shell polish; Codex owns core integration/data integrity and verifies cross-environment risks.
+
+- **Landing Page:** refine the public welcome page for a clear, responsive, professional introduction to ProLingo and currently available learning environments. Preserve established product identity and theme behaviour. Explore and review design with Owner first. Accurate Table and Book information; Legacy marked as coming soon.
+- **Startup Settings:** allow users to choose Landing Page or direct entry to Table. Also consider Book and Last Environment as agreed design options, with sensible first-use and invalid-destination fallback. Persist the preference through the existing appropriate settings mechanism. Landing Page is the proposed first-use default; do not strand users in Legacy or prevent returning Home. Verify desktop/mobile and refresh/reopen behaviour.
+- **AI Voice branding:** replace Gemini-specific promotional wording on the landing page with accurate, provider-neutral AI Voice wording. Do not change API/provider behaviour, enable disabled engines, or advertise unavailable capabilities.
+- **Table scrollbar:** move the content scroll ownership to the right edge of the main content area, consistent with the accepted Book behaviour. Preserve current centered compact content width, cards, typography, sidebar, controls and layout. Avoid nested/duplicate scrolling and verify desktop/mobile; do not redesign Table.
+- **Documentation:** update root README and relevant current project docs/release notes before Stable, reflecting actual final environments, supported audio systems, startup options, canonical storage, limitations and the deferred Legacy roadmap. Do not describe QA-only controls, obsolete Classic/v1 paths or disabled capabilities as production features. Align public metadata and basic SEO with the actual released product; no unsupported marketing claims.
+
+## 5. Workflow and protections
+
+- Keep R0–R3 separately gated. Commit completed scoped milestones locally and report exact SHAs; push, canonical activation, production promotion and release require explicit owner authorization.
+- Preserve accepted Book UI and functional behaviour; no broad speculative redesign or repeated comprehensive audit. Report confirmed blockers, evidence and limitations.
+- Legacy ENV development begins only after R3 Stable Release. New AI Voice engines, offline voice R&D and other future features remain outside this contract unless separately authorized.

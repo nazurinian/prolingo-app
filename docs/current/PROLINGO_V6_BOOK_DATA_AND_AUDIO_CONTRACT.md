@@ -1,5 +1,7 @@
 # ProLingo V6 — Book Data & Audio Contract (Authoritative Index)
 
+> **2026-12-10 — Current owner decision:** F6 / Book UI Freeze is approved at `6052640`; R0 is the next authorized stage. See the [Pre-Stable Release Contract](./PROLINGO_V6_PRE_STABLE_RELEASE_CONTRACT.md) for the authoritative current status, R0–R3 scope and Neon pre-release tasks. Historical status below is retained for context; canonical activation and Stable release remain separately gated.
+
 **Last Updated:** 2026-12-08
 **Governs:** Structured Book Environment (Isolated Schema v2 on `test/text-v2-uat`, preparing for F4–F6 and gated R0–R3 migration)
 
