@@ -44,6 +44,7 @@ import {
 
 const DEFAULT_REPS = B7_ALL_REPRESENTATIONS;
 const PRESET_DOWNLOAD_MAX_JOBS = 8;
+const PRESET_DOWNLOAD_PAGE_SIZE = 10;
 const makePresetDownloadConfig = (recipe, route = null) => ({
   revision: recipe.revision, channels: route?.channels ?? ['text', 'meaning'],
   representations: route?.representations ?? DEFAULT_REPS, mode: 'all', targets: []
@@ -118,7 +119,9 @@ export default function AudioDownloadArea({
   // Landing read-only EN / ID informational tab (B7 §2: NEVER mutates download channels or playback!)
   const [infoChannel, setInfoChannel] = useState(() => persistedState?.infoChannel || 'text');
   const [expandedProfiles, setExpandedProfiles] = useState(() => persistedState?.expandedProfiles || {});
-  const [presetFilters, setPresetFilters] = useState({});
+  const [presetFilters, setPresetFilters] = useState(() => persistedState?.presetFilters ?? {});
+  const [presetPage, setPresetPage] = useState(() => persistedState?.presetPage ?? 1);
+  const [presetStage, setPresetStage] = useState(() => persistedState?.presetStage ?? 'select');
   const channelLibrary = inventory?.byChannel?.[infoChannel];
   const profileRows = useMemo(() => describeLocalAudioProfiles(channelLibrary, infoChannel, edgeVoices), [channelLibrary, infoChannel, edgeVoices]);
   const libraryState = libraryFilters?.[infoChannel] ?? defaultLibraryFilters;
@@ -180,7 +183,10 @@ export default function AudioDownloadArea({
     selectedPresetIds,
     presetConfigs,
     focusedPreset,
-    presetRoutes
+    presetRoutes,
+    presetFilters,
+    presetPage,
+    presetStage
   };
 
   useEffect(() => () => {
@@ -213,6 +219,9 @@ export default function AudioDownloadArea({
     describePresetCoverage(row, projection?.get(row.recipe.packageId), inventoryCurrent ? 'ready' : inventoryStatus === 'error' ? 'error' : 'checking')
   ])), [presets, projection, inventoryCurrent, inventoryStatus]);
   const matchingPresets = filterBookPresets(presets, presetFilters, presetCoverage);
+  const presetPageCount = Math.max(1, Math.ceil(matchingPresets.length / PRESET_DOWNLOAD_PAGE_SIZE));
+  const visiblePresetPage = Math.min(presetPage, presetPageCount);
+  const pagePresets = matchingPresets.slice((visiblePresetPage - 1) * PRESET_DOWNLOAD_PAGE_SIZE, visiblePresetPage * PRESET_DOWNLOAD_PAGE_SIZE);
   const activePresetId = chosenPresets.includes(focusedPreset) ? focusedPreset : chosenPresets[0];
   const currentConfig = presetConfigs[activePresetId];
   const currentRoute = presetRoutes[activePresetId];
@@ -312,6 +321,9 @@ export default function AudioDownloadArea({
     setPresetConfigs({});
     setPresetRoutes({});
     setFocusedPreset(null);
+    setPresetFilters({});
+    setPresetPage(1);
+    setPresetStage('select');
     setLocalRoute(null);
     setLocalChoices({});
     setSavedLocalChoices({});
@@ -338,6 +350,7 @@ export default function AudioDownloadArea({
       setSavedLocalChoices({});
     } else if (contextualRoute.view === 'preset' && contextualRoute.packageContext) {
       setMethod('preset');
+      setPresetStage('configure');
       const recipe = contextualRoute.packageContext;
       setPresetRoutes(previous => ({ ...previous, [recipe.packageId]: contextualRoute }));
       setPresetConfigs(previous => ({ ...previous, [recipe.packageId]: makePresetDownloadConfig(recipe, contextualRoute) }));
@@ -590,7 +603,7 @@ export default function AudioDownloadArea({
   const handleRunPreview = async () => {
     if (!connection?.presetDownloads || !workspace) return;
     if ((method === 'default' && holderReviewIssue) || (method === 'local-missing' && localReviewBlocked)) return;
-    if (method === 'preset' && (!inventoryCurrent || presetReviewBlocked || presetRequests.length > PRESET_DOWNLOAD_MAX_JOBS)) return;
+    if (method === 'preset' && (presetStage !== 'configure' || !inventoryCurrent || presetReviewBlocked || presetRequests.length > PRESET_DOWNLOAD_MAX_JOBS)) return;
     const stamp = makeStamp(++reviewRevision.current);
     setPreviewState(null);
     setPreviewLoading(true);
@@ -856,7 +869,7 @@ export default function AudioDownloadArea({
   // ==================== VIEW 1: AVAILABLE LOCAL AUDIO LANDING (B7 §2 / B7-01) ====================
   if (!editorOpen) {
     const channelView = channelLibrary || { slots: [], profiles: [], missing: [], storedFull: [], compositions: [] };
-    const filteredProfiles = filterLocalAudioProfiles(profileRows, filters);
+    const filteredProfiles = filterLocalAudioProfiles(profileRows, filters, infoChannel);
     const groups = groupAvailableLocalAudio(filteredProfiles);
     const pageCount = Math.max(1, Math.ceil(groups.length / 10));
     const page = Math.min(libraryState.page ?? 1, pageCount);
@@ -999,7 +1012,7 @@ export default function AudioDownloadArea({
                 No profiles match these filters. Change a filter or reset the filters to see your recordings.
               </p>}
               {groups.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300" data-hf4-library-pages>
-                <span>{visibleGroups.length} of {groups.length} voices ? Page {page} of {pageCount}</span>
+                <span>{visibleGroups.length} of {groups.length} voices · Page {page} of {pageCount}</span>
                 {pageCount > 1 && <div className="flex gap-2">
                   <button type="button" disabled={page === 1} onClick={() => changeLibrary({ page: page - 1 })} className="min-h-8 rounded-lg border px-2 disabled:opacity-45">Previous</button>
                   <button type="button" disabled={page === pageCount} onClick={() => changeLibrary({ page: page + 1 })} className="min-h-8 rounded-lg border px-2 disabled:opacity-45">Next</button>
@@ -1016,12 +1029,12 @@ export default function AudioDownloadArea({
                   {!open && <ul className="space-y-0.5 pl-5 text-[11px] text-slate-600 dark:text-slate-300">
                     {group.variants.map(({ key, profile, profiles }) => <li key={key}>
                       {profile.rate === 0 && profile.pitch === 0 ? 'Default' : renderLabel(profile)}{': '}
-                      {profiles.map(row => `${row.isFullProf ? 'Full' : 'Split'} ${Math.round(row.readyCount / row.totalApplicable * 100)}%`).join(' ? ')}
+                      {profiles.map(row => `${row.isFullProf ? 'Full' : 'Split'} ${Math.round(row.readyCount / row.totalApplicable * 100)}%`).join(' · ')}
                     </li>)}
                   </ul>}
                   {open && group.variants.map(({ key, profile, profiles }) => <div key={key} className="space-y-1.5 pl-1 sm:pl-5">
                     <h4 className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                      {profile.rate === 0 && profile.pitch === 0 ? 'Default render' : 'Custom render'} ? {renderLabel(profile)}
+                      {profile.rate === 0 && profile.pitch === 0 ? 'Default render' : 'Custom render'} · {renderLabel(profile)}
                     </h4>
                     {profiles.map(({ entry, isFullProf, totalApplicable, readyCount, missingCount }) => {
                 const prof = entry.profile;
@@ -1040,7 +1053,7 @@ export default function AudioDownloadArea({
                             ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
                             : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
                         }`}>
-                          {formatRecordedCoverage(readyCount, totalApplicable)} ? {missingCount === 0 ? 'Ready' : 'Partial'}
+                          {[formatRecordedCoverage(readyCount, totalApplicable), missingCount === 0 ? 'Ready' : 'Partial'].filter(Boolean).join(' · ')}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -1711,16 +1724,20 @@ export default function AudioDownloadArea({
 
       {/* ==================== PRESET DOWNLOAD WORKFLOW (B7 §7 / B7-14) ==================== */}
       {method === 'preset' && (
-        <fieldset disabled={running} data-b7-preset-download="true" className="min-w-0 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 p-4 space-y-4 shadow-xs" aria-label="Download Saved Presets">
+        <fieldset disabled={running} data-b7-preset-download="true" data-hf4-preset-stage={presetStage}
+          className="min-w-0 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 p-4 space-y-4 shadow-xs" aria-label="Download Saved Presets">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-black text-slate-900 dark:text-white">Download Saved Presets</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Choose saved presets to download their missing recordings.
-              </p>
+              <h3 className="text-sm font-black text-slate-900 dark:text-white">{presetStage === 'select' ? 'Select Presets' : 'Configure Download'}</h3>
+              {presetStage === 'configure' && <p className="text-xs text-slate-500 dark:text-slate-400">{chosenPresets.length} selected</p>}
             </div>
+            {presetStage === 'configure' && <button type="button" data-hf4-preset-edit-selection disabled={previewLoading}
+              className={`min-h-9 rounded-lg border px-3 text-xs font-bold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
+              onClick={() => { invalidatePreview(); setExecOutcome(null); setPresetStage('select'); }}>
+              <ArrowLeft className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />Edit Selection
+            </button>}
           </div>
-          {presets.length === 0 ? (
+          {presetStage === 'select' && (presets.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center space-y-2">
               <p className="text-xs font-bold text-slate-700 dark:text-slate-200">No saved presets in this Book yet.</p>
               <button
@@ -1738,8 +1755,9 @@ export default function AudioDownloadArea({
 
             return (
               <div className="space-y-2">
-                <PresetListFilters filters={presetFilters} onChange={setPresetFilters} count={matchingPresets.length} selected={activeSelectedCount}
-                  hidden={chosenPresets.filter(id => !matchingPresets.some(row => row.recipe.packageId === id)).length}
+                <PresetListFilters filters={presetFilters} onChange={filters => { setPresetFilters(filters); setPresetPage(1); }}
+                  count={matchingPresets.length} selected={activeSelectedCount}
+                  hidden={chosenPresets.filter(id => !pagePresets.some(row => row.recipe.packageId === id)).length}
                   onClearSelection={running ? undefined : () => { setSelectedPresetIds([]); invalidatePreview(); }} />
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
                   <span data-c4-preset-limit-counter="true" className="font-semibold">
@@ -1754,7 +1772,7 @@ export default function AudioDownloadArea({
                   )}
                 </div>
                 {matchingPresets.length === 0 && <p className="text-xs text-slate-600 dark:text-slate-300">No saved presets match these filters.</p>}
-                {matchingPresets.map(({ recipe, sourceType: savedType }) => {
+                {pagePresets.map(({ recipe, sourceType: savedType }) => {
                   const eligibility = presetEligibility.get(recipe.packageId);
                   const sourceType = eligibility?.sourceType ?? savedType;
                   const checked = chosenPresets.includes(recipe.packageId);
@@ -1776,7 +1794,7 @@ export default function AudioDownloadArea({
                           onChange={() => {
                             if (checked) setSelectedPresetIds(previous => previous.filter(id => id !== recipe.packageId));
                             else {
-                              setSelectedPresetIds(previous => [...previous, recipe.packageId]);
+                              setSelectedPresetIds(previous => previous.length < PRESET_DOWNLOAD_MAX_JOBS ? [...previous, recipe.packageId] : previous);
                               setPresetConfigs(previous => previous[recipe.packageId] ? previous
                                 : { ...previous, [recipe.packageId]: makePresetDownloadConfig(recipe, presetRoutes[recipe.packageId]) });
                               setFocusedPreset(recipe.packageId);
@@ -1809,10 +1827,25 @@ export default function AudioDownloadArea({
                     </div>
                   );
                 })}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
+                  {presetPageCount > 1 && <nav aria-label="Preset catalogue pages" className="flex flex-wrap items-center gap-2">
+                    <button type="button" disabled={visiblePresetPage === 1} onClick={() => setPresetPage(visiblePresetPage - 1)}
+                      className="min-h-8 rounded-lg border px-2 disabled:opacity-45">Previous</button>
+                    <span>Page {visiblePresetPage} of {presetPageCount}</span>
+                    <button type="button" disabled={visiblePresetPage === presetPageCount} onClick={() => setPresetPage(visiblePresetPage + 1)}
+                      className="min-h-8 rounded-lg border px-2 disabled:opacity-45">Next</button>
+                  </nav>}
+                  <button type="button" data-hf4-preset-apply-selection disabled={!activeSelectedCount || exceedsPresetLimit}
+                    onClick={() => setPresetStage('configure')}
+                    className={`ml-auto min-h-10 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}>
+                    Apply Selection
+                  </button>
+                </div>
               </div>
             );
-          })()}
+          })())}
 
+          {presetStage === 'configure' && <>
           {currentConfig && <section aria-label="Preset download configuration" className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
             <div role="group" aria-label="Configure selected preset" className="flex flex-wrap gap-1.5">
               {presetRequests.map(({ id, recipe }) => <button key={id} type="button" data-hf2-preset-config-tab={id} aria-pressed={activePresetId === id}
@@ -1899,6 +1932,7 @@ export default function AudioDownloadArea({
               Review Preset Download
             </button>
           </div>
+          </>}
         </fieldset>
       )}
 

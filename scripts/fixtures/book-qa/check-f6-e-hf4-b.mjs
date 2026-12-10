@@ -101,11 +101,13 @@ export async function checkBookLibraryAndRepresentation({ evaluate, wait, call }
   await capture('library-mobile360-dark.png');
   await click('[data-b7-open-download-btn]'); await click('[data-b7-method-tab=preset]');
   await click(`[data-c4-preset-checkbox="${setup.local}"]`);
+  await click('[data-hf4-preset-apply-selection]');
   await click('[data-b7-preset-preview-btn]');
   await wait(`Boolean(${q('[data-b7-confirm-download-btn]')})`, 'immutable review');
+  await click('[data-hf4-preset-edit-selection]');
   await set('[aria-label="Filter and sort presets"] input','Live');
   await wait(`${q('[data-hf4-preset-count]')}.textContent.includes('1 matching · 1 selected · 1 hidden')`, 'hidden checked preset');
-  assert.equal(await evaluate(`Boolean(${q('[data-b7-confirm-download-btn]')})`), true);
+  assert.equal(await evaluate(`Boolean(${q('[data-b7-confirm-download-btn]')})`), false);
   await named('[aria-label="Filter and sort presets"]','Reset Filters');
   assert.equal(await evaluate(`${q(`[data-c4-preset-checkbox="${setup.local}"]`)}.checked && ${q(`[data-c4-preset-checkbox="${setup.live}"]`)}.disabled`),true);
   if (process.argv.includes('--representation-carry')) {

@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import { CheckCircle2, AlertTriangle, Gauge, Volume2, HardDrive, Package } from 'lucide-react';
 import CommitOnReleaseRange from '../../../common/CommitOnReleaseRange.jsx';
 import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
-import { readBookScopedLocalRate } from '../../../../domain/text/bookQaAudioPackageDomain.js';
+import { bookBrowserVoiceKey, readBookScopedLocalRate } from '../../../../domain/text/bookQaAudioPackageDomain.js';
+import { formatEdgeVoiceLabel } from '../../../../domain/audio/voicePresentationDomain.js';
 import { resolveTextStructuredPlaybackRate } from '../../../../domain/text/textStructuredPlaybackPreferenceDomain.js';
 import { formatBookQaError, upsertScopedPrefEntry } from '../bookQaAudioUiUtils.js';
-import { formatChannelShort, formatCompactVoiceName, formatLiveVoiceOptionLabel } from './audioControlCenterUtils.js';
+import { formatChannelShort, formatLiveVoiceOptionLabel } from './audioControlCenterUtils.js';
 
 export function BookSystemSummary({ system, state, readiness, edgeVoices }) {
   const config = state.banks?.[system];
@@ -19,13 +20,13 @@ export function BookSystemSummary({ system, state, readiness, edgeVoices }) {
     if (system === 'browser') {
       const proof = readiness.browser.byChannel?.[channel];
       const names = proof?.voices.map(voice => formatLiveVoiceOptionLabel(voice, readiness.voices)) ?? [];
-      const saved = [...new Map(entries.filter(row => row.channel === channel).map(row => [row.value.voice.voiceURI, row.value.voice])).values()];
-      const selected = saved.length > 1 ? 'Mixed' : saved[0]?.name;
+      const saved = [...new Map(entries.filter(row => row.channel === channel).map(row => [bookBrowserVoiceKey(row.value.voice), row.value.voice])).values()];
+      const selected = saved.length > 1 ? 'Mixed' : formatLiveVoiceOptionLabel(saved[0], readiness.voices);
       return names.length > 1 ? 'Mixed' : names[0] ?? (readiness.browser.status === 'checking' ? 'Checking…'
         : selected ? `${selected} (unavailable)` : proof?.unavailable || arrangement === 'single' ? 'Unavailable' : 'Not configured');
     }
     const names = [...new Set(entries.filter(row => row.channel === channel).map(row => row.value.voiceId))];
-    const selected = names.length > 1 ? 'Mixed' : names[0] && formatCompactVoiceName(names[0], edgeVoices);
+    const selected = names.length > 1 ? 'Mixed' : names[0] && formatEdgeVoiceLabel({ id: names[0] }, { edgeVoices, includeUnavailable: false });
     return selected ? `${selected}${readiness.local === 'checking' ? ' (checking)' : !readiness.localChannels.includes(channel) ? ' (unavailable)' : ''}` : 'Not configured';
   });
   const title = system === 'preset' ? remembered?.recipe.name ?? 'No remembered preset'
@@ -44,12 +45,14 @@ export function BookSystemSummary({ system, state, readiness, edgeVoices }) {
 }
 
 export function BookRepresentationChoice({ value = 'split', onChange, disabled, compact = false }) {
-  return <div className={compact ? 'flex flex-wrap items-center justify-between gap-1' : ''}>
-    <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Audio Representation</span>
-    <div role="group" aria-label="Audio Representation" className={`inline-flex gap-1 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800 ${compact ? '' : 'mt-1 flex w-fit'}`}>
+  return <div className={compact ? 'flex min-h-10 w-full items-center justify-between gap-1 rounded-xl border border-slate-200 px-2 dark:border-slate-700' : ''}>
+    <span className={`${compact ? 'whitespace-nowrap ' : ''}text-[11px] font-bold text-slate-600 dark:text-slate-300`}>Audio Representation</span>
+    <div role="group" aria-label="Audio Representation" className={compact
+      ? 'inline-flex shrink-0 rounded-lg border border-slate-200/80 bg-slate-100 p-0.5 dark:border-slate-700/80 dark:bg-slate-900/80'
+      : 'mt-1 flex w-fit gap-1 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800'}>
       {['split', 'full'].map(option => <button key={option} type="button" aria-pressed={value === option} disabled={disabled}
         data-hf4-representation={option} onClick={() => onChange?.({ playbackRepresentationMode: option })}
-        className={`min-h-8 rounded-lg px-2.5 font-bold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${value === option ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'}`}>
+        className={`min-h-8 font-bold disabled:opacity-45 ${compact ? 'whitespace-nowrap rounded-md px-2' : 'rounded-lg px-2.5'} ${SHARED_CONTROL_TOKENS.focusRing} ${value === option ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'}`}>
         {compact ? (option === 'split' ? 'Split' : 'Full') : (option === 'split' ? 'Split Sentences' : 'Full Card / Unit')}
       </button>)}
     </div>

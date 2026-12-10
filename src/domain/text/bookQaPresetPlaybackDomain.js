@@ -1,4 +1,5 @@
 import { readBookPackageBrowserVoice, resolveBookPackageTts } from './bookQaAudioPackageDomain.js';
+import { bookAudioLanguage } from './bookQaAudioOverrideDomain.js';
 import { resolveBookOrdinaryLive } from './bookQaOrdinaryPlaybackDomain.js';
 import { getTextStructuredSegmentSpeakerId } from './textStructuredSpeakerIdentityDomain.js';
 import { canonicalJsonStringify } from './textCanonicalFingerprintDomain.js';
@@ -46,12 +47,13 @@ export const bookPresetPlaybackOrder = (slot, override) => {
 };
 
 export const resolveBookPresetSpeech = (slot, step, {
-  override, ordinary, document, block, segment, channel, representation, inventory, loaded, language
+  override, ordinary, document, block, segment, channel, representation, inventory, loaded
 }) => {
+  const language = bookAudioLanguage(document, channel);
   if (step === 'auto') return resolveBookPackageTts(slot, step, inventory, { language, loaded });
   const live = step === 'live' ? slot.live : step === 'override-live' ? override : slot.customLive;
   if (live && step !== 'ordinary-combination') {
-    return { ...readBookPackageBrowserVoice(live.identity, inventory, { loaded }), rate: live.rate ?? 1, pitch: live.pitch ?? 1,
+    return { ...readBookPackageBrowserVoice(live.identity, inventory, { loaded, language }), rate: live.rate ?? 1, pitch: live.pitch ?? 1,
       origin: step === 'live' ? 'preset-primary' : step === 'override-live' ? 'preset-override' : 'preset-custom-tts' };
   }
   if (step === 'ordinary-combination' || step === 'custom-tts' && slot.followOrdinary) {

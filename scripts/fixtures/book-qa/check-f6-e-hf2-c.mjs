@@ -73,6 +73,7 @@ export async function checkDownloadClosure({ evaluate, wait, call }) {
   const dir=new URL('../../../docs/milestones/book/F6/f6-e-hf2-evidence/',import.meta.url);
   await mkdir(dir,{recursive:true});
   const snap=async name=>{
+    if (process.argv.includes('--no-screenshots')) return;
     const {data:png}=await call('Page.captureScreenshot',{format:'png'});
     await writeFile(new URL(name,dir),Buffer.from(png,'base64'));
   };
@@ -91,6 +92,9 @@ export async function checkDownloadClosure({ evaluate, wait, call }) {
     console.log('REPRODUCED HF2-06/07 baseline shares the selected channel and has no scoped bulk controls');
     return;
   }
+  const apply = () => click('[data-hf4-preset-apply-selection]');
+  const edit = () => click('[data-hf4-preset-edit-selection]');
+  await apply();
   await setOnly('text','split');
   await click('[data-b7-preset-scope=selected]');
   await named(tree,'Select All');
@@ -101,7 +105,9 @@ export async function checkDownloadClosure({ evaluate, wait, call }) {
   await named(tree,'Clear All');
   assert.ok(await evaluate(`${read(review)}.disabled`));
   await click(leaf(data.missing));
+  await edit();
   await pick(data.z);
+  await apply();
   await setOnly('meaning','full-paragraph');
   await tab(data.a);
   await expand();
@@ -124,7 +130,9 @@ export async function checkDownloadClosure({ evaluate, wait, call }) {
   await snap('preset-download-independent.png');
   await evaluate(`(async()=>{hf2c.a=await hf2c.save({name:'EN revised sentences'},hf2c.a.packageId);return true;})()`);
   await wait(`${read(confirm)}?.disabled && ${read(review)}?.disabled`, 'recipe revision invalidates both approvals');
+  await edit();
   await pick(data.a);
+  await apply();
   await click(review);
   await evaluate('fixtureSynthesisDelay=750; true');
   await click(confirm);

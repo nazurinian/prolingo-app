@@ -254,7 +254,7 @@ export const formatRenderVariantBadge = (rate = 0, pitch = 0) => {
   return `${formatSignedPercent(r)} / ${formatSignedHz(p)}`;
 };
 
-export const defaultLibraryFilters = Object.freeze({ search: '', locale: '', format: '', status: '', render: '', sort: '' });
+export const defaultLibraryFilters = Object.freeze({ search: '', locale: '', format: '', status: '', render: '', sort: 'az' });
 export const formatRecordedCoverage = (ready, total) => total > 0 ? `${ready}/${total} · ${Math.round(ready / total * 100)}%` : '';
 
 export function describePresetCoverage(preset, model, inventoryStatus) {
@@ -293,7 +293,8 @@ export function describeLocalAudioProfiles(channelView, channel, edgeVoices) {
   return channelView.profiles.map(entry => {
     const profile = entry.profile;
     const voice = voiceCatalog.get(profile.voiceId);
-    const metadata = extractEdgeVoiceLocaleInfo({ id: profile.voiceId, lang: voice?.lang || voice?.locale });
+    const regionVoice = { ...voice, id: profile.voiceId, lang: voice?.lang || voice?.locale };
+    const metadata = extractEdgeVoiceLocaleInfo(regionVoice);
     const { language, regionCode } = metadata;
     const region = getEnglishRegionCountryName(regionCode);
     const locale = channel === 'text' ? (language === 'en' && region !== regionCode ? region : '') || unknown
@@ -303,17 +304,24 @@ export function describeLocalAudioProfiles(channelView, channel, edgeVoices) {
     const readyCount = entry.readySlots.length;
     const totalApplicable = (isFullProf ? full : split) || readyCount;
     const missingCount = Math.max(0, totalApplicable - readyCount);
-    return { entry, name, locale, isFullProf, readyCount, totalApplicable, missingCount,
+    return { entry, name, locale, regionVoice, isFullProf, readyCount, totalApplicable, missingCount,
       status: missingCount ? 'partial' : 'ready', format: isFullProf ? 'full' : 'split',
       render: formatRenderVariantBadge(profile.rate, profile.pitch) === 'Default render' ? 'default' : 'custom',
       search: [name, profile.voiceId, locale, region, voice?.lang, voice?.locale, profile.language].filter(Boolean).join(' ').toLowerCase() };
   });
 }
 
-export function filterLocalAudioProfiles(rows, filters) {
+export function filterLocalAudioProfiles(rows, filters, channel) {
   const terms = filters.search.trim().toLowerCase().split(/\s+/u);
   const filtered = rows.filter(row => terms.every(term => row.search.includes(term))
     && ['locale', 'format', 'status', 'render'].every(key => !filters[key] || row[key] === filters[key]));
+  if (filters.sort === 'region') {
+    const voices = [...new Map(filtered.map(row => [row.regionVoice.id, row.regionVoice])).values()];
+    const ranked = Object.values(groupEdgeVoicesByRegion(voices, channel === 'meaning' ? 'meaning' : 'main')).flat();
+    const rank = new Map(ranked.map((voice, index) => [voice.id, index]));
+    return filtered.sort((a, b) => (rank.get(a.regionVoice.id) ?? ranked.length) - (rank.get(b.regionVoice.id) ?? ranked.length)
+      || localAudioLibraryCollator.compare(a.name, b.name));
+  }
   const sorters = {
     az: (a, b) => localAudioLibraryCollator.compare(a.name, b.name),
     za: (a, b) => localAudioLibraryCollator.compare(b.name, a.name),

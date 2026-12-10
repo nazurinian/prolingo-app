@@ -155,6 +155,10 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
 
         </div>
 
+        <div className="grid gap-1.5 px-0.5">
+          {systemButtons.map(({ value }) => <BookSystemSummary key={value} system={value} state={state} readiness={readiness} />)}
+        </div>
+
         <div
           role="group"
           aria-label="Playback system"
@@ -182,9 +186,6 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
             );
           })}
         </div>
-        <div className="grid gap-1.5">
-          {systemButtons.map(({ value }) => <BookSystemSummary key={value} system={value} state={state} readiness={readiness} />)}
-        </div>
       </div> : <p role="status" data-hf3-quick-placeholder className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-2 leading-snug text-slate-600 dark:text-slate-300">
         <strong>{checking ? 'Checking audio availability…' : 'No audio available'}</strong> · Open Audio Control Center to manage voices and recordings.
       </p>}
@@ -194,6 +195,19 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
         <p className="rounded-lg border border-amber-200 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/30 px-2.5 py-2 text-[11px] text-amber-900 dark:text-amber-200 leading-snug">
           {playback.source === 'tts-only' ? 'Using legacy Browser TTS Only.' : 'Using existing Book playback.'} Choose a system above to switch.
         </p>
+      )}
+
+      {states[system] === 'ready' && (
+        <BookPlaybackSpeed
+          system={system}
+          connection={connection}
+          workspace={workspace}
+          playback={playback}
+          playbackPreferences={playbackPreferences}
+          preset={activePreset}
+          disabled={disabled || busy}
+          availableChannels={system === 'browser' ? readiness.browser.channels : undefined}
+        />
       )}
 
       {system === 'preset' && states.preset === 'ready' && choices.length > 0 && (
@@ -230,19 +244,6 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
           })}
         />
       )}
-      {states[system] === 'ready' && (
-        <BookPlaybackSpeed
-          system={system}
-          connection={connection}
-          workspace={workspace}
-          playback={playback}
-          playbackPreferences={playbackPreferences}
-          preset={activePreset}
-          disabled={disabled || busy}
-          availableChannels={system === 'browser' ? readiness.browser.channels : undefined}
-        />
-      )}
-
       {anyReady && <BookRepresentationChoice compact value={playbackPreferences?.playbackRepresentationMode}
         onChange={onUpdatePlaybackBehaviour} disabled={disabled || representationLocked} />}
 

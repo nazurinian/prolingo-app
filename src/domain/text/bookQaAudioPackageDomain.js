@@ -39,13 +39,21 @@ export const isBookBrowserIdentity = value => plain(value, ['voiceURI', 'name', 
 const sameLocale = (first, second) => first.toLowerCase().replaceAll('_', '-') === second.toLowerCase().replaceAll('_', '-');
 export const bookBrowserVoiceIdentity = ({ voiceURI, name, lang }) => ({ voiceURI, name, lang });
 export const bookBrowserVoiceKey = voice => voice ? JSON.stringify([voice.voiceURI, voice.name, String(voice.lang ?? '').toLowerCase().replaceAll('_', '-')]) : '';
-export const isBookBrowserVoiceLanguageCompatible = (first, second) => {
-  const [left, right] = [first, second].map(value => {
-    try { return new Intl.Locale(String(value ?? '').replaceAll('_', '-')); }
-    catch { return null; }
-  });
-  return Boolean(left && right && left.language === right.language && (!left.script || !right.script || left.script === right.script));
+const bookVoiceLocale = value => {
+  try { return new Intl.Locale(String(value ?? '').replaceAll('_', '-')); }
+  catch { return null; }
 };
+const matchesBookBrowserVoiceLanguage = (voiceLocale, channelLocale, allowRegional) => {
+  const voice = bookVoiceLocale(voiceLocale);
+  const channel = bookVoiceLocale(channelLocale);
+  if (!voice || !channel || voice.script && channel.script && voice.script !== channel.script) return false;
+  if (voice.language === channel.language) return true;
+  // Indonesian Book channels accept explicit regional choices. Identity, recording pairing and defaults remain language-specific.
+  return allowRegional && channel.language === 'id' && ['jv', 'su'].includes(voice.language)
+    && (!voice.region || voice.region === 'ID');
+};
+export const isBookBrowserVoiceLanguageCompatible = (voiceLocale, channelLocale) =>
+  matchesBookBrowserVoiceLanguage(voiceLocale, channelLocale, true);
 const matchingLanguage = (first, second) => sameLocale(first, second) || (
   (!first.includes('-') || !second.includes('-')) && first.split('-')[0].toLowerCase() === second.split('-')[0].toLowerCase()
 );
@@ -278,6 +286,9 @@ export const updateBookAudioPackageMetadata = (document, payload) => {
 
 export const readBookPackageBrowserVoice = (identity, inventory, { loaded = false, name, language, inherited = false } = {}) => {
   if (!identity && !name) return { status: 'unavailable', voice: null };
+  if (identity && language !== undefined && !isBookBrowserVoiceLanguageCompatible(identity.lang, language)) {
+    return { status: 'unavailable', voice: null };
+  }
   const matches = (inventory ?? []).filter(voice => identity
     ? typeof voice?.lang === 'string' && bookBrowserVoiceKey(voice) === bookBrowserVoiceKey(identity)
     : voice.name === name && token(voice.voiceURI, 512) && token(voice.lang)
@@ -287,9 +298,9 @@ export const readBookPackageBrowserVoice = (identity, inventory, { loaded = fals
   return { status: !loaded && !inventory?.length ? 'checking' : 'unavailable', voice: null };
 };
 
-export const getCompatibleBookBrowserVoices = (inventory, language) => {
+export const getCompatibleBookBrowserVoices = (inventory, language, { forDefault = false } = {}) => {
   const candidates = (inventory ?? []).filter(voice => voice && isBookBrowserIdentity(bookBrowserVoiceIdentity(voice))
-    && isBookBrowserVoiceLanguageCompatible(voice.lang, language));
+    && matchesBookBrowserVoiceLanguage(voice.lang, language, !forDefault));
   const byIdentity = Map.groupBy(candidates, bookBrowserVoiceKey);
   return candidates.filter(voice => byIdentity.get(bookBrowserVoiceKey(voice)).length === 1);
 };
@@ -318,10 +329,9 @@ export const resolveBookPackageTts = (slot, step, inventory, { loaded, name, lan
   const identity = auto ? slot.browser : slot.customTts.voice;
   const effectiveRate = auto ? slot.autoRate : slot.customTts.rate ?? rate;
   if (auto && !identity) return { status: 'unpaired', voice: null, rate: effectiveRate, differences: [] };
-  if (!auto && identity && !isBookBrowserVoiceLanguageCompatible(identity.lang, language)) {
-    return { status: 'unavailable', voice: null, rate: effectiveRate, differences: [] };
-  }
-  const selected = readBookPackageBrowserVoice(identity, inventory, { loaded, name: auto ? null : name, language, inherited: !auto });
+  const selected = readBookPackageBrowserVoice(identity, inventory, {
+    loaded, name: auto ? null : name, language: auto ? undefined : language ?? '', inherited: !auto
+  });
   // Only an unassigned Custom slot can use the browser's language-directed
   // default. A named choice or confirmed identity must resolve uniquely.
   if (!auto && !identity && !name) {

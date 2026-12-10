@@ -1,6 +1,87 @@
 # F6-E-HF4 technical handoff and Owner UAT guide
 
-**GO for Combined HF4 Owner UAT.** The local implementation and focused verification are complete. Device acceptance is pending.
+**GO for HF4-D Owner spot-check.** Physical Edge catalogue and playback acceptance remain pending.
+
+## HF4-D continuation
+
+The `test/text-v2-uat` worktree resumed at `fc6a96cf2e087846ebae843c1f4699ccd28dba9f`, with no commits above that baseline. D1–D5 were implemented in the working tree and the index was empty. D1–D3 had passed their assertions in the combined fixture, the D4 desktop measure had passed, and the D5 speech evidence, both builds and the affected regressions were recoverable. The D4 mobile harness stopped at its lookup for the control-center button, which the mobile popover renders beside its inner control panel. The continuation corrected the measurement, completed the mobile check, verified reopening Live and Mixed presets through their editors, and consolidated the evidence in the HF4-D commit containing this update.
+
+| Unit | Focused result |
+| --- | --- |
+| D1 | **Pass.** The HF4 library JSX emitted four literal ASCII `?` characters in pagination, collapsed variant summaries, render labels and coverage status. UTF-8 decoding succeeded before and after. Replacing those four delimiters with `·` fixes the rendered labels and preserves counts, percentages and authored punctuation. |
+| D2 | **Pass.** Available Local Audio opens and resets to Voice A–Z. Custom Region uses the canonical grouping and within-region ordering. The fixture verified UK through Other English and Indonesian → Javanese → Sundanese, independent EN/ID state, pagination and zero inventory rechecks caused by sorting. Render and representation rows keep their exact identities. |
+| D3 | **Pass.** Select Presets pages at ten per page and retains checked IDs hidden by filters or pagination. Apply Selection opens Configure Download with no planner, synthesis or activation calls. Edit Selection preserves filters, sort, page and valid per-preset settings. On a fresh review the same exact jobs returned, including the single selected sentence. The eight-preset cap holds across pages. The directly affected regression verified revision invalidation, exact jobs, confirmation and verified receipts. |
+| D4 | **Pass.** The sidebar orders summaries, tabs, speed, Saved Preset, representation and Audio Control Center as requested. Local voices use friendly labels when available. The one-row representation control and Audio Control Center both measured 230 × 40 CSS px in the actual desktop sidebar and 314 × 40 in the 360 px mobile popover. Split/Full targets measured at least 32 CSS px on their shorter side. Split remains the default. Quick Audio preset Cancel restored the original preset and focus. The direct HF4-C run passed all 18 directed switches with no speed-shell replacement, all-tab disable sample or popup-induced layout shift. |
+| D5 | **Pass in the speech fixture.** Dimas and Siti (`jv-ID`) and Jajang and Tuti (`su-ID`) reached `speechSynthesis.speak` with the original URI, name, locale and the same object returned by `getVoices()`. Reader and Global Player identified those voices. Native audibility and catalogue availability remain physical Owner checks. |
+
+### D5 root cause and lifecycle evidence
+
+At pre-HF4 baseline `c39ebe959de7d5a756cfd6bd294fa60b1ed8d5ab`, browser discovery already exposed all four regional fixtures. The first rejection on Browser TTS selection was `validateOwner` in `bookQaOrdinaryPlaybackDomain.js:78`. Its `sameSpokenLanguage` required equal primary language subtags, so a valid regional identity failed the `id` channel write with `Invalid ordinary Book audio command or target`. The original ordinary runtime also rejected the same identities when seeded into preferences, and package Live intent validation rejected them independently. HF4-A moved the primary-language restriction into catalogue eligibility, which hid the choices before the user could select them. A differential run reproduced discovery, original command and runtime rejection, and HF4-A exclusion for all four. The same four identities passed the HF4-D command and exact runtime lookup.
+
+The current Book policy admits explicit Indonesian, Javanese and Sundanese voices for the Indonesian content channel from their actual catalogue entries. The picker, ordinary commands and runtime, versioned Live recipes, custom Live intents, Copy, temporary overrides and readiness all use that rule. Same-language and script checks still apply elsewhere, including strict recorded-profile pairing. An unavailable or ambiguous explicit voice never silently becomes Gadis. The existing Indonesian Browser default continues to prefer Gadis on Edge when eligible, and still uses the prior standard-language pool.
+
+| Witness | Checked after correction |
+| --- | --- |
+| Catalogue and ordinary settings | All four regional voices selectable for ID and excluded from EN. Each was saved and spoken in Single. Combination exercised narrator, title, section and scene headings, a speaker, a card override and a sentence override. The exact regional Combination identities and recipes survived full refresh and isolated reconnect. |
+| Presets, overrides and fallback | Copy preserved exact narrator, title, heading, speaker and exception choices. Live and Mixed recipes reopened with the saved voice and passed activation readiness and speech for each regional identity. Full Temporary Override spoke all four voices, Part spoke Dimas, and authorized Local fallback spoke all four. An existing recorded clip remained verified after reconnect. |
+| Regression and negative cases | Sonia, Gadis, Andika and Ardi reached speech; Gadis retained default priority. Bare `id`, `jv` and `su` validated for the Indonesian channel. Unrelated Malay, English in ID, regional in EN and `jv-SR` for the ID channel failed validation. Ambiguous and unavailable regional choices produced no utterance and retained the saved ordinary assignments. |
+
+The fixture captured 32 speech calls with exact catalogue-object identity, including 28 regional calls. It used isolated Book QA with a synthetic `getVoices()` catalogue and local audio fixtures. Exercise the same path on physical Edge for catalogue availability and native speech quality. [Exact runtime identities and rendered playback evidence](f6-e-hf4-d-evidence/regional-speech-witness.json)
+
+### Verification and evidence
+
+- Focused Edge HF4-D interaction and regional lifecycle fixtures, HF4-A exact identity/CAS, HF4-B representation carry, HF4-C’s 18 transitions, and HF2-C download scope and receipts passed. HF4-D used zero remote synthesis. The HF2-C receipt fixture intercepted its explicit synthesis attempt.
+- Standard and gated Text UAT builds passed. Scoped ESLint reported zero new diagnostics against the baseline. `git diff --check` passed.
+- Library before and after. [HF4 baseline desktop](f6-e-hf4-evidence/library-desktop-light.png) · [HF4-D desktop](f6-e-hf4-d-evidence/library-separators-desktop.png)
+- Download workflow before and after. [Earlier combined surface](f6-e-hf1-evidence/download-presets-light.png) · [Select Presets at 390 px](f6-e-hf4-d-evidence/download-select-mobile390.png) · [Configure Download desktop](f6-e-hf4-d-evidence/download-configure-desktop.png)
+- Quick Audio before and after. [HF4 baseline mobile](f6-e-hf4-evidence/quick-review-mobile390-light.png) · [HF4-D narrow desktop](f6-e-hf4-d-evidence/quick-audio-narrow-desktop.png) · [HF4-D mobile at 360 px](f6-e-hf4-d-evidence/quick-audio-mobile360.png) · [Geometry, ordering and exact-job observations](f6-e-hf4-d-evidence/interaction-witness.json)
+
+### Owner spot-check
+
+1. In the physical Edge Browser catalogue, verify Dimas, Siti, Jajang and Tuti where installed. Select each available voice in Audio TTS, play ID, check both playback surfaces, then refresh and reconnect. Keep an independent EN selection. Open, activate and play saved Live and Mixed presets, try Temporary Override, and verify an authorized Local fallback. Check that removing a saved voice from the catalogue leaves it unavailable while retaining its identity.
+2. In Available Local Audio, check the `·` separators in pagination, collapsed summaries and coverage status. Verify the Voice A–Z default, Custom Region, Reset Filters and independent EN/ID order. Open a variant and confirm Sample and Download Missing still target its exact profile.
+3. In Download Preset, select across pages and filters, apply, and set a narrow target. Return through Edit Selection and confirm the page and checked presets persist. Apply again, review the exact scope and check that execution requires the existing confirmation.
+4. In the desktop sidebar and on a phone, check the single-row Split/Full control, touch targets and height against Audio Control Center. Switch Playback Systems in idle, playing and paused states, then change a Saved Preset and cancel. Check for the original intermittent blink and confirm focus returns to the picker.
+
+Recording fingerprints, the database and recipe schemas, the download planner and release version remain at their prior contracts. Work stops at the HF4-D Owner spot-check gate.
+
+<details>
+<summary>HF4-D changed-file manifest</summary>
+
+- `src/App.jsx`
+- `src/components/text/book/BookQaQuickAudio.jsx`
+- `src/components/text/book/audioControlCenter/AudioDownloadArea.jsx`
+- `src/components/text/book/audioControlCenter/AvailableLocalAudioFilters.jsx`
+- `src/components/text/book/audioControlCenter/BookPlaybackSystemControls.jsx`
+- `src/components/text/book/audioControlCenter/SharedPresetEditorModal.jsx`
+- `src/components/text/book/audioControlCenter/audioControlCenterUtils.js`
+- `src/domain/text/bookQaAudioPackageDomain.js`
+- `src/domain/text/bookQaOrdinaryPlaybackDomain.js`
+- `src/domain/text/bookQaPresetPlaybackDomain.js`
+- `src/services/bookQaPresetPlaybackService.js`
+- `scripts/fixtures/book-qa/check-a41-c2-browser.mjs`
+- `scripts/fixtures/book-qa/check-f6-c4.mjs`
+- `scripts/fixtures/book-qa/check-f6-e-hf1-b.mjs`
+- `scripts/fixtures/book-qa/check-f6-e-hf2-c.mjs`
+- `scripts/fixtures/book-qa/check-f6-e-hf4-a.mjs`
+- `scripts/fixtures/book-qa/check-f6-e-hf4-b.mjs`
+- `scripts/fixtures/book-qa/check-f6-e-hf4-c.mjs`
+- `scripts/fixtures/book-qa/check-f6-e-hf4-d.mjs`
+- `scripts/fixtures/book-qa/check-f6-e-hf4-d-interactions.mjs`
+- `docs/milestones/book/F6/PROLINGO_V6_F6_E_HF4_FINAL_TECHNICAL_HANDOFF.md`
+- `docs/milestones/book/F6/f6-e-hf4-d-evidence/download-configure-desktop.png`
+- `docs/milestones/book/F6/f6-e-hf4-d-evidence/download-select-mobile390.png`
+- `docs/milestones/book/F6/f6-e-hf4-d-evidence/interaction-witness.json`
+- `docs/milestones/book/F6/f6-e-hf4-d-evidence/library-separators-desktop.png`
+- `docs/milestones/book/F6/f6-e-hf4-d-evidence/quick-audio-mobile360.png`
+- `docs/milestones/book/F6/f6-e-hf4-d-evidence/quick-audio-narrow-desktop.png`
+- `docs/milestones/book/F6/f6-e-hf4-d-evidence/regional-speech-witness.json`
+
+</details>
+
+## Historical HF4-A–C handoff
+
+The original HF4-A–C gate was **GO for Combined HF4 Owner UAT**. D5 supersedes that version of Indonesian-channel eligibility in the historical matrix below.
 
 ## Recovery and commits
 

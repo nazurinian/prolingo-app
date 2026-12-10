@@ -6,6 +6,7 @@ export async function checkBookTransitions({ evaluate, wait, call }) {
   const gallery = new URL('../../../docs/milestones/book/F6/f6-e-hf4-evidence/', import.meta.url);
   await mkdir(gallery, { recursive: true });
   const capture = async name => {
+    if (process.argv.includes('--no-screenshots')) return;
     const { data } = await call('Page.captureScreenshot', { format: 'png' });
     await writeFile(new URL(name, gallery), Buffer.from(data, 'base64'));
   };
@@ -99,7 +100,9 @@ export async function checkBookTransitions({ evaluate, wait, call }) {
   await call('Emulation.setEmulatedMedia', {features:[{name:'prefers-color-scheme',value:'dark'}]});
   await wait('document.documentElement.classList.contains("dark")','dark theme');
   await capture(baseline ? 'quick-review-before-desktop.png' : 'quick-review-after-desktop.png');
-  await writeFile(new URL(baseline ? 'transitions-before.json' : 'transitions-after.json', gallery), JSON.stringify({rows,proofBefore,proofAfter,popup},null,2)+'\n');
+  if (!process.argv.includes('--no-screenshots')) {
+    await writeFile(new URL(baseline ? 'transitions-before.json' : 'transitions-after.json', gallery), JSON.stringify({rows,proofBefore,proofAfter,popup},null,2)+'\n');
+  }
   if (baseline) {
     assert.ok(rows.some(row=>row.speedReplaced) && popup.shift>0);
     console.log('HF4-C baseline', JSON.stringify({rows,proofBefore,proofAfter,popup}));

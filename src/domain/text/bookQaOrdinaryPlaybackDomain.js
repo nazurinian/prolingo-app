@@ -188,7 +188,7 @@ export const readBookOrdinaryRecorded = (runtime, document, block, segment, chan
 
 export const resolveDefaultBookBrowserVoice = (document, channel, inventory, browser) => {
   const language = bookAudioLanguage(document, channel);
-  const compatible = getCompatibleBookBrowserVoices(inventory, language);
+  const compatible = getCompatibleBookBrowserVoices(inventory, language, { forDefault: true });
   return (channel === 'meaning' ? resolveDefaultIndonesianBrowserVoice(compatible, browser)
     : resolveDefaultEnglishBrowserVoice(compatible, browser)) ?? compatible[0] ?? null;
 };
@@ -207,7 +207,6 @@ export const resolveBookOrdinaryLive = (runtime, document, block, segment, chann
   }
   if (!row) return { status: 'unassigned', voice: null };
   const { voice, rate, pitch } = row.value;
-  const resolved = isBookBrowserVoiceLanguageCompatible(voice.lang, bookAudioLanguage(document, channel))
-    ? readBookPackageBrowserVoice(voice, inventory, { loaded }) : { status: 'unavailable', voice: null };
+  const resolved = readBookPackageBrowserVoice(voice, inventory, { loaded, language: bookAudioLanguage(document, channel) });
   return { ...resolved, identity: voice, rate, pitch };
 };

@@ -93,7 +93,7 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
             } else {
               const language = bookAudioLanguage(doc, channel);
               const speech = slot.versioned ? resolveBookPresetSpeech(slot, step, { ordinary: value.ordinary, document: doc, block, override,
-                segment: entry.segment, channel, representation: kind, inventory, loaded: true, language })
+                segment: entry.segment, channel, representation: kind, inventory, loaded: true })
                 : resolveBookPackageTts(slot, step, inventory, { loaded: true, language, rate: 1 });
               if (step === 'live') primaryStatus = speech.status;
               if (speech.voice) effective = { source: 'live', origin: speech.origin ?? step, voice: speech.voice.name,
@@ -170,7 +170,7 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
       || packageFor(snapshot, request.packageContext)?.recipeVersion !== 2 || value.packageId !== packageId || value.ordinary?.system
       || candidates.some(row => row.doc.uid !== workspaceUid || !audible(row, channel)
         || !isBookPresetLiveIntent(live, bookAudioLanguage(row.doc, channel)))) {
-      fail('INVALID_PRESET_OVERRIDE', 'Choose an active versioned preset and one exact spoken-language voice for the affected slots.');
+      fail('INVALID_PRESET_OVERRIDE', 'Choose an active versioned preset and one compatible browser voice for the affected slots.');
     }
     const precision = BOOK_PORTABLE_KINDS[representation];
     const rows = candidates.map(row => {
@@ -295,7 +295,7 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
       const counts = Object.fromEntries(Object.entries(choices).map(([role, channels]) => [role,
         Object.fromEntries(Object.entries(channels).map(([channel, live]) => {
           if (!['text', 'meaning'].includes(channel) || !isBookPresetLiveIntent(live, bookAudioLanguage(doc, channel))) {
-            fail('INVALID_PRESET_OVERRIDE', 'Choose an exact browser voice in the selected language.');
+            fail('INVALID_PRESET_OVERRIDE', 'Choose a compatible browser voice for the selected channel.');
           }
           return [channel, 0];
         }))]));

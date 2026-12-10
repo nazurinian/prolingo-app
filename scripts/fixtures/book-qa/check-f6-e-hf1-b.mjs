@@ -87,6 +87,7 @@ export async function checkOwnerDownloadCorrections({ evaluate, wait, call }) {
   const gallery = new URL('../../../docs/milestones/book/F6/f6-e-hf1-evidence/', import.meta.url);
   await mkdir(gallery, { recursive: true });
   const snap = async name => {
+    if (process.argv.includes('--no-screenshots')) return;
     const png = await call('Page.captureScreenshot', { format: 'png' });
     await writeFile(new URL(name, gallery), Buffer.from(png.data, 'base64'));
   };
@@ -104,6 +105,7 @@ export async function checkOwnerDownloadCorrections({ evaluate, wait, call }) {
     assert.ok(await evaluate(`document.querySelector('${preset(id)}').disabled`));
   }
   await click(preset(seeded.mixed));
+  await click('[data-hf4-preset-apply-selection]');
   await click('[data-b7-preset-scope="selected"]');
   await snap('download-presets-light.png');
   const tree = '[data-b7-target-tree]';

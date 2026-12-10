@@ -166,7 +166,7 @@ export default function SharedPresetEditorModal({
       if (nextSrc === 'unassigned') {
         replaceRecipe(writeRecipeSlot(recipe, roleMeta, ch, null));
       } else if (nextSrc === 'live') {
-        const v = resolveDefaultBookBrowserVoice(workspace, ch, livePool);
+        const v = resolveDefaultBookBrowserVoice(workspace, ch, livePool) ?? livePool[0];
         if (!v) {
           setErrorMsg(`No ${ch === 'meaning' ? 'ID' : 'EN'} live browser voices detected on this device.`);
           return;

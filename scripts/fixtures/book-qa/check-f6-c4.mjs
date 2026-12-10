@@ -469,12 +469,12 @@ export async function checkBookAudioControlCenterC4({ evaluate, wait, call }) {
       ninthDisabled: boxes[8]?.disabled === true,
       counterText: document.querySelector('[data-c4-preset-limit-counter="true"]')?.textContent || '',
       noticeText: document.querySelector('[data-c4-preset-limit-notice="true"]')?.textContent || '',
-      reviewBtnDisabled: document.querySelector('[data-b7-preset-preview-btn="true"]')?.disabled
+      applyBtnDisabled: document.querySelector('[data-hf4-preset-apply-selection]')?.disabled
     };
   })()`);
   assert.equal(presetLimitState.checkedCount, 8, 'Exactly 8 presets selected');
   assert.equal(presetLimitState.ninthDisabled, true, '9th preset checkbox must be disabled at the 8-job limit');
-  assert.equal(presetLimitState.reviewBtnDisabled, false, '8 presets remains executable');
+  assert.equal(presetLimitState.applyBtnDisabled, false, '8 presets remains configurable');
   assert(presetLimitState.noticeText.includes('8'), 'Clear guidance must explain the 8-preset limit');
   await capture('05-desktop-preset-8-job-limit.png');
   console.log('PASS C4-11: Retained 8-job Preset entry limit enforced with clear guidance');

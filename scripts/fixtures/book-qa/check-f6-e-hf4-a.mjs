@@ -33,8 +33,8 @@ export async function checkBookVoiceCompatibility({ evaluate, wait }) {
     window.hf4a={b,doc,voices,bookBrowserVoiceKey};
     return {matrix,defaults,regional,script,cas:[winner.status,loser.reason?.code]};
   })()`);
-  for (const row of fixture.matrix) assert.equal(row.result === 'saved', [0,1,2,3,4,10,11,12].includes(row.index), JSON.stringify(row));
-  assert.equal(fixture.defaults.length, 6);
+  for (const row of fixture.matrix) assert.equal(row.result === 'saved', [0,1,2,3,4,5,6,10,11,12].includes(row.index), JSON.stringify(row));
+  assert.equal(fixture.defaults.length, 8);
   assert.deepEqual(fixture.regional, [['jv-ID'], ['su-ID']]);
   assert.deepEqual(fixture.script, [false, true]);
   assert.deepEqual(fixture.cas, ['fulfilled', 'STALE_BOOK_ORDINARY_AUDIO']);
@@ -43,7 +43,7 @@ export async function checkBookVoiceCompatibility({ evaluate, wait }) {
   await click('[data-b7-area-tab=tts]');
   const picker = `document.querySelector('[aria-label="ID live voice"]')`;
   await wait(`${picker}?.value === hf4a.bookBrowserVoiceKey(hf4a.voices[3])`, 'persisted exact alias in dropdown');
-  assert.equal(await evaluate(`[...${picker}.options].filter(row => !row.disabled && row.value).length`), 6);
+  assert.equal(await evaluate(`[...${picker}.options].filter(row => !row.disabled && row.value).length`), 8);
   await evaluate(`setControlValue(${picker},hf4a.bookBrowserVoiceKey(hf4a.voices[10])); true`);
   await wait(`hf4a.b.ordinaryPlayback.get(hf4a.doc.uid).value.ordinary.browser.single.entries.some(row => row.channel==='meaning' && row.value.voice.name===hf4a.voices[10].name)`, 'selecting same URI uses the exact candidate');
   await click('[data-book-qa-studio-close]');

@@ -8,7 +8,7 @@ export default function AvailableLocalAudioFilters({ channel, rows, filters, cou
     ['format', 'Audio format', [['', 'All'], ['split', 'Split / Headings'], ['full', 'Full Card']]],
     ['status', 'Status', [['', 'All'], ['ready', 'Ready'], ['partial', 'Partial']]],
     ['render', 'Render variant', [['', 'All'], ['default', 'Default render'], ['custom', 'Custom render']]],
-    ['sort', 'Sort', [['', 'Existing order'], ['az', 'Voice A–Z'], ['za', 'Voice Z–A'], ['coverage', 'Highest coverage'], ['missing', 'Most missing']]]
+    ['sort', 'Sort', [['az', 'Voice A–Z'], ['za', 'Voice Z–A'], ['region', 'Custom Region'], ['coverage', 'Highest coverage'], ['missing', 'Most missing'], ['', 'Existing order']]]
   ];
   const field = 'block min-h-8 w-full min-w-0 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 text-xs';
   return <section aria-label="Filter and sort local audio" className="rounded-xl border border-slate-200 dark:border-slate-700 px-2.5 py-2 space-y-2 text-xs">
@@ -29,7 +29,7 @@ export default function AvailableLocalAudioFilters({ channel, rows, filters, cou
     </div>
     <div className="flex items-center justify-between gap-2 text-slate-600 dark:text-slate-300">
       <p role="status" data-hf3-library-count>{count} of {rows.length} profiles</p>
-      <button type="button" data-hf3-library-reset disabled={Object.values(filters).every(value => !value)}
+      <button type="button" data-hf3-library-reset disabled={Object.entries(defaultLibraryFilters).every(([key, value]) => filters[key] === value)}
         onClick={() => onChange(defaultLibraryFilters)} className="min-h-8 font-semibold enabled:hover:underline disabled:opacity-45">Reset Filters</button>
     </div>
   </section>;

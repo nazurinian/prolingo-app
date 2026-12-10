@@ -4609,7 +4609,7 @@ const MainApp = ({
       if (!isBrowserTtsSpeechSupported({ synth })) { note('speech-unsupported'); continue; }
       const resolveTts = (inventory, loaded) => slot.versioned
         ? resolveBookPresetSpeech(slot, step, { override, ordinary: book.preset?.ordinary, document, block, segment,
-          channel, representation, language, inventory, loaded })
+          channel, representation, inventory, loaded })
         : resolveBookPackageTts(slot, step, inventory, { ...audition, language, loaded });
       let tts = resolveTts(readBrowserVoices(synth), false);
       if (tts.status === 'checking') {
