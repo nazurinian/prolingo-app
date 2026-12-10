@@ -45,7 +45,7 @@ import { MemoizedTextRow } from './components/table/MemoizedTextRow';
 import { TextHydrationGate } from './components/text/TextHydrationGate.jsx';
 import { TextStructuredPlayer } from './components/text/TextStructuredPlayer.jsx';
 import { getBookFullPlaybackRequests, getBookSplitPlaybackRequests, projectBookBodyAudioDocument, resolveBookFullCardMediaRate, resolveBookOrdinaryListeningRate } from './domain/text/bookQaBodyAudioDomain.js';
-import { getBookPresetSourceType, readBookScopedLocalRate, resolveBookPackageSlot, resolveBookPackageTts } from './domain/text/bookQaAudioPackageDomain.js';
+import { getBookPresetSourceType, readBookScopedLocalRate, readRememberedBookPreset, resolveBookPackageSlot, resolveBookPackageTts } from './domain/text/bookQaAudioPackageDomain.js';
 import { BOOK_EXPLICIT_OVERRIDE, bookPresetPlaybackOrder, bookPresetSlotKey, readBookPresetOverride,
   resolveBookPresetSpeech } from './domain/text/bookQaPresetPlaybackDomain.js';
 import { getBookRecordedProfileFromDescriptor } from './domain/text/bookQaRecordedProfileDomain.js';
@@ -1170,8 +1170,10 @@ const MainApp = ({
   const packagePlayback = packagePlaybackState?.value;
   const ordinaryBookPlayback = readBookOrdinaryRuntime(packagePlayback?.ordinary, packagePlaybackState?.fresh);
   const ordinaryBookAuthority = JSON.stringify(ordinaryBookPlayback);
-  const activeAudioPackage = ordinaryBookPlayback ? null
-    : packageApi?.list(packageWorkspaceUid).find(recipe => recipe.packageId === packagePlayback?.packageId);
+  const activeAudioPackage = ordinaryBookPlayback || !packageApi ? null
+    : packagePlayback?.source === 'tts-only'
+      ? packageApi.list(packageWorkspaceUid).find(recipe => recipe.packageId === packagePlayback.packageId)
+      : readRememberedBookPreset(activeTextDocumentTree, packagePlayback);
   useEffect(() => { if (packageWorkspaceUid) packageApi?.reconcilePlayback(packageWorkspaceUid); }, [packageApi, packageWorkspaceUid, activeAudioPackage]);
   const packageContext = useMemo(() => activeAudioPackage ? {
     workspaceUid: packageWorkspaceUid, packageId: activeAudioPackage.packageId, revision: activeAudioPackage.revision, playback: packagePlayback
@@ -8632,7 +8634,7 @@ const MainApp = ({
 
   const handleCloseBookQaAudioStudio = useCallback(() => {
     bookSampleAuditionHostRef.current?.stop();
-    setBookQaAudioStudioRequest(null);
+    setBookQaAudioStudioRequest(previous => previous && { ...previous, closed: true });
   }, []);
 
   const handleBookQaEdgeHealthCheck = useCallback(async () => {
@@ -8677,7 +8679,7 @@ const MainApp = ({
 
   const bookPlaybackReadiness = useBookQaPlaybackReadiness({ connection: bookQaConnection, workspace: activeTextDocumentTree,
     snapshot: textLibrarySnapshot, sessionState: bookQaSessionState, playbackState: packagePlaybackState,
-    studioOpen: Boolean(bookQaAudioStudioRequest), synth });
+    studioOpen: Boolean(bookQaAudioStudioRequest && !bookQaAudioStudioRequest.closed), synth });
   const bookQaNavProps = bookQaMode ? {
     bookQaConnection,
     packagePlaybackState,
@@ -9174,7 +9176,7 @@ const MainApp = ({
     ) : null,
     bookQaAudioStudioSlot: bookQaMode && BookQaAudioStudioComponent && bookQaAudioStudioRequest ? (
       <BookQaAudioStudioComponent
-        open
+        open={!bookQaAudioStudioRequest.closed}
         request={bookQaAudioStudioRequest}
         onClose={handleCloseBookQaAudioStudio}
         connection={bookQaConnection}

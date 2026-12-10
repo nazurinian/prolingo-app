@@ -4,7 +4,7 @@ import { resolveTextLibraryDocumentTree } from '../domain/text/textLibraryDomain
 import { freezeTextManagementView } from '../domain/text/textDataManagementDomain.js';
 import { captureBookContextualRequirement, compileLocalDownloadJobs, describeBookPresetNavigation, narrowBookDownloadScope } from './bookQaPresetNavigationService.js';
 import { bookDirectPresetScopes, bookDirectPresetSlotKey, buildBookDirectPresetRecipe } from './bookQaDirectPresetRecipeService.js';
-import { bookPresetIncludesDownloadTarget, readBookAudioPackages } from '../domain/text/bookQaAudioPackageDomain.js';
+import { BOOK_AUDIO_PACKAGES, bookPresetIncludesDownloadTarget, readBookAudioPackages } from '../domain/text/bookQaAudioPackageDomain.js';
 import { listBookPortableTargets } from '../domain/text/bookPortableAudioDomain.js';
 import { bookDownloadSlotKey, indexBookDownloadInventory, projectBookPresetDownloadRequirements,
   selectBookAudioTargets } from './audio/bookQaGenerateMissingService.js';
@@ -22,15 +22,15 @@ export const createBookQaPresetDownloads = ({ audio, drafts, getSnapshot, getDur
     return new Set(targets.flatMap(target => [...union.get(target)].map(channel => bookDownloadSlotKey(target.representation, target.owner.uid, channel))));
   };
   const downloads = {
-    projectPresets({ scope, inventory, edgeVoices, route, routes }) {
+    projectPresets({ scope, inventory, edgeVoices, browserVoices, route, routes, packageId }) {
       const snapshot = getSnapshot();
       const targets = listBookPortableTargets(snapshot, scope.workspaceId);
       const doc = targets[0]?.doc;
       if (doc?.uid !== scope.workspaceUid) return new Map();
       const inventoryIndex = indexBookDownloadInventory(inventory?.workspaceUid === doc.uid ? inventory : null);
       const allowed = route ? routeTargets(snapshot, route, scope) : null;
-      return new Map(readBookAudioPackages(doc).map(recipe => {
-        const readModel = projectBookPresetDownloadRequirements({ targets, inventoryIndex, edgeVoices, recipe });
+      return new Map(readBookAudioPackages(doc).filter(recipe => !packageId || recipe.packageId === packageId).map(recipe => {
+        const readModel = projectBookPresetDownloadRequirements({ targets, inventoryIndex, edgeVoices, browserVoices, recipe });
         const pinned = routes?.[recipe.packageId];
         let allowedForPreset;
         if (pinned) {
@@ -42,6 +42,19 @@ export const createBookQaPresetDownloads = ({ audio, drafts, getSnapshot, getDur
           allowed.has(bookDownloadSlotKey(row.representation, row.ownerUid, row.channel))) : []) : readModel.rows;
         return [recipe.packageId, { ...readModel, rows, scoped: Boolean(pinned || route || recipe.downloadScope) }];
       }));
+    },
+    projectDraft({ scope, draft, inventory, edgeVoices, browserVoices }) {
+      const targets = listBookPortableTargets(getSnapshot(), scope.workspaceId);
+      const doc = targets[0]?.doc;
+      if (doc?.uid !== scope.workspaceUid || draft.workspaceUid !== doc.uid) return null;
+      const recipe = { ...draft.recipe, name: draft.recipe.name?.trim() || 'Untitled preset', workspaceUid: doc.uid,
+        packageId: draft.packageId ?? '00000000-0000-0000-0000-000000000000', revision: draft.baseRevision ?? 1 };
+      // This in-memory projection shares the exact fingerprint and scope rules with a saved recipe.
+      const previewDoc = { ...doc, metadata: { ...doc.metadata, [BOOK_AUDIO_PACKAGES]: { schemaVersion: 2, packages: [recipe] } } };
+      if (!readBookAudioPackages(previewDoc).length) return null;
+      Object.freeze(previewDoc.metadata);
+      return projectBookPresetDownloadRequirements({ targets: targets.map(target => ({ ...target, doc: previewDoc })),
+        inventoryIndex: indexBookDownloadInventory(inventory?.workspaceUid === doc.uid ? inventory : null), edgeVoices, browserVoices, recipe });
     },
     previewPresets({ presets, scope, channels, representations, optionsByChannel, route, ...stamp }) {
       if (!Array.isArray(presets) || !presets.length || presets.length > 8 || new Set(presets.map(preset => preset.packageId)).size !== presets.length) {

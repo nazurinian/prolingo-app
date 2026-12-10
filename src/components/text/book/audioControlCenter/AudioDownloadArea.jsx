@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import LocalMissingDownloadConfiguration from './LocalMissingDownloadConfiguration.jsx';
 import {
   Download, Upload, ArrowLeft, Plus, Minus, ChevronDown, ChevronRight,
@@ -12,6 +12,8 @@ import DownloadTargetTree from './DownloadTargetTree.jsx';
 import SampleAuditionButton from './SampleAuditionButton.jsx';
 import AvailableLocalAudioFilters from './AvailableLocalAudioFilters.jsx';
 import PresetListFilters from './PresetListFilters.jsx';
+import PresetDownloadTargets from './PresetDownloadTargets.jsx';
+import PresetCompositionSummary from './PresetCompositionSummary.jsx';
 import {
   B7_MAX_BATCHES,
   B7_ALL_REPRESENTATIONS,
@@ -24,6 +26,7 @@ import {
   defaultLibraryFilters,
   describeLocalAudioProfiles,
   describePresetCoverage,
+  describePresetDownloadEligibility,
   filterBookPresets,
   formatRecordedCoverage,
   filterLocalAudioProfiles,
@@ -39,6 +42,7 @@ import {
   getRoleListForBook,
   hasHolderContent,
   isVoiceCompleteForContext,
+  presetTargetKey,
   validateBatchHolderDraft
 } from './audioControlCenterUtils.js';
 
@@ -55,20 +59,6 @@ const downloadProgressPercent = progress => {
   return progress.total ? Math.min(99, Math.floor(progress.processed / progress.total * 100)) : 0;
 };
 const leafKey = ({ representation, ownerUid }) => JSON.stringify([representation, ownerUid]);
-const presetTargetKey = ({ representation, ownerUid, channel, fingerprint }) => JSON.stringify([representation, ownerUid, channel, fingerprint]);
-const summarizePresetRows = (model, rows, inventoryStatus) => {
-  if (!model) return { label: inventoryStatus === 'error' ? 'Needs attention' : 'Checking…' };
-  if (model.sourceType === 'live') return { label: 'Live Only · No download required' };
-  if (model.sourceType === 'empty') return { label: 'Not configured' };
-  const recorded = rows.filter(row => row.recorded);
-  if (inventoryStatus === 'error') return { label: 'Needs attention' };
-  if (recorded.some(row => row.status === 'checking')) return { label: 'Checking…' };
-  if (recorded.some(row => row.status === 'missing')) return { selectable: true };
-  if (recorded.length && recorded.every(row => row.status === 'ready')) return { ready: true, label: model.scoped ? 'Ready in scope' : 'Ready' };
-  if (rows.some(row => row.recorded && ['repair', 'unavailable'].includes(row.status))) return { label: 'Needs attention' };
-  return { label: 'No recorded targets in scope' };
-};
-
 const describeDownloadFailure = (workspace, target, edgeVoices) => {
   if (!target) return '';
   const card = workspace.blocks.find(row => row.uid === target.cardUid);
@@ -85,12 +75,19 @@ const describeDownloadFailure = (workspace, target, edgeVoices) => {
   return [place, formatChannelShort(target.channel), voice].filter(Boolean).join(' · ');
 };
 
-const restoreHoldersFromSnapshot = persistedState => {
-  if (!Array.isArray(persistedState?.holders) || persistedState.holders.length !== B7_MAX_BATCHES) {
-    return [0, 1, 2, 3].map(createBlankBatchHolder);
-  }
-  return structuredClone(persistedState.holders);
-};
+const createHolders = () => Array.from({ length: B7_MAX_BATCHES }, (_, index) => createBlankBatchHolder(index));
+
+const defaultConfiguration = (arrangement, batchCount, holders) => ({ arrangement, batchCount, holders });
+const defaultConfigKey = ({ arrangement, batchCount, holders }) =>
+  canonicalJsonStringify([arrangement, batchCount, holders.slice(0, batchCount).map(({ draft }) => draft)]);
+
+const presetConfigKey = (ids, configs) => canonicalJsonStringify([...ids].sort().map(id => {
+  const config = configs[id];
+  return [id, config?.revision, config?.mode, [...(config?.channels ?? [])].sort(),
+    [...(config?.representations ?? [])].sort(), config?.mode === 'selected' ? [...config.targets].sort() : []];
+}));
+
+const methodLabels = { default: 'Default download', preset: 'Preset download', 'local-missing': 'Local Missing download' };
 
 export default function AudioDownloadArea({
   connection,
@@ -104,24 +101,37 @@ export default function AudioDownloadArea({
   presets = [],
   edgeVoices = [],
   sampleAudition = null,
-  persistedState = null,
-  onPersistState = null,
+  active,
+  command,
+  onConsumeCommand,
+  onActivityChange,
+  browserVoices,
   contextualRoute = null,
-  initialDefault = false,
   onConsumeContextualRoute,
   onNavigateImport,
   onNavigatePlayer,
   onOpenPresetEditor,
-  onDirtyChange,
   libraryFilters,
   onLibraryFiltersChange
 }) {
   // Landing read-only EN / ID informational tab (B7 §2: NEVER mutates download channels or playback!)
-  const [infoChannel, setInfoChannel] = useState(() => persistedState?.infoChannel || 'text');
-  const [expandedProfiles, setExpandedProfiles] = useState(() => persistedState?.expandedProfiles || {});
-  const [presetFilters, setPresetFilters] = useState(() => persistedState?.presetFilters ?? {});
-  const [presetPage, setPresetPage] = useState(() => persistedState?.presetPage ?? 1);
-  const [presetStage, setPresetStage] = useState(() => persistedState?.presetStage ?? 'select');
+  const [infoChannel, setInfoChannel] = useState('text');
+  const [expandedProfiles, setExpandedProfiles] = useState({});
+  const [presetFilters, setPresetFilters] = useState({});
+  const [presetPage, setPresetPage] = useState(1);
+  const [presetStage, setPresetStage] = useState('select');
+  const presetHeadingRef = useRef(null);
+  const approvalHeadingRef = useRef(null);
+  const focusPresetStage = useRef(false);
+  useEffect(() => {
+    if (!focusPresetStage.current || !presetHeadingRef.current) return;
+    focusPresetStage.current = false;
+    presetHeadingRef.current.focus();
+  }, [presetStage]);
+  const changePresetStage = stage => {
+    focusPresetStage.current = true;
+    setPresetStage(stage);
+  };
   const channelLibrary = inventory?.byChannel?.[infoChannel];
   const profileRows = useMemo(() => describeLocalAudioProfiles(channelLibrary, infoChannel, edgeVoices), [channelLibrary, infoChannel, edgeVoices]);
   const libraryState = libraryFilters?.[infoChannel] ?? defaultLibraryFilters;
@@ -129,28 +139,23 @@ export default function AudioDownloadArea({
   const filters = { search, locale, format, status, render, sort };
 
   // Download editor visibility (B7 §2 / B7-01: hidden until explicit Download Audio or contextual route!)
-  const [holders, setHolders] = useState(() => restoreHoldersFromSnapshot(persistedState));
-  const [editorOpen, setEditorOpen] = useState(() => {
-    if (!persistedState?.editorOpen) return initialDefault;
-    return true;
-  });
-  const [method, setMethod] = useState(() => persistedState?.method || 'default'); // 'default' | 'preset'
-  const [localRoute, setLocalRoute] = useState(() => persistedState?.localRoute ?? null);
-  const [localChoices, setLocalChoices] = useState(() => persistedState?.localChoices ?? {});
-  const [savedLocalChoices, setSavedLocalChoices] = useState(() => persistedState?.savedLocalChoices ?? {});
-  const [arrangement, setArrangement] = useState(() => persistedState?.arrangement || 'single'); // 'single' | 'combination'
-
-  // B7 §3.2: 1–4 independent batch holders with ONE shared editor surface
-  const [batchCount, setBatchCount] = useState(() => persistedState?.batchCount || 1);
-  const [activeBatchIdx, setActiveBatchIdx] = useState(() => persistedState?.activeBatchIdx || 0);
-  const [focusedComboRole, setFocusedComboRole] = useState(() => persistedState?.focusedComboRole || 'narratorSplit');
+  const [holders, setHolders] = useState(createHolders);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [method, setMethod] = useState('default');
+  const [localRoute, setLocalRoute] = useState(null);
+  const [localChoices, setLocalChoices] = useState({});
+  const [arrangement, setArrangement] = useState('single');
+  const [batchCount, setBatchCount] = useState(1);
+  const [activeBatchIdx, setActiveBatchIdx] = useState(0);
+  const [focusedComboRole, setFocusedComboRole] = useState('narratorSplit');
   const [inspectAllTargets, setInspectAllTargets] = useState(false);
-
-  // Preset Download method state (B7 §7)
-  const [selectedPresetIds, setSelectedPresetIds] = useState(() => persistedState?.selectedPresetIds || []);
-  const [presetConfigs, setPresetConfigs] = useState(() => persistedState?.presetConfigs ?? {});
-  const [focusedPreset, setFocusedPreset] = useState(() => persistedState?.focusedPreset ?? null);
-  const [presetRoutes, setPresetRoutes] = useState(() => persistedState?.presetRoutes ?? {});
+  const [selectedPresetIds, setSelectedPresetIds] = useState([]);
+  const [presetConfigs, setPresetConfigs] = useState({});
+  const [focusedPreset, setFocusedPreset] = useState(null);
+  const [presetRoutes, setPresetRoutes] = useState({});
+  const [defaultBaseline, setDefaultBaseline] = useState(() => defaultConfiguration('single', 1, createHolders()));
+  const [presetBaseline, setPresetBaseline] = useState({ ids: [], configs: {}, routes: {} });
+  const [parkedDraft, setParkedDraft] = useState(null);
 
   // Authoritative preview / execution / cancellation state
   const [previewState, setPreviewState] = useState(null); // { plan, kind: 'default'|'preset'|'context', totals, jobs }
@@ -161,40 +166,22 @@ export default function AudioDownloadArea({
   const [execOutcome, setExecOutcome] = useState(null); // { status: 'completed'|'cancelled'|'failed'|'noop', committed, remaining, message }
   const [confirmDialog, setConfirmDialog] = useState(null); // { title, body, confirmLabel, onConfirm }
   const [presetSaveBusy, setPresetSaveBusy] = useState(false);
+  useEffect(() => {
+    if (active && previewState?.kind === 'preset') approvalHeadingRef.current?.focus();
+  }, [active, previewState]);
 
   const abortRef = useRef(null);
   const reviewRevision = useRef(0);
-  const activeRouteRef = useRef(null);
-  const prevWorkspaceUidRef = useRef(workspace?.uid);
-  const latestPersistRef = useRef(null);
-  latestPersistRef.current = {
-    infoChannel,
-    expandedProfiles,
-    editorOpen,
-    method,
-    localRoute,
-    localChoices,
-    savedLocalChoices,
-    arrangement,
-    batchCount,
-    activeBatchIdx,
-    holders,
-    focusedComboRole,
-    selectedPresetIds,
-    presetConfigs,
-    focusedPreset,
-    presetRoutes,
-    presetFilters,
-    presetPage,
-    presetStage
-  };
-
+  const invalidatePreview = useCallback(() => {
+    reviewRevision.current++;
+    setPreviewState(null);
+    setPreviewError(null);
+  }, []);
   useEffect(() => () => {
     reviewRevision.current++;
     abortRef.current?.abort();
     abortRef.current = null;
-    onPersistState?.(latestPersistRef.current);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   const hierarchy = useMemo(() => buildBookTargetHierarchy(workspace), [workspace]);
   const roleList = useMemo(() => getRoleListForBook(workspace), [workspace]);
@@ -208,12 +195,13 @@ export default function AudioDownloadArea({
   const projectionRevision = running ? (previewState?.plan.preview ?? previewState?.plan)?.revision : sessionRevision;
   const scope = useMemo(() => ({ workspaceId: workspace?.id, workspaceUid: workspace?.uid }), [workspace?.id, workspace?.uid]);
   const projection = useMemo(() => {
-    if (method !== 'preset' || !editorOpen || !connection?.presetDownloads || !scope.workspaceUid) return null;
-    return connection.presetDownloads.projectPresets({ scope, inventory: projectedInventory, edgeVoices: edgeCatalog, routes: presetRoutes });
-  }, [connection, scope, method, editorOpen, projectionRevision, projectedInventory, edgeCatalog, presetRoutes]);
+    if ((!active && !running) || method !== 'preset' || !editorOpen || !connection?.presetDownloads
+      || !scope.workspaceUid || !(projectionRevision >= 0)) return null;
+    return connection.presetDownloads.projectPresets({ scope, inventory: projectedInventory, edgeVoices: edgeCatalog, browserVoices, routes: presetRoutes });
+  }, [active, running, connection, scope, method, editorOpen, projectionRevision, projectedInventory, edgeCatalog, browserVoices, presetRoutes]);
   const presetEligibility = useMemo(() => new Map([...(projection ?? [])].map(([id, model]) => [
-    id, { ...model, ...(model.staleScope ? { label: 'Linked scope changed' } : summarizePresetRows(model, model.rows, inventoryStatus)) }
-  ])), [projection, inventoryStatus]);
+    id, { ...model, ...describePresetDownloadEligibility(model, inventoryCurrent || running ? 'ready' : inventoryStatus === 'error' ? 'error' : 'checking') }
+  ])), [projection, inventoryStatus, inventoryCurrent, running]);
   const chosenPresets = selectedPresetIds.filter(id => presets.some(({ recipe }) => recipe.packageId === id));
   const presetCoverage = useMemo(() => new Map(presets.map(row => [row.recipe.packageId,
     describePresetCoverage(row, projection?.get(row.recipe.packageId), inventoryCurrent ? 'ready' : inventoryStatus === 'error' ? 'error' : 'checking')
@@ -232,32 +220,15 @@ export default function AudioDownloadArea({
     const config = presetConfigs[id];
     const model = presetEligibility.get(id);
     const picked = new Set(config?.targets);
-    const rows = (model?.rows ?? []).filter(row => config?.representations.includes(row.representation) && config.channels.includes(row.channel));
-    const targets = rows.filter(row => row.status === 'missing' && (config.mode === 'all' || picked.has(presetTargetKey(row))));
-    return [id, { rows, targets }];
-  })), [selectedPresetIds, presetConfigs, presetEligibility]);
-  const currentPresetRows = presetSelections.get(activePresetId)?.rows;
-  const presetTargets = useMemo(() => {
-    const selected = new Set(currentConfig?.targets);
-    return [...new Set((currentPresetRows ?? []).filter(row => selected.has(presetTargetKey(row))).map(row => leafIds.get(leafKey(row))))];
-  }, [currentPresetRows, currentConfig?.targets, leafIds]);
-  const presetLeaves = useMemo(() => {
-    const byLeaf = Map.groupBy(currentPresetRows ?? [], leafKey);
-    const map = new Map();
-    for (const [key, rows] of byLeaf) {
-      const selectable = rows.some(row => row.status === 'missing');
-      const ready = rows.every(row => row.status === 'ready');
-      const live = rows.every(row => row.status === 'live');
-      const repair = rows.some(row => ['repair', 'unavailable'].includes(row.status));
-      const missingChannels = new Set(rows.filter(row => row.status === 'missing').map(row => row.channel));
-      const note = ready ? '' : live ? 'Live' : repair ? 'Needs attention'
-        : selectable ? (presetChannels.length === 2 && missingChannels.size === 1 ? `${formatChannelShort([...missingChannels][0])} only` : '')
-          : rows.some(row => row.status === 'ready') ? 'Recorded ready' : 'Not configured';
-      const id = leafIds.get(key);
-      if (id) map.set(id, { visible: true, selectable, ready, repair, live, note });
-    }
-    return map;
-  }, [currentPresetRows, presetChannels.length, leafIds]);
+    const allows = row => config?.representations.includes(row.representation) && config.channels.includes(row.channel);
+    const eligible = (model?.rows ?? []).filter(row => allows(row) && row.status === 'missing');
+    const rows = (presetRoutes[id] ? model?.rows : model?.compositionRows)?.filter(allows) ?? [];
+    const targets = eligible.filter(row => config.mode === 'all' || picked.has(presetTargetKey(row)));
+    const unselectedLanguage = config?.mode === 'selected' ? config.channels.find(channel =>
+      eligible.some(row => row.channel === channel) && !targets.some(row => row.channel === channel)) : null;
+    return [id, { rows, targets, unselectedLanguage }];
+  })), [selectedPresetIds, presetConfigs, presetEligibility, presetRoutes]);
+  const currentPresetRows = presetSelections.get(activePresetId)?.rows ?? [];
   const presetRequests = useMemo(() => selectedPresetIds.map(id => {
     const recipe = presets.find(item => item.recipe.packageId === id)?.recipe;
     const config = presetConfigs[id];
@@ -265,165 +236,205 @@ export default function AudioDownloadArea({
     const valid = recipe && config?.revision === recipe.revision && !presetEligibility.get(id)?.staleScope;
     const issue = !valid ? 'Review the updated preset scope.'
       : !config.channels.length ? 'Choose a language.' : !config.representations.length ? 'Choose an audio format.'
-        : !selection?.targets.length ? 'Choose missing targets or remove this preset.' : null;
+        : selection?.unselectedLanguage ? 'Select at least one ' + formatChannelShort(selection.unselectedLanguage) + ' target or turn off that language.'
+          : !selection?.targets.length ? 'No eligible targets in this configuration. Change scope or deselect this preset.' : null;
     return { id, recipe, config, targets: selection?.targets ?? [], issue };
   }), [selectedPresetIds, presets, presetConfigs, presetSelections, presetEligibility]);
   const presetReviewBlocked = !presetRequests.length || presetRequests.some(request => request.issue);
 
-  useEffect(() => {
-    if (method !== 'preset' || running || !inventoryCurrent || !projection) return;
-    const obsolete = selectedPresetIds.filter(id => {
-      const model = presetEligibility.get(id);
-      return !model || (model.ready && presetRequests.some(request => request.id === id && request.config?.revision === request.recipe?.revision));
-    });
-    if (obsolete.length) setSelectedPresetIds(previous => previous.filter(id => !obsolete.includes(id)));
-    setPresetConfigs(previous => {
-      let result = previous;
-      for (const { id, config, recipe } of presetRequests) {
-        if (!config || config.mode !== 'selected' || config.revision !== recipe?.revision || presetEligibility.get(id)?.staleScope) continue;
-        const eligible = new Set(presetSelections.get(id).rows.filter(row => row.status === 'missing').map(presetTargetKey));
-        const targets = config.targets.filter(target => eligible.has(target));
-        if (targets.length !== config.targets.length) result = { ...result, [id]: { ...config, targets } };
-      }
-      return result;
-    });
-  }, [method, running, inventoryCurrent, projection, selectedPresetIds, presetEligibility, presetRequests, presetSelections]);
-
   const activeHolders = useMemo(() => holders.slice(0, batchCount), [holders, batchCount]);
   const currentHolder = activeHolders[activeBatchIdx] || activeHolders[0];
-  const defaultDirty = activeHolders.some(h => h.dirty);
-  const localDirty = canonicalJsonStringify(localChoices) !== canonicalJsonStringify(savedLocalChoices);
-  const dirtyMethod = editorOpen && (method === 'default' && defaultDirty || method === 'local-missing' && localDirty) ? method : null;
+  const currentDefault = defaultConfiguration(arrangement, batchCount, holders);
+  const defaultDirty = defaultConfigKey(currentDefault) !== defaultConfigKey(defaultBaseline);
+  const localDirty = Object.keys(localChoices).length > 0;
+  const presetDirty = presetConfigKey(selectedPresetIds, presetConfigs) !== presetConfigKey(presetBaseline.ids, presetBaseline.configs);
+  const dirtyMethods = [defaultDirty && 'default', presetDirty && 'preset', localDirty && 'local-missing'].filter(Boolean);
+  const dirtyMethod = dirtyMethods.includes(method) ? method : dirtyMethods[0];
+  const draftMethod = dirtyMethod || parkedDraft?.method;
+  const draftLabel = draftMethod ? methodLabels[draftMethod] : null;
+  const draftDetail = draftMethod === 'preset'
+    ? (dirtyMethod ? selectedPresetIds : parkedDraft.ids)
+      .map(id => presets.find(row => row.recipe.packageId === id)?.recipe.name ?? 'Removed preset').join(', ') || 'Preset selection changed'
+    : draftMethod === 'default' ? `${dirtyMethod ? batchCount : parkedDraft.configuration.batchCount} download batches`
+      : 'Scoped recording and format choices';
   const localGroups = useMemo(() => localRoute ? groupLocalMissingTargets(localRoute, workspace) : [], [localRoute, workspace]);
   const localReviewBlocked = !localRoute || !localGroups.length || localGroups.some(group =>
     group.unresolved.some(representation => !localChoices[group.key]?.[representation]));
 
   useEffect(() => {
-    onDirtyChange?.({ current: dirtyMethod, default: defaultDirty, local: localDirty });
-  }, [defaultDirty, localDirty, dirtyMethod, onDirtyChange]);
+    onActivityChange?.({ draft: draftLabel, running });
+  }, [draftLabel, running, onActivityChange]);
 
-  // Reset cleanly on Book switch (skip initial mount so persisted state restores intact)
-  useEffect(() => {
-    if (prevWorkspaceUidRef.current === workspace?.uid) return;
-    reviewRevision.current++;
-    abortRef.current?.abort();
-    abortRef.current = null;
-    prevWorkspaceUidRef.current = workspace?.uid;
-    setEditorOpen(false);
-    setBatchCount(1);
+  const restoreDefault = value => {
+    setArrangement(value.arrangement);
+    setBatchCount(value.batchCount);
+    setHolders(value.holders);
     setActiveBatchIdx(0);
-    setHolders([0, 1, 2, 3].map(createBlankBatchHolder));
-    setPreviewState(null);
-    setPreviewError(null);
-    setExecOutcome(null);
-    setExecProgress(null);
-    setSelectedPresetIds([]);
-    setPresetConfigs({});
-    setPresetRoutes({});
-    setFocusedPreset(null);
-    setPresetFilters({});
-    setPresetPage(1);
-    setPresetStage('select');
-    setLocalRoute(null);
-    setLocalChoices({});
-    setSavedLocalChoices({});
-    setMethod('default');
-    activeRouteRef.current = null;
-  }, [workspace?.uid]);
+  };
 
-  // Apply explicit validated contextual route (B7 §2 / HF1 describeNavigation)
-  useEffect(() => {
-    if (!contextualRoute || !workspace) return;
-    reviewRevision.current++;
-    activeRouteRef.current = contextualRoute;
-    setEditorOpen(true);
-    setPreviewState(null);
-    setPreviewError(null);
-    setExecOutcome(null);
+  const captureDraft = kind => kind === 'default'
+    ? { method: kind, configuration: currentDefault, baseline: defaultBaseline, batch: activeBatchIdx, role: focusedComboRole }
+    : kind === 'preset'
+      ? { method: kind, ids: selectedPresetIds, configs: presetConfigs, routes: presetRoutes, baseline: presetBaseline,
+        focus: focusedPreset, stage: presetStage }
+      : { method: kind, route: localRoute, choices: localChoices };
 
-    if (contextualRoute.view === 'default-blank') {
-      setMethod('default');
-    } else if (contextualRoute.view === 'local-missing') {
-      setMethod('local-missing');
-      setLocalRoute(contextualRoute);
-      setLocalChoices({});
-      setSavedLocalChoices({});
-    } else if (contextualRoute.view === 'preset' && contextualRoute.packageContext) {
-      setMethod('preset');
-      setPresetStage('configure');
-      const recipe = contextualRoute.packageContext;
-      setPresetRoutes(previous => ({ ...previous, [recipe.packageId]: contextualRoute }));
-      setPresetConfigs(previous => ({ ...previous, [recipe.packageId]: makePresetDownloadConfig(recipe, contextualRoute) }));
-      setSelectedPresetIds(previous => previous.includes(recipe.packageId) ? previous
-        : previous.length < PRESET_DOWNLOAD_MAX_JOBS ? [...previous, recipe.packageId] : previous);
-      setFocusedPreset(recipe.packageId);
-    } else {
-      setMethod('default');
-      const roleKey = contextualRoute.focusOrigin?.roleKey || null;
-      const useCombo = Boolean(roleKey);
-      setArrangement(useCombo ? 'combination' : 'single');
-      if (roleKey) setFocusedComboRole(roleKey);
-      setBatchCount(1);
-      setActiveBatchIdx(0);
-      const nextHolder = createBlankBatchHolder(0);
-      const chs = contextualRoute.channels?.length ? [...contextualRoute.channels] : ['text'];
-      nextHolder.draft.channels = chs;
-      nextHolder.draft.representations = contextualRoute.representations?.length
-        ? [...contextualRoute.representations]
-        : ['split'];
-
-      // Prefill exact validated profile(s) from route without executing generation
-      if (useCombo && contextualRoute.profile && chs.length === 1) {
-        nextHolder.draft.comboByChannel[chs[0]][roleKey] = {
-          voiceId: contextualRoute.profile.voiceId,
-          rate: contextualRoute.profile.rate ?? 0,
-          pitch: contextualRoute.profile.pitch ?? 0
-        };
-      } else if (contextualRoute.profile && chs.length === 1) {
-        nextHolder.draft.singleByChannel[chs[0]] = {
-          voiceId: contextualRoute.profile.voiceId,
-          rate: contextualRoute.profile.rate ?? 0,
-          pitch: contextualRoute.profile.pitch ?? 0
-        };
-      } else if (contextualRoute.requirements?.length) {
-        for (const req of contextualRoute.requirements) {
-          if (req.profile && nextHolder.draft.singleByChannel[req.channel]) {
-            nextHolder.draft.singleByChannel[req.channel] = {
-              voiceId: req.profile.voiceId,
-              rate: req.profile.rate ?? 0,
-              pitch: req.profile.pitch ?? 0
-            };
-          }
-        }
-      }
-
-      // Prefill scope (exact card/sentence/speaker or All)
-      const scope = contextualRoute.scope || {};
-      if (scope.cardId || scope.segmentId || scope.speakerId || scope.selected?.length) {
-        nextHolder.draft.scopeMode = 'selected';
-        const matching = allTreeLeaves.filter(leaf => {
-          if (!nextHolder.draft.representations.includes(leaf.representation)) return false;
-          if (scope.segmentId) return leaf.owner.segmentId === scope.segmentId;
-          if (scope.speakerId) return leaf.roleKey === `speaker:${scope.speakerId}`;
-          if (scope.cardId) return leaf.owner.cardId === scope.cardId;
-          if (scope.selected?.length) {
-            return scope.selected.some(sel => (
-              (!sel.cardId || sel.cardId === leaf.owner.cardId)
-              && (!sel.segmentId || sel.segmentId === leaf.owner.segmentId)
-              && (!sel.heading || sel.heading === leaf.owner.heading)
-            ));
-          }
-          return false;
-        });
-        nextHolder.draft.selectedOwners = matching.map(l => l.id);
+  const resumeDraft = () => {
+    if (running || !draftMethod) return;
+    if (dirtyMethod) setMethod(dirtyMethod);
+    else if (parkedDraft) {
+      setMethod(parkedDraft.method);
+      if (parkedDraft.method === 'default') {
+        restoreDefault(parkedDraft.configuration);
+        setDefaultBaseline(parkedDraft.baseline);
+        setActiveBatchIdx(parkedDraft.batch);
+        setFocusedComboRole(parkedDraft.role);
+      } else if (parkedDraft.method === 'preset') {
+        setSelectedPresetIds(parkedDraft.ids);
+        setPresetConfigs(parkedDraft.configs);
+        setPresetRoutes(parkedDraft.routes);
+        setPresetBaseline(parkedDraft.baseline);
+        setFocusedPreset(parkedDraft.focus);
+        setPresetStage(parkedDraft.stage);
       } else {
-        nextHolder.draft.scopeMode = 'all';
+        setLocalRoute(parkedDraft.route);
+        setLocalChoices(parkedDraft.choices);
       }
-      nextHolder.dirty = true;
-      setHolders([nextHolder, createBlankBatchHolder(1), createBlankBatchHolder(2), createBlankBatchHolder(3)]);
+      setParkedDraft(null);
     }
+    setEditorOpen(true);
+    setExecOutcome(null);
+    invalidatePreview();
+  };
+
+  const discardDraft = () => {
+    if (dirtyMethod === 'default') restoreDefault(defaultBaseline);
+    else if (dirtyMethod === 'preset') {
+      setSelectedPresetIds(presetBaseline.ids);
+      setPresetConfigs(presetBaseline.configs);
+      setPresetRoutes(presetBaseline.routes);
+      setFocusedPreset(null);
+      setPresetStage(presetBaseline.ids.length ? 'configure' : 'select');
+    } else if (dirtyMethod === 'local-missing') setLocalChoices({});
+    else setParkedDraft(null);
+    invalidatePreview();
+  };
+
+  const parkDraft = kind => {
+    if (!dirtyMethods.includes(kind)) return true;
+    if (parkedDraft) {
+      setPreviewError({ message: 'Resume or discard the current download draft before opening a different scope.' });
+      return false;
+    }
+    setParkedDraft(captureDraft(kind));
+    return true;
+  };
+
+  // Each contextual entry starts with a clean baseline. Any existing draft of
+  // that method remains resumable, and an execution owns its current scope.
+  const applyDownloadRoute = route => {
+    if (!workspace || running) return;
+    if (route.view === 'default-blank') {
+      openDefaultDownload();
+      return;
+    }
+    const kind = route.view === 'preset' ? 'preset'
+      : route.view === 'local-missing' ? 'local-missing' : 'default';
+    if (kind === 'preset') {
+      const model = connection.presetDownloads.projectPresets({ scope, inventory: projectedInventory,
+        edgeVoices: edgeCatalog, route, packageId: route.packageContext.packageId }).get(route.packageContext.packageId);
+      const eligibility = describePresetDownloadEligibility(model, inventoryCurrent ? 'ready' : inventoryStatus);
+      if (!eligibility.selectable) {
+        setPreviewError({ message: eligibility.label });
+        return;
+      }
+    }
+    if (!parkDraft(kind)) return;
+    invalidatePreview();
+    setMethod(kind);
+    setEditorOpen(true);
+    setExecOutcome(null);
+
+    if (kind === 'local-missing') {
+      setLocalRoute(route);
+      setLocalChoices({});
+      return;
+    }
+    if (kind === 'preset') {
+      const recipe = route.packageContext;
+      const ids = [recipe.packageId];
+      const configs = { [recipe.packageId]: makePresetDownloadConfig(recipe, route) };
+      const routes = { [recipe.packageId]: route };
+      setPresetStage('configure');
+      setPresetRoutes(routes);
+      setPresetConfigs(configs);
+      setSelectedPresetIds(ids);
+      setFocusedPreset(recipe.packageId);
+      setPresetBaseline({ ids, configs, routes });
+      return;
+    }
+
+    const roleKey = route.focusOrigin?.roleKey;
+    const nextArrangement = roleKey ? 'combination' : 'single';
+    const nextHolders = createHolders();
+    const { draft } = nextHolders[0];
+    const channels = route.channels?.length ? route.channels : ['text'];
+    draft.channels = [...channels];
+    draft.representations = route.representations?.length ? [...route.representations] : ['split'];
+    const profile = route.profile;
+    if (profile && channels.length === 1) {
+      const choice = { voiceId: profile.voiceId, rate: profile.rate ?? 0, pitch: profile.pitch ?? 0 };
+      if (roleKey) draft.comboByChannel[channels[0]][roleKey] = choice;
+      else draft.singleByChannel[channels[0]] = choice;
+    } else for (const request of route.requirements ?? []) {
+      const { channel, profile: exact } = request;
+      if (exact && draft.singleByChannel[channel]) draft.singleByChannel[channel] = {
+        voiceId: exact.voiceId, rate: exact.rate ?? 0, pitch: exact.pitch ?? 0
+      };
+    }
+    const { cardId, segmentId, speakerId, selected } = route.scope ?? {};
+    if (cardId || segmentId || speakerId || selected?.length) {
+      draft.scopeMode = 'selected';
+      draft.selectedOwners = allTreeLeaves.filter(leaf => {
+        if (!draft.representations.includes(leaf.representation)) return false;
+        if (segmentId) return leaf.owner.segmentId === segmentId;
+        if (speakerId) return leaf.roleKey === `speaker:${speakerId}`;
+        if (cardId) return leaf.owner.cardId === cardId;
+        return selected?.some(row => (!row.cardId || row.cardId === leaf.owner.cardId)
+          && (!row.segmentId || row.segmentId === leaf.owner.segmentId)
+          && (!row.heading || row.heading === leaf.owner.heading));
+      }).map(leaf => leaf.id);
+    }
+    const baseline = defaultConfiguration(nextArrangement, 1, nextHolders);
+    setDefaultBaseline(baseline);
+    restoreDefault(baseline);
+    if (roleKey) setFocusedComboRole(roleKey);
+  };
+
+  const consumeRoute = useEffectEvent(route => {
     onConsumeContextualRoute?.();
-  }, [contextualRoute, workspace, allTreeLeaves, onConsumeContextualRoute]);
+    try { applyDownloadRoute(route); }
+    catch (error) { setPreviewError(formatBookQaError(error)); }
+  });
+  useEffect(() => {
+    if (contextualRoute) consumeRoute(contextualRoute);
+  }, [contextualRoute]);
+
+  useEffect(() => {
+    if (active || running) return;
+    setEditorOpen(false);
+    setConfirmDialog(null);
+    invalidatePreview();
+  }, [active, running, invalidatePreview]); // Keep a running operation mounted across navigation.
+
+  const consumeCommand = useEffectEvent(({ action }) => {
+    onConsumeCommand?.();
+    if (action === 'resume') resumeDraft();
+    else if (!running) handleReturnToLanding();
+  });
+  useEffect(() => {
+    if (command && active) consumeCommand(command);
+  }, [command, active]);
 
   const conflicts = useMemo(
     () => findHolderConflicts({ holders, batchCount, arrangement, workspace }),
@@ -438,22 +449,16 @@ export default function AudioDownloadArea({
     || !validateBatchHolderDraft({ holder: { ...holder, draft: holder.savedSnapshot }, arrangement, workspace, hierarchy, conflicts }).valid);
   const holderReviewIssue = invalidHolder ? `Complete and save ${invalidHolder.label}.` : conflicts[0]?.message;
 
-  const invalidatePreview = useCallback(() => {
-    reviewRevision.current++;
-    setPreviewState(null);
-    setPreviewError(null);
-  }, []);
-
   const mutateHolderDraft = useCallback((idx, updater) => {
     setHolders(prev => prev.map((h, i) => {
       if (i !== idx) return h;
       const nextDraft = structuredClone(h.draft);
       updater(nextDraft);
-      const baseline = h.savedSnapshot ?? createBlankBatchHolder(i).draft;
+      const baseline = h.savedSnapshot ?? defaultBaseline.holders[i].draft;
       return { ...h, draft: nextDraft, dirty: canonicalJsonStringify(nextDraft) !== canonicalJsonStringify(baseline) };
     }));
     invalidatePreview();
-  }, [invalidatePreview]);
+  }, [invalidatePreview, defaultBaseline]);
 
   const handleToggleChannel = ch => {
     mutateHolderDraft(activeBatchIdx, draft => {
@@ -535,7 +540,7 @@ export default function AudioDownloadArea({
       if (i !== activeBatchIdx) return h;
       return h.savedSnapshot
         ? { ...h, draft: structuredClone(h.savedSnapshot), dirty: false }
-        : createBlankBatchHolder(i);
+        : defaultBaseline.holders[i];
     }));
     invalidatePreview();
   };
@@ -555,25 +560,30 @@ export default function AudioDownloadArea({
   };
 
   const handleReturnToLanding = () => {
-    const close = () => {
-      setEditorOpen(false);
-      if (method === 'local-missing') setLocalChoices(savedLocalChoices);
-      invalidatePreview();
-      setConfirmDialog(null);
-    };
-    if (dirtyMethod) {
-      setConfirmDialog({
-        title: 'Leave unsaved download changes?',
-        body: method === 'default' ? 'Discard unsaved Default batch edits?' : 'Discard unsaved Local Missing choices?',
-        confirmLabel: 'Discard & Return',
-        onConfirm: () => {
-          if (method === 'default') setHolders(prev => prev.map((h, i) => (h.savedSnapshot ? { ...h, draft: structuredClone(h.savedSnapshot), dirty: false } : createBlankBatchHolder(i))));
-          close();
-        }
-      });
-    } else {
-      close();
+    if (running) return;
+    setEditorOpen(false);
+    invalidatePreview();
+    setConfirmDialog(null);
+  };
+
+  const openDefaultDownload = () => {
+    if (!defaultDirty) {
+      const baseline = defaultConfiguration('single', 1, createHolders());
+      setDefaultBaseline(baseline);
+      restoreDefault(baseline);
     }
+    if (!presetDirty) {
+      setPresetBaseline({ ids: [], configs: {}, routes: {} });
+      setSelectedPresetIds([]);
+      setPresetConfigs({});
+      setPresetRoutes({});
+      setFocusedPreset(null);
+      setPresetStage('select');
+    }
+    setEditorOpen(true);
+    setMethod('default');
+    setExecOutcome(null);
+    invalidatePreview();
   };
 
   const makeStamp = useCallback((review = reviewRevision.current) => ({
@@ -616,7 +626,6 @@ export default function AudioDownloadArea({
         const plan = await connection.presetDownloads.previewLocalMissing(localRoute, { choices: localChoices, optionsByChannel, ...stamp });
         if (!stamp.isCurrent()) return;
         const { totals, jobs } = plan.preview;
-        setSavedLocalChoices(localChoices);
         setPreviewState({ plan, kind: 'local-missing', totals, jobs, isCurrent: stamp.isCurrent });
         if (totals.uniqueNewSynthesis === 0 && totals.reusable === 0 && totals.composable === 0 && totals.blocked === 0) {
           setExecOutcome({ status: 'noop', committed: 0, remaining: 0, message: 'All selected audio is already verified on this device.' });
@@ -729,6 +738,11 @@ export default function AudioDownloadArea({
     setExecOutcome({ status: cancelled ? 'cancelled' : failed ? 'failed' : 'completed', committed, remaining,
       message: `${message}${refreshFailed ? ' Verified inventory could not refresh.' : ''}`,
       targetLabel: describeDownloadFailure(workspace, target, edgeVoices), refreshFailed, reloadRequired: stopped?.reloadRequired });
+    if (!failed) {
+      if (method === 'default') setDefaultBaseline(currentDefault);
+      else if (method === 'preset') setPresetBaseline({ ids: selectedPresetIds, configs: presetConfigs, routes: presetRoutes });
+      else setLocalChoices({});
+    }
     setExecProgress(null);
     abortRef.current = null;
   };
@@ -847,20 +861,7 @@ export default function AudioDownloadArea({
         profile: prof,
         focusOrigin: { area: 'download', profileKey: profileEntry.key }
       });
-      activeRouteRef.current = route;
-      setEditorOpen(true);
-      setMethod('default');
-      setArrangement('single');
-      setBatchCount(1);
-      setActiveBatchIdx(0);
-      const nextHolder = createBlankBatchHolder(0);
-      nextHolder.draft.channels = [ch];
-      nextHolder.draft.singleByChannel[ch] = { voiceId: prof.voiceId, rate: prof.rate ?? 0, pitch: prof.pitch ?? 0 };
-      nextHolder.draft.representations = isFull ? ['full-paragraph'] : ['split'];
-      nextHolder.draft.scopeMode = 'all';
-      nextHolder.dirty = true;
-      setHolders([nextHolder, createBlankBatchHolder(1), createBlankBatchHolder(2), createBlankBatchHolder(3)]);
-      invalidatePreview();
+      applyDownloadRoute(route);
     } catch (err) {
       setPreviewError(formatBookQaError(err));
     }
@@ -886,6 +887,15 @@ export default function AudioDownloadArea({
 
     return (
       <div data-b7-download-landing="true" className="space-y-4">
+        {draftLabel && <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
+          <div><h3 className="font-bold">Unfinished {draftLabel.toLowerCase()}</h3><p>{draftDetail} ? this connected session</p></div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={resumeDraft} className="min-h-8 rounded-lg border px-2 font-bold">Resume</button>
+            <button type="button" onClick={discardDraft} className="min-h-8 rounded-lg px-2 font-semibold underline">Discard</button>
+          </div>
+        </section>}
+        {execOutcome && <p role="status" data-b7-download-outcome={execOutcome.status} className="rounded-lg border p-2.5 text-xs">{execOutcome.message}</p>}
+        {previewError && <p role="alert" className="rounded-lg border border-rose-300 p-2.5 text-xs">{previewError.message}</p>}
         {/* Header + Always-Visible Primary Actions (D05 aligned surface) */}
         <section className="rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 p-4 space-y-3.5 shadow-xs">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -905,12 +915,7 @@ export default function AudioDownloadArea({
               <button
                 type="button"
                 data-b7-open-download-btn="true"
-                onClick={() => {
-                  setEditorOpen(true);
-                  setMethod('default');
-                  setExecOutcome(null);
-                  invalidatePreview();
-                }}
+                onClick={openDefaultDownload}
                 className={`min-h-10 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs ${SHARED_CONTROL_TOKENS.focusRing}`}
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1728,12 +1733,12 @@ export default function AudioDownloadArea({
           className="min-w-0 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 p-4 space-y-4 shadow-xs" aria-label="Download Saved Presets">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-black text-slate-900 dark:text-white">{presetStage === 'select' ? 'Select Presets' : 'Configure Download'}</h3>
+              <h3 ref={presetHeadingRef} tabIndex={-1} className="text-sm font-black text-slate-900 dark:text-white">{presetStage === 'select' ? 'Select Presets' : 'Configure Download'}</h3>
               {presetStage === 'configure' && <p className="text-xs text-slate-500 dark:text-slate-400">{chosenPresets.length} selected</p>}
             </div>
             {presetStage === 'configure' && <button type="button" data-hf4-preset-edit-selection disabled={previewLoading}
               className={`min-h-9 rounded-lg border px-3 text-xs font-bold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
-              onClick={() => { invalidatePreview(); setExecOutcome(null); setPresetStage('select'); }}>
+              onClick={() => { invalidatePreview(); setExecOutcome(null); changePresetStage('select'); }}>
               <ArrowLeft className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />Edit Selection
             </button>}
           </div>
@@ -1824,6 +1829,9 @@ export default function AudioDownloadArea({
                       >
                         Edit Preset
                       </button>
+                      <div className="basis-full">
+                        <PresetCompositionSummary model={projection?.get(recipe.packageId)} inventoryStatus={inventoryCurrent ? 'ready' : inventoryStatus} />
+                      </div>
                     </div>
                   );
                 })}
@@ -1836,7 +1844,7 @@ export default function AudioDownloadArea({
                       className="min-h-8 rounded-lg border px-2 disabled:opacity-45">Next</button>
                   </nav>}
                   <button type="button" data-hf4-preset-apply-selection disabled={!activeSelectedCount || exceedsPresetLimit}
-                    onClick={() => setPresetStage('configure')}
+                    onClick={() => changePresetStage('configure')}
                     className={`ml-auto min-h-10 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}>
                     Apply Selection
                   </button>
@@ -1884,22 +1892,10 @@ export default function AudioDownloadArea({
                     {REPRESENTATION_LABELS[rep]}
                   </label>)}
                 </div>
-                {presetScopeMode === 'selected' && <DownloadTargetTree key={activePresetId} workspace={workspace} hierarchy={hierarchy}
-                  channels={presetChannels} representations={presetReps} presetLeaves={presetLeaves} selectedIds={presetTargets}
-                  presetHasUnselectedRequirements={(currentPresetRows ?? []).some(row => row.status === 'missing' && !currentConfig.targets.includes(presetTargetKey(row)))}
-                  onChangeSelected={(ids, action) => {
-                    const chosen = new Set(ids);
-                    const kept = new Set(presetTargets);
-                    const targets = new Set(currentConfig.targets);
-                    for (const row of currentPresetRows ?? []) {
-                      if (row.status !== 'missing') continue;
-                      const leaf = leafIds.get(leafKey(row));
-                      const key = presetTargetKey(row);
-                      if (!chosen.has(leaf)) targets.delete(key);
-                      else if (action === 'all' || !kept.has(leaf)) targets.add(key);
-                    }
-                    updatePresetConfig({ targets: [...targets] });
-                  }} />}
+                <PresetDownloadTargets key={activePresetId} config={currentConfig} rows={currentPresetRows}
+                  name={presetRequests.find(row => row.id === activePresetId)?.recipe?.name}
+                  model={projection?.get(activePresetId)} inventoryStatus={inventoryCurrent ? 'ready' : inventoryStatus}
+                  edgeVoices={edgeVoices} leafIds={leafIds} onTargetsChange={targets => updatePresetConfig({ targets })} />
               </>}
           </section>}
           {presetRequests.length > 0 && <div aria-label="Preset download summary" className="space-y-1 text-xs">
@@ -1947,7 +1943,7 @@ export default function AudioDownloadArea({
         <section data-b7-preview-card="true" className="rounded-2xl border-2 border-emerald-400/80 dark:border-emerald-700 bg-emerald-50/40 dark:bg-emerald-950/25 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h4 className="text-sm font-black text-slate-900 dark:text-white">Ready to Download</h4>
+              <h4 ref={approvalHeadingRef} tabIndex={-1} className="text-sm font-black text-slate-900 dark:text-white">Ready to Download</h4>
               <p className="text-xs text-slate-600 dark:text-slate-300">
                 <strong>{previewState.totals.uniqueNewSynthesis}</strong> new audio clip{previewState.totals.uniqueNewSynthesis === 1 ? '' : 's'} to generate
                 {previewState.totals.reusable > 0 ? ` · ${previewState.totals.reusable} reused` : ''}
@@ -1963,6 +1959,15 @@ export default function AudioDownloadArea({
               {showTechnicalDetails ? 'Hide details' : 'Show details'}
             </button>
           </div>
+
+          {previewState.kind === 'preset' && <ul aria-label="Download by language and voice" className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+            {[...Map.groupBy(previewState.jobs.flatMap(job => job.rows).filter(row =>
+              ['synthesize', 'bind-existing', 'compose'].includes(row.action)), row => {
+              const voice = row.request?.descriptor?.voiceId;
+              return [formatChannelShort(row.channel), voice ? formatCompactVoiceName(voice, edgeVoices) : 'ordered Local voices',
+                { synthesize: 'generate', 'bind-existing': 'reuse', compose: 'compose' }[row.action]].join(' ? ');
+            })].map(([label, rows]) => <li key={label}>{label} ? {rows.length}</li>)}
+          </ul>}
 
           {showTechnicalDetails && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">

@@ -7,6 +7,7 @@ import { formatEdgeVoiceLabel } from '../../../../domain/audio/voicePresentation
 import { resolveTextStructuredPlaybackRate } from '../../../../domain/text/textStructuredPlaybackPreferenceDomain.js';
 import { formatBookQaError, upsertScopedPrefEntry } from '../bookQaAudioUiUtils.js';
 import { formatChannelShort, formatLiveVoiceOptionLabel } from './audioControlCenterUtils.js';
+import PresetCompositionSummary from './PresetCompositionSummary.jsx';
 
 export function BookSystemSummary({ system, state, readiness, edgeVoices }) {
   const config = state.banks?.[system];
@@ -34,7 +35,7 @@ export function BookSystemSummary({ system, state, readiness, edgeVoices }) {
   const detail = system === 'preset' ? remembered && [
     { mixed: 'Mixed', recorded: 'Local', live: 'Live', empty: 'Not configured' }[remembered.sourceType],
     remembered.arrangement === 'single' ? 'Single' : 'Combination', remembered.active ? 'Active' : 'Remembered',
-    readiness.preset === 'checking' ? 'Checking…' : readiness.preset !== 'ready' ? 'Review required' : null
+    readiness.preset === 'checking' ? 'Checking…' : readiness.preset !== 'ready' ? 'Unavailable on this device' : null
   ].filter(Boolean).join(' · ')
     : [`EN: ${byChannel[0]}`, `ID: ${byChannel[1]}`,
       system === 'local' && (bank?.followOrdinaryTts || bank?.followOrdinaryTtsWhenUnassigned) && 'Browser fallback allowed'].filter(Boolean).join(' · ');
@@ -45,10 +46,10 @@ export function BookSystemSummary({ system, state, readiness, edgeVoices }) {
 }
 
 export function BookRepresentationChoice({ value = 'split', onChange, disabled, compact = false }) {
-  return <div className={compact ? 'flex min-h-10 w-full items-center justify-between gap-1 rounded-xl border border-slate-200 px-2 dark:border-slate-700' : ''}>
-    <span className={`${compact ? 'whitespace-nowrap ' : ''}text-[11px] font-bold text-slate-600 dark:text-slate-300`}>Audio Representation</span>
+  return <div className={compact ? 'flex w-full items-center justify-between gap-2 px-1' : ''}>
+    <span className={`${compact ? 'whitespace-nowrap ' : ''}text-[11px] font-semibold text-slate-600 dark:text-slate-300`}>{compact ? 'Representation' : 'Audio Representation'}</span>
     <div role="group" aria-label="Audio Representation" className={compact
-      ? 'inline-flex shrink-0 rounded-lg border border-slate-200/80 bg-slate-100 p-0.5 dark:border-slate-700/80 dark:bg-slate-900/80'
+      ? 'inline-flex shrink-0 rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800/80'
       : 'mt-1 flex w-fit gap-1 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800'}>
       {['split', 'full'].map(option => <button key={option} type="button" aria-pressed={value === option} disabled={disabled}
         data-hf4-representation={option} onClick={() => onChange?.({ playbackRepresentationMode: option })}
@@ -66,7 +67,10 @@ const presetLiveRates = (recipe, channel) => {
   return [...new Set(rows.flatMap(row => row?.source === 'live' ? [row.live.rate ?? 1] : []))].sort((left, right) => left - right);
 };
 
-export function PresetActivationReview({ recipe, preview, pending, onCancel, onConfirm }) {
+export function PresetActivationReview({ recipe, preview, model, inventoryStatus, pending, onCancel, onConfirm }) {
+  const paths = preview.rows.flatMap(row => row.paths);
+  const fallback = paths.filter(path => path.effective && !['preset-primary', 'recorded'].includes(path.effective.origin)).length;
+  const skipped = paths.filter(path => !path.effective).length;
   return (
     <div
       data-d1-preset-review="true"
@@ -91,6 +95,11 @@ export function PresetActivationReview({ recipe, preview, pending, onCancel, onC
           </p>
         </div>
       </div>
+      <PresetCompositionSummary model={model} inventoryStatus={inventoryStatus} />
+      <p className="text-[11px] text-slate-600 dark:text-slate-300">
+        Reviewed paths · {paths.length - fallback - skipped} primary · {fallback} fallback or override · {skipped} with no direct play path.
+        Full playback may use the passage’s Split assignments.
+      </p>
       <div className="flex justify-end gap-2">
         <button
           type="button"

@@ -3,13 +3,14 @@ import {
 } from '../../domain/text/bookQaAudioDomain.js';
 import { getBookBodyGenerationRequests, planBookConversationFullGeneration } from '../../domain/text/bookQaBodyAudioDomain.js';
 import { buildBookAtomicAudioRequest, planBookAtomicGeneration, resolveBookAtomicHeading } from '../../domain/text/bookQaHeadingAudioDomain.js';
+import { bookAudioLanguage } from '../../domain/text/bookQaAudioOverrideDomain.js';
 import { collectBookPortableReferences, listBookPortableTargets } from '../../domain/text/bookPortableAudioDomain.js';
 import { BOOK_PORTABLE_KINDS } from '../../domain/text/bookPortableAudioManifestDomain.js';
 import { canonicalJsonStringify } from '../../domain/text/textCanonicalFingerprintDomain.js';
 import { resolveBookCardHeading, resolveBookMainTitle } from '../../domain/text/textBookHeadingDomain.js';
 import { getTextStructuredFullAudioArtifacts } from '../../domain/text/textStructuredSplitFullDomain.js';
 import { createBookAudioCoverageVerifier } from './bookQaAudioCoverageService.js';
-import { bookPresetIncludesDownloadTarget, getBookPackageContext, isBookAudioPackageId, resolveBookPackageSlot } from '../../domain/text/bookQaAudioPackageDomain.js';
+import { bookPresetIncludesDownloadTarget, getBookPackageContext, isBookAudioPackageId, readBookPackageBrowserVoice, resolveBookPackageSlot } from '../../domain/text/bookQaAudioPackageDomain.js';
 import { getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry } from '../../domain/text/textStructuredSpeakerIdentityDomain.js';
 import { isEdgeVoiceUnavailable } from '../../constants/voiceConstants.js';
 import { getBookRecordedProfileFromDescriptor, getBookRecordedProfileKey, resolveBookRecordedProfile } from '../../domain/text/bookQaRecordedProfileDomain.js';
@@ -197,7 +198,7 @@ const describeTarget = (row, channel, options) => {
   const catalog = options.preferences.edgeVoices;
   const blocker = slot?.blocker ?? renderBlocker(render, catalog);
   const primary = slot?.primarySource ?? (slot?.profile ? 'recorded' : 'unassigned');
-  return entry ? { entry, blocker, primary } : { reason: blocker ?? 'unsupported-generation-profile', primary };
+  return entry ? { entry, blocker, primary, slot } : { reason: blocker ?? 'unsupported-generation-profile', primary, slot };
 };
 
 export const bookDownloadSlotKey = (representation, ownerUid, channel) => JSON.stringify([representation, ownerUid, channel]);
@@ -209,7 +210,7 @@ export const indexBookDownloadInventory = inventory => inventory && ({
 
 // Same native requirements as generation planning. The connection's verified
 // inventory supplies every proof here. Review will repeat the durable checks.
-export const projectBookPresetDownloadRequirements = ({ targets, inventoryIndex, edgeVoices, recipe }) => {
+export const projectBookPresetDownloadRequirements = ({ targets, inventoryIndex, edgeVoices, browserVoices, recipe }) => {
   const packageContext = { workspaceUid: recipe.workspaceUid, packageId: recipe.packageId, revision: recipe.revision };
   const options = { packageContext, preferences: { edgeVoices } };
   const rows = [], types = new Set();
@@ -224,35 +225,58 @@ export const projectBookPresetDownloadRequirements = ({ targets, inventoryIndex,
   for (const target of targets) {
     const { representation, owner, native } = target;
     for (const channel of channelOrder) {
-      const { entry, blocker, reason, primary, inputs } = describeTarget(target, channel, options);
-      if (reason === 'no-content') continue;
-      if (entry || primary === 'recorded') types.add('recorded');
-      if (primary === 'live' || reason === 'live-primary') types.add('live');
+      const { entry, blocker, reason, primary, inputs, slot } = describeTarget(target, channel, options);
+      const { doc, block, segment } = target;
+      const heading = native.slot ? resolveBookAtomicHeading(doc, block, native.slot, channel) : null;
+      if (reason === 'no-content' || (native.slot && !heading)) continue;
+      const turns = representation === 'full-conversation' ? block.segments.filter(segment => segment[channel]?.trim())
+        .map(segment => resolveBookPackageSlot(doc, block, segment, channel, 'split', options)) : [];
+      const sources = turns.map(turn => turn.primarySource ?? (turn.profile ? 'recorded' : 'unassigned'));
+      const source = turns.length
+        ? sources.includes('live') ? 'live' : sources.every(kind => kind === 'recorded') ? 'recorded' : 'unassigned'
+        : primary ?? (entry ? 'recorded' : 'unassigned');
+      if (source !== 'unassigned') types.add(source);
       const proof = entry ? lookup(representation, owner.uid, channel, entry) : null;
+      const slots = slot ? [slot] : turns;
+      const voices = [...new Set(slots.flatMap(item => [item.profile?.voiceId, item.live?.identity.name].filter(Boolean)))];
+      const unavailableLive = browserVoices ? slots.some(item => item.live && readBookPackageBrowserVoice(item.live.identity, browserVoices,
+        { loaded: true, language: bookAudioLanguage(doc, channel) }).status !== 'available') : false;
       const row = { ownerUid: owner.uid, representation, channel, fingerprint: entry?.fingerprint ?? null,
         owner: representation === 'main-title' ? { heading: 'main-title' } : { cardId: native.cardId, cardUid: native.cardUid,
           ...(native.segmentId ? { segmentId: native.segmentId, segmentUid: native.segmentUid } : {}) },
-        status: entry ? getStatus(proof, entry, blocker) : reason === 'live-primary' ? 'live'
-          : reason === 'unassigned' ? 'unassigned' : 'unavailable',
-        recorded: Boolean(entry || primary === 'recorded') };
+        status: source === 'live' ? 'live' : source === 'unassigned' ? 'unassigned'
+          : entry ? getStatus(proof, entry, blocker) : 'unavailable',
+        recorded: source === 'recorded', source, voices, unavailableLive,
+        content: heading?.content ?? segment?.[channel]?.trim() ?? block?.title ?? doc.title,
+        location: segment ? [block.title, segment.speaker].filter(Boolean).join(' · ') : null,
+        detail: turns.length ? `${turns.length} ordered sentences${sources.includes('unassigned') ? ' · includes unassigned sentences' : ''}` : null,
+        reason: source === 'live' ? (turns.length ? 'live-composition' : 'live-primary')
+          : source === 'unassigned' ? 'unassigned' : reason || blocker || null };
+      if (entry && row.status === 'missing' && inventoryIndex?.reusable.has(entry.fingerprint)) row.reason = 'reusable';
       if (representation === 'split' && entry) split.set(bookDownloadSlotKey('split', owner.uid, channel), { status: row.status, bytes: proof?.bytes });
       const included = bookPresetIncludesDownloadTarget(recipe, target, channel);
-      if (included && inputs?.length && entry) {
+      row.inDownloadScope = included;
+      if (inputs?.length && entry) {
         // Full is enumerated before its native Split sentences, so resolve its
         // prerequisite readiness after the shared exact Split pass below.
-        rows.push({ row, inputs, proof });
-      } else if (included) rows.push({ row });
+        rows.push({ row, inputs, proof, included });
+      } else rows.push({ row, included });
     }
   }
-  return { sourceType: types.size > 1 ? 'mixed' : types.values().next().value ?? 'empty', rows: rows.map(({ row, inputs, proof }) => {
+  const compositionRows = rows.map(({ row, inputs, proof }) => {
     if (inputs) {
       const parts = inputs.map(input => split.get(bookDownloadSlotKey('split', input.target.segmentUid, row.channel)));
       if (parts.some(part => part?.status === 'repair') || (proof?.status === 'ready' && parts.some(part => part?.status !== 'ready'))) row.status = 'repair';
       else if (parts.some(part => !part || part.status === 'unavailable')
-        || parts.reduce((bytes, part) => bytes + (part?.bytes ?? 0), 0) > BOOK_AUDIO_MAX_BYTES) row.status = 'unavailable';
+        || parts.reduce((bytes, part) => bytes + (part?.bytes ?? 0), 0) > BOOK_AUDIO_MAX_BYTES) {
+        row.status = 'unavailable';
+        row.reason = 'composition-blocked';
+      } else if (row.status === 'missing') row.reason = parts.every(part => part?.status === 'ready') ? 'composable' : 'composition-missing-inputs';
     }
     return row;
-  }) };
+  });
+  return { sourceType: types.size > 1 ? 'mixed' : types.values().next().value ?? 'empty', compositionRows,
+    rows: compositionRows.filter((_, index) => rows[index].included) };
 };
 
 const exactBinding = (snapshot, entry) => {

@@ -256,6 +256,51 @@ export const formatRenderVariantBadge = (rate = 0, pitch = 0) => {
 
 export const defaultLibraryFilters = Object.freeze({ search: '', locale: '', format: '', status: '', render: '', sort: 'az' });
 export const formatRecordedCoverage = (ready, total) => total > 0 ? `${ready}/${total} · ${Math.round(ready / total * 100)}%` : '';
+export const presetTargetKey = ({ representation, ownerUid, channel, fingerprint }) => JSON.stringify([representation, ownerUid, channel, fingerprint]);
+
+export const describePresetDownloadEligibility = (model, inventoryStatus) => {
+  if (model?.staleScope) return { label: 'Linked scope changed' };
+  if (!model) return { label: inventoryStatus === 'error' ? 'Verification failed' : 'Checking…' };
+  if (model.sourceType === 'live') return { label: 'Live Only · No download required' };
+  if (model.sourceType === 'empty') return { label: 'Not configured' };
+  const recorded = model.rows.filter(row => row.recorded);
+  if (!recorded.length) return { label: 'No recorded targets in scope' };
+  if (inventoryStatus !== 'ready') return { label: inventoryStatus === 'error' ? 'Verification failed' : 'Checking…' };
+  const count = recorded.filter(row => row.status === 'missing').length;
+  if (count) return { selectable: true, count, label: `${count} downloadable` };
+  if (recorded.every(row => row.status === 'ready')) return { ready: true, label: model.scoped ? 'Ready in scope' : 'Ready' };
+  return { label: 'No eligible targets · Needs attention' };
+};
+
+export function describePresetComposition(model, inventoryStatus) {
+  if (!model) return null;
+  const rows = model.compositionRows;
+  const counts = [0, 0, 0, 0];
+  for (const row of rows) {
+    counts[row.source === 'live' ? 0 : row.recorded ? row.status === 'ready' ? 1 : 2 : 3]++;
+  }
+  const total = rows.length;
+  const local = counts[1] + counts[2];
+  const settled = !local || inventoryStatus === 'ready';
+  const buckets = settled
+    ? ['Live', 'Local Ready', 'Local Not Ready', 'None'].map((label, index) => ({ label, count: counts[index] }))
+    : [{ label: 'Live', count: counts[0] }, { label: 'Local assigned', count: local }, { label: 'None', count: counts[3] }];
+  if (total) {
+    const sorted = buckets.map((bucket, index) => {
+      const scaled = bucket.count * 100;
+      bucket.percent = Math.floor(scaled / total);
+      return { index, remainder: scaled % total };
+    }).sort((a, b) => b.remainder - a.remainder || a.index - b.index);
+    let remaining = 100 - buckets.reduce((sum, bucket) => sum + bucket.percent, 0);
+    for (const { index } of sorted) {
+      if (remaining-- <= 0) break;
+      buckets[index].percent++;
+    }
+  }
+  return { buckets, total, settled, verification: inventoryStatus, local,
+    recordedCoverage: settled ? formatRecordedCoverage(counts[1], local) : '',
+    unavailableLive: rows.filter(row => row.unavailableLive).length };
+}
 
 export function describePresetCoverage(preset, model, inventoryStatus) {
   if (preset.sourceType === 'live') return { status: 'live', label: 'No Download Required' };

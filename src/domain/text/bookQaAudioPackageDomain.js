@@ -200,6 +200,12 @@ export const readBookAudioPackages = document => {
   return cached.packages;
 };
 
+export const readRememberedBookPreset = (document, playback) => {
+  if (!playback?.packageId || playback.source === 'tts-only') return null;
+  return readBookAudioPackages(document).find(recipe => recipe.packageId === playback.packageId
+    && (recipe.recipeVersion !== 2 || getBookPresetSourceType(recipe) !== 'empty')) ?? null;
+};
+
 export const editableBookPreset = recipe => {
   const fields = { ...recipe };
   delete fields.packageId;

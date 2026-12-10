@@ -130,7 +130,11 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
     setReviewing(true);
     try {
       const preview = await reviewBookPresetActivation(connection, workspace, recipe);
-      if (turn === revision.current) setReview({ recipe, preview });
+      if (turn === revision.current) {
+        const model = connection.presetDownloads.projectPresets({ scope: preview.scope, packageId, inventory: readiness.inventory,
+          browserVoices: readiness.voices }).get(packageId);
+        setReview({ recipe, preview, model, inventoryStatus: readiness.inventoryStatus });
+      }
     } catch (err) {
       if (turn === revision.current) setError(err.message);
     } finally {
@@ -210,7 +214,7 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
         />
       )}
 
-      {system === 'preset' && states.preset === 'ready' && choices.length > 0 && (
+      {system === 'preset' && choices.length > 0 && (
         <label className="block space-y-1 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-800/60 p-2.5">
           <span className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300">Saved Preset</span>
           <select

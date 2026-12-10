@@ -8,6 +8,7 @@ import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js'
 import { usePresentationOverlayFocus } from '../../presentation/usePresentationOverlayFocus.js';
 import { formatBookQaError } from '../bookQaAudioUiUtils.js';
 import SampleAuditionButton from './SampleAuditionButton.jsx';
+import PresetCompositionSummary from './PresetCompositionSummary.jsx';
 import {
   buildCanonicalEdgeProfile,
   formatChannelShort,
@@ -88,6 +89,7 @@ export default function SharedPresetEditorModal({
 }) {
   const roleList = useMemo(() => getRoleListForBook(workspace), [workspace]);
   const [focusedRole, setFocusedRole] = useState('narratorSplit');
+  const [editNotice, setEditNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [nameError, setNameError] = useState(false);
@@ -95,6 +97,10 @@ export default function SharedPresetEditorModal({
   const editorRef = useRef(null);
   const nameInputRef = useRef(null);
   const namingRef = useRef(null);
+  const composition = useMemo(() => workspace && draftHandle ? connection.presetDownloads.projectDraft({
+    scope: { workspaceId: workspace.id, workspaceUid: workspace.uid }, draft: draftHandle, inventory, edgeVoices,
+    browserVoices: [...englishBrowserVoices, ...indonesianBrowserVoices]
+  }) : null, [connection, workspace, draftHandle, inventory, edgeVoices, englishBrowserVoices, indonesianBrowserVoices]);
   const handleDiscard = () => {
     try {
       connection.presetDrafts.discard(draftHandle);
@@ -160,29 +166,40 @@ export default function SharedPresetEditorModal({
     const livePool = ch === 'meaning' ? indonesianBrowserVoices : englishBrowserVoices;
     const genPool = getEligibleEdgeVoicesForChannel(edgeVoices, workspace, ch);
     const precision = roleMeta.key === 'narratorFull' ? 'full' : 'split';
+    const sibling = recipe.narrator[ch]?.[precision === 'full' ? 'split' : 'full'];
+    const inheritsLive = !slot && roleMeta.kind === 'narrator' && recipe.arrangement === 'single' && sibling?.source === 'live';
+    const { policy, customLive, followOrdinary } = slot ?? {};
+    const fallback = Object.fromEntries(Object.entries({ policy, customLive, followOrdinary }).filter(([, value]) => value !== undefined));
+    const changeSlot = value => replaceRecipe(writeRecipeSlot(recipe, roleMeta, ch, value));
 
     const setSource = nextSrc => {
-      if (nextSrc === src) return;
+      if (nextSrc === src && !(nextSrc === 'unassigned' && (!slot || slot.mode))) return;
+      if (slot?.browser || slot?.alternatives?.length) setEditNotice('Changing source clears the earlier recording-specific pairing and alternatives.');
       if (nextSrc === 'unassigned') {
-        replaceRecipe(writeRecipeSlot(recipe, roleMeta, ch, null));
+        changeSlot({ source: 'unassigned' });
       } else if (nextSrc === 'live') {
         const v = resolveDefaultBookBrowserVoice(workspace, ch, livePool) ?? livePool[0];
         if (!v) {
           setErrorMsg(`No ${ch === 'meaning' ? 'ID' : 'EN'} live browser voices detected on this device.`);
           return;
         }
-        replaceRecipe(writeRecipeSlot(recipe, roleMeta, ch, {
+        const retainedPolicy = Array.isArray(policy) ? policy.filter(step => step !== 'alternative-local') : policy;
+        changeSlot({
+          ...fallback,
+          ...(retainedPolicy === 'alternative-local' || retainedPolicy?.length === 1 ? { policy: 'skip' }
+            : retainedPolicy !== undefined ? { policy: retainedPolicy } : {}),
           source: 'live',
           live: { identity: { voiceURI: v.voiceURI, name: v.name, lang: v.lang }, rate: 1, pitch: 1 }
-        }));
+        });
       } else {
         const g = genPool[0];
         const canon = g ? buildCanonicalEdgeProfile(workspace, ch, g.id, 0, 0, precision) : null;
         if (!canon) return;
-        replaceRecipe(writeRecipeSlot(recipe, roleMeta, ch, {
+        changeSlot({
+          ...fallback,
           source: 'recorded',
           profile: canon.profile
-        }));
+        });
       }
     };
 
@@ -197,20 +214,24 @@ export default function SharedPresetEditorModal({
               { id: 'live', label: 'Live' },
               { id: 'recorded', label: 'Recorded' },
               { id: 'unassigned', label: 'None' }
-            ].map(opt => (
+            ].map(opt => {
+              const selected = src === opt.id && (opt.id !== 'unassigned' || !inheritsLive && !slot?.mode);
+              return (
               <button
                 key={opt.id}
                 type="button"
+                aria-pressed={selected}
                 onClick={() => setSource(opt.id)}
                 className={`px-2 py-1 rounded-md text-[11px] font-bold ${
-                  src === opt.id
+                  selected
                     ? (opt.id === 'live' ? 'bg-purple-600 text-white' : opt.id === 'recorded' ? 'bg-emerald-600 text-white' : 'bg-slate-700 text-white')
                     : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
                 {opt.label}
               </button>
-            ))}
+              );
+            })}
           </div>
         </div>
 
@@ -223,10 +244,10 @@ export default function SharedPresetEditorModal({
               onChange={e => {
                 const v = livePool.find(x => bookBrowserVoiceKey(x) === e.target.value);
                 if (!v) return;
-                replaceRecipe(writeRecipeSlot(recipe, roleMeta, ch, {
-                  source: 'live',
+                changeSlot({
+                  ...slot,
                   live: { ...slot.live, identity: bookBrowserVoiceIdentity(v) }
-                }));
+                });
               }}
               className="w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-semibold"
             >
@@ -250,10 +271,10 @@ export default function SharedPresetEditorModal({
                 Speed: <strong>{Number(slot?.live?.rate ?? 1).toFixed(2)}×</strong>
                 <input
                   type="range" min={0.5} max={2} step={0.05} value={slot?.live?.rate ?? 1}
-                  onChange={e => replaceRecipe(writeRecipeSlot(recipe, roleMeta, ch, {
-                    source: 'live',
+                  onChange={e => changeSlot({
+                    ...slot,
                     live: { ...slot.live, rate: Number(e.target.value) }
-                  }))}
+                  })}
                   className="w-full accent-purple-600"
                 />
               </label>
@@ -261,10 +282,10 @@ export default function SharedPresetEditorModal({
                 Pitch: <strong>{Number(slot?.live?.pitch ?? 1).toFixed(2)}</strong>
                 <input
                   type="range" min={0.5} max={2} step={0.05} value={slot?.live?.pitch ?? 1}
-                  onChange={e => replaceRecipe(writeRecipeSlot(recipe, roleMeta, ch, {
-                    source: 'live',
+                  onChange={e => changeSlot({
+                    ...slot,
                     live: { ...slot.live, pitch: Number(e.target.value) }
-                  }))}
+                  })}
                   className="w-full accent-purple-600"
                 />
               </label>
@@ -293,13 +314,19 @@ export default function SharedPresetEditorModal({
                   onChange={e => {
                     const canon = buildCanonicalEdgeProfile(workspace, ch, e.target.value, recProfile?.rate ?? 0, recProfile?.pitch ?? 0, precision);
                     if (!canon) return;
-                    replaceRecipe(writeRecipeSlot(recipe, roleMeta, ch, {
-                      source: 'recorded',
-                      profile: canon.profile
-                    }));
+                    const { browser, alternatives, ...assignment } = slot;
+                    const retained = alternatives?.filter(profile => getBookRecordedProfileKey(profile) !== getBookRecordedProfileKey(canon.profile));
+                    if (browser && browser.providerVoiceId !== canon.profile.voiceId) {
+                      setEditNotice('The earlier Browser pairing no longer applies to this recording voice and was cleared.');
+                    }
+                    changeSlot({ ...assignment, profile: canon.profile,
+                      ...(retained?.length ? { alternatives: retained } : {}),
+                      ...(browser?.providerVoiceId === canon.profile.voiceId ? { browser } : {}) });
                   }}
                   className="flex-1 min-w-0 min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-semibold"
                 >
+                  {recProfile && !genPool.some(voice => voice.id === recProfile.voiceId) &&
+                    <option value={recProfile.voiceId} disabled>{formatCompactVoiceName(recProfile.voiceId, edgeVoices)} · unavailable for new recordings</option>}
                   {groupEdgeVoicesByRegionList(genPool, ch).map(({ regionLabel, voices: list }) => (
                     <optgroup key={regionLabel} label={`Edge Neural · ${regionLabel}`}>
                       {list.map(v => (
@@ -324,7 +351,7 @@ export default function SharedPresetEditorModal({
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {hasVerifiedSample
-                  ? `Verified local recording ready (${formatRenderVariantBadge(recProfile?.rate ?? 0, recProfile?.pitch ?? 0)}).`
+                  ? `Verified sample available (${formatRenderVariantBadge(recProfile?.rate ?? 0, recProfile?.pitch ?? 0)}).`
                   : 'Not downloaded yet — save now and download later in Audio Download → Preset.'}
               </p>
             </div>
@@ -332,8 +359,19 @@ export default function SharedPresetEditorModal({
         })()}
 
         {src === 'unassigned' && (
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">Not configured.</p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            {inheritsLive ? `Uses the existing ${precision === 'full' ? 'Split' : 'Full'} Live voice. Choose None to leave this format unassigned.`
+              : slot?.mode === 'follow-narrator' ? 'Uses the narrator assignment. Choose None to leave this role unassigned.'
+                : recipe.unassignedPolicy === 'ordinary-combination' ? 'Unassigned. Uses a compatible ordinary Browser Combination voice when available.'
+                  : precision === 'full' ? 'Unassigned for Full. Playback can use this passage’s Split assignments.'
+                    : 'Unassigned. Skipped when there is no scoped assignment.'}
+          </p>
         )}
+        {src !== 'unassigned' && (slot.policy || followOrdinary || customLive) && <p className="text-[11px] text-slate-500 dark:text-slate-400">
+          Saved fallback: {(Array.isArray(slot.policy ?? recipe.policy) ? slot.policy ?? recipe.policy : [slot.policy ?? recipe.policy])
+            .map(step => ({ 'alternative-local': 'alternate recording', 'custom-tts': followOrdinary ? 'ordinary Browser Combination'
+              : customLive ? formatLiveVoiceOptionLabel(customLive.identity, livePool) : 'saved Browser voice', auto: 'paired Browser voice', skip: 'skip' })[step]).join(' → ')}
+        </p>}
       </div>
     );
   };
@@ -369,7 +407,8 @@ export default function SharedPresetEditorModal({
         </header>
 
         <div className="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-4">
-          {notice && <p role="status" className="rounded-lg bg-amber-50 p-2.5 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">{notice}</p>}
+          {(editNotice || notice) && <p role="status" className="rounded-lg bg-amber-50 p-2.5 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">{editNotice || notice}</p>}
+          <PresetCompositionSummary model={composition} label="Draft composition" inventoryStatus={inventoryStatus} />
           {errorMsg && (
             <div role="alert" className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/35 p-3 text-xs text-rose-800 dark:text-rose-200 flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />

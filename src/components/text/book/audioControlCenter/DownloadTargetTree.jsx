@@ -19,8 +19,6 @@ export default function DownloadTargetTree({
   holderDraft,
   inventory,
   inventoryStatus,
-  presetLeaves,
-  presetHasUnselectedRequirements = false,
   selectedIds = [],
   readOnly = false,
   onChangeSelected
@@ -33,18 +31,16 @@ export default function DownloadTargetTree({
   // Build slot lookup for fast authoritative readiness evaluation
   const slotMap = useMemo(() => {
     const map = new Map();
-    if (presetLeaves) return map;
     for (const ch of channels) {
       for (const slot of inventory?.byChannel?.[ch]?.slots || []) {
         map.set(`${ch}|${slot.representation}|${slot.ownerUid}`, slot);
       }
     }
     return map;
-  }, [inventory, channels, presetLeaves]);
+  }, [inventory, channels]);
 
   // Evaluate leaf status across enabled channels using exact profile(s)
   const leafStateMap = useMemo(() => {
-    if (presetLeaves) return presetLeaves;
     const map = new Map();
     const evalLeaf = leaf => {
       if (!representations.includes(leaf.representation)) {
@@ -111,7 +107,7 @@ export default function DownloadTargetTree({
     };
     visit(hierarchy);
     return map;
-  }, [hierarchy, representations, channels, inventoryStatus, slotMap, arrangement, holderDraft, workspace, presetLeaves]);
+  }, [hierarchy, representations, channels, inventoryStatus, slotMap, arrangement, holderDraft, workspace]);
 
   const getSelectableLeaves = leaves => leaves.filter(l => leafStateMap.get(l.id)?.selectable);
   const getVisibleLeaves = leaves => leaves.filter(l => leafStateMap.get(l.id)?.visible);
@@ -207,15 +203,6 @@ export default function DownloadTargetTree({
 
   return (
     <div data-b7-target-tree="true" className="space-y-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/70 p-2.5">
-      {presetLeaves && (() => {
-        const eligible = [...presetLeaves].filter(([, state]) => state.selectable).map(([id]) => id);
-        return <div className="flex flex-wrap justify-end gap-2 text-xs">
-          <button type="button" disabled={readOnly || !presetHasUnselectedRequirements}
-            onClick={() => onChangeSelected?.(eligible, 'all')} className="min-h-8 rounded-lg border px-2 font-semibold disabled:opacity-45">Select All</button>
-          <button type="button" disabled={readOnly || !selectedSet.size} onClick={() => onChangeSelected?.([])}
-            className="min-h-8 rounded-lg border px-2 font-semibold disabled:opacity-45">Clear All</button>
-        </div>;
-      })()}
       {visibleGroups.map(group => {
         const groupLeaves = [
           ...(group.leaves || []),
@@ -257,7 +244,7 @@ export default function DownloadTargetTree({
                   const cardLeaves = [...(card.fullLeaf ? [card.fullLeaf] : []), ...(card.units || []).flatMap(u => u.leaves || [])];
                   if (!getVisibleLeaves(cardLeaves).length) return null;
                   const cardExp = Boolean(expanded[card.id]);
-                  const cardAllReady = getSelectableLeaves(cardLeaves).length === 0;
+                  const cardAllReady = getVisibleLeaves(cardLeaves).every(leaf => leafStateMap.get(leaf.id)?.ready);
 
                   return (
                     <div key={card.id} className="rounded-lg border border-slate-200/70 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50">
@@ -291,7 +278,7 @@ export default function DownloadTargetTree({
                             const unitVisible = getVisibleLeaves(unit.leaves || []);
                             if (!unitVisible.length) return null;
                             const unitExp = Boolean(expanded[unit.id]);
-                            const unitAllReady = getSelectableLeaves(unit.leaves || []).length === 0;
+                            const unitAllReady = unitVisible.every(leaf => leafStateMap.get(leaf.id)?.ready);
                             return (
                               <div key={unit.id} className="rounded-md border border-slate-100 dark:border-slate-800/80 px-1.5 py-1">
                                 <div className="flex items-center justify-between gap-2">

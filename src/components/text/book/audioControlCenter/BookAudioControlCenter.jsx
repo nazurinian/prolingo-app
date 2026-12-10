@@ -15,7 +15,6 @@ import PlayerSettingsArea from './PlayerSettingsArea.jsx';
 import AudioTtsArea from './AudioTtsArea.jsx';
 import AudioDownloadArea from './AudioDownloadArea.jsx';
 import SharedPresetEditorModal from './SharedPresetEditorModal.jsx';
-import { createBlankBatchHolder } from './audioControlCenterUtils.js';
 
 const FOUR_AREAS = Object.freeze([
   { id: 'player', label: 'Player Settings', icon: SlidersHorizontal },
@@ -61,14 +60,13 @@ export default function BookAudioControlCenter({
   const mainScrollRef = useRef(null);
   const scrollPosByAreaRef = useRef({ player: 0, tts: 0, download: 0, transfer: 0 });
   const pendingFocusRestoreRef = useRef(null);
-  const discardNextDownloadPersistRef = useRef(null);
   const draftOpenerRef = useRef(null);
   const [area, setArea] = useState(() => mapIncomingSectionToArea(request?.section));
   const [returnContext, setReturnContext] = useState(null); // { fromArea, label, focusSelector }
   const [ttsInitialRole, setTtsInitialRole] = useState(null);
-  const [downloadRoute, setDownloadRoute] = useState(null);
-  const [downloadEdits, setDownloadDirty] = useState(null);
-  const downloadDirty = Boolean(downloadEdits?.default || downloadEdits?.local);
+  const [downloadRoute, setDownloadRoute] = useState(() => request?.section === 'download-default' ? { view: 'default-blank' } : null);
+  const [downloadActivity, setDownloadActivity] = useState(null);
+  const [downloadCommand, setDownloadCommand] = useState(null);
   const [transferArrivalTarget, setTransferArrivalTarget] = useState(null);
 
   // Persisted per-Book UI state across contextual area switches (C4 Section A)
@@ -79,7 +77,6 @@ export default function BookAudioControlCenter({
     expandedPresets: {},
     localRoleFocus: 'narratorSplit'
   }));
-  const [downloadSnapshot, setDownloadSnapshot] = useState(null); // persisted AudioDownloadArea state per workspaceUid
 
   const [prevWorkspaceUid, setPrevWorkspaceUid] = useState(workspace?.uid || null);
   if ((workspace?.uid || null) !== prevWorkspaceUid) {
@@ -91,8 +88,9 @@ export default function BookAudioControlCenter({
       expandedPresets: {},
       localRoleFocus: 'narratorSplit'
     });
-    setDownloadSnapshot(null);
-    setDownloadDirty(null);
+    setDownloadActivity(null);
+    setDownloadCommand(null);
+    setDownloadRoute(null);
     setReturnContext(null);
     setTransferArrivalTarget(null);
   }
@@ -112,7 +110,10 @@ export default function BookAudioControlCenter({
   const [prevRequest, setPrevRequest] = useState(request);
   if (request !== prevRequest) {
     setPrevRequest(request);
-    if (request?.section) {
+    if (open && request?.section) {
+      setEditorState(null);
+      setReturnContext(null);
+      setDownloadRoute(request.section === 'download-default' ? { view: 'default-blank' } : null);
       setArea(mapIncomingSectionToArea(request.section));
       setPlayerUiState(previous => ({ ...previous, expanded: ['local', 'preset'].includes(request.section) ? { [request.section]: true } : null }));
     }
@@ -153,9 +154,14 @@ export default function BookAudioControlCenter({
       }
       return subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.AUDIO_STUDIO, () => onClose?.());
     }
-    if (dialog.open) dialog.close();
+    if (dialog.open) {
+      dialog.close();
+      sampleAudition?.stopSample?.();
+      const opener = openerRef.current;
+      if (opener?.isConnected) requestAnimationFrame(() => opener.focus({ preventScroll: true }));
+    }
     return undefined;
-  }, [open, onClose]);
+  }, [open, onClose, sampleAudition]);
 
   useEffect(() => () => {
     sampleAudition?.stopSample?.();
@@ -203,47 +209,31 @@ export default function BookAudioControlCenter({
   };
 
   const requestAreaSwitch = (nextArea, options = {}) => {
-    if (nextArea === area) return;
-    if (area === 'download' && downloadEdits?.current) {
-      const method = downloadEdits.current;
-      const label = method === 'default' ? 'Default batch edits' : 'Local Missing choices';
-      setLeaveGuard({
-        message: `Discard unsaved ${label} and switch area?`,
-        onConfirm: () => {
-          setDownloadDirty(prev => ({ ...prev, current: null, [method === 'default' ? 'default' : 'local']: false }));
-          discardNextDownloadPersistRef.current = method;
-          commitAreaChange(nextArea, options);
-          setLeaveGuard(null);
-        }
-      });
-      return;
-    }
-    commitAreaChange(nextArea, options);
+    if (nextArea !== area) commitAreaChange(nextArea, options);
   };
 
   const requestClose = () => {
     if (currentDraft && !currentDraft.dirty) handleDiscardOpenDraft();
-    if (downloadDirty || openDraft) {
-      const draftName = openDraft?.recipe?.name?.trim() || 'Untitled Preset';
-      const message = downloadDirty && openDraft
-        ? `You have unsaved Audio Download edits and an open preset draft ("${draftName}"). Closing will keep the preset draft for this session only (not across page reload) and may discard unsaved Download changes. Close anyway?`
-        : openDraft
-          ? `You have an unsaved preset draft ("${draftName}"). It remains resumable during this connected session (not saved across page reload). Close Audio Control Center anyway?`
-          : `Discard unsaved ${[downloadEdits?.default && 'Default batch edits', downloadEdits?.local && 'Local Missing choices'].filter(Boolean).join(' and ')} and close Audio Control Center?`;
+    if (openDraft) {
+      const draftName = openDraft.recipe.name?.trim() || 'Untitled Preset';
       setLeaveGuard({
-        title: openDraft && !downloadDirty ? 'Unsaved Preset Draft' : 'Unsaved Changes',
-        confirmLabel: openDraft && !downloadDirty ? 'Close Anyway' : 'Discard & Continue',
-        message,
+        title: 'Unsaved Preset Draft',
+        confirmLabel: 'Close Anyway',
+        message: `"${draftName}" remains available during this connected session. Close Audio Control Center?`,
         onConfirm: () => {
-          sampleAudition?.stopSample?.();
+          setEditorState(null);
           setLeaveGuard(null);
           onClose?.();
         }
       });
       return;
     }
-    sampleAudition?.stopSample?.();
     onClose?.();
+  };
+
+  const resumeDownload = () => {
+    requestAreaSwitch('download');
+    setDownloadCommand({ action: 'resume' });
   };
 
   const handleOpenPresetEditor = ({ packageId = null, existingDraft = null, originLabel = '', notice, forceGuard = false, onRetryAfterDiscard = null } = {}) => {
@@ -317,9 +307,9 @@ export default function BookAudioControlCenter({
   return (
     <dialog
       ref={dialogRef}
-      closedby={downloadDirty || currentDraft ? 'none' : 'any'}
+      closedby={currentDraft ? 'none' : 'any'}
       aria-labelledby="book-audio-control-center-title"
-      data-book-qa-audio-studio="true"
+      data-book-qa-audio-studio={open ? 'true' : undefined}
       data-book-audio-control-center="b7"
       data-book-qa-audio-studio-section={area}
       onCancel={e => {
@@ -345,6 +335,12 @@ export default function BookAudioControlCenter({
                 <span className="rounded-md border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 text-[10px] font-bold uppercase text-indigo-700 dark:text-indigo-200">
                   {workspaceBadge}
                 </span>
+              )}
+              {(downloadActivity?.running || downloadActivity?.draft) && (
+                <button type="button" onClick={resumeDownload}
+                  className="min-h-8 rounded-lg border border-amber-300 bg-amber-50 px-2 text-[11px] font-bold text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200">
+                  {downloadActivity.running ? 'View Download Progress' : 'Resume Download Draft'}
+                </button>
               )}
               {openDraft && (
                 <button
@@ -403,7 +399,10 @@ export default function BookAudioControlCenter({
                 role="tab"
                 aria-selected={active}
                 data-b7-area-tab={tab.id}
-                onClick={() => requestAreaSwitch(tab.id)}
+                onClick={() => {
+                  if (tab.id === 'download' && area === 'download') setDownloadCommand({ action: 'landing' });
+                  requestAreaSwitch(tab.id);
+                }}
                 className={`min-h-11 px-1.5 sm:px-3 py-2 border-b-2 text-[10.5px] sm:text-xs font-bold flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 text-center leading-tight transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
                   active
                     ? 'border-indigo-600 text-indigo-700 dark:border-indigo-400 dark:text-indigo-200 bg-indigo-50/40 dark:bg-indigo-950/30 rounded-t-lg'
@@ -586,8 +585,14 @@ export default function BookAudioControlCenter({
           />
         )}
 
-        {area === 'download' && (
+        <div hidden={area !== 'download'}>
           <AudioDownloadArea
+            key={workspace?.uid}
+            active={open && area === 'download'}
+            command={downloadCommand}
+            onConsumeCommand={() => setDownloadCommand(null)}
+            onActivityChange={setDownloadActivity}
+            browserVoices={readiness.voices}
             libraryFilters={libraryFilters}
             onLibraryFiltersChange={onLibraryFiltersChange}
             connection={connection}
@@ -601,25 +606,13 @@ export default function BookAudioControlCenter({
             presets={presetAudioState?.presets || []}
             edgeVoices={edgeVoices}
             sampleAudition={sampleAudition}
-            persistedState={downloadSnapshot?.workspaceUid === workspace?.uid ? downloadSnapshot : null}
-            onPersistState={next => {
-              const discardDirty = discardNextDownloadPersistRef.current;
-              discardNextDownloadPersistRef.current = null;
-              const snapshot = { ...next, workspaceUid: workspace?.uid || null };
-              if (discardDirty === 'default') snapshot.holders = next.holders.map((holder, index) => holder.savedSnapshot
-                ? { ...holder, draft: structuredClone(holder.savedSnapshot), dirty: false } : createBlankBatchHolder(index));
-              if (discardDirty === 'local-missing') snapshot.localChoices = snapshot.savedLocalChoices;
-              setDownloadSnapshot(snapshot);
-            }}
             contextualRoute={downloadRoute}
-            initialDefault={request?.section === 'download-default'}
             onConsumeContextualRoute={() => setDownloadRoute(null)}
             onNavigateImport={handleNavigateImportFromDownload}
             onNavigatePlayer={() => requestAreaSwitch('player')}
             onOpenPresetEditor={handleOpenPresetEditor}
-            onDirtyChange={setDownloadDirty}
           />
-        )}
+        </div>
 
         {area === 'transfer' && (
           <BookQaTransferSection

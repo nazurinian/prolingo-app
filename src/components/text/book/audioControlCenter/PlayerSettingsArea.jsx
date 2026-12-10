@@ -12,11 +12,13 @@ import { usePresentationOverlayFocus } from '../../presentation/usePresentationO
 import { formatBookQaError } from '../bookQaAudioUiUtils.js';
 import SampleAuditionButton from './SampleAuditionButton.jsx';
 import { PlaybackResetReview, BookPlaybackSpeed, BookRepresentationChoice, BookSystemSummary, PresetActivationReview } from './BookPlaybackSystemControls.jsx';
+import PresetCompositionSummary from './PresetCompositionSummary.jsx';
 import BookLocalCoverage from './BookLocalCoverage.jsx';
 import PresetListFilters from './PresetListFilters.jsx';
 import {
   B7_ALL_REPRESENTATIONS,
   describePresetCoverage,
+  describePresetDownloadEligibility,
   filterBookPresets,
   formatChannelShort,
   formatCompactVoiceName,
@@ -117,8 +119,8 @@ export default function PlayerSettingsArea({
   const presets = presetAudioState?.presets || [];
   const activePresetRow = presets.find(p => p.active) || null;
   const presetProjection = useMemo(() => workspace && expanded.preset ? connection.presetDownloads.projectPresets({
-    scope: { workspaceId: workspace.id, workspaceUid: workspace.uid }, inventory, edgeVoices
-  }) : null, [connection, edgeVoices, expanded.preset, inventory, workspace]);
+    scope: { workspaceId: workspace.id, workspaceUid: workspace.uid }, inventory, edgeVoices, browserVoices: readiness.voices
+  }) : null, [connection, edgeVoices, expanded.preset, inventory, readiness.voices, workspace]);
   const presetCoverage = new Map(presets.map(row => [row.recipe.packageId,
     describePresetCoverage(row, presetProjection?.get(row.recipe.packageId), inventoryStatus)]));
   const matchingPresets = filterBookPresets(presets, presetFilters, presetCoverage);
@@ -315,7 +317,10 @@ export default function PlayerSettingsArea({
     setErrorMsg('');
     try {
       const preview = await reviewBookPresetActivation(connection, workspace, recipe);
-      setModal({ type: 'activate', recipe, preview });
+      const model = presetProjection?.get(recipe.packageId) ?? connection.presetDownloads.projectPresets({
+        scope: preview.scope, packageId: recipe.packageId, inventory, edgeVoices, browserVoices: readiness.voices
+      }).get(recipe.packageId);
+      setModal({ type: 'activate', recipe, preview, model });
     } catch (err) {
       setErrorMsg(formatBookQaError(err)?.message || err?.message);
     } finally {
@@ -460,6 +465,7 @@ export default function PlayerSettingsArea({
   };
 
   const handleRoutePresetDownload = recipe => {
+    if (!describePresetDownloadEligibility(presetProjection?.get(recipe.packageId), inventoryStatus).selectable) return;
     try {
       const route = connection.presetAudio.describeNavigation({
         action: 'download',
@@ -494,6 +500,8 @@ export default function PlayerSettingsArea({
 
   const renderPresetCard = ({ recipe, arrangement: pArr, sourceType, active }) => {
     const coverage = presetCoverage.get(recipe.packageId);
+    const model = presetProjection?.get(recipe.packageId);
+    const download = describePresetDownloadEligibility(model, inventoryStatus);
     const isExp = active || Boolean(expandedPresets[recipe.packageId]);
     const isV2 = recipe.recipeVersion === 2;
     const hasOpenDraftForRow = Boolean(openDraft?.packageId && openDraft.packageId === recipe.packageId);
@@ -525,7 +533,7 @@ export default function PlayerSettingsArea({
               {formatPresetSourceLabel(recipe)}
             </span>
             <span className="text-[11px] text-slate-500 dark:text-slate-400">{pArr === 'single' ? 'Single' : 'Combination'}</span>
-            {coverage?.count && <span className="text-[11px] text-slate-600 dark:text-slate-300">{coverage.count} · {coverage.label}</span>}
+            {coverage?.count && model?.scoped && <span className="text-[11px] text-slate-600 dark:text-slate-300">Download scope · {coverage.count} · {coverage.label}</span>}
             {!isV2 && <span className="rounded bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:text-slate-300">Legacy</span>}
             {active && <span className="rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white">Active</span>}
             {hasOpenDraftForRow && (
@@ -585,6 +593,7 @@ export default function PlayerSettingsArea({
             </button>}
           </div>
         </div>
+        <PresetCompositionSummary model={model} inventoryStatus={inventoryStatus} />
 
         {isExp && (
           <div className="border-t border-slate-100 dark:border-slate-800 pt-2.5 space-y-2.5 text-xs">
@@ -659,11 +668,12 @@ export default function PlayerSettingsArea({
                 <button
                   type="button"
                   data-c4-preset-download-link={recipe.packageId}
+                  disabled={!download.selectable}
                   onClick={() => handleRoutePresetDownload(recipe)}
-                  className="min-h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1"
+                  className="min-h-7 px-2.5 rounded-lg bg-emerald-600 enabled:hover:bg-emerald-700 disabled:opacity-60 text-white text-[11px] font-bold inline-flex items-center gap-1"
                 >
                   <Download className="w-3 h-3" />
-                  View in Audio Download →
+                  {download.selectable ? 'View in Audio Download →' : download.label}
                 </button>
               )}
             </div>
@@ -979,7 +989,6 @@ export default function PlayerSettingsArea({
 
             {expanded.local && (
               <div className="border-t border-slate-100 dark:border-slate-700/70 bg-slate-50/70 dark:bg-slate-900/45 px-4 py-3 space-y-3 text-xs">
-                {renderReset('local', !banks?.local && !playback?.rates.some(row => row.scope === 'global'))}
                 {localHelp && <p role="status" className="text-amber-800 dark:text-amber-200">{localHelp}</p>}
                 {inventoryStatus === 'ready' && totalVerifiedProfiles === 0 && (
                   <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 text-center space-y-2">
@@ -987,6 +996,7 @@ export default function PlayerSettingsArea({
                     <button type="button" onClick={onOpenDefaultDownload} className="min-h-8 font-bold text-indigo-700 dark:text-indigo-300">Download Audio</button>
                   </div>
                 )}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                     <div role="tablist" aria-label="Local Audio Arrangement" className="inline-flex rounded-xl bg-slate-200/80 dark:bg-slate-800 p-0.5">
                       <button
                         type="button"
@@ -1006,6 +1016,8 @@ export default function PlayerSettingsArea({
                       >
                         Voice Combination
                       </button>
+                    </div>
+                    {renderReset('local', !banks?.local && !playback?.rates.some(row => row.scope === 'global'))}
                     </div>
 
                     {localArr === 'single' ? (
@@ -1250,7 +1262,7 @@ export default function PlayerSettingsArea({
                   </div>
                   {renderPresetCard(activePresetRow)}
                 </section>}
-                {!activePresetRow && presetAudioState?.lastPresetId && renderReset('preset')}
+                {!activePresetRow && presetAudioState?.lastPresetId && <div className="flex justify-end">{renderReset('preset')}</div>}
                 {states.preset !== 'ready' && <p role="status" className="text-xs text-slate-600 dark:text-slate-300">
                   {states.preset === 'checking' ? 'Checking the remembered preset…' : activePresetRow ? 'Review the active preset to check its current playback.' : 'Choose and review a playable preset below.'}
                   {states.preset === 'unavailable' && activePresetRow && <button type="button" disabled={modalBusy}
@@ -1342,7 +1354,7 @@ export default function PlayerSettingsArea({
             ref={reviewingPlayback ? overrideDialogRef : undefined} tabIndex={reviewingPlayback ? -1 : undefined}
             className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-2xl text-xs">
             {modal.type === 'activate' && (
-              <PresetActivationReview recipe={modal.recipe} preview={modal.preview} pending={modalBusy}
+              <PresetActivationReview recipe={modal.recipe} preview={modal.preview} model={modal.model} inventoryStatus={inventoryStatus} pending={modalBusy}
                 onCancel={() => setModal(null)} onConfirm={handleConfirmActivate} />
             )}
             {modal.type === 'reset' && <PlaybackResetReview system={modal.system} pending={modalBusy} onCancel={() => setModal(null)} onConfirm={handleReset} />}
@@ -1435,12 +1447,12 @@ export default function PlayerSettingsArea({
                         </button>
                       ))}
                     </div>
-                    {modal.mode === 'part' && (
-                      <select aria-label="Override role" value={modal.role} onChange={e => setModal({ ...modal, role: e.target.value })}
-                        className="min-h-9 min-w-0 flex-1 rounded-lg border border-slate-300 bg-slate-50 px-2 font-semibold dark:border-slate-700 dark:bg-slate-800">
+                      <select aria-label="Override role" disabled={modal.mode === 'full'}
+                        value={modal.mode === 'full' ? 'all' : modal.role} onChange={e => setModal({ ...modal, role: e.target.value })}
+                        className="min-h-9 min-w-0 flex-1 rounded-lg border border-slate-300 bg-slate-50 px-2 font-semibold disabled:opacity-65 dark:border-slate-700 dark:bg-slate-800">
+                        <option value="all" disabled>All Audio Roles</option>
                         {overrideRoles.map(role => <option key={role.key} value={role.key}>{role.shortLabel}</option>)}
                       </select>
-                    )}
                   </div>
                   <label className="block space-y-1">
                     <span className="font-bold text-slate-600 dark:text-slate-300">Temporary live voice</span>

@@ -1,0 +1,186 @@
+
+import assert from 'node:assert/strict';
+import { describePresetComposition } from '../../../src/components/text/book/audioControlCenter/audioControlCenterUtils.js';
+
+const seedSource = `(async () => {
+ const b=fixtureBook(), doc=fixtureProps('[data-text-structured-player]','documentTree');
+ const card=doc.blocks.find(row=>row.blockType==='paragraph');
+ const [first,live,missing]=card.segments.filter(row=>row.text&&row.meaning);
+ const {getBookBodyGenerationRequests}=await import('/src/domain/text/bookQaBodyAudioDomain.js');
+ const {getBookRecordedProfileFromDescriptor}=await import('/src/domain/text/bookQaRecordedProfileDomain.js');
+ const request=(channel,segment,voiceId)=>getBookBodyGenerationRequests(doc,card,channel,{segment,options:{generationRender:{engine:'edge',voiceId,rate:0,pitch:0}}})[0];
+ const recording=request('text',first,'en-GB-SoniaNeural');
+ const text={source:'recorded',profile:getBookRecordedProfileFromDescriptor(recording.descriptor), policy:['custom-tts','skip'],followOrdinary:true};
+ const id={source:'recorded',profile:getBookRecordedProfileFromDescriptor(request('meaning',missing,'id-ID-GadisNeural').descriptor)};
+ const speech={source:'live',live:{identity:fixtureInventory[0]}};
+ const exception=(channel,segment,assignment)=>{const unit=card.units.find(u=>u.id===segment.unitId);return {channel,representation:'split',cardId:card.id,cardUid:card.uid,unitId:unit.id,unitUid:unit.uid,segmentId:segment.id,segmentUid:segment.uid,assignment};};
+ await b.audio.submit([{...recording,blob:new Blob([fixtureToneBytes],{type:'audio/mpeg'})}]);
+ const save=fields=>{const d=b.presetDrafts.open(doc.uid);return b.presetDrafts.publish(b.presetDrafts.replace(d,{...d.recipe,...fields}),'first-save');};
+ const mixed=await save({name:'Mixed correction',narrator:{text:{split:text}},exceptions:[exception('text',live,speech),exception('meaning',missing,id)]});
+ const ready=await save({name:'Ready correction',narrator:{text:{split:text}},downloadScope:{text:{representations:['split'],selected:[{representation:'split',ownerUid:first.uid}]}}});
+ const single=await save({name:'Single correction',arrangement:'single',narrator:{text:{full:speech,split:speech}}});
+ const scope={workspaceId:doc.id,workspaceUid:doc.uid};
+ await b.presetPlayback.activate(await b.presetPlayback.previewActivation({scope,packageContext:{workspaceUid:doc.uid,packageId:mixed.packageId,revision:mixed.revision},channels:['text'],representations:['split']}));
+ return {uid:doc.uid,card:card.id,missing:missing.uid,mixed:mixed.packageId,ready:ready.packageId,single:single.packageId};
+})()`;
+
+export async function checkFinalBookCorrection({ evaluate, wait, call, reactHelper }) {
+  const counts = describePresetComposition({ compositionRows: [
+    { source: 'live' }, { source: 'recorded', recorded: true, status: 'ready' }, { source: 'unassigned' }
+  ] }, 'ready');
+  assert.equal(counts.buckets.reduce((total, bucket) => total + bucket.percent, 0), 100);
+  const q = selector => 'document.querySelector(' + JSON.stringify(selector) + ')';
+  const all = selector => '[...document.querySelectorAll(' + JSON.stringify(selector) + ')]';
+  const clickNode = async (node, label) => {
+    await wait(node + ' && !' + node + '.matches(":disabled")', label);
+    await evaluate(node + '.focus();' + node + '.click(); true');
+  };
+  const click = selector => clickNode(q(selector), selector);
+  const button = (scope, label) => clickNode(all(scope + ' button') + '.find(b=>b.textContent.trim()===' + JSON.stringify(label) + ')', label);
+  const quick = '[data-book-qa-sidebar] [data-book-qa-quick-audio]';
+  const system = name => quick + ' [data-d1-quick-choose=' + name + ']';
+  const studio = quick + ' [data-book-qa-open-studio=workspace]';
+  const tab = name => '[data-b7-area-tab=' + name + ']';
+  const editor = '[data-b7-shared-preset-editor]';
+  const list = '[data-b7-system-box=preset]';
+  const tree = '[data-b7-target-tree]';
+  const config = '[data-hf4-preset-stage=configure]';
+  const review = '[data-b7-preset-preview-btn]';
+  const confirm = '[data-b7-confirm-download-btn]';
+  const transport = 'fixtureProps("[data-global-player]","readPlayer")()';
+  const draftResume = all('header button') + '.find(b=>b.textContent.trim()==="Resume Download Draft")';
+  const connect = async () => {
+    await call('Page.reload');
+    const optIn = q('input[aria-label="Opt in to isolated Book QA storage"]');
+    await wait('Boolean(' + optIn + ')', 'Book opt-in after reload');
+    if (!await evaluate(optIn + '.checked')) await click('input[aria-label="Opt in to isolated Book QA storage"]');
+    await button('body', 'Load / Connect existing v2 library');
+    await wait('Boolean(window.fixtureBook?.()?.packages && ' + q(quick) + ')', 'Book reconnect');
+    await evaluate(reactHelper);
+  };
+  const seed = await evaluate(seedSource);
+  const row = id => '[data-hf2-preset-card="' + id + '"]';
+  const box = id => '[data-c4-preset-checkbox="' + id + '"]';
+  await wait(q(system('preset')) + '?.disabled===false', 'mixed ready');
+  await connect();
+  await wait(q(system('preset')) + '?.disabled===false && ' + q(system('preset')) + '.getAttribute("aria-pressed")==="true"', 'active preset restored');
+  const play = '[data-text-player-card="' + seed.card + '"] [data-text-card-play-compact]';
+  await evaluate('window.fixtureSpeechDuration=4000;true');
+  await click(play);
+  await wait(transport + '.nowPlaying?.voice === "en-GB-SoniaNeural"', 'Reader plays the restored recording');
+  await click('[data-global-player] button[aria-label="Stop playback"]');
+  await click(system('browser'));
+  await wait(q(system('browser')) + '?.getAttribute("aria-pressed")==="true"', 'Browser selected');
+  await connect();
+  await wait(q(system('preset')) + '?.disabled===false && ' + q(system('browser')) + '?.getAttribute("aria-pressed")==="true"', 'inactive saved preset ready after reconnect');
+  await click(system('preset'));
+  await wait(q(system('preset')) + '?.getAttribute("aria-pressed")==="true"', 'direct remembered activation');
+  await click(studio);
+  if (await evaluate(q('[data-b7-expand-system=preset]') + '.getAttribute("aria-expanded")!=="true"')) {
+    await click('[data-b7-expand-system=preset]');
+  }
+  await wait('Boolean(' + q(row(seed.mixed)) + ')', 'active preset card');
+  assert.match(await evaluate(q(row(seed.mixed)) + '.innerText'), /Live \d+ .*Local Ready \d+ .*Local Not Ready \d+ .*None \d+/su);
+  await button(row(seed.mixed), 'Temporary Override');
+  await wait('Boolean(' + q('[aria-label="Override role"]') + ')', 'override role rendered in Full');
+  assert.ok(await evaluate(q('[aria-label="Override role"]') + '.disabled'));
+  await evaluate('window.originalRole = ' + q('[aria-label="Override role"]') + '; true');
+  await button('[role=dialog][aria-modal=true]', 'Part');
+  assert.ok(await evaluate('originalRole===' + q('[aria-label="Override role"]') + ' && !originalRole.disabled'));
+  await button('[role=dialog][aria-modal=true]', 'Cancel');
+  await button(row(seed.ready), 'Details');
+  assert.ok(await evaluate(q('[data-c4-preset-download-link="' + seed.ready + '"]') + '.disabled'));
+  await button(row(seed.mixed), 'Edit');
+  const voice = editor + ' [aria-label*="EN recorded voice"]';
+  await wait('Boolean(' + q(voice) + ')', 'recorded editor opened');
+  await evaluate('setControlValue(' + q(voice) + ',"en-GB-RyanNeural"); true');
+  const changed = await evaluate('fixtureBook().presetDrafts.get(' + JSON.stringify(seed.uid) + ').recipe.narrator.text.split');
+  assert.equal(changed.profile.voiceId, 'en-GB-RyanNeural');
+  assert.deepEqual(changed.policy, ['custom-tts', 'skip']);
+  assert.equal(changed.followOrdinary, true);
+  await button(editor, 'Discard');
+  await button(row(seed.single), 'Edit');
+  await wait('Boolean(' + q(editor) + ')', 'Single preset editor');
+  const fullRole = all(editor + ' button') + '.find(b=>b.textContent.includes("Narrator (Full Paragraph)"))';
+  await clickNode(fullRole, 'Full role');
+  await clickNode(all(editor + ' button') + '.find(b=>b.textContent.trim()==="None")', 'explicit None');
+  const full = await evaluate('fixtureBook().presetDrafts.get(' + JSON.stringify(seed.uid) + ').recipe.narrator.text.full');
+  assert.deepEqual(full, { source: 'unassigned' });
+  await button(editor, 'Update Preset');
+
+  const main = '[data-b7-download-landing]';
+  const openDownload = '[data-b7-open-download-btn]';
+  await click('[data-c4-preset-download-link="' + seed.mixed + '"]');
+  await wait('Boolean(' + q(config) + ')', 'context route opens exact preset');
+  assert.equal(await evaluate('Boolean(' + draftResume + ')'), false);
+  await click(tab('tts'));
+  await click(tab('download'));
+  assert.ok(await evaluate('Boolean(' + q(main) + ')'));
+  await click(openDownload);
+  await click(tab('tts'));
+  assert.equal(await evaluate('Boolean(' + draftResume + ')'), false);
+  await click(tab('download'));
+  assert.ok(await evaluate('Boolean(' + q(main) + ')'));
+  await click(openDownload);
+  await click('[data-b7-method-tab=preset]');
+  await click(box(seed.mixed));
+  await click('[data-hf4-preset-apply-selection]');
+  await wait('document.activeElement?.textContent === "Configure Download"', 'heading focused');
+  await click('[data-b7-preset-scope=selected]');
+  const leaf = tree + ' [data-b7-tree-leaf*="' + seed.missing + '"] input';
+  await click(leaf);
+  assert.ok(await evaluate(q(review) + '.disabled'));
+  assert.match(await evaluate(q(config) + '.innerText'), /Select at least one ID target/);
+  await click('[data-book-preset-target-channel=meaning]');
+  await click(leaf);
+  assert.equal(await evaluate(q(review) + '.disabled'), false);
+  await button(tree, 'Clear All');
+  assert.ok(await evaluate(q(review) + '.disabled'));
+  await click('[data-book-preset-target-channel=text]');
+  assert.ok(await evaluate(q(leaf) + '.checked'));
+  await click('[data-book-preset-target-channel=meaning]');
+  await click(leaf);
+  await click(tab('tts'));
+  await clickNode(draftResume, 'Resume Download Draft from title bar');
+  await wait('Boolean(' + q(config) + ')', 'draft resumed in Configure Download');
+  assert.equal(await evaluate(q(review) + '.disabled'), false);
+
+  await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: true });
+  await wait('innerWidth===320', 'mobile viewport');
+  assert.ok(await evaluate('document.documentElement.scrollWidth === 320 && getComputedStyle(' + q(tree + ' li label span') + ').whiteSpace !== "nowrap"'));
+  await click(review);
+  await wait('Boolean(' + q(confirm) + ')', 'exact approval');
+  const approval = await evaluate(q('[aria-label="Download by language and voice"]') + '.innerText');
+  assert.equal(await evaluate('document.activeElement?.textContent'), 'Ready to Download');
+  assert.match(approval, /EN.*Sonia.*generate/su);
+  assert.match(approval, /ID.*Gadis.*generate/su);
+  assert.equal(await evaluate('fixtureSynthesisCalls'), 0);
+  await evaluate('window.fixtureSynthesisDelay=1300;true');
+  await click(confirm);
+  await wait('fixtureSynthesisCalls===1', 'intercept first download');
+  await click(tab('tts'));
+  await button('header', 'View Download Progress');
+  await wait('Boolean(' + q('[data-b7-download-outcome=completed]') + ')', 'verified completion after navigation');
+  assert.equal(await evaluate('fixtureSynthesisCalls'), 2);
+
+  await click(tab('download'));
+  await click(openDownload);
+  await click('[data-b7-method-tab=preset]');
+  await click(box(seed.mixed));
+  await click('[data-hf4-preset-apply-selection]');
+  await click('[data-b7-preset-scope=selected]');
+  await wait(q('[data-book-preset-target-channel=meaning]') + '.innerText.includes("No downloadable targets")',
+    'completed ID remains enabled without blocking EN');
+  await button(tree, 'Select All');
+  assert.equal(await evaluate(q(review) + '.disabled'), false);
+  await click('[data-b7-back-landing-btn]');
+  await button(main, 'Discard');
+  assert.equal(await evaluate('Boolean(' + draftResume + ')'), false);
+
+  await click(openDownload);
+  await click('[data-b7-arrangement-tab=combination]');
+  await click('[data-b7-arrangement-tab=single]');
+  await click('[data-b7-back-landing-btn]');
+  assert.equal(await evaluate('Boolean(' + draftResume + ')'), false);
+  console.log('PASS Final Book correction: reconnect, editor, readiness, composition, controls, draft, mobile, exact approval and receipts');
+}

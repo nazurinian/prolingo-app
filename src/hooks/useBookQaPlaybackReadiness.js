@@ -4,7 +4,7 @@ import { BOOK_PORTABLE_KINDS } from '../domain/text/bookPortableAudioManifestDom
 import { getBookFullPlaybackRequests, getBookSplitPlaybackRequests } from '../domain/text/bookQaBodyAudioDomain.js';
 import { planBookAtomicPlayback, resolveBookAtomicHeading } from '../domain/text/bookQaHeadingAudioDomain.js';
 import { readBookOrdinaryRuntime, resolveBookOrdinaryLive } from '../domain/text/bookQaOrdinaryPlaybackDomain.js';
-import { bookBrowserVoiceKey } from '../domain/text/bookQaAudioPackageDomain.js';
+import { bookBrowserVoiceKey, readRememberedBookPreset } from '../domain/text/bookQaAudioPackageDomain.js';
 import { isBrowserTtsSpeechSupported } from '../services/audio/audioPlaybackSideEffectService.js';
 import { readBrowserVoices, waitForBrowserVoices } from '../services/audio/audioRuntimeLifecycleService.js';
 
@@ -27,8 +27,7 @@ export default function useBookQaPlaybackReadiness({ connection, workspace, snap
   const localConfig = value?.ordinary?.local;
   const browserConfig = value?.ordinary?.browser;
   const assigned = Boolean(localConfig?.[localConfig.selected]?.entries.length);
-  const remembered = value?.source === 'local' && value?.packageId;
-  const rememberedRevision = playbackState?.lastPresetRevision;
+  const remembered = readRememberedBookPreset(workspace, value);
   const presetService = api && connection.presetPlayback;
   const workspaceId = workspace?.id;
   const workspaceUid = workspace?.uid;
@@ -38,7 +37,7 @@ export default function useBookQaPlaybackReadiness({ connection, workspace, snap
   const readCoverage = useCallback(() => api ? connection.audio.getCoverageRevision() : 0, [api, connection]);
   const coverageRevision = useSyncExternalStore(subscribeCoverage, readCoverage, zero);
   const overrideRevision = useSyncExternalStore(presetService?.subscribeOverrides ?? subscribeNoop, presetService?.getOverrideRevision ?? zero, zero);
-  const enabled = Boolean(api && workspaceUid && (studioOpen || assigned || (remembered && rememberedRevision)) && !sessionState?.disposed);
+  const enabled = Boolean(api && workspaceUid && (studioOpen || assigned || remembered) && !sessionState?.disposed);
   const stamp = inventoryKey(workspaceUid, revision, coverageRevision);
   const [result, setResult] = useState(null);
   const inventoryWork = useRef(null);
@@ -129,11 +128,13 @@ export default function useBookQaPlaybackReadiness({ connection, workspace, snap
     return { status: ready.length ? 'ready' : 'unavailable', channels: ready };
   }, [assigned, browserConfig, currentInventory?.status, localConfig, targets, verified]);
   const legacyFallback = JSON.stringify([value?.policy, value?.policies, value?.tts]);
-  const presetStamp = useMemo(() => ({ verified, remembered, rememberedRevision, catalog, overrideRevision, browserConfig, legacyFallback }),
-    [verified, remembered, rememberedRevision, catalog, overrideRevision, browserConfig, legacyFallback]);
+  const rememberedId = remembered?.packageId;
+  const rememberedRevision = remembered?.revision;
+  const presetStamp = useMemo(() => ({ verified, rememberedId, rememberedRevision, catalog, overrideRevision, browserConfig, legacyFallback }),
+    [verified, rememberedId, rememberedRevision, catalog, overrideRevision, browserConfig, legacyFallback]);
   const [presetProof, setPresetProof] = useState(null);
   useEffect(() => {
-    if (!presetService || !remembered || !rememberedRevision || !verified) return undefined;
+    if (!presetService || !rememberedId || !verified) return undefined;
     const controller = new AbortController();
     void presetService.isRememberedPlayable(scope, verified, controller.signal).then(ready => {
       if (!controller.signal.aborted) setPresetProof({ stamp: presetStamp, ready });
@@ -141,8 +142,8 @@ export default function useBookQaPlaybackReadiness({ connection, workspace, snap
       if (!controller.signal.aborted) setPresetProof({ stamp: presetStamp, ready: false });
     });
     return () => controller.abort();
-  }, [presetService, presetStamp, remembered, rememberedRevision, scope, verified]);
-  const preset = !remembered || !rememberedRevision || currentInventory?.status === 'error' ? 'unavailable'
+  }, [presetService, presetStamp, rememberedId, scope, verified]);
+  const preset = !rememberedId || currentInventory?.status === 'error' ? 'unavailable'
     : presetProof?.stamp !== presetStamp ? 'checking' : presetProof.ready ? 'ready' : 'unavailable';
   return { browser, local: localProof.status, localChannels: localProof.channels, preset, voices: catalog?.voices ?? noVoices, inventory, inventoryStatus: currentInventory?.status ?? 'checking',
     inventoryError: currentInventory?.error, coverageRevision, verify };

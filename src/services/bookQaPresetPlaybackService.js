@@ -1,6 +1,6 @@
 import { BOOK_PORTABLE_KINDS } from '../domain/text/bookPortableAudioManifestDomain.js';
 import { bookAudioLanguage } from '../domain/text/bookQaAudioOverrideDomain.js';
-import { getBookPresetSourceType, isBookPresetLiveIntent, readBookAudioPackages, readBookPackageBrowserVoice, resolveBookPackageSlot, resolveBookPackageTts }
+import { getBookPresetSourceType, isBookPresetLiveIntent, readBookAudioPackages, readBookPackageBrowserVoice, readRememberedBookPreset, resolveBookPackageSlot, resolveBookPackageTts }
   from '../domain/text/bookQaAudioPackageDomain.js';
 import { getBookFullPlaybackRequests, getBookSplitPlaybackRequests } from '../domain/text/bookQaBodyAudioDomain.js';
 import { planBookAtomicPlayback, resolveBookAtomicHeading } from '../domain/text/bookQaHeadingAudioDomain.js';
@@ -150,10 +150,10 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
     return preview;
   };
   const rememberedRequest = scope => {
-    const { value, lastPresetRevision } = preferences.get(scope.workspaceUid);
-    const packageContext = { workspaceUid: scope.workspaceUid, packageId: value.packageId, revision: lastPresetRevision };
-    return value.source === 'local' && packageFor(getSnapshot(), packageContext)
-      ? { scope, packageContext, channels, representations } : null;
+    const { value } = preferences.get(scope.workspaceUid);
+    const recipe = readRememberedBookPreset(getSnapshot().documents.find(doc => doc.uid === scope.workspaceUid), value);
+    return recipe ? { scope, channels, representations,
+      packageContext: { workspaceUid: scope.workspaceUid, packageId: recipe.packageId, revision: recipe.revision } } : null;
   };
   const planOverride = ({ target, channel, representation, packageContext, live }, roleBatch) => {
     if (!packageContext || !target || representation === 'full-conversation'
