@@ -11,7 +11,8 @@ const r0Closure = process.argv.includes('--r0-closure');
 const r0Owner = process.argv.includes('--r0-owner');
 const r0Safety = process.argv.includes('--r0-safety-gate');
 const r1Fresh = process.argv.includes('--r1-production-fresh');
-const r1Production = r1Fresh || process.argv.includes('--r1-production');
+const r1Readiness = process.argv.find(arg => ['--r1-preflight-portable', '--r1-preflight-legacy', '--r1-preflight-legacy-db'].includes(arg));
+const r1Production = r1Fresh || r1Readiness || process.argv.includes('--r1-production');
 const r0 = r0Closure || r0Owner || r0Safety || process.argv.includes('--r0-migration');
 if ((r0Owner || r0Safety) && origin !== 'http://127.0.0.1:5173') throw Error('R0 rehearsal requires the isolated loopback fixture origin');
 if (r1Production && origin !== 'http://127.0.0.1:5193') throw Error('R1 verification requires its disposable loopback origin');
@@ -217,7 +218,7 @@ try {
 
   if (r1Production) {
     const { checkR1Production } = await import('./check-r1-production.mjs');
-    await checkR1Production({ evaluate, wait, call, origin, fresh: r1Fresh });
+    await checkR1Production({ evaluate, wait, call, origin, fresh: r1Fresh, readiness: r1Readiness });
   } else if (r0Safety) {
     const { checkR0Safety } = await import('./check-r0-safety.mjs');
     await checkR0Safety({ evaluate, wait, call });

@@ -1,4 +1,4 @@
-async function seedLegacy() {
+async function seedLegacy(withoutNative = false) {
   const { createMigrationFixture } = await import('/scripts/fixtures/p15-integrated/migration-fixture.js');
   const { createV1BaseStores } = await import('/src/services/persistence/textContentUnitPersistenceService.js');
   const { requestResult, transactionDone } = await import('/scripts/fixtures/book-qa/r0-closure-storage.js');
@@ -7,7 +7,7 @@ async function seedLegacy() {
   const { getBookBodyGenerationRequests } = await import('/src/domain/text/bookQaBodyAudioDomain.js');
   const { buildTextStructuredFullAudioArtifactsMetadata } = await import('/src/domain/text/textStructuredSplitFullDomain.js');
   const { putTextAudioStagingBlob, putTextFullAudioStagingBlob } = await import('/src/services/persistence/textAudioStagingService.js');
-  const { putAudioStagingBlob } = await import('/src/services/persistence/audioStagingIndexedDbService.js');
+  const { putAudioStagingBlob, buildAudioStagingId } = await import('/src/services/persistence/audioStagingIndexedDbService.js');
   if (location.origin !== 'http://127.0.0.1:5193' || (await indexedDB.databases()).length) throw Error('R1 requires fresh disposable data');
   const { snapshot, metaRecords, ids } = createMigrationFixture();
   const doc = snapshot.documents.find(row => row.id === ids.documentId);
@@ -16,7 +16,8 @@ async function seedLegacy() {
   snapshot.audioVariants = [variant];
   const blob = new Blob([fixtureToneBytes], { type: 'audio/mpeg' });
   const render = buildTextStructuredAudioRenderFingerprint({ voiceId: variant.voiceId, content: segment.text, language: doc.textLanguage });
-  const saved = await putTextAudioStagingBlob({ audioVariantId: variant.id, renderFingerprint: render.renderFingerprint,
+  const absent = (mapKey, filename) => ({ id: buildAudioStagingId({ mode: 'text', mapKey, engine: 'edge', voiceId: variant.voiceId }), filename });
+  const saved = withoutNative ? absent(render.renderFingerprint, 'r1-split.mp3') : await putTextAudioStagingBlob({ audioVariantId: variant.id, renderFingerprint: render.renderFingerprint,
     documentId: doc.id, segmentId: segment.id, channel: 'text', engine: 'edge', voiceId: variant.voiceId, filename: 'r1-split.mp3', blob });
   variant.metadata = { ...variant.metadata, stagingId: saved.id, audioRenderFingerprintV1: render.renderFingerprint,
     audioRenderDescriptorV1: render.descriptor };
@@ -25,7 +26,7 @@ async function seedLegacy() {
   const [full] = getBookBodyGenerationRequests(tree, card, 'text', {
     full: true, options: { generationRender: { engine: 'edge', voiceId: variant.voiceId, rate: 0, pitch: 0 } }
   });
-  const savedFull = await putTextFullAudioStagingBlob({ fullArtifactFingerprint: full.fingerprint,
+  const savedFull = withoutNative ? absent(full.fingerprint, 'r1-full.mp3') : await putTextFullAudioStagingBlob({ fullArtifactFingerprint: full.fingerprint,
     documentId: doc.id, blockId: card.id, channel: 'text', engine: 'edge', voiceId: variant.voiceId, filename: 'r1-full.mp3',
     blob, descriptor: full.descriptor });
   const sourceCard = snapshot.blocks.find(row => row.id === card.id);
@@ -43,7 +44,128 @@ async function seedLegacy() {
     await done;
   } finally { db.close(); }
   localStorage.setItem('prolingo_text_structured_preferences_v1', '{"playbackRepresentationMode":"full"}');
-  return { ids, variantId: variant.id, tableId: table.id, title: doc.title };
+  return { ids, variantId: variant.id, tableId: table.id, title: doc.title,
+    ...(withoutNative ? { doc, segment, card: sourceCard, variant, split: render, full } : {}) };
+}
+
+async function verifyLegacyOnly(inV1 = false) {
+  const { createTextIdentityStateFromContent } = await import('/src/domain/text/textIdentityDomain.js');
+  const { prepareLegacyBookCutover, completeLegacyBookCutover } = await import('/src/services/persistence/bookLegacyCutover.js');
+  const { createBookProductionRuntime } = await import('/src/services/persistence/bookProductionRuntime.js');
+  const { decodeBookRecoveryArchive } = await import('/src/services/persistence/bookRecoveryArchive.js');
+  const { requestResult, transactionDone } = await import('/scripts/fixtures/book-qa/r0-closure-storage.js');
+  const key = 'prolingo_text_identity_v1';
+  const original = createTextIdentityStateFromContent('First Legacy line.\r\nSecond Legacy line.\r\nThird Legacy line.', 17);
+  const raw = JSON.stringify(original);
+  if (inV1) {
+    const { createLegacyTextMigrationPlan } = await import('/src/domain/text/textLibraryDomain.js');
+    const { createV1BaseStores } = await import('/src/services/persistence/textContentUnitPersistenceService.js');
+    const { TEXT_LIBRARY_STORES } = await import('/src/constants/textDatabaseConstants.js');
+    const source = createLegacyTextMigrationPlan(original, 4000);
+    const meta = { schemaVersion: 1, initialized: true, activeDocumentId: source.activeDocumentId,
+      idCounters: source.counters, legacyMigration: source.migration };
+    const request = indexedDB.open('prolingo_text_library', 1);
+    request.onupgradeneeded = () => createV1BaseStores(request.result);
+    const db = await requestResult(request);
+    try {
+      const stores = Object.values(TEXT_LIBRARY_STORES);
+      const tx = db.transaction(stores, 'readwrite');
+      const done = transactionDone(tx);
+      for (const name of stores) {
+        const rows = name === 'meta' ? Object.entries(meta).map(([key, value]) => ({ key, value, updatedAt: 4000 })) : source[name];
+        for (const row of rows) tx.objectStore(name).add(row);
+      }
+      await done;
+    } finally { db.close(); }
+  } else {
+    localStorage.setItem(key, JSON.stringify({ ...original, items: [original.items[0], original.items[0]] }));
+    const invalid = await prepareLegacyBookCutover().then(() => null, error => error);
+    if (!invalid?.message.includes('Legacy identity requires compatibility review')) throw Error('Malformed Legacy identity was accepted');
+    localStorage.setItem(key, raw);
+  }
+  const runtime = createBookProductionRuntime();
+  if ((await runtime.open()).status !== 'migration-required') throw Error('Legacy-only profile bypassed the approval gate');
+  const portable = await prepareLegacyBookCutover();
+  const decoded = await decodeBookRecoveryArchive(portable.archive, { physicalVersion: 1 });
+  if (decoded.preferences.find(row => row[0] === key)?.[1] !== (inV1 ? null : raw)
+    || Boolean(decoded.rows.legacyOnly) === inV1) {
+    throw Error('Legacy-only checkpoint did not preserve exact identity');
+  }
+  const version = (await indexedDB.databases()).find(row => row.name === 'prolingo_text_library')?.version;
+  if (version !== (inV1 ? 1 : undefined)) throw Error('Read-only preparation wrote the V1 database');
+  await completeLegacyBookCutover({ archive: portable.archive, approvedProof: portable.proof });
+  const result = await runtime.open();
+  if (result.status !== 'ready') throw Error('Legacy-only recovery did not create a Book route');
+  try {
+    const snapshot = result.connection.session.getSnapshot();
+    if (snapshot.documents.length !== 1 || snapshot.documents[0].editorModel !== 'legacy-line-v1'
+      || snapshot.blocks.map(row => row.id).join() !== original.items.map(row => row.id).join()
+      || snapshot.segments.map(row => row.text).join() !== original.items.map(row => row.text).join()
+      || result.connection.session.getState().view.selection.workspaceId || localStorage.getItem(key) !== (inV1 ? null : raw)) {
+      throw Error('Legacy-only cutover changed identities or opened Legacy as a Book Workspace');
+    }
+    const stale = await requestResult(indexedDB.open('prolingo_text_library', 1)).then(db => { db.close(); return null; }, error => error);
+    if (stale?.name !== 'VersionError') throw Error('An old client could create the retired V1 database');
+    return { source: inV1 ? 'V1 Legacy-only IndexedDB' : 'Legacy-only localStorage', exactOriginalRecord: true,
+      preservedLineIds: snapshot.blocks.length, malformedRejected: !inV1 };
+  } finally { result.close(); }
+}
+
+async function verifyPortableSupplement(fixture) {
+  const { prepareLegacyBookCutover, completeLegacyBookCutover } = await import('/src/services/persistence/bookLegacyCutover.js');
+  const { buildProLingoTextAudioManifest, TEXT_AUDIO_MANIFEST_FILENAME } = await import('/src/domain/text/textAudioManifestDomain.js');
+  const { buildTextAudioIndexCsv, TEXT_AUDIO_INDEX_FILENAME } = await import('/src/domain/text/textAudioIndexDomain.js');
+  const { buildCanonicalTextFullArtifactFilename, buildCanonicalTextRenderAudioFilename } = await import('/src/domain/text/textFilenameDomain.js');
+  const { buildStoredZipBlob } = await import('/src/services/audio/browserZipService.js');
+  const { createBookProductionRuntime } = await import('/src/services/persistence/bookProductionRuntime.js');
+  const { captureLegacyBookSource } = await import('/src/services/persistence/bookLegacySource.js');
+  const { doc, card, segment, variant, full, split } = fixture;
+  const blob = new Blob([fixtureToneBytes], { type: 'audio/mpeg' });
+  const portable = badOwner => {
+    const owner = { documentId: doc.id, documentUid: doc.uid, cardId: card.id, cardUid: card.uid, channel: 'text', voiceId: variant.voiceId };
+    const renderName = { engine: 'edge', voiceId: variant.voiceId };
+    const entries = [{
+      representation: 'split', identity: split.renderFingerprint, render: split.descriptor, size: blob.size,
+      filename: buildCanonicalTextRenderAudioFilename({ ...renderName, renderFingerprint: split.renderFingerprint }),
+      references: [{ ...owner, segmentId: segment.id, segmentUid: segment.uid, audioVariantId: badOwner ? 'TXTAUDIO_999999' : variant.id }]
+    }, {
+      representation: 'full', identity: full.fingerprint, render: full.descriptor, size: blob.size,
+      filename: buildCanonicalTextFullArtifactFilename({ ...renderName, fullArtifactFingerprint: full.fingerprint }),
+      references: [owner]
+    }];
+    const manifest = buildProLingoTextAudioManifest({ entries });
+    return buildStoredZipBlob([
+      { filename: TEXT_AUDIO_MANIFEST_FILENAME, blob: new Blob([JSON.stringify(manifest)], { type: 'application/json' }) },
+      { filename: TEXT_AUDIO_INDEX_FILENAME, blob: new Blob([buildTextAudioIndexCsv(manifest)], { type: 'text/csv' }) },
+      ...entries.map(({ filename }) => ({ filename, blob }))
+    ]);
+  };
+  const absent = await prepareLegacyBookCutover();
+  const wrong = await prepareLegacyBookCutover({ portableFiles: [await portable(true)] });
+  if (absent.unresolved.length !== 2 || wrong.unresolved.length !== 1 || wrong.portableRecovered !== 1) {
+    throw Error('Unproven recording owner passed preflight');
+  }
+  const declined = await completeLegacyBookCutover({ archive: wrong.archive, approvedProof: wrong.proof }).then(() => null, error => error);
+  if (!declined?.message.includes('Unresolved legacy recordings') || (await captureLegacyBookSource()).textSealed) {
+    throw Error('Unproven audio reached the V1 source fence');
+  }
+  const accepted = await prepareLegacyBookCutover({ portableFiles: [await portable(false)] });
+  if (accepted.unresolved.length || accepted.portableRecovered !== 2) throw Error('Exact V1 Portable evidence did not settle recording inventory');
+  await completeLegacyBookCutover({ archive: accepted.archive, approvedProof: accepted.proof });
+  const opened = await createBookProductionRuntime().open();
+  if (opened.status !== 'ready') throw Error('Supplemented V2 candidate did not reopen');
+  try {
+    const [splitReady, fullReady] = await Promise.all([
+      opened.connection.audio.readRuntime({ kind: 'split', fingerprint: split.renderFingerprint, descriptor: split.descriptor,
+        target: { documentId: doc.id, documentUid: doc.uid, cardId: card.id, cardUid: card.uid, segmentId: segment.id, segmentUid: segment.uid } },
+      { withUrl: false }),
+      opened.connection.audio.readRuntime(full, { withUrl: false })
+    ]);
+    if (splitReady.status !== 'ready' || fullReady.status !== 'ready' || (await captureLegacyBookSource()).audio.audioBlob.length) {
+      throw Error('Supplemented Book audio failed readback or wrote back to the old audio source');
+    }
+    return { unmatchedOwnerRejected: true, portableSplitAndFullReady: 2, oldTextStagingBytes: 0 };
+  } finally { opened.close(); }
 }
 
 async function rehearseCutover(holdStaging) {
@@ -131,7 +253,7 @@ async function inspectProduction(fixture, tableId) {
   } finally { opened.close(); }
 }
 
-export async function checkR1Production({ evaluate, wait, call, origin, fresh }) {
+export async function checkR1Production({ evaluate, wait, call, origin, fresh, readiness }) {
   const run = (fn, ...args) => evaluate(`(${fn.toString()})(${args.map(arg => JSON.stringify(arg)).join(',')})`);
   const clickMode = label => evaluate(`[...document.querySelectorAll('nav[aria-label="Environments"] button')].find(b => b.textContent === ${JSON.stringify(label)}).click()`);
   const openApp = async () => {
@@ -140,6 +262,14 @@ export async function checkR1Production({ evaluate, wait, call, origin, fresh })
     await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent.includes('Mulai Latihan'))?.click()");
     await wait("Boolean(document.querySelector('nav[aria-label=Environments]'))", 'Production shell');
   };
+  if (['--r1-preflight-legacy', '--r1-preflight-legacy-db'].includes(readiness)) {
+    console.log(JSON.stringify(await run(verifyLegacyOnly, readiness === '--r1-preflight-legacy-db')));
+    return;
+  }
+  if (readiness === '--r1-preflight-portable') {
+    console.log(JSON.stringify(await run(verifyPortableSupplement, await run(seedLegacy, true))));
+    return;
+  }
   if (fresh) {
     await openApp();
     await clickMode('Book');

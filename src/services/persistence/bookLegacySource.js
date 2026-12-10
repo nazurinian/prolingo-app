@@ -11,6 +11,7 @@ import { TEXT_STRUCTURED_AUDIO_GENERATION_PREFERENCE_KEY } from './textStructure
 
 const stores = Object.values(TEXT_LIBRARY_STORES);
 const marker = 'bookSourceSeal';
+const legacyOnlyMarker = 'legacyIdentitySourceSeal';
 const archive = name => 'bookArchive_' + name;
 const audioStores = ['audioMeta', 'audioBlob', 'batchSessions'];
 const legacyKeys = [TEXT_IDENTITY_STORAGE_KEY, TEXT_MAIN_READER_PREFERENCE_KEY,
@@ -34,8 +35,10 @@ const readRows = (tx, keys, physical = key => key) => Promise.all(keys.map(async
   [key, await requestResult(tx.objectStore(physical(key)).getAll())])).then(Object.fromEntries);
 const readText = async () => {
   const db = await openExisting(TEXT_LIBRARY_DB_NAME);
-  assert(db, 'The existing V1 Text library is required for cutover');
+  if (!db) return { sealed: false, rows: { legacyOnly: true } };
   try {
+    if (db.version === TEXT_LIBRARY_DB_VERSION + 1 && db.objectStoreNames.length === 1
+      && db.objectStoreNames.contains(legacyOnlyMarker)) return { sealed: true, rows: { legacyOnly: true } };
     const sealed = db.version === TEXT_LIBRARY_DB_VERSION + 1 && db.objectStoreNames.contains(marker);
     const expected = sealed ? [...stores.map(archive), marker] : stores;
     assert((sealed || db.version === TEXT_LIBRARY_DB_VERSION)
@@ -71,6 +74,7 @@ export const digestLegacyBookAudio = async rows => {
 export const captureLegacyBookSource = async () => {
   const text = await readText();
   const preferences = legacyKeys.map(key => [key, localStorage.getItem(key)]);
+  assert(!text.rows.legacyOnly || preferences[0][1] !== null, 'No V1 Text or Legacy identity source exists');
   const { sealed: audioSealed, audio } = await readAudio();
   const digests = await digestLegacyBookAudio(audio.audioBlob);
   assert(bookRecoveryProof((await readText()).rows) === bookRecoveryProof(text.rows)
@@ -85,6 +89,10 @@ export const fenceLegacyBookSource = async (checkpoint, verify) => {
   if (!text.sealed) await installBookSourceFence({
     name: TEXT_LIBRARY_DB_NAME, version: TEXT_LIBRARY_DB_VERSION, label: 'V1 Text',
     async apply(db, tx, oldVersion) {
+      if (legacyRows.legacyOnly && oldVersion === 0) {
+        db.createObjectStore(legacyOnlyMarker);
+        return;
+      }
       assert(oldVersion === TEXT_LIBRARY_DB_VERSION && bookRecoveryProof(await readRows(tx, stores)) === expectedText,
         'Legacy Text changed before sealing');
       for (const name of stores) tx.objectStore(name).name = archive(name);
