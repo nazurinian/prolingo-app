@@ -47,14 +47,14 @@ export function BookSystemSummary({ system, state, readiness, edgeVoices }) {
 
 export function BookRepresentationChoice({ value = 'split', onChange, disabled, compact = false }) {
   return <div className={compact
-    ? 'flex w-full items-center justify-between gap-2 rounded-lg px-2 ring-1 ring-inset ring-slate-200 dark:ring-slate-700' : ''}>
+    ? 'flex w-full items-center justify-between gap-2 rounded-xl bg-slate-50/80 px-2.5 py-px ring-1 ring-inset ring-slate-200/80 dark:bg-slate-800/60 dark:ring-slate-700/80' : ''}>
     <span className={`${compact ? 'whitespace-nowrap ' : ''}text-[11px] font-semibold text-slate-600 dark:text-slate-300`}>{compact ? 'Representation' : 'Audio Representation'}</span>
     <div role="group" aria-label="Audio Representation" className={compact
-      ? 'inline-flex shrink-0 rounded-md bg-slate-100 p-0.5 ring-1 ring-inset ring-slate-200 dark:bg-slate-800 dark:ring-slate-600'
+      ? 'inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-white/80 p-0.5 ring-1 ring-inset ring-slate-200 dark:bg-slate-900/80 dark:ring-slate-700'
       : 'mt-1 flex w-fit gap-1 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800'}>
       {['split', 'full'].map(option => <button key={option} type="button" aria-pressed={value === option} disabled={disabled}
         data-hf4-representation={option} onClick={() => onChange?.({ playbackRepresentationMode: option })}
-        className={`min-h-8 font-bold disabled:opacity-45 ${compact ? 'whitespace-nowrap rounded-md px-2 text-[11px]' : 'rounded-lg px-2.5'} ${SHARED_CONTROL_TOKENS.focusRing} ${value === option ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'}`}>
+        className={`min-h-8 font-bold disabled:opacity-45 ${compact ? 'min-w-[44px] whitespace-nowrap rounded-md px-2 text-[11px] leading-tight transition-colors motion-reduce:transition-none' : 'rounded-lg px-2.5'} ${SHARED_CONTROL_TOKENS.focusRing} ${value === option ? (compact ? SHARED_CONTROL_TOKENS.segmentActivePrimary : 'bg-indigo-600 text-white') : (compact ? SHARED_CONTROL_TOKENS.segmentInactive : 'text-slate-600 dark:text-slate-300')}`}>
         {compact ? (option === 'split' ? 'Split' : 'Full') : (option === 'split' ? 'Split Sentences' : 'Full Card / Unit')}
       </button>)}
     </div>
