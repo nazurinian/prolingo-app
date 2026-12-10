@@ -1,8 +1,19 @@
 import { readBookPackageBrowserVoice, resolveBookPackageTts } from './bookQaAudioPackageDomain.js';
 import { resolveBookOrdinaryLive } from './bookQaOrdinaryPlaybackDomain.js';
 import { getTextStructuredSegmentSpeakerId } from './textStructuredSpeakerIdentityDomain.js';
+import { canonicalJsonStringify } from './textCanonicalFingerprintDomain.js';
 
 export const BOOK_EXPLICIT_OVERRIDE = Symbol('explicit Book preset override');
+
+export const hasBookExplicitOverrideChange = (previous, mode, choices) => {
+  const normalized = values => Object.fromEntries(Object.entries(values ?? {}).flatMap(([role, channels]) =>
+    Object.keys(channels).length ? [[role, Object.fromEntries(Object.entries(channels).map(([channel, live]) =>
+      [channel, { ...live, rate: live.rate ?? 1, pitch: live.pitch ?? 1 }]))]] : []));
+  const next = normalized(choices);
+  const prior = normalized(previous?.choices);
+  return (Object.keys(next).length > 0 && mode !== previous?.mode)
+    || canonicalJsonStringify(prior) !== canonicalJsonStringify(next);
+};
 
 export const bookOverrideRole = (block, segment, representation, headingSlot) => {
   if (representation === 'heading') return headingSlot === 'mainTitle' ? 'title' : 'heading';

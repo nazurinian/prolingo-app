@@ -5,6 +5,7 @@ import {
   CheckCircle2, AlertTriangle, Loader2, RefreshCcw, Save, BookmarkPlus, Layers, XCircle
 } from 'lucide-react';
 import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
+import { canonicalJsonStringify } from '../../../../domain/text/textCanonicalFingerprintDomain.js';
 import { formatBookQaError } from '../bookQaAudioUiUtils.js';
 import CompactVoiceDropdown from './CompactVoiceDropdown.jsx';
 import DownloadTargetTree from './DownloadTargetTree.jsx';
@@ -68,13 +69,7 @@ const restoreHoldersFromSnapshot = persistedState => {
   if (!Array.isArray(persistedState?.holders) || persistedState.holders.length !== B7_MAX_BATCHES) {
     return [0, 1, 2, 3].map(createBlankBatchHolder);
   }
-  const shouldDiscardDirty = Boolean(persistedState.dirtyResetToken);
-  return persistedState.holders.map((h, i) => {
-    if (!shouldDiscardDirty || !h.dirty) return structuredClone(h);
-    return h.savedSnapshot
-      ? { ...structuredClone(h), draft: structuredClone(h.savedSnapshot), dirty: false }
-      : createBlankBatchHolder(i);
-  });
+  return structuredClone(persistedState.holders);
 };
 
 export default function AudioDownloadArea({
@@ -106,15 +101,12 @@ export default function AudioDownloadArea({
   const [holders, setHolders] = useState(() => restoreHoldersFromSnapshot(persistedState));
   const [editorOpen, setEditorOpen] = useState(() => {
     if (!persistedState?.editorOpen) return false;
-    if (persistedState.dirtyResetToken) {
-      return restoreHoldersFromSnapshot(persistedState).some(h => Boolean(h.savedSnapshot));
-    }
     return true;
   });
   const [method, setMethod] = useState(() => persistedState?.method || 'default'); // 'default' | 'preset'
-  const [localRoute, setLocalRoute] = useState(null);
-  const [localChoices, setLocalChoices] = useState({});
-  const [localChoicesDirty, setLocalChoicesDirty] = useState(false);
+  const [localRoute, setLocalRoute] = useState(() => persistedState?.localRoute ?? null);
+  const [localChoices, setLocalChoices] = useState(() => persistedState?.localChoices ?? {});
+  const [savedLocalChoices, setSavedLocalChoices] = useState(() => persistedState?.savedLocalChoices ?? {});
   const [arrangement, setArrangement] = useState(() => persistedState?.arrangement || 'single'); // 'single' | 'combination'
 
   // B7 §3.2: 1–4 independent batch holders with ONE shared editor surface
@@ -149,8 +141,11 @@ export default function AudioDownloadArea({
   latestPersistRef.current = {
     infoChannel,
     expandedProfiles,
-    editorOpen: method === 'local-missing' ? false : editorOpen,
-    method: method === 'local-missing' ? 'default' : method,
+    editorOpen,
+    method,
+    localRoute,
+    localChoices,
+    savedLocalChoices,
     arrangement,
     batchCount,
     activeBatchIdx,
@@ -231,14 +226,16 @@ export default function AudioDownloadArea({
 
   const activeHolders = useMemo(() => holders.slice(0, batchCount), [holders, batchCount]);
   const currentHolder = activeHolders[activeBatchIdx] || activeHolders[0];
-  const anyDirty = editorOpen && (activeHolders.some(h => h.dirty) || localChoicesDirty);
+  const defaultDirty = activeHolders.some(h => h.dirty);
+  const localDirty = canonicalJsonStringify(localChoices) !== canonicalJsonStringify(savedLocalChoices);
+  const dirtyMethod = editorOpen && (method === 'default' && defaultDirty || method === 'local-missing' && localDirty) ? method : null;
   const localGroups = useMemo(() => localRoute ? groupLocalMissingTargets(localRoute, workspace) : [], [localRoute, workspace]);
   const localReviewBlocked = !localRoute || !localGroups.length || localGroups.some(group =>
     group.unresolved.some(representation => !localChoices[group.key]?.[representation]));
 
   useEffect(() => {
-    onDirtyChange?.(anyDirty);
-  }, [anyDirty, onDirtyChange]);
+    onDirtyChange?.({ current: dirtyMethod, default: defaultDirty, local: localDirty });
+  }, [defaultDirty, localDirty, dirtyMethod, onDirtyChange]);
 
   // Reset cleanly on Book switch (skip initial mount so persisted state restores intact)
   useEffect(() => {
@@ -262,7 +259,7 @@ export default function AudioDownloadArea({
     setPresetReps(DEFAULT_REPS);
     setLocalRoute(null);
     setLocalChoices({});
-    setLocalChoicesDirty(false);
+    setSavedLocalChoices({});
     setMethod('default');
     activeRouteRef.current = null;
   }, [workspace?.uid]);
@@ -281,7 +278,7 @@ export default function AudioDownloadArea({
       setMethod('local-missing');
       setLocalRoute(contextualRoute);
       setLocalChoices({});
-      setLocalChoicesDirty(false);
+      setSavedLocalChoices({});
     } else if (contextualRoute.view === 'preset' && contextualRoute.packageContext) {
       setMethod('preset');
       setPresetRoute(contextualRoute);
@@ -383,7 +380,8 @@ export default function AudioDownloadArea({
       if (i !== idx) return h;
       const nextDraft = structuredClone(h.draft);
       updater(nextDraft);
-      return { ...h, draft: nextDraft, dirty: true };
+      const baseline = h.savedSnapshot ?? createBlankBatchHolder(i).draft;
+      return { ...h, draft: nextDraft, dirty: canonicalJsonStringify(nextDraft) !== canonicalJsonStringify(baseline) };
     }));
     invalidatePreview();
   }, [invalidatePreview]);
@@ -454,7 +452,7 @@ export default function AudioDownloadArea({
   };
 
   const handleSaveCurrentHolder = () => {
-    if (!currentValidation.valid) return;
+    if (!currentValidation.valid || !currentHolder.dirty && currentHolder.savedSnapshot) return;
     setHolders(prev => prev.map((h, i) => (
       i === activeBatchIdx
         ? { ...h, savedSnapshot: structuredClone(h.draft), dirty: false }
@@ -490,20 +488,17 @@ export default function AudioDownloadArea({
   const handleReturnToLanding = () => {
     const close = () => {
       setEditorOpen(false);
-      if (method === 'local-missing') setMethod('default');
-      setLocalRoute(null);
-      setLocalChoices({});
-      setLocalChoicesDirty(false);
+      if (method === 'local-missing') setLocalChoices(savedLocalChoices);
       invalidatePreview();
       setConfirmDialog(null);
     };
-    if (anyDirty) {
+    if (dirtyMethod) {
       setConfirmDialog({
         title: 'Leave unsaved download changes?',
-        body: 'You have unsaved batch changes. Return to Available Local Audio and discard unsaved edits?',
+        body: method === 'default' ? 'Discard unsaved Default batch edits?' : 'Discard unsaved Local Missing choices?',
         confirmLabel: 'Discard & Return',
         onConfirm: () => {
-          setHolders(prev => prev.map((h, i) => (h.savedSnapshot ? { ...h, draft: structuredClone(h.savedSnapshot), dirty: false } : createBlankBatchHolder(i))));
+          if (method === 'default') setHolders(prev => prev.map((h, i) => (h.savedSnapshot ? { ...h, draft: structuredClone(h.savedSnapshot), dirty: false } : createBlankBatchHolder(i))));
           close();
         }
       });
@@ -536,7 +531,7 @@ export default function AudioDownloadArea({
         const plan = await connection.presetDownloads.previewLocalMissing(localRoute, { choices: localChoices, optionsByChannel, ...stamp });
         if (!stamp.isCurrent()) return;
         const { totals, jobs } = plan.preview;
-        setLocalChoicesDirty(false);
+        setSavedLocalChoices(localChoices);
         setPreviewState({ plan, kind: 'local-missing', totals, jobs, isCurrent: stamp.isCurrent });
         if (totals.uniqueNewSynthesis === 0 && totals.reusable === 0 && totals.composable === 0 && totals.blocked === 0) {
           setExecOutcome({ status: 'noop', committed: 0, remaining: 0, message: 'All selected audio is already verified on this device.' });
@@ -1041,7 +1036,7 @@ export default function AudioDownloadArea({
               onClick={() => { if (method === 'preset') { setMethod('default'); setExecOutcome(null); invalidatePreview(); } }}
               className={`min-h-8 px-3 rounded-lg text-xs font-bold ${method !== 'preset' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300'}`}
             >
-              Default
+              Default{defaultDirty && method !== 'default' ? ' · Draft' : ''}
             </button>
             <button
               type="button"
@@ -1098,7 +1093,6 @@ export default function AudioDownloadArea({
             else delete updated[key];
             return updated;
           });
-          setLocalChoicesDirty(true);
           setExecOutcome(null);
           invalidatePreview();
         }} />}
@@ -1478,7 +1472,7 @@ export default function AudioDownloadArea({
                 <button
                   type="button"
                   data-b7-save-config-btn="true"
-                  disabled={!currentValidation.valid}
+                  disabled={!currentValidation.valid || !currentHolder.dirty && Boolean(currentHolder.savedSnapshot)}
                   onClick={handleSaveCurrentHolder}
                   className={`min-h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
                 >

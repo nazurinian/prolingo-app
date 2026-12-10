@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { getBookPresetSourceType, isBookPresetLiveIntent } from '../../../../domain/text/bookQaAudioPackageDomain.js';
 import { bookAudioLanguage } from '../../../../domain/text/bookQaAudioOverrideDomain.js';
+import { hasBookExplicitOverrideChange } from '../../../../domain/text/bookQaPresetPlaybackDomain.js';
 import { resolveDefaultBookBrowserVoice } from '../../../../domain/text/bookQaOrdinaryPlaybackDomain.js';
 import { getBookRecordedProfileKey } from '../../../../domain/text/bookQaRecordedProfileDomain.js';
 import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
@@ -299,7 +300,7 @@ export default function PlayerSettingsArea({
 
   const handleConfirmRename = async () => {
     const trimmed = modalInput.trim();
-    if (!trimmed || !modal?.recipe) return;
+    if (!trimmed || !modal?.recipe || trimmed === modal.recipe.name) return;
     setModalBusy(true);
     try {
       const result = await connection.presetAudio.mutate({
@@ -328,7 +329,7 @@ export default function PlayerSettingsArea({
         packageId: recipe.packageId,
         expectedRecipeRevision: recipe.revision,
         expectedRevision: connection.session.getState().revision,
-        recipe: { packageId: crypto.randomUUID(), name: `${recipe.name} (Copy)` }
+        recipe: { packageId: crypto.randomUUID() }
       });
       if (!result.ok) throw result.error;
     }, `Duplicated "${recipe.name}" as inactive copy.`);
@@ -434,6 +435,7 @@ export default function PlayerSettingsArea({
 
   const overrideRole = modal?.mode === 'full' ? 'all' : modal?.role;
   const overrideChoices = modal?.banks?.[modal.mode];
+  const overrideEdits = modal?.type === 'override' && hasBookExplicitOverrideChange(modal.applied, modal.mode, overrideChoices);
   const currentOverrideVoice = overrideChoices?.[overrideRole]?.[modal.channel]?.identity;
   const overrideVoices = modal?.type === 'override' ? (modal.channel === 'meaning' ? indonesianBrowserVoices : englishBrowserVoices)
     .filter(voice => isBookPresetLiveIntent({ identity: voiceIdentity(voice) }, bookAudioLanguage(workspace, modal.channel))) : [];
@@ -1278,7 +1280,7 @@ export default function PlayerSettingsArea({
                 />
                 <div className="flex justify-end gap-2">
                   <button type="button" onClick={() => setModal(null)} className="min-h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold">Cancel</button>
-                  <button type="button" disabled={!modalInput.trim() || modalBusy} onClick={handleConfirmRename} className="min-h-9 px-4 rounded-lg bg-indigo-600 text-white font-bold disabled:opacity-45">
+                  <button type="button" disabled={!modalInput.trim() || modalInput.trim() === modal.recipe.name || modalBusy} onClick={handleConfirmRename} className="min-h-9 px-4 rounded-lg bg-indigo-600 text-white font-bold disabled:opacity-45">
                     Save Name
                   </button>
                 </div>
@@ -1402,7 +1404,7 @@ export default function PlayerSettingsArea({
                   <button type="button" disabled={modalBusy} onClick={closeOverride}
                     className="min-h-9 rounded-lg border border-slate-200 px-3 font-semibold dark:border-slate-700">Cancel</button>
                   {!modal.preview ? (
-                    <button type="button" disabled={modalBusy || (!modal.applied && !overrideSummary(overrideChoices).length)}
+                    <button type="button" disabled={modalBusy || !overrideEdits}
                       onClick={handlePreviewOverride} className="min-h-9 rounded-lg bg-indigo-600 px-3.5 font-bold text-white disabled:opacity-50">Review</button>
                   ) : (
                     <button type="button" disabled={modalBusy} onClick={handleApplyOverride}

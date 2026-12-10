@@ -1,14 +1,7 @@
-import { getBookPresetSourceType, hasCompatibleBookAudioPackages, readBookAudioPackages } from '../domain/text/bookQaAudioPackageDomain.js';
+import { bookPresetEditKey, editableBookPreset, getBookPresetSourceType, hasCompatibleBookAudioPackages, readBookAudioPackages } from '../domain/text/bookQaAudioPackageDomain.js';
 import { freezeTextManagementView } from '../domain/text/textDataManagementDomain.js';
 
 const error = (code, message) => Object.assign(new Error(message), { code });
-const editableRecipe = recipe => {
-  const editable = { ...recipe };
-  delete editable.packageId;
-  delete editable.workspaceUid;
-  delete editable.revision;
-  return editable;
-};
 const emptyRecipe = () => ({
   recipeVersion: 2, arrangement: 'combination', name: '', narrator: {}, heading: {}, speakers: [],
   exceptions: [], policy: 'skip', unassignedPolicy: 'skip'
@@ -23,7 +16,9 @@ export const createBookQaPresetDrafts = ({ library, getWorkspace, getState, disp
     }
   };
   const replace = (capture, recipe) => {
-    const draft = freezeTextManagementView({ ...capture, recipe: structuredClone(recipe) });
+    const value = structuredClone(recipe);
+    const baseline = capture.baseline ?? value;
+    const draft = freezeTextManagementView({ ...capture, baseline, recipe: value, dirty: bookPresetEditKey(value) !== bookPresetEditKey(baseline) });
     drafts.set(draft.workspaceUid, draft);
     return draft;
   };
@@ -49,7 +44,7 @@ export const createBookQaPresetDrafts = ({ library, getWorkspace, getState, disp
       const existing = readBookAudioPackages(workspace).find(recipe => recipe.packageId === packageId);
       if (packageId !== null && !existing) throw error('STALE_AUDIO_PACKAGE', 'Refresh and select an available preset.');
       return replace({ library, workspaceUid, packageId, baseRevision: existing?.revision ?? null },
-        existing ? editableRecipe(existing) : emptyRecipe());
+        existing ? editableBookPreset(existing) : emptyRecipe());
     },
     replace(draft, recipe) {
       requireDraft(draft);
@@ -59,7 +54,7 @@ export const createBookQaPresetDrafts = ({ library, getWorkspace, getState, disp
       requireDraft(draft);
       drafts.delete(draft.workspaceUid);
     },
-    async publish(draft, action) {
+    async publish(draft, action, options) {
       requireDraft(draft);
       if (!(draft.packageId ? ['update', 'save-as'] : ['first-save']).includes(action)) {
         throw error('INVALID_PRESET_COMMAND', 'Choose First Save, Update or Save As for the current draft.');
@@ -71,8 +66,12 @@ export const createBookQaPresetDrafts = ({ library, getWorkspace, getState, disp
         throw error('OUT_OF_SCOPE', 'Return to the draft’s Book before saving.');
       }
       const update = action === 'update';
+      const current = draft.packageId && readBookAudioPackages(workspace).find(value => value.packageId === draft.packageId);
+      if (draft.packageId && current?.revision !== baseRevision) throw error('STALE_AUDIO_PACKAGE', 'The source preset changed. Refresh and review your draft.');
+      if (update && !draft.dirty) throw error('NO_PRESET_CHANGES', 'This preset has no changes to save.');
       const packageId = update ? draft.packageId : crypto.randomUUID();
-      const command = { workspaceUid, action: update ? 'update' : 'create', packageId, recipe,
+      const command = { workspaceUid, action: update ? 'update' : 'create', packageId,
+        recipe: action === 'save-as' && options ? { ...recipe, name: options.name } : recipe,
         ...(update ? { expectedRecipeRevision: baseRevision } : {}),
         ...(action === 'save-as' ? { basedOn: { packageId: draft.packageId, revision: baseRevision } } : {}) };
       pending.add(draft);

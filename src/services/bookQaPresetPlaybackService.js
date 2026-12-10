@@ -5,7 +5,7 @@ import { getBookPresetSourceType, isBookPresetLiveIntent, readBookAudioPackages,
 import { getBookFullPlaybackRequests, getBookSplitPlaybackRequests } from '../domain/text/bookQaBodyAudioDomain.js';
 import { planBookAtomicPlayback, resolveBookAtomicHeading } from '../domain/text/bookQaHeadingAudioDomain.js';
 import { BOOK_EXPLICIT_OVERRIDE, bookOverrideRole, bookPresetPlaybackOrder, bookPresetSlotKey, readBookPresetOverride,
-  resolveBookPresetSpeech } from '../domain/text/bookQaPresetPlaybackDomain.js';
+  hasBookExplicitOverrideChange, resolveBookPresetSpeech } from '../domain/text/bookQaPresetPlaybackDomain.js';
 import { listBookPortableTargets } from '../domain/text/bookPortableAudioDomain.js';
 import { getTextStructuredSpeakerRegistry } from '../domain/text/textStructuredSpeakerIdentityDomain.js';
 import { canonicalJsonStringify } from '../domain/text/textCanonicalFingerprintDomain.js';
@@ -266,6 +266,9 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
       const plan = { snapshot, value, request: { packageContext }, bank };
       await assertOverrideCurrent(plan);
       if (disposed || bank !== overrides.get(key)) fail('STALE_PRESET_OVERRIDE', 'Temporary voices changed. Reopen the review.');
+      if (!hasBookExplicitOverrideChange(bank?.get(BOOK_EXPLICIT_OVERRIDE), mode, choices)) {
+        fail('NO_PRESET_CHANGES', 'There are no temporary voice changes to apply.');
+      }
       assertExplicitVoices(choices);
       const preview = freezeTextManagementView({ mode, choices, counts });
       overrideReviews.set(preview, plan);

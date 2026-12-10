@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { X, Save, CopyPlus, Trash2, AlertTriangle } from 'lucide-react';
 import { getBookPresetSourceType } from '../../../../domain/text/bookQaAudioPackageDomain.js';
 import { resolveDefaultBookBrowserVoice } from '../../../../domain/text/bookQaOrdinaryPlaybackDomain.js';
 import { getBookRecordedProfileKey } from '../../../../domain/text/bookQaRecordedProfileDomain.js';
 import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
+import { usePresentationOverlayFocus } from '../../presentation/usePresentationOverlayFocus.js';
 import { formatBookQaError } from '../bookQaAudioUiUtils.js';
 import SampleAuditionButton from './SampleAuditionButton.jsx';
 import {
@@ -92,12 +93,30 @@ export default function SharedPresetEditorModal({
   onDraftChanged,
   onPublished,
   onDiscarded,
-  onCloseKeepDraft
+  onCloseKeepDraft,
+  returnFocus
 }) {
   const roleList = useMemo(() => getRoleListForBook(workspace), [workspace]);
   const [focusedRole, setFocusedRole] = useState('narratorSplit');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [naming, setNaming] = useState(null);
+  const editorRef = useRef(null);
+  const namingRef = useRef(null);
+  const handleDiscard = () => {
+    try {
+      connection.presetDrafts.discard(draftHandle);
+      onDiscarded?.();
+    } catch (error) { setErrorMsg(formatBookQaError(error)?.message); }
+  };
+  const handleClose = () => {
+    if (busy) return;
+    if (naming) setNaming(null);
+    else if (draftHandle?.dirty) onCloseKeepDraft?.();
+    else handleDiscard();
+  };
+  usePresentationOverlayFocus({ open: Boolean(draftHandle && workspace), panelRef: naming ? namingRef : editorRef,
+    returnFocus, onClose: () => { if (naming || !draftHandle?.dirty) handleClose(); } });
 
   if (!draftHandle || !workspace) return null;
   const recipe = draftHandle.recipe;
@@ -119,27 +138,24 @@ export default function SharedPresetEditorModal({
   };
 
   const handlePublish = async action => {
-    if (!recipe.name?.trim()) {
+    const name = action === 'save-as' ? naming?.name : recipe.name;
+    if (busy || action === 'update' && !draftHandle.dirty) return;
+    if (!name?.trim()) {
       setErrorMsg('Enter a preset name before saving.');
       return;
     }
     setBusy(true);
     setErrorMsg('');
     try {
-      const saved = await connection.presetDrafts.publish(draftHandle, action);
+      const saved = await connection.presetDrafts.publish(draftHandle, action, action === 'save-as' ? { name } : undefined);
       onPublished?.(saved, action);
     } catch (err) {
-      setErrorMsg(formatBookQaError(err)?.message || err?.message);
+      const message = formatBookQaError(err)?.message || err?.message;
+      if (action === 'save-as') setNaming(previous => ({ ...previous, error: message }));
+      else setErrorMsg(message);
     } finally {
       setBusy(false);
     }
-  };
-
-  const handleDiscard = () => {
-    try {
-      connection.presetDrafts.discard(draftHandle);
-    } catch { /* ignore stale discard */ }
-    onDiscarded?.();
   };
 
   const renderChannelSlot = (roleMeta, ch) => {
@@ -328,7 +344,7 @@ export default function SharedPresetEditorModal({
 
   return (
     <div data-b7-shared-preset-editor="true" className="fixed inset-0 z-50 bg-slate-950/65 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div role="dialog" aria-modal="true" aria-label="Shared Contextual Preset Editor" className="w-full max-w-4xl max-h-[92dvh] rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 shadow-2xl flex flex-col overflow-hidden">
+      <div ref={editorRef} tabIndex={-1} inert={Boolean(naming)} role="dialog" aria-modal={!naming} aria-label="Shared Contextual Preset Editor" className="w-full max-w-4xl max-h-[92dvh] rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 shadow-2xl flex flex-col overflow-hidden">
         <header className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">Preset Editor</h3>
@@ -347,11 +363,12 @@ export default function SharedPresetEditorModal({
           </div>
           <button
             type="button"
-            onClick={onCloseKeepDraft}
+            onClick={handleClose}
+            disabled={busy}
             className={`min-h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1 ${SHARED_CONTROL_TOKENS.focusRing}`}
           >
             <X className="w-4 h-4" />
-            Keep Draft &amp; Close
+            {draftHandle.dirty ? 'Keep Draft & Close' : 'Close'}
           </button>
         </header>
 
@@ -491,7 +508,7 @@ export default function SharedPresetEditorModal({
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => void handlePublish('save-as')}
+                  onClick={() => setNaming({ name: '', error: '' })}
                   className="min-h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold inline-flex items-center gap-1"
                 >
                   <CopyPlus className="w-3.5 h-3.5" /> Save As New
@@ -499,7 +516,7 @@ export default function SharedPresetEditorModal({
                 <button
                   type="button"
                   data-b7-preset-save-btn="true"
-                  disabled={busy}
+                  disabled={busy || !draftHandle.dirty || !recipe.name?.trim()}
                   onClick={() => void handlePublish('update')}
                   className="min-h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
                 >
@@ -510,7 +527,7 @@ export default function SharedPresetEditorModal({
               <button
                 type="button"
                 data-b7-preset-save-btn="true"
-                disabled={busy}
+                disabled={busy || !recipe.name?.trim()}
                 onClick={() => void handlePublish('first-save')}
                 className="min-h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
               >
@@ -520,6 +537,22 @@ export default function SharedPresetEditorModal({
           </div>
         </footer>
       </div>
+      {naming && <div className="absolute inset-0 z-10 grid place-items-center bg-slate-950/55 p-4" onClick={event => event.stopPropagation()}>
+        <form data-hf2-save-as ref={namingRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="book-save-new-preset"
+          onSubmit={event => { event.preventDefault(); void handlePublish('save-as'); }}
+          className="w-full max-w-sm space-y-3 rounded-xl border border-slate-200 bg-white p-4 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900">
+          <h4 id="book-save-new-preset" className="text-sm font-bold">Save As New Preset</h4>
+          <label className="block space-y-1">New preset name
+            <input maxLength={128} disabled={busy} value={naming.name} onChange={event => setNaming({ name: event.target.value, error: '' })}
+              className="block min-h-9 w-full rounded-lg border border-slate-300 bg-transparent px-2 dark:border-slate-600" />
+          </label>
+          {naming.error && <p role="alert" className="text-rose-700 dark:text-rose-300">{naming.error}</p>}
+          <div className="flex justify-end gap-2">
+            <button type="button" disabled={busy} onClick={handleClose} className="min-h-9 rounded-lg border px-3 font-semibold">Cancel</button>
+            <button type="submit" disabled={busy || !naming.name.trim()} className="min-h-9 rounded-lg bg-indigo-600 px-3 font-bold text-white disabled:opacity-45">Save New</button>
+          </div>
+        </form>
+      </div>}
     </div>
   );
 }

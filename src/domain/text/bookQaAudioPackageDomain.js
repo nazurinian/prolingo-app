@@ -183,6 +183,19 @@ export const readBookAudioPackages = document => {
   return cached.packages;
 };
 
+export const editableBookPreset = ({ packageId: _packageId, workspaceUid: _workspaceUid, revision: _revision, ...recipe }) => recipe;
+export const bookPresetEditKey = recipe => canonicalJsonStringify({ ...editableBookPreset(recipe), name: recipe.name?.trim() });
+const presetNameKey = name => name.trim().normalize('NFKC').toLowerCase();
+const nextCopyName = (source, occupied) => {
+  for (let number = 1; number <= occupied.size + 1; number++) {
+    const suffix = ` (${number})`;
+    let base = source.slice(0, 128 - suffix.length).trimEnd();
+    if (/[\uD800-\uDBFF]$/u.test(base)) base = base.slice(0, -1).trimEnd();
+    const name = base + suffix;
+    if (!occupied.has(presetNameKey(name))) return name;
+  }
+};
+
 export const updateBookAudioPackageMetadata = (document, payload) => {
   if (!plain(payload, ['workspaceUid', 'action', 'packageId', 'expectedRecipeRevision', 'recipe', 'basedOn']) || payload.workspaceUid !== document.uid) {
     fail('Package must belong to the selected Workspace', 'OUT_OF_SCOPE');
@@ -219,12 +232,20 @@ export const updateBookAudioPackageMetadata = (document, payload) => {
     if (action === 'update' && existing.recipeVersion === 2 && recipe.recipeVersion !== 2) {
       fail('This preset requires the version-aware editor.');
     }
+    const occupied = new Set(packages.filter(row => (action !== 'update' && action !== 'rename') || row !== existing)
+      .map(row => presetNameKey(row.name)));
     const next = action === 'duplicate'
-      ? { ...existing, packageId: recipe.packageId, name: typeof recipe.name === 'string' ? recipe.name.trim() : recipe.name, revision: 1 }
+      ? { ...existing, packageId: recipe.packageId, name: recipe.name === undefined ? nextCopyName(existing.name, occupied)
+        : typeof recipe.name === 'string' ? recipe.name.trim() : recipe.name, revision: 1 }
       : action === 'rename' ? { ...existing, name: typeof recipe.name === 'string' ? recipe.name.trim() : recipe.name, revision: existing.revision + 1 }
       : { ...recipe, packageId, name: typeof recipe.name === 'string' ? recipe.name.trim() : recipe.name,
         workspaceUid: document.uid, revision: action === 'create' ? 1 : existing.revision + 1 };
     if (!validateRecipe(next, document, true)) fail('Invalid, oversized or out-of-scope package recipe');
+    const editing = action === 'update' || action === 'rename';
+    if (editing && bookPresetEditKey(next) === bookPresetEditKey(existing)) fail('This preset has no changes to save.', 'NO_PRESET_CHANGES');
+    if ((!editing || presetNameKey(next.name) !== presetNameKey(existing.name)) && occupied.has(presetNameKey(next.name))) {
+      fail('That preset name is already used in this Book. Choose a distinct name or rename the existing preset.', 'PRESET_NAME_CONFLICT');
+    }
     if (action === 'update' || action === 'rename') packages[index] = next;
     else packages.push(next);
   }

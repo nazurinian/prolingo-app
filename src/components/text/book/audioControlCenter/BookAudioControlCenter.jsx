@@ -13,6 +13,7 @@ import PlayerSettingsArea from './PlayerSettingsArea.jsx';
 import AudioTtsArea from './AudioTtsArea.jsx';
 import AudioDownloadArea from './AudioDownloadArea.jsx';
 import SharedPresetEditorModal from './SharedPresetEditorModal.jsx';
+import { createBlankBatchHolder } from './audioControlCenterUtils.js';
 
 const NOOP_SUB = () => () => {};
 const ZERO = () => 0;
@@ -59,12 +60,14 @@ export default function BookAudioControlCenter({
   const mainScrollRef = useRef(null);
   const scrollPosByAreaRef = useRef({ player: 0, tts: 0, download: 0, transfer: 0 });
   const pendingFocusRestoreRef = useRef(null);
-  const discardNextDownloadPersistRef = useRef(false);
+  const discardNextDownloadPersistRef = useRef(null);
+  const draftOpenerRef = useRef(null);
   const [area, setArea] = useState(() => mapIncomingSectionToArea(request?.section));
   const [returnContext, setReturnContext] = useState(null); // { fromArea, label, focusSelector }
   const [ttsInitialRole, setTtsInitialRole] = useState(null);
   const [downloadRoute, setDownloadRoute] = useState(null);
-  const [downloadDirty, setDownloadDirty] = useState(false);
+  const [downloadEdits, setDownloadDirty] = useState(null);
+  const downloadDirty = Boolean(downloadEdits?.default || downloadEdits?.local);
   const [transferArrivalTarget, setTransferArrivalTarget] = useState(null);
 
   // Persisted per-Book UI state across contextual area switches (C4 Section A)
@@ -88,7 +91,7 @@ export default function BookAudioControlCenter({
       localRoleFocus: 'narratorSplit'
     });
     setDownloadSnapshot(null);
-    setDownloadDirty(false);
+    setDownloadDirty(null);
     setReturnContext(null);
     setTransferArrivalTarget(null);
     scrollPosByAreaRef.current = { player: 0, tts: 0, download: 0, transfer: 0 };
@@ -156,9 +159,10 @@ export default function BookAudioControlCenter({
     }
   }
 
-  const openDraft = connection?.presetDrafts && workspace && sessionRevision >= 0
+  const currentDraft = connection?.presetDrafts && workspace && sessionRevision >= 0
     ? (void editorState, void draftRevision, connection.presetDrafts.get(workspace.uid))
     : null;
+  const openDraft = currentDraft?.dirty ? currentDraft : null;
 
   const handleDiscardOpenDraft = useCallback(() => {
     if (!connection?.presetDrafts || !workspace) return;
@@ -292,12 +296,14 @@ export default function BookAudioControlCenter({
 
   const requestAreaSwitch = (nextArea, options = {}) => {
     if (nextArea === area) return;
-    if (area === 'download' && downloadDirty) {
+    if (area === 'download' && downloadEdits?.current) {
+      const method = downloadEdits.current;
+      const label = method === 'default' ? 'Default batch edits' : 'Local Missing choices';
       setLeaveGuard({
-        message: 'You have unsaved changes in Audio Download. Switch area and discard unsaved download edits?',
+        message: `Discard unsaved ${label} and switch area?`,
         onConfirm: () => {
-          setDownloadDirty(false);
-          discardNextDownloadPersistRef.current = true;
+          setDownloadDirty(prev => ({ ...prev, current: null, [method === 'default' ? 'default' : 'local']: false }));
+          discardNextDownloadPersistRef.current = method;
           commitAreaChange(nextArea, options);
           setLeaveGuard(null);
         }
@@ -308,13 +314,14 @@ export default function BookAudioControlCenter({
   };
 
   const requestClose = () => {
+    if (currentDraft && !currentDraft.dirty) handleDiscardOpenDraft();
     if (downloadDirty || openDraft) {
       const draftName = openDraft?.recipe?.name?.trim() || 'Untitled Preset';
       const message = downloadDirty && openDraft
         ? `You have unsaved Audio Download edits and an open preset draft ("${draftName}"). Closing will keep the preset draft for this session only (not across page reload) and may discard unsaved Download changes. Close anyway?`
         : openDraft
           ? `You have an unsaved preset draft ("${draftName}"). It remains resumable during this connected session (not saved across page reload). Close Audio Control Center anyway?`
-          : 'You have unsaved changes in Audio Download. Close Audio Control Center anyway?';
+          : `Discard unsaved ${[downloadEdits?.default && 'Default batch edits', downloadEdits?.local && 'Local Missing choices'].filter(Boolean).join(' and ')} and close Audio Control Center?`;
       setLeaveGuard({
         title: openDraft && !downloadDirty ? 'Unsaved Preset Draft' : 'Unsaved Changes',
         confirmLabel: openDraft && !downloadDirty ? 'Close Anyway' : 'Discard & Continue',
@@ -333,11 +340,16 @@ export default function BookAudioControlCenter({
 
   const handleOpenPresetEditor = ({ packageId = null, existingDraft = null, originLabel = '', forceGuard = false, onRetryAfterDiscard = null } = {}) => {
     if (!connection?.presetDrafts || !workspace) return;
+    draftOpenerRef.current = document.activeElement;
     if (existingDraft) {
       setEditorState({ handle: existingDraft, originLabel });
       return;
     }
     const openExisting = connection.presetDrafts.get(workspace.uid);
+    if (openExisting && !openExisting.dirty && (forceGuard || openExisting.packageId !== packageId)) {
+      connection.presetDrafts.discard(openExisting);
+      if (forceGuard && onRetryAfterDiscard) { void onRetryAfterDiscard(); return; }
+    }
     const showConflict = () => {
       const current = connection.presetDrafts.get(workspace.uid);
       setDraftGuard({
@@ -358,7 +370,7 @@ export default function BookAudioControlCenter({
         }
       });
     };
-    if (forceGuard && openExisting) {
+    if (forceGuard && openExisting?.dirty) {
       showConflict();
       return;
     }
@@ -397,7 +409,7 @@ export default function BookAudioControlCenter({
   return (
     <dialog
       ref={dialogRef}
-      closedby={downloadDirty || openDraft ? 'none' : 'any'}
+      closedby={downloadDirty || currentDraft ? 'none' : 'any'}
       aria-labelledby="book-audio-control-center-title"
       data-book-qa-audio-studio="true"
       data-book-audio-control-center="b7"
@@ -675,8 +687,12 @@ export default function BookAudioControlCenter({
             persistedState={downloadSnapshot?.workspaceUid === workspace?.uid ? downloadSnapshot : null}
             onPersistState={next => {
               const discardDirty = discardNextDownloadPersistRef.current;
-              discardNextDownloadPersistRef.current = false;
-              setDownloadSnapshot(next ? { ...next, workspaceUid: workspace?.uid || null, ...(discardDirty ? { dirtyResetToken: 1 } : {}) } : null);
+              discardNextDownloadPersistRef.current = null;
+              const snapshot = { ...next, workspaceUid: workspace?.uid || null };
+              if (discardDirty === 'default') snapshot.holders = next.holders.map((holder, index) => holder.savedSnapshot
+                ? { ...holder, draft: structuredClone(holder.savedSnapshot), dirty: false } : createBlankBatchHolder(index));
+              if (discardDirty === 'local-missing') snapshot.localChoices = snapshot.savedLocalChoices;
+              setDownloadSnapshot(snapshot);
             }}
             contextualRoute={downloadRoute}
             onConsumeContextualRoute={() => setDownloadRoute(null)}
@@ -720,6 +736,7 @@ export default function BookAudioControlCenter({
           onPublished={() => setEditorState(null)}
           onDiscarded={() => setEditorState(null)}
           onCloseKeepDraft={() => setEditorState(null)}
+          returnFocus={() => draftOpenerRef.current}
         />
       )}
 
