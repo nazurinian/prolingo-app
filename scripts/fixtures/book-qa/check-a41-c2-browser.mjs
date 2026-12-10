@@ -1,21 +1,26 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const origin = process.env.PROLINGO_QA_ORIGIN || 'http://127.0.0.1:5173';
 const r0Closure = process.argv.includes('--r0-closure');
 const r0Owner = process.argv.includes('--r0-owner');
-const r0 = r0Closure || r0Owner || process.argv.includes('--r0-migration');
-if (r0Owner && origin !== 'http://127.0.0.1:5173') throw Error('Owner rehearsal requires the isolated loopback fixture origin');
+const r0Safety = process.argv.includes('--r0-safety-gate');
+const r0 = r0Closure || r0Owner || r0Safety || process.argv.includes('--r0-migration');
+if ((r0Owner || r0Safety) && origin !== 'http://127.0.0.1:5173') throw Error('R0 rehearsal requires the isolated loopback fixture origin');
 const extendedPresetFixture = r0 || ['--final-correction', '--closing-correction', '--global-player-target'].some(flag => process.argv.includes(flag))
   || process.argv.some(arg => /^--f6-(?:c2-(?:[abcd]|hf1)|c3-b(?:-hf1)?|c4|c5-(?:sample|batch)|d1-(?:local|playback)|d2|e-hf[12]-[abcd]|e-hf3-(?:readiness|copy|library)|e-hf4-[abcd])$/u.test(arg));
 const library = (extendedPresetFixture ? 'prolingo_book_d3b_qa_c2_fixture_' : 'prolingo_text_library_d3b_qa_a41_c2_') + Date.now();
 const targetUrl = `${origin}/?qa=book-qa&db=${library}`;
 
-const profile = await mkdtemp(join(tmpdir(), 'prolingo-a41-c2-'));
+const profile = r0Safety ? resolve(process.env.PROLINGO_R0_SAFETY_PROFILE ?? '.') : await mkdtemp(join(tmpdir(), 'prolingo-a41-c2-'));
+if (r0Safety && (dirname(profile).toLowerCase() !== resolve(tmpdir()).toLowerCase() || !/^prolingo-r0-safety-[a-z0-9]+$/iu.test(basename(profile)))) {
+  throw Error('R0 safety rehearsal requires a new temporary test profile');
+}
 const browser = spawn(
   process.env.P15_BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   [
@@ -176,14 +181,16 @@ try {
   // Connect isolated Book QA v2 demo library
   await call('Page.navigate', { url: targetUrl });
   await wait("Boolean(document.querySelector('input[aria-label=\"Opt in to isolated Book QA storage\"]'))", 'Book QA opt-in');
-  await evaluate(`(() => {
-    const input = document.querySelector('input[aria-label="Opt in to isolated Book QA storage"]');
-    if (!input.checked) input.click();
-    return true;
-  })()`);
-  await wait("[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Initialize A2 demo library' && !b.disabled)", 'Initialize A2 button');
-  await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Initialize A2 demo library').click()");
-  await wait("Boolean(window.fixtureBook?.()?.packages && document.querySelector('[data-text-structured-player]'))", 'Connected Book workspace');
+  if (!r0Safety) {
+    await evaluate(`(() => {
+      const input = document.querySelector('input[aria-label="Opt in to isolated Book QA storage"]');
+      if (!input.checked) input.click();
+      return true;
+    })()`);
+    await wait("[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Initialize A2 demo library' && !b.disabled)", 'Initialize A2 button');
+    await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Initialize A2 demo library').click()");
+    await wait("Boolean(window.fixtureBook?.()?.packages && document.querySelector('[data-text-structured-player]'))", 'Connected Book workspace');
+  }
 
   // Helper to set React controlled input/select value cleanly
   const reactHelper = `
@@ -197,7 +204,10 @@ try {
   `;
   await evaluate(reactHelper);
 
-  if (r0Owner) {
+  if (r0Safety) {
+    const { checkR0Safety } = await import('./check-r0-safety.mjs');
+    await checkR0Safety({ evaluate, wait, call });
+  } else if (r0Owner) {
     const { checkR0Owner } = await import('./check-r0-owner.mjs');
     await checkR0Owner({ evaluate, wait, call, profile });
   } else if (r0Closure) {
@@ -682,5 +692,9 @@ try {
   }
 } finally {
   socket?.close();
-  browser.kill();
+  if (r0Safety && browser.exitCode === null && browser.signalCode === null) {
+    const exited = once(browser, 'exit');
+    browser.kill();
+    await exited;
+  } else browser.kill();
 }

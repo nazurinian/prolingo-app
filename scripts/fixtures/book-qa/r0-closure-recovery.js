@@ -1,6 +1,7 @@
 import { bookAudioCommitKey, BOOK_AUDIO_BINARY, readBookAudioReferences, readBookHeadingReferences,
   resolveBookAudioTarget } from '../../../src/domain/text/bookQaAudioDomain.js';
 import { getTextStructuredFullAudioArtifacts } from '../../../src/domain/text/textStructuredSplitFullDomain.js';
+import { bookCheckpointProof as archiveProof } from '../../../src/domain/text/bookRecoveryIntegrityDomain.js';
 import { planTextV2MigrationCopy } from '../../../src/domain/text/textV2MigrationCopyDomain.js';
 import { digestBookAudioBytes } from '../../../src/services/audio/bookQaAudioBytes.js';
 import { initializeAudioStagingV1Stores } from '../../../src/services/persistence/audioStagingIndexedDbService.js';
@@ -18,6 +19,11 @@ const digest = async blob => digestBookAudioBytes(await blob.arrayBuffer());
 const assert = (ok, message) => { if (!ok) throw Error(message); };
 
 const verifyPreferences = (library, rows, preferences) => {
+  const expected = new Set(rows.documents.filter(doc => doc.editorModel === 'structured-v1')
+    .flatMap(({ uid }) => preferenceVersions.map(prefix => preferenceKey(prefix, library, uid))));
+  assert(Array.isArray(preferences) && preferences.length === expected.size && preferences.every(({ prefix, uid, raw }) =>
+    typeof prefix === 'string' && typeof uid === 'string' && (raw === null || typeof raw === 'string')
+    && expected.delete(preferenceKey(prefix, library, uid))), 'Book preference records are incomplete or out of scope');
   const records = new Map(preferences.map(({ prefix, uid, raw }) => [preferenceKey(prefix, library, uid), raw]));
   const books = new Map(rows.documents.map(doc => [doc.uid, doc]));
   const reader = createBookQaPackagePlaybackPreferences({ library, allowBrowserSpeed: true,
@@ -84,21 +90,36 @@ const verifyAudio = async (library, rows, audio) => {
   return manifest.length;
 };
 
-export const captureV2 = library => navigator.locks.request(deriveBookQaAudioStagingName(requireLibrary(library)), async () => {
-  const text = await readText(library);
+const captureBook = (library, readLibrary, { preferenceJournal } = {}) => navigator.locks.request(deriveBookQaAudioStagingName(library), async () => {
+  const text = await readLibrary();
   assert(text.version === 2, 'R0 combined checkpoint requires Book V2');
-  const preferences = readPreferences(library, text.rows);
+  const loadPreferences = () => preferenceJournal ? preferenceJournal.read(library) : readPreferences(library, text.rows);
+  const preferences = await loadPreferences();
   verifyPreferences(library, text.rows, preferences);
   const audio = await readAudio(library);
   const bindings = await verifyAudio(library, text.rows, audio);
-  assert(proofOf(await readText(library)) === proofOf(text)
-    && exactJson(readPreferences(library, text.rows)) === exactJson(preferences), 'Book data or preferences changed during checkpoint capture');
+  assert(proofOf(await readLibrary()) === proofOf(text)
+    && exactJson(await loadPreferences()) === exactJson(preferences), 'Book data or preferences changed during checkpoint capture');
   return { library, rows: text.rows, preferences, audio, bindings, proof: archiveProof(text.rows, preferences, audio) };
 });
 
-// Byte digests here are independently verified by verifyAudio before trusting this checksum.
-const archiveProof = (rows, preferences, audio) => proofOf({ rows, preferences,
-  metadata: audio.audioMeta, jobs: audio.batchSessions, blobs: audio.audioBlob.map(({ id, blob }) => ({ id, bytes: blob.size, type: blob.type })) });
+export const captureV2 = (library, options) => captureBook(requireLibrary(library), () => readText(library), options);
+
+export const captureAuthorizedOwnerV2 = () => {
+  const library = 'prolingo_book_d3b_qa_c2_owner_manual';
+  assert(location.origin === 'http://127.0.0.1:4173', 'This capture is limited to the approved Owner loopback origin');
+  return captureBook(library, async () => {
+    const { TEXT_LIBRARY_V2_STORES } = await import('../../../src/constants/textDatabaseConstants.js');
+    const db = await openExisting(library);
+    assert(db, 'The approved Book database is absent from this profile');
+    try {
+      const names = Object.values(TEXT_LIBRARY_V2_STORES);
+      assert(db.name === library && db.version === 2 && exactJson([...db.objectStoreNames].sort()) === exactJson([...names].sort()),
+        'The database does not match the authorized Book V2 layout');
+      return { version: 2, sealed: false, rows: await readStores(db, names) };
+    } finally { db.close(); }
+  });
+};
 
 const seedRows = async (library, rows, snapshot) => {
   await seedDisposableTextManagementDatabase({ dbName: library, snapshot, metaRecords: rows.meta, createOnly: true });
@@ -126,29 +147,40 @@ const restoreAudio = async (library, audio) => {
   assert(fresh, 'R0 recovery audio destination already exists');
 };
 
-export const restoreV2 = async (archive, library, beforePreferences) => {
+export const planV2Restore = (archive, library) => {
   requireLibrary(library);
-  requireLibrary(archive.library);
-  assert(archive.proof === archiveProof(archive.rows, archive.preferences, archive.audio), 'Combined checkpoint proof differs');
-  await verifyAudio(archive.library, archive.rows, archive.audio);
-  verifyPreferences(archive.library, archive.rows, archive.preferences);
-  for (const { prefix, uid } of archive.preferences) {
-    assert(localStorage.getItem(preferenceKey(prefix, library, uid)) === null, 'R0 recovery preference destination already exists');
-  }
   const rows = { ...archive.rows, meta: archive.rows.meta.map(record => record.key.startsWith(commitPrefix)
     ? { ...record, value: { ...record.value, library } } : record) };
   const idMap = new Map(archive.audio.audioMeta.map(row => [row.id, audioKey(library, row.mapKey)]));
   const audio = { audioMeta: archive.audio.audioMeta.map(row => ({ ...row, library, id: idMap.get(row.id) })),
     audioBlob: archive.audio.audioBlob.map(row => ({ ...row, id: idMap.get(row.id) })),
     batchSessions: archive.audio.batchSessions.map(row => ({ ...row, library })) };
+  return { rows, audio, proof: archiveProof(rows, archive.preferences, audio) };
+};
+
+export const hydrateBookPreferences = (library, preferences) => {
+  for (const { prefix, uid, raw } of preferences) {
+    if (raw === null) localStorage.removeItem(preferenceKey(prefix, library, uid));
+    else localStorage.setItem(preferenceKey(prefix, library, uid), raw);
+  }
+};
+
+export const restoreV2 = async (archive, library, beforePreferences, { preferenceJournal } = {}) => {
+  requireLibrary(library);
+  assert(archive.proof === archiveProof(archive.rows, archive.preferences, archive.audio), 'Combined checkpoint proof differs');
+  await verifyAudio(archive.library, archive.rows, archive.audio);
+  verifyPreferences(archive.library, archive.rows, archive.preferences);
+  for (const { prefix, uid } of archive.preferences) {
+    assert(localStorage.getItem(preferenceKey(prefix, library, uid)) === null, 'R0 recovery preference destination already exists');
+  }
+  const { rows, audio, proof } = planV2Restore(archive, library);
   await seedRows(library, rows, snapshotFrom(rows));
   await restoreAudio(library, audio);
   await beforePreferences?.();
-  for (const { prefix, uid, raw } of archive.preferences) {
-    if (raw !== null) localStorage.setItem(preferenceKey(prefix, library, uid), raw);
-  }
-  const recovered = await captureV2(library);
-  assert(recovered.proof === archiveProof(rows, archive.preferences, audio), 'Combined recovery readback differs');
+  await preferenceJournal?.install(library, archive.preferences);
+  hydrateBookPreferences(library, archive.preferences);
+  const recovered = await captureV2(library, { preferenceJournal });
+  assert(recovered.proof === proof, 'Combined recovery readback differs');
   return recovered.proof;
 };
 

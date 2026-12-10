@@ -1,5 +1,7 @@
 import { TEXT_LIBRARY_STORES, TEXT_LIBRARY_V2_STORES } from '../../../src/constants/textDatabaseConstants.js';
-import { sha256Hex } from '../../../src/domain/text/textCanonicalFingerprintDomain.js';
+import { exactRecoveryJson as exactJson, bookRecoveryProof as proofOf } from '../../../src/domain/text/bookRecoveryIntegrityDomain.js';
+import { AUDIO_STAGING_DB_VERSION } from '../../../src/services/persistence/audioStagingIndexedDbService.js';
+export { exactJson, proofOf };
 
 const scopePattern = /^prolingo_book_d3b_qa_c2_r0_closure_[a-z0-9]+$/u;
 const libraryPattern = /^prolingo_book_d3b_qa_c2_r0_closure_[a-z0-9]+_(?:v1|(?:candidate|recovery)_[a-z0-9]+)$/u;
@@ -25,20 +27,6 @@ export const transactionDone = tx => new Promise((resolve, reject) => {
   tx.onabort = () => reject(tx.error ?? new DOMException('Transaction aborted', 'AbortError'));
 });
 
-// Unlike text/render normalization, this proof preserves line endings, all keys and array order.
-const exactValue = value => {
-  if (value === null || ['string', 'boolean'].includes(typeof value)) return value;
-  if (typeof value === 'number' && Number.isFinite(value) && !Object.is(value, -0)) return value;
-  if (Array.isArray(value)) return Array.from(value, exactValue);
-  if (Object.getPrototypeOf(value ?? Object.create(null)) === Object.prototype) {
-    return Object.fromEntries(Object.keys(value).sort().map(key => [key, exactValue(value[key])]));
-  }
-  throw Error('R0 proof requires losslessly representable JSON records');
-};
-
-export const exactJson = value => JSON.stringify(exactValue(value));
-export const proofOf = value => sha256Hex(exactJson(value));
-
 export const openExisting = async name => {
   const request = indexedDB.open(name);
   let missing = false;
@@ -62,6 +50,7 @@ export const readStores = async (db, names) => {
 
 const v1Stores = Object.values(TEXT_LIBRARY_STORES);
 const v2Stores = Object.values(TEXT_LIBRARY_V2_STORES);
+const archivedStoreName = name => 'r0Archive_' + name;
 export const readText = async name => {
   const db = await openExisting(requireLibrary(name));
   if (!db) throw Error('R0 source or destination does not exist');
@@ -69,27 +58,29 @@ export const readText = async name => {
     const sealed = db.objectStoreNames.contains(sealStore);
     const version = sealed ? 1 : db.version;
     const names = version === 1 ? v1Stores : v2Stores;
-    const expectedStores = [...names, ...(sealed ? [sealStore] : [])].sort();
+    const archived = sealed && db.objectStoreNames.contains(archivedStoreName('meta'));
+    const physicalNames = archived ? names.map(archivedStoreName) : names;
+    const expectedStores = [...physicalNames, ...(sealed ? [sealStore] : [])].sort();
     if (![1, 2].includes(version) || (sealed && db.version !== 2)
       || exactJson([...db.objectStoreNames].sort()) !== exactJson(expectedStores)) throw Error('Unrecognized R0 Text storage layout');
-    return { version, sealed, rows: await readStores(db, names) };
+    const stored = await readStores(db, physicalNames);
+    return { version, sealed, rows: Object.fromEntries(names.map((store, i) => [store, stored[physicalNames[i]]])) };
   } finally { db.close(); }
 };
 
 // A blocked open request cannot be cancelled until its upgrade event. Abort that late event explicitly.
-export const sealV1 = (scope, expectedProof) => new Promise((resolve, reject) => {
-  const request = indexedDB.open(requireScope(scope) + '_v1', 2);
+const sealVersion = (name, version, label, verify) => new Promise((resolve, reject) => {
+  const request = indexedDB.open(name, version + 1);
   let failure, upgraded = false;
   request.onblocked = () => {
-    failure = Error('R0 source still has an open V1 writer');
+    failure = Error(`R0 source still has an open ${label} writer`);
     reject(failure);
   };
   request.onupgradeneeded = async event => {
     const tx = request.transaction;
     try {
-      if (failure || event.oldVersion !== 1) throw failure ?? Error('R0 seal requires an existing V1 source');
-      const rows = await readStoresFromTransaction(tx, v1Stores);
-      if (proofOf(rows) !== expectedProof) throw Error('R0 V1 source changed before sealing');
+      if (failure || event.oldVersion !== version) throw failure ?? Error(`R0 seal requires an existing ${label} source`);
+      if (verify) await verify(tx);
       request.result.createObjectStore(sealStore);
       upgraded = true;
     } catch (error) {
@@ -104,3 +95,15 @@ export const sealV1 = (scope, expectedProof) => new Promise((resolve, reject) =>
     else reject(Error('R0 source has an existing seal or incompatible version'));
   };
 });
+
+export const sealV1 = (scope, expectedProof, { retireV1Names = false } = {}) => sealVersion(
+  requireScope(scope) + '_v1', 1, 'V1', async tx => {
+    const rows = await readStoresFromTransaction(tx, v1Stores);
+    if (proofOf(rows) !== expectedProof) throw Error('R0 V1 source changed before sealing');
+    if (retireV1Names) for (const name of v1Stores) tx.objectStore(name).name = archivedStoreName(name);
+  });
+
+// All existing shared Staging app opens pin the old version. The compatible Table host can still use
+// its existing stores and indexes at the next version. Book recovery never writes to this source.
+export const legacyStagingName = scope => requireScope(scope) + '_legacy_staging';
+export const sealLegacyStaging = scope => sealVersion(legacyStagingName(scope), AUDIO_STAGING_DB_VERSION, 'legacy staging');
