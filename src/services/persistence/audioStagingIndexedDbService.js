@@ -21,6 +21,8 @@ const resolveScopeToken = ({ mode = 'table', vocabId = null, bookId = null } = {
 
 export const AUDIO_STAGING_DB_NAME = DB_NAME;
 export const AUDIO_STAGING_DB_VERSION = DB_VERSION;
+export const AUDIO_STAGING_CUTOVER_VERSION = 2;
+export const AUDIO_STAGING_CUTOVER_STORE = 'bookSourceSeal';
 
 export const buildAudioStagingId = ({ mode = 'table', mapKey, engine, voiceId, vocabId = null, bookId = null }) => [
   safeMode(mode),
@@ -54,7 +56,27 @@ const openDb = () => new Promise((resolve, reject) => {
   const request = indexedDB.open(DB_NAME, DB_VERSION);
   request.onupgradeneeded = () => initializeAudioStagingV1Stores(request.result);
   request.onsuccess = () => resolve(request.result);
-  request.onerror = () => reject(request.error || new Error('Failed to open Audio Staging database.'));
+  request.onerror = () => {
+    if (request.error?.name !== 'VersionError') {
+      reject(request.error || new Error('Failed to open Audio Staging database.'));
+      return;
+    }
+    // Activation upgrades the pinned old clients out of shared Staging. Table
+    // keeps the same database, rows and indexes under the explicit new marker.
+    const compatible = indexedDB.open(DB_NAME);
+    compatible.onupgradeneeded = () => compatible.transaction.abort();
+    compatible.onerror = () => reject(compatible.error);
+    compatible.onsuccess = () => {
+      const db = compatible.result;
+      if (db.version === AUDIO_STAGING_CUTOVER_VERSION
+          && [META_STORE, BLOB_STORE, BATCH_STORE, AUDIO_STAGING_CUTOVER_STORE].every(name => db.objectStoreNames.contains(name))) {
+        resolve(db);
+      } else {
+        db.close();
+        reject(Error('Unrecognized Audio Staging version'));
+      }
+    };
+  };
 });
 
 const waitRequest = request => new Promise((resolve, reject) => {

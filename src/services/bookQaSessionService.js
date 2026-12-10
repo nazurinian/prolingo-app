@@ -15,6 +15,7 @@ import { createBookQaPresetDrafts } from './bookQaPresetDraftService.js';
 import { createBookQaPresetPlayback } from './bookQaPresetPlaybackService.js';
 import { createBookQaPresetDownloads } from './bookQaPresetDownloadService.js';
 import { isBookPresetIntentLibrary } from './persistence/textContentUnitPersistenceService.js';
+import { isProductionBookLibrary } from './persistence/bookProductionNames.js';
 
 const origins = new Set(['https://text-uat.prolingo.web.id']);
 for (const host of ['localhost', '127.0.0.1', '[::1]']) {
@@ -66,11 +67,12 @@ const prepareSource = (loaded, previous) => {
   return { snapshot, selection, ...sidecars };
 };
 
-export const createBookQaConnection = (adapter, loaded, authorization = null) => {
-  const authorized = authorization?.optIn === true && authorization.origin === globalThis.location?.origin
-    && isBookQaOrigin(authorization.origin) && adapter.dbName === authorization.library && loaded.dbVersion === 2;
+const connectBook = (adapter, loaded, { authorized, production = false, preferenceStorage } = {}) => {
+  const runWrite = adapter.runWrite ?? (run => run());
+  const presetIntent = production || isBookPresetIntentLibrary(adapter.dbName);
   const canTransfer = authorized && adapter.permissions?.includes('transfer');
-  const session = createTextDataManagementSession({ ...prepareSource(loaded), ...access,
+  const active = production && loaded.snapshot?.documents?.find(doc => doc.id === loaded.snapshot.activeDocumentId && isBookQaWorkspace(doc));
+  const session = createTextDataManagementSession({ ...prepareSource(loaded, active ? { workspaceId: active.id } : undefined), ...access,
     permissions: canTransfer ? [...access.permissions, 'transfer'] : access.permissions, execute: adapter.execute });
   let needsRefresh = false;
   let journalIssue = null;
@@ -86,6 +88,7 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
   };
   const audio = authorized ? createBookQaAudioSession({
       library: adapter.dbName,
+      runWrite, createAudioCommitter: adapter.createAudioCommitter, presetIntent,
       loadState: adapter.loadState,
       getSnapshot: session.getSnapshot,
       getMetaRecords: session.getMetaRecords,
@@ -115,8 +118,10 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
   const workspaceByUid = uid => session.getSnapshot()?.documents.find(document => document.uid === uid && isBookQaWorkspace(document));
   const packagePlayback = authorized ? createBookQaPackagePlaybackPreferences({
     library: adapter.dbName, getWorkspace: workspaceByUid,
-    allowBrowserSpeed: isBookPresetIntentLibrary(adapter.dbName),
-    verifyLocalPlayback: isBookPresetIntentLibrary(adapter.dbName) ? async (workspace, ordinary) => {
+    allowBrowserSpeed: presetIntent, durableStorage: preferenceStorage, runWrite,
+    storage: preferenceStorage ? () => preferenceStorage : undefined,
+    storageEvents: preferenceStorage ? null : undefined,
+    verifyLocalPlayback: presetIntent ? async (workspace, ordinary) => {
       const arrangement = ordinary?.local.selected;
       const bank = arrangement && ordinary.local[arrangement];
       const options = bank ? { ordinaryPlayback: readBookOrdinaryRuntime({ ...ordinary, system: 'local' }), audioSourceMode: 'custom-local' } : {};
@@ -149,7 +154,7 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
       packagePlayback.refresh();
     }
   });
-  const presetDrafts = authorized && isBookPresetIntentLibrary(adapter.dbName) ? createBookQaPresetDrafts({
+  const presetDrafts = authorized && presetIntent ? createBookQaPresetDrafts({
     library: adapter.dbName, getWorkspace: workspaceByUid, getState: session.getState,
     dispatch: (...args) => connection.session.dispatch(...args)
   }) : null;
@@ -161,6 +166,7 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
   }) : null;
   const connection = {
     dbName: adapter.dbName,
+    production,
     protectPlaybackPreferences,
     ...(presetDrafts ? { presetDrafts } : {}),
     ...(presetPlayback ? { presetPlayback } : {}),
@@ -282,7 +288,9 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
         if (expectedRevision !== undefined && expectedRevision !== session.getState().revision) {
           return { ok: false, error: { code: 'STALE_RESULT', message: 'The library or selection changed. Review the action again.' } };
         }
-        const result = await session.dispatch(command);
+        let result;
+        try { result = await runWrite(() => session.dispatch(command)); }
+        catch (error) { return { ok: false, error: { code: error.code ?? 'BOOK_WRITE_BLOCKED', message: error.message } }; }
         if (result.error?.reloadRequired) needsRefresh = true;
         const edit = setting === 'audioPackage' && command.payload.audioPackage;
         if (result.ok && presetPlayback && ['delete', 'update'].includes(edit?.action)) {
@@ -326,4 +334,17 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
     }
   };
   return connection;
+};
+
+export const createBookQaConnection = (adapter, loaded, authorization = null) => connectBook(adapter, loaded, {
+  authorized: authorization?.optIn === true && authorization.origin === globalThis.location?.origin
+    && isBookQaOrigin(authorization.origin) && adapter.dbName === authorization.library && loaded.dbVersion === 2
+});
+
+export const connectProductionBook = (adapter, loaded, preferenceStorage) => {
+  if (!isProductionBookLibrary(adapter.dbName) || loaded.dbVersion !== 2 || typeof adapter.runWrite !== 'function'
+    || typeof adapter.createAudioCommitter !== 'function' || !preferenceStorage) {
+    throw failure('INVALID_BOOK_CONNECTION', 'Book requires a routed V2 store and durable playback preferences.');
+  }
+  return connectBook(adapter, loaded, { production: true, authorized: true, preferenceStorage });
 };

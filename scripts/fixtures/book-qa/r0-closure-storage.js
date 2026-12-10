@@ -1,6 +1,7 @@
 import { TEXT_LIBRARY_STORES, TEXT_LIBRARY_V2_STORES } from '../../../src/constants/textDatabaseConstants.js';
 import { exactRecoveryJson as exactJson, bookRecoveryProof as proofOf } from '../../../src/domain/text/bookRecoveryIntegrityDomain.js';
 import { AUDIO_STAGING_DB_VERSION } from '../../../src/services/persistence/audioStagingIndexedDbService.js';
+import { installBookSourceFence } from '../../../src/services/persistence/bookSourceFence.js';
 export { exactJson, proofOf };
 
 const scopePattern = /^prolingo_book_d3b_qa_c2_r0_closure_[a-z0-9]+$/u;
@@ -68,32 +69,12 @@ export const readText = async name => {
   } finally { db.close(); }
 };
 
-// A blocked open request cannot be cancelled until its upgrade event. Abort that late event explicitly.
-const sealVersion = (name, version, label, verify) => new Promise((resolve, reject) => {
-  const request = indexedDB.open(name, version + 1);
-  let failure, upgraded = false;
-  request.onblocked = () => {
-    failure = Error(`R0 source still has an open ${label} writer`);
-    reject(failure);
-  };
-  request.onupgradeneeded = async event => {
-    const tx = request.transaction;
-    try {
-      if (failure || event.oldVersion !== version) throw failure ?? Error(`R0 seal requires an existing ${label} source`);
-      if (verify) await verify(tx);
-      request.result.createObjectStore(sealStore);
-      upgraded = true;
-    } catch (error) {
-      failure = error;
-      try { tx.abort(); } catch { /* The versionchange may already be aborted. */ }
-    }
-  };
-  request.onerror = () => reject(failure ?? request.error);
-  request.onsuccess = () => {
-    request.result.close();
-    if (upgraded) resolve();
-    else reject(Error('R0 source has an existing seal or incompatible version'));
-  };
+const sealVersion = (name, version, label, verify) => installBookSourceFence({
+  name, version, label, async apply(db, tx, oldVersion) {
+    if (oldVersion !== version) throw Error(`R0 seal requires an existing ${label} source`);
+    if (verify) await verify(tx);
+    db.createObjectStore(sealStore);
+  }
 });
 
 export const sealV1 = (scope, expectedProof, { retireV1Names = false } = {}) => sealVersion(

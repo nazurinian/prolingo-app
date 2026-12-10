@@ -1,13 +1,15 @@
 import { sha256Hex, canonicalJsonStringify } from '../../domain/text/textCanonicalFingerprintDomain.js';
 import { bookAudioError } from '../../domain/text/bookQaAudioDomain.js';
 import { assertDisposableQaDatabaseName } from './textContentUnitPersistenceService.js';
-import { initializeAudioStagingV1Stores, AUDIO_STAGING_DB_VERSION } from './audioStagingIndexedDbService.js';
+import { initializeAudioStagingV1Stores } from './audioStagingIndexedDbService.js';
 import { digestBookAudioBytes } from '../audio/bookQaAudioBytes.js';
+import { isProductionBookLibrary } from './bookProductionNames.js';
 
 const PREFIX = 'prolingo_book_qa_audio_staging_v1__';
+const BOOK_AUDIO_DB_VERSION = 1;
 const META = 'audioMeta', BYTES = 'audioBlob', JOBS = 'batchSessions';
 export const deriveBookQaAudioStagingName = library => {
-  if (typeof library !== 'string' || library !== assertDisposableQaDatabaseName(library)) {
+  if (!isProductionBookLibrary(library) && (typeof library !== 'string' || library !== assertDisposableQaDatabaseName(library))) {
     throw bookAudioError('INVALID_DATABASE_NAME', 'Staging requires the exact validated Book QA library name');
   }
   return PREFIX + sha256Hex(library);
@@ -25,7 +27,7 @@ export const createBookQaAudioStaging = (library, assertConnected) => {
   const open = async mode => {
     assertConnected();
     const readonly = mode === 'readonly';
-    const request = readonly ? indexedDB.open(name) : indexedDB.open(name, AUDIO_STAGING_DB_VERSION);
+    const request = readonly ? indexedDB.open(name) : indexedDB.open(name, BOOK_AUDIO_DB_VERSION);
     let missing = false;
     request.onupgradeneeded = () => {
       if (readonly) {
@@ -44,7 +46,7 @@ export const createBookQaAudioStaging = (library, assertConnected) => {
     if (!db) return null;
     try {
       assertConnected();
-      const tx = db.transaction(stores, mode);
+      const tx = db.transaction(stores, mode, isProductionBookLibrary(library) && mode === 'readwrite' ? { durability: 'strict' } : undefined);
       const done = new Promise((resolve, reject) => {
         tx.oncomplete = resolve;
         tx.onabort = () => reject(tx.error || bookAudioError('AUDIO_STAGE_ABORT', 'Staging transaction was aborted'));

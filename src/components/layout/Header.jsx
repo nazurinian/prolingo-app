@@ -43,6 +43,7 @@ const Header = ({
   onOpenBookQaData = null,
   uatTabSlot = null,
   uatTable = false,
+  productionBook = false,
   isCsvDirty,
   csvChangeSummary,
   saveUpdatedCSV,
@@ -85,6 +86,7 @@ const Header = ({
     isMobile && mode === 'table' && tableViewMode === 'study' && mobileTab === 'player' && mobileStudyQueueExpanded
   );
   const overflowMenuOpen = Boolean(isMobile && mobileOverflowOpen);
+  const workspaceControls = !productionBook || mode === 'table' || bookQaMode;
 
   useEffect(() => (
     subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.APPBAR_OVERFLOW, () => {
@@ -124,7 +126,7 @@ const Header = ({
       {/* 1. HEADER UTAMA (Compact 48px on Mobile, 64px on Desktop) */}
       <div className={`flex justify-between items-center min-w-0 ${isMobile ? 'h-12 px-2.5 gap-2' : 'h-16 p-3 gap-4 border-none shadow-none'}`}>
         <div className="flex items-center gap-2 md:gap-3 min-w-0 flex-1 md:flex-none">
-          {!isMobile && (
+          {!isMobile && workspaceControls && (
             <button
               type="button"
               onClick={() => setIsSidebarOpen(!isSidebarOpen)}
@@ -174,7 +176,7 @@ const Header = ({
             <div className={`bg-indigo-600 text-white flex-shrink-0 inline-flex items-center justify-center ${isMobile ? 'h-7 w-7 rounded-lg shadow-xs' : 'p-2 rounded-lg'}`}>
               <Mic aria-hidden="true" className={isMobile ? 'w-4 h-4' : 'w-5 h-5'} />
             </div>
-            <div className={`min-w-0 ${isMobile && bookQaMode ? 'hidden sm:block' : ''}`}>
+            <div className={`min-w-0 ${isMobile && (bookQaMode || productionBook) ? 'hidden sm:block' : ''}`}>
               <h1 className={`font-bold text-slate-900 dark:text-white leading-tight truncate ${isMobile ? 'text-sm tracking-tight' : ''}`}>
                 ProLingo <span className="hidden md:inline text-indigo-500">{APP_VERSION_LABEL}</span>
               </h1>
@@ -185,7 +187,20 @@ const Header = ({
           </div>
         </div>
 
-        {bookQaMode && <div data-book-qa-indicator="true" className="flex min-w-0 items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-1.5 py-1 text-[8px] font-black uppercase text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+        {productionBook && <nav aria-label="Environments" className="flex shrink-0 gap-0.5 rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-900">
+          {[['table', 'Table'], ['text', 'Book'], ['legacy', 'Legacy']].map(([target, label]) =>
+            <button type="button" key={target} aria-current={mode === target ? 'page' : undefined}
+              disabled={isSystemBusy} onClick={() => { setMobileOverflowOpen(false); handleModeSwitch(target); }}
+              className={`min-h-8 rounded-md px-1.5 text-[11px] font-semibold md:px-2.5 md:text-xs ${SHARED_CONTROL_TOKENS.focusRing} ${mode === target ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200' : 'text-slate-600 dark:text-slate-300'}`}>{label}</button>)}
+        </nav>}
+        {productionBook && bookQaMode && <div className="hidden shrink-0 gap-1 md:flex">
+          <button type="button" aria-label="Refresh Book library" disabled={bookQaRefreshing || bookQaPending}
+            onClick={() => { void onBookQaRefresh?.().catch(() => {}); }}
+            className={`h-9 rounded-lg border border-slate-200 px-2 text-slate-600 dark:border-slate-700 dark:text-slate-300 ${SHARED_CONTROL_TOKENS.focusRing}`}><RefreshCcw className="h-3.5 w-3.5" /></button>
+          {onOpenBookQaData && <button type="button" onClick={onOpenBookQaData}
+            className={`h-9 rounded-lg border border-slate-200 px-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200 ${SHARED_CONTROL_TOKENS.focusRing}`}>Book Data</button>}
+        </div>}
+        {bookQaMode && !productionBook && <div data-book-qa-indicator="true" className="flex min-w-0 items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-1.5 py-1 text-[8px] font-black uppercase text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
           <span className="shrink-0">BOOK QA<span className="hidden sm:inline"> · ISOLATED v2</span></span>
           <span className="hidden lg:inline max-w-36 truncate font-mono font-normal normal-case" title={bookQaDatabaseName}>{bookQaDatabaseName}</span>
           <button type="button" aria-label="Refresh isolated Book QA library" title="Reload persisted Book QA snapshot" disabled={bookQaRefreshing || bookQaPending} onClick={() => { void onBookQaRefresh?.().catch(() => {}); }} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-amber-300 bg-white text-amber-800 disabled:opacity-40 dark:border-amber-800 dark:bg-slate-900 dark:text-amber-200"><RefreshCcw className={`h-3 w-3 ${bookQaRefreshing ? 'animate-spin' : ''}`}/></button>
@@ -204,7 +219,7 @@ const Header = ({
               </select>
               {activeTextDocument && <span className="hidden lg:inline-flex text-[9px] font-black px-2 py-1 rounded bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-900 whitespace-nowrap">{getTextWorkspaceBadge(activeTextDocument)}</span>}
             </div>
-          ) : (
+          ) : mode === 'table' ? (
             <>
               <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-700 p-1 rounded-lg border border-slate-200 dark:border-slate-600 flex-shrink min-w-0 max-w-full overflow-hidden">
                 <Database className="w-4 h-4 text-slate-500 dark:text-slate-400 ml-1 flex-shrink-0" />
@@ -224,18 +239,18 @@ const Header = ({
                 <button disabled={isSystemBusy || !isCsvDirty} onClick={saveUpdatedCSV} className={`p-1.5 rounded border flex-shrink-0 ${isCsvDirty ? 'border-amber-200 text-amber-700 hover:bg-amber-50 dark:border-amber-800 dark:text-amber-300 dark:hover:bg-amber-900/20' : 'border-slate-200 text-slate-300 dark:border-slate-700 dark:text-slate-600'} ${(isSystemBusy || !isCsvDirty) ? 'cursor-not-allowed opacity-60' : ''}`} title="Save Updated CSV"><FileDown className="w-4 h-4" /></button>
               </div>
             </>
-          )}
+          ) : null}
         </div>
 
         {/* v5.11.6: technical controls moved to SYSTEM. Keep file pickers mounted for all layouts. */}
-        {!bookQaMode && <div className="hidden">
+        {!bookQaMode && (!productionBook || mode === 'table') && <div className="hidden">
           <input type="file" ref={folderInputRef} webkitdirectory="" directory="" multiple onChange={handleFolderSelect} />
           <input type="file" ref={audioZipInputRef} accept=".zip,application/zip,application/x-zip-compressed" multiple onChange={handleAudioZipSelect} />
           <input type="file" ref={sourceInputRef} accept=".csv,.tsv,.txt" onChange={handleSourceUpload} />
           <input type="file" ref={fullPackInputRef} accept=".csv,.tsv,.txt" multiple onChange={handleFullPackUpload} />
         </div>}
         {/* Keep this single CSV picker mounted, including on mobile where SidebarShell returns null. */}
-        {!bookQaMode && <input type="file" data-csv-import-input="true" className="sr-only" tabIndex={-1} ref={csvInputRef} accept=".csv,.tsv,.txt" onChange={handleCSVUpload} />}
+        {!bookQaMode && (!productionBook || mode === 'table') && <input type="file" data-csv-import-input="true" className="sr-only" tabIndex={-1} ref={csvInputRef} accept=".csv,.tsv,.txt" onChange={handleCSVUpload} />}
 
         {/* Mobile Compact Application Navigation (E1 / A4-UI1) */}
         <div className="md:hidden ml-auto flex items-center gap-1 flex-shrink-0" data-mobile-appbar-actions="true">
@@ -260,7 +275,7 @@ const Header = ({
                 <span className="font-mono">{bookQaQuickAudioSpeedLabel}</span>
               </button>
             )
-          ) : (
+          ) : !productionBook ? (
             <button
               type="button"
               disabled={isSystemBusy || uatTable}
@@ -278,9 +293,9 @@ const Header = ({
               {mode === 'table' ? <FileText aria-hidden="true" className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300" /> : <Table2 aria-hidden="true" className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300" />}
               <span>{mode === 'table' ? 'Text' : 'Table'}</span>
             </button>
-          )}
+          ) : null}
 
-          <button
+          {workspaceControls && <button
             type="button"
             onClick={() => {
               setMobileOverflowOpen(false);
@@ -298,7 +313,7 @@ const Header = ({
             data-mobile-controls-toggle="true"
           >
             {mobileTab === 'tools' ? <X aria-hidden="true" className="w-4 h-4" /> : <Settings aria-hidden="true" className="w-4 h-4" />}
-          </button>
+          </button>}
 
           <div className="relative">
             <button
@@ -415,7 +430,7 @@ const Header = ({
                         </button>
                       )}
                     </div>
-                  ) : typeof setSidebarSection === 'function' && (
+                  ) : workspaceControls && typeof setSidebarSection === 'function' && (
                     <div className="border-t border-slate-100 dark:border-slate-800 pt-1.5 space-y-0.5">
                       <button
                         type="button"

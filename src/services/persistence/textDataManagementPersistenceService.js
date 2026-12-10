@@ -33,6 +33,7 @@ import { normalizeTextExternalImportRegistry } from '../../domain/text/textExter
 import { getTextLibraryIdSequence } from '../../domain/text/textLibraryDomain.js';
 import { applyBookQaAudioOperation, bookAudioCommitKey, bookAudioError, isBookAudioOperationId } from '../../domain/text/bookQaAudioDomain.js';
 import { hasVersionedBookAudioPackages } from '../../domain/text/bookQaAudioPackageDomain.js';
+import { isProductionBookLibrary } from './bookProductionNames.js';
 import {
   assertDisposableQaDatabaseHandle,
   assertDisposableQaDatabaseName,
@@ -60,9 +61,10 @@ const KNOWN_SIDECAR_META_KEYS = new Set([
 
 const activeWriteLocks = new Set();
 const BOOK_AUDIO_TRANSACTION = Symbol('Bound Book audio transaction');
+const PRODUCTION_BOOK = Symbol('Bound production Book store');
 
 const assertPresetStorage = (library, snapshot) => {
-  if (!isBookPresetIntentLibrary(library) && snapshot.documents.some(hasVersionedBookAudioPackages)) {
+  if (!isProductionBookLibrary(library) && !isBookPresetIntentLibrary(library) && snapshot.documents.some(hasVersionedBookAudioPackages)) {
     typedFail('PRESET_ISOLATION_REQUIRED', 'Versioned presets require a separate C2 Book QA library.');
   }
 };
@@ -97,6 +99,7 @@ const assertDisposablePersistenceOptions = (options = {}) => {
     typedFail('INVALID_OPTIONS', 'External database handles are not accepted; pass a disposable QA dbName');
   }
   const rawName = String(options.dbName ?? '').trim();
+  if (options[PRODUCTION_BOOK] === true && isProductionBookLibrary(rawName)) return rawName;
   if (!rawName) {
     typedFail('INVALID_DATABASE_NAME', 'A scoped disposable QA database name is required');
   }
@@ -132,7 +135,7 @@ const openExistingDisposableDb = async (safeName, version = null) => {
     request.onsuccess = () => {
       const db = request.result;
       try {
-        assertDisposableQaDatabaseHandle(db);
+        if (!isProductionBookLibrary(safeName)) assertDisposableQaDatabaseHandle(db);
         if (createdBlank || !db.objectStoreNames?.contains?.(TEXT_LIBRARY_STORES.META)) {
           db.close?.();
           const error = new TextDataManagementError('UNINITIALIZED', `Disposable QA database "${safeName}" has not been initialized`);
@@ -342,6 +345,10 @@ const reconstructValidatedStateFromRows = ({
   });
 };
 
+export const validateArchivedLegacyBookRows = ({ meta, ...rows }) => reconstructValidatedStateFromRows({
+  ...rows, metaRecords: meta, hasUnitsStore: false, dbVersion: TEXT_LIBRARY_DB_VERSION, requireCompleteMetadata: true
+});
+
 const writeRecordDiff = (store, beforeRecords, afterRecords) => {
   const beforeById = new Map((beforeRecords || []).map(record => [record.id, record]));
   const afterById = new Map((afterRecords || []).map(record => [record.id, record]));
@@ -450,6 +457,9 @@ export const seedDisposableTextManagementDatabase = async ({
   ...restOptions
 } = {}) => {
   const safeName = assertDisposablePersistenceOptions({ dbName, ...restOptions });
+  if (isProductionBookLibrary(safeName) && (!createOnly || snapshot?.schemaVersion !== 2 || (version != null && version !== 2))) {
+    typedFail('INVALID_OPTIONS', 'Production Book candidates require create-only schema V2 initialization');
+  }
   const validatedSnapshot = validateTextManagementSnapshot(snapshot);
   assertPresetStorage(safeName, validatedSnapshot);
   const targetVersion = version ?? (
@@ -565,7 +575,6 @@ export const readDisposableTextManagementDatabaseState = async ({
   const safeName = assertDisposablePersistenceOptions({ dbName, ...restOptions });
   const db = await openExistingDisposableDb(safeName, version);
   try {
-    assertDisposableQaDatabaseHandle(db);
     const { hasUnitsStore, storeNames } = resolveStoreNames(db);
     const tx = db.transaction(storeNames, 'readonly');
     const done = txDonePromise(tx);
@@ -599,9 +608,8 @@ export const readDisposableTextManagementDatabaseState = async ({
 };
 
 const runSynchronousReadWriteTransaction = ({ db, handler }) => new Promise((resolve, reject) => {
-  assertDisposableQaDatabaseHandle(db);
   const { hasUnitsStore, storeNames } = resolveStoreNames(db);
-  const tx = db.transaction(storeNames, 'readwrite');
+  const tx = db.transaction(storeNames, 'readwrite', isProductionBookLibrary(db.name) ? { durability: 'strict' } : undefined);
   const rows = {
     metaRecords: undefined,
     collections: undefined,
@@ -822,8 +830,8 @@ export const executeDisposableTextManagementTransaction = async ({
 };
 
 // Private Book host capability. The ordinary adapter and P15 command payload cannot select it.
-export const createDisposableBookAudioCommitter = ({ dbName, connectionId, assertCurrent }) => {
-  const library = assertDisposablePersistenceOptions({ dbName });
+const createBookAudioCommitter = ({ dbName, connectionId, assertCurrent, ...scope }) => {
+  const library = assertDisposablePersistenceOptions({ dbName, ...scope });
   if (!isBookAudioOperationId(connectionId) || typeof assertCurrent !== 'function') {
     throw bookAudioError('INVALID_AUDIO_SCOPE', 'Book audio transaction requires a bound connection');
   }
@@ -838,10 +846,12 @@ export const createDisposableBookAudioCommitter = ({ dbName, connectionId, asser
     return executeDisposableTextManagementTransaction({
       dbName: library, version: TEXT_LIBRARY_V2_DB_VERSION, boundary: 'disposable',
       expectedSnapshotFingerprint: fingerprint, expectedRevision: revision,
-      [BOOK_AUDIO_TRANSACTION]: { ...job, assertCurrent: check }
+      [BOOK_AUDIO_TRANSACTION]: { ...job, assertCurrent: check }, ...scope
     });
   };
 };
+export const createDisposableBookAudioCommitter = ({ dbName, connectionId, assertCurrent }) =>
+  createBookAudioCommitter({ dbName, connectionId, assertCurrent });
 
 /**
  * Exports a validated database-backup envelope from ONE consistent readonly transaction.
@@ -1016,4 +1026,27 @@ export const createTextDataManagementPersistenceAdapter = ({
     }),
     execute
   });
+};
+
+// This store never opens the archived V1 name. Unpublished candidates are initialized
+// separately, while session mutations must have a live writer lease.
+export const createProductionBookStore = library => {
+  if (!isProductionBookLibrary(library)) typedFail('INVALID_DATABASE_NAME', 'Invalid production Book library');
+  const scope = { dbName: library, version: TEXT_LIBRARY_V2_DB_VERSION, [PRODUCTION_BOOK]: true };
+  const loadState = () => readDisposableTextManagementDatabaseState(scope);
+  return {
+    loadState,
+    initialize: ({ snapshot, metaRecords }) => seedDisposableTextManagementDatabase({ ...scope, snapshot, metaRecords, createOnly: true }),
+    connect(runWrite) {
+      if (typeof runWrite !== 'function') typedFail('READ_ONLY', 'Book requires a route-bound writer');
+      const permissions = Object.freeze(['catalog', 'content', 'transfer']);
+      const execute = (command, context = {}) => executeDisposableTextManagementTransaction({
+        ...scope, command, selection: context.selection, boundary: 'disposable', permissions, bookAuthoring: true,
+        expectedSnapshotFingerprint: context.expectedSnapshotFingerprint, expectedRevision: context.expectedRevision
+      });
+      Object.defineProperty(execute, 'authoritativeTransaction', { value: true });
+      return { dbName: library, permissions, loadState, execute, runWrite,
+        createAudioCommitter: options => createBookAudioCommitter({ ...options, ...scope }) };
+    }
+  };
 };

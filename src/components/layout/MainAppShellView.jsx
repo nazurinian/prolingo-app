@@ -48,7 +48,7 @@ import { getTextWorkspaceBadge } from '../../domain/text/textWorkspaceTaxonomyDo
 export const renderMainAppShellView = (props) => {
   const {
     isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome, isSystemBusy,
-    bookQaMode = false, bookQaDatabaseName = '', bookQaRefreshing = false, bookQaPending = false, onBookQaRefresh = null, onOpenBookQaData = null, bookQaRefreshError = null, handleCreateBookQaSample, uatTabSlot, uatTable,
+    bookQaMode = false, bookQaDatabaseName = '', bookQaRefreshing = false, bookQaPending = false, onBookQaRefresh = null, onOpenBookQaData = null, bookQaRefreshError = null, handleCreateBookQaSample, uatTabSlot, uatTable, productionBook = false,
     savedDecks, selectedDeckId, handleLoadDeck, handleDeleteDeckInit, currentDeckName, setCurrentDeckName,
     handleSaveDeck, mode, isCsvDirty, csvChangeSummary, saveUpdatedCSV, folderInputRef, audioZipInputRef,
     sourceInputRef, fullPackInputRef, handleFolderSelect, handleAudioZipSelect, handleSourceUpload, handleFullPackUpload, mobileTab,
@@ -93,6 +93,7 @@ export const renderMainAppShellView = (props) => {
   } = props;
   const uatTabHeight = uatTabSlot ? 36 : 0;
 
+  const showWorkspaceControls = !productionBook || mode === 'table' || bookQaMode;
   const mobileTextDocuments = mode === 'text' ? [
     ...(textLibraryCatalog?.rootDocuments || []),
     ...(textLibraryCatalog?.collections || []).flatMap(collection => (collection.documents || []).map(document => ({ ...document, collectionTitle: collection.title })))
@@ -118,6 +119,7 @@ export const renderMainAppShellView = (props) => {
         handleSaveDeck={handleSaveDeck}
         mode={mode}
         bookQaMode={bookQaMode}
+        productionBook={productionBook}
         bookQaDatabaseName={bookQaDatabaseName}
         bookQaRefreshing={bookQaRefreshing}
         bookQaPending={bookQaPending}
@@ -166,7 +168,7 @@ export const renderMainAppShellView = (props) => {
 
       <div className="flex-1 flex overflow-hidden relative z-0">
         
-        <SidebarShell
+        {showWorkspaceControls && <SidebarShell
           isMobile={isMobile}
           isSidebarOpen={isSidebarOpen}
           setIsSidebarOpen={setIsSidebarOpen}
@@ -179,6 +181,7 @@ export const renderMainAppShellView = (props) => {
              <div className="p-4 border-b border-slate-100 dark:border-slate-700 space-y-4 flex-shrink-0">
               
               <SidebarTopControls
+                productionBook={productionBook}
                 uatTable={uatTable}
                 theme={theme}
                 setTheme={setTheme}
@@ -376,7 +379,7 @@ export const renderMainAppShellView = (props) => {
             />}
           </div>
           )}
-        </SidebarShell>
+        </SidebarShell>}
 
         {isBatchOpen && typeof document !== 'undefined' && (() => {
           const batchPopupNode = renderBatchPopup({ inline: true, showClose: true });
@@ -407,13 +410,13 @@ export const renderMainAppShellView = (props) => {
             {/* 4. TABLE WORKSPACE SHELL (Desktop) */}
             {!isMobile && mode === 'table' && renderWorkspaceTabs(false)}
 
-            <MobileToolsSurface
+            {showWorkspaceControls && <MobileToolsSurface
               extraTop={uatTabHeight}
               open={isMobile && mobileTab === 'tools'}
               onClose={() => handleMobileTabSwitch?.('player')}
             >
               {renderMobileTools()}
-            </MobileToolsSurface>
+            </MobileToolsSurface>}
 
             <div className={`${mobileTab === 'player' ? 'block' : 'hidden'} md:block ${isMobile ? '' : 'flex-1 overflow-hidden p-0'}`}>
                  {/* 5. SPACER OTOMATIS */}
@@ -422,7 +425,7 @@ export const renderMainAppShellView = (props) => {
                           paddingTop: isMobile ? `${getMobilePlayerTopOffset(mode) + uatTabHeight}px` : '0'
                       }}
                  >
-                    {isMobile && mode === 'text' && !hideMobileTextDocumentStrip && <div className="mb-1.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 px-1.5 py-1 shadow-xs" data-mobile-text-document-strip="true">
+                    {showWorkspaceControls && isMobile && mode === 'text' && !hideMobileTextDocumentStrip && <div className="mb-1.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 px-1.5 py-1 shadow-xs" data-mobile-text-document-strip="true">
                       <div className="flex items-center gap-1 overflow-x-auto overscroll-x-contain custom-scrollbar">
                         {mobileTextDocuments.map(document => <button key={document.id} type="button" aria-busy={textLibraryCommandBusy || undefined} onClick={() => { if (!textLibraryCommandBusy) handleTextLibrarySelectDocument?.(document.id); }} className={`shrink-0 min-h-9 max-w-[200px] rounded-lg border px-2.5 py-1 text-left inline-flex items-center gap-1.5 transition-colors ${document.id === activeTextDocumentId ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200'}`}>
                           <span className="truncate text-[11px] font-bold">{document.title}</span><span className={`shrink-0 rounded px-1 py-0.5 text-[8px] font-bold uppercase ${document.id === activeTextDocumentId ? 'bg-indigo-500/70 text-indigo-50' : 'bg-slate-200/80 dark:bg-slate-700 text-slate-500 dark:text-slate-300'}`}>{getTextWorkspaceBadge(document)}</span>
@@ -439,7 +442,7 @@ export const renderMainAppShellView = (props) => {
       </div>
 
       {/* BOTTOM BAR - FIXED BOTTOM */}
-      <BottomPlayerBar
+      {showWorkspaceControls && <BottomPlayerBar
         isMobile={isMobile}
         readPlayer={readGlobalPlayer}
         handleSmartNav={handleSmartNav}
@@ -455,7 +458,7 @@ export const renderMainAppShellView = (props) => {
         onTextPlaybackRepresentationModeChange={onTextPlaybackRepresentationModeChange}
         onOpenTextPlayer={onOpenTextPlayer}
         bookQaMode={bookQaMode}
-      />
+      />}
       {isChangeReviewOpen && (
         <ChangeReviewModal
           setIsChangeReviewOpen={setIsChangeReviewOpen}

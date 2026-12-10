@@ -41,7 +41,8 @@ const targetFailure = (error, entry, reason, signal) => {
     voiceId: entry.descriptor.voiceId ?? null, reason } });
 };
 
-export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getMetaRecords, getRevision, publish, blockWrites, assertWritable, assertReadable, createPackage, isDestinationCurrent }) => {
+export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getMetaRecords, getRevision, publish, blockWrites, assertWritable, assertReadable, createPackage, isDestinationCurrent,
+  runWrite = run => run(), createAudioCommitter = createDisposableBookAudioCommitter, presetIntent = isBookPresetIntentLibrary(library) }) => {
   const connectionId = crypto.randomUUID();
   const urls = new Map();
   const lifetime = new AbortController();
@@ -65,7 +66,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
     if (disposed) fail('AUDIO_CONNECTION_CLOSED', 'The audio connection has ended');
   };
   const staging = createBookQaAudioStaging(library, assertCurrent);
-  const commit = createDisposableBookAudioCommitter({ dbName: library, connectionId, assertCurrent });
+  const commit = createAudioCommitter({ dbName: library, connectionId, assertCurrent });
   const guarded = async (run, signal, generationBatch = false, generationOwner) => {
     assertCurrent();
     if (pending || (generating && !generationBatch) || confirmedGeneration !== generationOwner) {
@@ -74,12 +75,12 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
     if (typeof navigator.locks?.request !== 'function') fail('AUDIO_LOCK_UNAVAILABLE', 'Cross-tab audio locking is unavailable');
     pending = true;
     try {
-      return await navigator.locks.request(staging.name, { mode: 'exclusive', ...(signal ? { signal } : {}) }, async () => {
+      return await runWrite(() => navigator.locks.request(staging.name, { mode: 'exclusive', ...(signal ? { signal } : {}) }, async () => {
         assertCurrent();
         checkCancelled(signal);
         touched = true;
         return run();
-      });
+      }));
     } catch (error) {
       if (error?.name === 'AbortError' && signal?.aborted) checkCancelled(signal);
       throw error;
@@ -748,7 +749,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
     const { archive, recipes } = await scopedGenerationRead({}, () => assertGenerationStamp(stamp), async ({ snapshot }) => {
       const workspace = requireBookPackageWorkspace(snapshot, scope);
       const archive = await scanBookPackagePortable(file, combined);
-      if (archive.companion.schemaVersion === 2 && !isBookPresetIntentLibrary(library)) {
+      if (archive.companion.schemaVersion === 2 && !presetIntent) {
         fail('PRESET_ISOLATION_REQUIRED', 'Import versioned presets into a separate C2 Book QA library.');
       }
       return { archive, recipes: remapBookPackageCompanion(archive.companion, workspace) };

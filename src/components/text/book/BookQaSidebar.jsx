@@ -368,7 +368,7 @@ export function BookQaNavigationContent({
               </div>
 
               {/* Book QA Database Info & Explicit Refresh */}
-              <div className="space-y-1 border-t border-slate-200/70 dark:border-slate-800 pt-2">
+              {bookQaDatabaseName && <div className="space-y-1 border-t border-slate-200/70 dark:border-slate-800 pt-2">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">Isolated Database</span>
                 <p className="font-mono text-[10px] text-slate-600 dark:text-slate-300 break-all" title={bookQaDatabaseName}>
                   {bookQaDatabaseName || 'Disconnected'}
@@ -384,7 +384,7 @@ export function BookQaNavigationContent({
                     <span>Refresh Library Snapshot</span>
                   </button>
                 )}
-              </div>
+              </div>}
 
               {/* System Logs */}
               <div className="border-t border-slate-200/70 dark:border-slate-800 pt-2">

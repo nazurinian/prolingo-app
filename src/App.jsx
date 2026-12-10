@@ -300,9 +300,12 @@ const MainApp = ({
   bookQaRefreshing = false,
   bookQaRefreshError = null,
   uatTabSlot = null,
-  uatTable = false
+  uatTable = false,
+  productionBook = false,
+  bookStartupStatus = null
 }) => {
-  const bookQaMode = Boolean(bookQaConnection?.session);
+  const isolatedBook = !productionBook && Boolean(bookQaConnection?.session);
+  const skipLegacyText = productionBook || isolatedBook || uatTable;
   const [bookSampleRequest, setBookSampleRequest] = useState(null);
   const bookQaSession = bookQaConnection?.session || null;
   const bookQaSnapshot = useSyncExternalStore(
@@ -352,7 +355,8 @@ const MainApp = ({
     setScrollTop, containerHeight, setContainerHeight, rowHeights, setRowHeights, isMobile,
     setIsMobile, showAppBar, setShowAppBar, lastScrollY, isAutoScrolling, isSystemBusy,
     silentAudioRef, silentWavUrlRef,
-  } = useMainAppPrimaryState({ initialMode: bookQaMode ? 'text' : 'table', sessionOnly: bookQaMode, skipText: uatTable });
+  } = useMainAppPrimaryState({ initialMode: isolatedBook ? 'text' : 'table', sessionOnly: isolatedBook, skipText: skipLegacyText });
+  const bookQaMode = isolatedBook || (productionBook && mode === 'text' && Boolean(bookQaConnection?.session));
 
   const activeTextDocumentId = bookQaMode ? (bookQaSessionState?.view?.selection?.workspaceId || null) : localActiveTextDocumentId;
   const textLibrarySnapshot = bookQaMode ? bookQaSnapshot : localTextLibrarySnapshot;
@@ -361,9 +365,9 @@ const MainApp = ({
   const setTextLibrarySnapshot = bookQaMode ? rejectBookQaLocalSnapshotWrite : setLocalTextLibrarySnapshot;
   const setActiveTextDocumentId = bookQaMode ? rejectBookQaLocalSnapshotWrite : setLocalActiveTextDocumentId;
 
-  const { masteryByVocabId, setMasteryByVocabId } = useMasteryProgressState({ sessionOnly: bookQaMode });
+  const { masteryByVocabId, setMasteryByVocabId } = useMasteryProgressState({ sessionOnly: isolatedBook });
   const { masteryFilter, setMasteryFilter } = useMasteryFilterState();
-  const { activityByVocabId, setActivityByVocabId } = useStudyTrackingState({ sessionOnly: bookQaMode });
+  const { activityByVocabId, setActivityByVocabId } = useStudyTrackingState({ sessionOnly: isolatedBook });
   // UI-only session metadata so loaded audio can show its provider without changing URL-only playback maps.
   const [generatedAudioMeta, setGeneratedAudioMeta] = useState({});
   // Final Text C2: canonical JSON source attachments live in Text IndexedDB META.
@@ -451,7 +455,7 @@ const MainApp = ({
   const structuredTextAudioStagingHydratedRef = useRef(false);
   const structuredTextAudioStagingHydrationTokenRef = useRef(0);
   // P4-A12: Text-owned generator/folder state. These preferences never read Table generator settings.
-  const [structuredTextAudioGenerationPreferences, setStructuredTextAudioGenerationPreferences] = useState(() => bookQaMode || uatTable ? normalizeTextStructuredAudioGenerationPreferences(null) : loadTextStructuredAudioGenerationPreferences());
+  const [structuredTextAudioGenerationPreferences, setStructuredTextAudioGenerationPreferences] = useState(() => skipLegacyText ? normalizeTextStructuredAudioGenerationPreferences(null) : loadTextStructuredAudioGenerationPreferences());
   const [structuredTextAudioGenerationState, setStructuredTextAudioGenerationState] = useState({ running: false, completed: 0, total: 0, current: null, failedJobs: [], lastStatus: null, processed: 0, generated: 0, skippedReady: 0, failed: 0, remaining: 0, readyEstimate: 0, missingEstimate: 0 });
   const [structuredTextBatchScope, setStructuredTextBatchScope] = useState({ scopeMode: 'collection', documentId: null, collectionId: null, selectedDocumentIds: [], cardId: null, startCard: 1, endCard: 1 });
   const [structuredTextEdgeHealth, setStructuredTextEdgeHealth] = useState({ status: 'idle', message: 'Not tested' });
@@ -492,9 +496,9 @@ const MainApp = ({
   }, [structuredTextFullAudioRuntimeUrls]);
 
   useEffect(() => {
-    if (bookQaMode || uatTable) return undefined;
+    if (skipLegacyText) return undefined;
     executeTextStructuredAudioGenerationPreferencePersistenceEffect(structuredTextAudioGenerationPreferences);
-  }, [structuredTextAudioGenerationPreferences, bookQaMode, uatTable]);
+  }, [structuredTextAudioGenerationPreferences, skipLegacyText]);
 
   useEffect(() => {
     audioDownloadHistoryRef.current = audioDownloadHistory;
@@ -726,8 +730,8 @@ const MainApp = ({
   }, [sidebarSection, bookQaMode]);
 
   useEffect(() => {
-    if (!bookQaMode && !uatTable) executeTextStructuredPreferencePersistenceEffect(textStructuredPreferences);
-  }, [textStructuredPreferences, bookQaMode, uatTable]);
+    if (!skipLegacyText) executeTextStructuredPreferencePersistenceEffect(textStructuredPreferences);
+  }, [textStructuredPreferences, skipLegacyText]);
 
   useEffect(() => {
     activeVocabularyOrderRef.current = activeVocabularyOrder;
@@ -741,7 +745,7 @@ const MainApp = ({
       selectedIndonesianVoiceRef.current = selectedIndonesianVoice;
   }, [selectedIndonesianVoice]);
 
-  useEffect(() => bookQaMode ? undefined : executeStartupRestoreEffect({
+  useEffect(() => isolatedBook ? undefined : executeStartupRestoreEffect({
     setSavedDecks,
     setTableContent,
     setCsvBaselineContent,
@@ -755,7 +759,7 @@ const MainApp = ({
     addLog,
     forceStopAll
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [bookQaMode]);
+  }), [isolatedBook]);
 
   // --- VOICE PERSISTENCE (Browser TTS) ---
   useEffect(() => executeBrowserTtsVoiceLifecycleEffect({
@@ -858,7 +862,7 @@ const MainApp = ({
   }, [addLog]);
 
   useEffect(() => {
-    if (bookQaMode) return undefined;
+    if (isolatedBook) return undefined;
     let cancelled = false;
     Promise.all([
       listAudioStagingMetadata({ mode: 'table', includeReleased: true }),
@@ -872,13 +876,13 @@ const MainApp = ({
       if (!cancelled) addLog('Warn', `R2 Audio Staging restore: ${error?.message || error}`);
     });
     return () => { cancelled = true; };
-  }, [addLog, bookQaMode]);
+  }, [addLog, isolatedBook]);
 
   // E: Gemini access is resolved by server-side OWNER/BYOK sessions.
   useEffect(() => {
-    if (!bookQaMode) executeGeminiOwnerStatusService({ setGeminiOwnerState, addLog });
+    if (!isolatedBook) executeGeminiOwnerStatusService({ setGeminiOwnerState, addLog });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bookQaMode]);
+  }, [isolatedBook]);
 
   const handleUserApiKeyChange = (eventOrValue) => {
     const nextValue = typeof eventOrValue === 'string' ? eventOrValue : eventOrValue?.target?.value || '';
@@ -934,37 +938,38 @@ const MainApp = ({
   // P4-A2: bootstrap from isolated migration input. Visible Text state starts empty
   // until IndexedDB hydration completes, preventing stale/default line flash.
   useEffect(() => {
-    if (bookQaMode || uatTable) return undefined;
+    if (skipLegacyText) return undefined;
     return executeTextLibraryBootstrapEffect({
     legacyState: legacyTextBootstrapState,
     setTextIdentityState, setTextContent, setActiveTextDocumentId, setTextLibrarySnapshot,
     setTextDatabaseStatus, setTextDatabaseError, addLog
     });
-  }, [bookQaMode, uatTable, legacyTextBootstrapState, addLog, setTextIdentityState, setTextContent, setActiveTextDocumentId, setTextLibrarySnapshot, setTextDatabaseStatus, setTextDatabaseError]);
+  }, [skipLegacyText, legacyTextBootstrapState, addLog, setTextIdentityState, setTextContent, setActiveTextDocumentId, setTextLibrarySnapshot, setTextDatabaseStatus, setTextDatabaseError]);
 
   useEffect(() => {
-    if (bookQaMode) return undefined;
+    if (skipLegacyText) return undefined;
     if (textDatabaseStatus !== 'hydrated' && textDatabaseStatus !== 'ready') return undefined;
     let cancelled = false;
     readTextSourceAttachments()
       .then(attachments => { if (!cancelled) setTextSourceAttachments(attachments); })
       .catch(error => { if (!cancelled) addLog('Error', `Text source registry load failed: ${error?.message || error}`); });
     return () => { cancelled = true; };
-  }, [bookQaMode, textDatabaseStatus, addLog]);
+  }, [skipLegacyText, textDatabaseStatus, addLog]);
 
   useEffect(() => {
     setTextIdentityState(prev => reconcileTextIdentityState(prev, textContent));
   }, [textContent, setTextIdentityState]);
 
   const activeTextEditorModel = textLibrarySnapshot?.documents?.find(document => document.id === activeTextDocumentId)?.editorModel || null;
-  const [textMainReaderPreference, setTextMainReaderPreference] = useState(() => bookQaMode || uatTable ? normalizeTextMainReaderPreference(null) : loadTextMainReaderPreference());
+  const [textMainReaderPreference, setTextMainReaderPreference] = useState(() => skipLegacyText ? normalizeTextMainReaderPreference(null) : loadTextMainReaderPreference());
   const [textWorkspaceStyleScope, setTextWorkspaceStyleScope] = useState(TEXT_WORKSPACE_STYLE_SCOPES.SHARED);
   const textMainReader = useMemo(
     () => selectTextMainReaderPresentation(textLibrarySnapshot, activeTextDocumentId),
     [textLibrarySnapshot, activeTextDocumentId]
   );
-  const sharedTextReaderActive = Boolean(textDatabaseStatus === 'ready' && textMainReader.presentation && textMainReaderPreference.reader === 'shared');
-  const applyReaderPreference = bookQaMode ? normalizeTextMainReaderPreference : saveTextMainReaderPreference;
+  const sharedTextReaderActive = Boolean(textDatabaseStatus === 'ready' && textMainReader.presentation
+    && (productionBook || textMainReaderPreference.reader === 'shared'));
+  const applyReaderPreference = skipLegacyText ? normalizeTextMainReaderPreference : saveTextMainReaderPreference;
   const updateTextMainReaderPreference = patch => setTextMainReaderPreference(previous => (
     applyReaderPreference({ ...previous, ...patch })
   ));
@@ -1933,12 +1938,12 @@ const MainApp = ({
   }, [bookQaMode]);
 
   useEffect(() => {
-    if (bookQaMode) return undefined;
+    if (skipLegacyText) return undefined;
     return executeTextLibraryCompatibilityPersistenceEffect({
     textDatabaseStatus, activeTextDocumentId, activeTextEditorModel, textIdentityState,
     setTextLibrarySnapshot, setTextDatabaseError, addLog
     });
-  }, [bookQaMode, textDatabaseStatus, activeTextDocumentId, activeTextEditorModel, textIdentityState, setTextLibrarySnapshot, setTextDatabaseError, addLog]);
+  }, [skipLegacyText, textDatabaseStatus, activeTextDocumentId, activeTextEditorModel, textIdentityState, setTextLibrarySnapshot, setTextDatabaseError, addLog]);
 
   useEffect(() => executePlaylistContentSyncEffect({
     mode, textIdentityState, textDatabaseStatus, setTextDatabaseStatus, setPlaylist, setBatchConfig, tableContent, sequenceHighWater,
@@ -3139,7 +3144,7 @@ const MainApp = ({
   }, [addLog]);
 
   useEffect(() => {
-    if (textDatabaseStatus !== 'ready' || structuredTextAudioFolderRestoreAttemptedRef.current) return;
+    if (skipLegacyText || textDatabaseStatus !== 'ready' || structuredTextAudioFolderRestoreAttemptedRef.current) return;
     structuredTextAudioFolderRestoreAttemptedRef.current = true;
     structuredTextAudioDirectoryHandleRef.current = null;
     structuredTextAudioRememberedHandleRef.current = null;
@@ -3152,7 +3157,7 @@ const MainApp = ({
       physicalAudioCount: 0,
       physicalRfCount: 0
     }));
-  }, [textDatabaseStatus]);
+  }, [skipLegacyText, textDatabaseStatus]);
 
   const registerStructuredTextGeneratedBlob = useCallback(async ({
     item,
@@ -5430,8 +5435,8 @@ const MainApp = ({
   };
 
   const runTextLibraryUiCommand = useCallback(async (operation, { bookQaCapability = null } = {}) => {
-    if (bookQaMode && !['native-command', 'session-navigation'].includes(bookQaCapability)) {
-      const message = 'This Text operation is unavailable in A1a Book QA. No canonical persistence fallback is permitted.';
+    if ((productionBook || bookQaMode) && !['native-command', 'session-navigation'].includes(bookQaCapability)) {
+      const message = 'This operation is unavailable in Book.';
       setTextLibraryCommandError(message);
       addLog('Warn', message);
       return null;
@@ -5449,7 +5454,7 @@ const MainApp = ({
     } finally {
       setTextLibraryCommandBusy(false);
     }
-  }, [bookQaMode, textLibraryCommandBusy, isSystemBusy, structuredTextAudioGenerationState.running, addLog]);
+  }, [productionBook, bookQaMode, textLibraryCommandBusy, isSystemBusy, structuredTextAudioGenerationState.running, addLog]);
 
   const dispatchBookQaNativeCommand = useCallback(async (command, { selection = null, selectResultWorkspace = false } = {}) => {
     if (!bookQaMode || !bookQaSession) throw new Error('Book QA persistence session is not connected.');
@@ -7096,7 +7101,13 @@ const MainApp = ({
   };
 
   const handleModeSwitch = (targetMode) => {
-    if ((bookQaMode && targetMode !== 'text') || (uatTable && targetMode !== 'table')) return;
+    if ((isolatedBook && targetMode !== 'text') || (uatTable && targetMode !== 'table')) return;
+    if (productionBook && targetMode !== mode && !isSystemBusy) {
+      forceStopAll();
+      setMobileTab('player');
+      setBookQaQuickAudioOpen(false);
+      setBookQaAudioStudioRequest(null);
+    }
     return executeModeSwitch({
     targetMode, mode, isSystemBusy, viewScrollPosRef, tableViewMode, getScrollPos, currentIndex,
     setSavedIndices, setScrollTop, pendingScrollRestoration, isAutoScrolling, setMode,
@@ -8596,15 +8607,16 @@ const MainApp = ({
   });
 
   useEffect(() => {
+    if (productionBook) return;
     if (mode === 'text' && (sidebarSection === 'player' || sidebarSection === 'learn')) setSidebarSection('audio');
     if (mode === 'table' && sidebarSection === 'audio') setSidebarSection('player');
-  }, [mode, sidebarSection, setSidebarSection]);
+  }, [productionBook, mode, sidebarSection, setSidebarSection]);
 
   useEffect(() => {
-    if (!bookQaMode) return;
+    if (!isolatedBook) return;
     setSidebarSection('data');
     if (isMobile) setMobileTab('player');
-  }, [bookQaMode, isMobile, setSidebarSection, setMobileTab]);
+  }, [isolatedBook, isMobile, setSidebarSection, setMobileTab]);
 
   // A4-UI Package A (Book QA only): session-only Global Audio mutations, Quick Audio popover,
   // single Audio Control Center overlay section, and explicit on-demand Edge Health check.
@@ -8714,14 +8726,14 @@ const MainApp = ({
     onOpenBookQaData,
     theme,
     setTheme,
-    bookQaDatabaseName: bookQaConnection?.dbName || '',
+    bookQaDatabaseName: productionBook ? '' : bookQaConnection?.dbName || '',
     bookQaRefreshing,
     bookQaPending: Boolean(bookQaSessionState?.pending),
     onBookQaRefresh,
     edgeHealth: bookQaEdgeHealth,
     onCheckEdgeHealth: handleBookQaEdgeHealthCheck,
     systemLogs,
-    onCreateBookQaSample: requestBookQaSample
+    onCreateBookQaSample: isolatedBook ? requestBookQaSample : null
   } : null;
 
   const renderControlSectionTabs = (compact = false) => renderControlSectionTabsView({
@@ -8901,12 +8913,13 @@ const MainApp = ({
           activeDocumentId: activeTextDocumentId,
           onSelectDocument: handleTextLibrarySelectDocument,
           onOpenData: () => {
+            if (productionBook) return onOpenBookQaData?.();
             setSidebarSection('data');
             handleMobileTabSwitch('tools');
           },
           busy: textLibraryCommandBusy || structuredTextAudioGenerationState.running || isSystemBusy
         }}
-        readerSwitchSlot={sharedTextReaderActive ? (
+        readerSwitchSlot={!productionBook && sharedTextReaderActive ? (
           <TextMainReaderControl
             compact
             reader="shared"
@@ -9090,6 +9103,19 @@ const MainApp = ({
   };
 
   const renderPlaylist = () => {
+    if (productionBook && mode === 'legacy') return <section className="p-4" data-legacy-placeholder>
+      <h2 className="text-lg font-semibold">Legacy</h2><p className="text-sm">Coming soon.</p>
+    </section>;
+    if (productionBook && mode === 'text' && !bookQaMode) return <section className="p-4" data-book-startup={bookStartupStatus}>
+      <h2 className="text-lg font-semibold">Book</h2>
+      <p role="status" className="text-sm">{bookStartupStatus === 'migration-required'
+        ? 'Your existing Text library is awaiting an approved migration.'
+        : bookStartupStatus === 'maintenance' ? 'Book storage maintenance is pending.'
+        : bookStartupStatus === 'error' ? 'Book storage could not be opened. Reload to retry.' : 'Opening Book storage…'}</p>
+    </section>;
+    if (productionBook && mode === 'text' && activeTextDocumentId) {
+      return sharedTextReaderActive ? renderPlaylistContent() : <p role="status" className="p-4 text-sm">This Workspace cannot be opened in Book.</p>;
+    }
     if (bookQaMode && !activeTextDocumentId) return <p className="p-4 text-sm">Select or create a Workspace in Data.</p>;
     if (mode !== 'text') return renderPlaylistContent();
     const inlineSharedSwitch = activeTextEditorModel === 'structured-v1' && sharedTextReaderActive && textDatabaseStatus === 'ready';
@@ -9111,8 +9137,8 @@ const MainApp = ({
 
   return <NowPlayingContext.Provider value={readNowPlaying}>{renderMainAppShellView({
     isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome,
-    bookQaMode, handleCreateBookQaSample: requestBookQaSample, bookQaRefreshError, onOpenBookQaData, uatTabSlot, uatTable,
-    bookQaDatabaseName: bookQaConnection?.dbName || '',
+    bookQaMode, productionBook, handleCreateBookQaSample: requestBookQaSample, bookQaRefreshError, onOpenBookQaData: bookQaMode ? onOpenBookQaData : null, uatTabSlot, uatTable,
+    bookQaDatabaseName: productionBook ? '' : bookQaConnection?.dbName || '',
     bookQaRefreshing,
     bookQaPending: Boolean(bookQaSessionState?.pending),
     onBookQaRefresh,
@@ -9252,9 +9278,11 @@ const App = ({
   bookQaRefreshing = false,
   bookQaRefreshError = null,
   uatTabSlot = null,
-  uatTable = false
+  uatTable = false,
+  productionBook = false,
+  bookStartupStatus = null
 }) => {
-    const bookQaMode = Boolean(bookQaConnection?.session);
+    const bookQaMode = !productionBook && Boolean(bookQaConnection?.session);
     // Keep the current root view across same-tab reloads/HMR fallbacks.
     // A new browser session still starts on Landing by default.
     const [view, setView] = useState(() => {
@@ -9338,9 +9366,9 @@ const App = ({
 
     return (
         <div className="antialiased transition-colors duration-300">
-            {bookQaMode || uatTable ? (
+            {view === 'app' || bookQaMode || uatTable ? (
                 <MainApp
-                    goHome={() => {}}
+                    goHome={bookQaMode || uatTable ? () => {} : openLandingView}
                     theme={theme}
                     setTheme={setTheme}
                     bookQaConnection={bookQaConnection}
@@ -9354,6 +9382,8 @@ const App = ({
                     bookQaRefreshError={bookQaRefreshError}
                     uatTabSlot={uatTabSlot}
                     uatTable={uatTable}
+                    productionBook={productionBook}
+                    bookStartupStatus={bookStartupStatus}
                 />
             ) : view === 'landing' ? (
                 <LandingPage 
@@ -9361,9 +9391,7 @@ const App = ({
                     theme={theme}
                     setTheme={setTheme}
                 />
-            ) : (
-                <MainApp goHome={openLandingView} theme={theme} setTheme={setTheme} />
-            )}
+            ) : null}
         </div>
     );
 };

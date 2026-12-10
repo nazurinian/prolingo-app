@@ -2,7 +2,7 @@
 import { StrictMode, Suspense, lazy } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
-import App from './App.jsx'
+import BookProductionHost from './components/text/management/BookProductionHost.jsx'
 
 const LazyConversationEditorQaPreview = import.meta.env.DEV ? lazy(() => (
   import('./components/text/conversation/TextConversationEditorQaPreview.jsx')
@@ -64,7 +64,7 @@ const activeQaRoute = getActiveQaRoute()
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    {activeQaRoute === 'uat-landing' ? (
+    {!(textUatEnabled || import.meta.env.DEV) ? <BookProductionHost /> : activeQaRoute === 'uat-landing' ? (
       <main className="p-6"><h1>ProLingo Text v2 UAT</h1><p>Isolated Beta Testing.</p><ul><li><a href="/?qa=book-qa">Open Table, Legacy and Book UAT</a></li><li><a href="/?qa=text-beta">Open isolated Text v2 UAT</a></li></ul></main>
     ) : activeQaRoute === 'text-beta' ? (
       <Suspense fallback={<div>Loading isolated Beta...</div>}><LazyStructuredTextBeta /></Suspense>
@@ -93,7 +93,7 @@ createRoot(document.getElementById('root')).render(
         <LazyDataManagementQaPreview />
       </Suspense>
     ) : (
-      <App />
+      <BookProductionHost />
     )}
   </StrictMode>,
 )

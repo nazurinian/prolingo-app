@@ -354,8 +354,8 @@ function LegacyBookQaAudioStudio({
               <button
                 type="button"
                 disabled={bookQaRefreshing || Boolean(sessionState?.pending)}
-                aria-label="Refresh Book QA library"
-                title="Reload authoritative Book QA snapshot"
+                aria-label={connection?.production ? 'Refresh Book library' : 'Refresh Book QA library'}
+                title={connection?.production ? 'Reload the saved Book library' : 'Reload authoritative Book QA snapshot'}
                 onClick={() => { void onBookQaRefresh().catch(() => {}); }}
                 className={`h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-indigo-300 inline-flex items-center gap-1.5 text-xs font-semibold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
               >

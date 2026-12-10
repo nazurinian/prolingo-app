@@ -13,12 +13,16 @@ export const createBookRecoveryRouteJournal = (dbName, factory = indexedDB) => {
     request.onupgradeneeded = () => request.result.createObjectStore(store);
     return requestResult(request);
   };
-  const read = async () => {
+  const readOptional = async () => {
     const db = await open();
     try {
       const state = await requestResult(db.transaction(store).objectStore(store).get(key));
-      if (!state || state.version !== 1 || !Number.isSafeInteger(state.revision) || !state.active?.library
-        || !Number.isSafeInteger(state.active.generation)) throw Error('No valid Book startup route');
+      if (state === undefined) return null;
+      if (state?.version !== 1 || !Number.isSafeInteger(state.revision)
+        || (!state.active && !state.pending)
+        || (state.active && (!state.active.library || !Number.isSafeInteger(state.active.generation)))) {
+        throw Error('Invalid Book startup route');
+      }
       return state;
     } finally { db.close(); }
   };
@@ -41,5 +45,10 @@ export const createBookRecoveryRouteJournal = (dbName, factory = indexedDB) => {
       });
     } finally { db.close(); }
   };
-  return { read, commit };
+  const read = async () => {
+    const state = await readOptional();
+    if (!state) throw Error('No valid Book startup route');
+    return state;
+  };
+  return { read, readOptional, commit };
 };

@@ -83,6 +83,7 @@ const withoutPackage = value => ({ ...value, packageId: null, source: 'local' })
 export const createBookQaPackagePlaybackPreferences = ({
   library, allowBrowserSpeed = false, getWorkspace, getWorkspaceTree = getWorkspace, getDurableWorkspace = getWorkspace,
   getDurableWorkspaceTree = getWorkspaceTree, verifyLocalPlayback,
+  durableStorage, runWrite = run => run(),
   storage = () => globalThis.localStorage, locks = globalThis.navigator?.locks, storageEvents = globalThis.window
 }) => {
   const entries = new Map();
@@ -198,8 +199,9 @@ export const createBookQaPackagePlaybackPreferences = ({
     }
   };
   storageEvents?.addEventListener('storage', onStorage, { signal: lifetime.signal });
+  const unsubscribeDurable = durableStorage?.subscribe(refresh);
 
-  const persist = (uid, next, stored, locked, requireProtected = false, activatedRevision) => {
+  const persist = async (uid, next, stored, locked, requireProtected = false, activatedRevision) => {
     const protect = requireProtected || stored.partition === 'c1' || stored.partition === 'protected' || next.ordinary !== undefined;
     if (stored.partition !== 'c1' && same(next, stored.value) && (!requireProtected || stored.partition === 'protected')) {
       return publish(uid, stored, true, activatedRevision);
@@ -213,7 +215,9 @@ export const createBookQaPackagePlaybackPreferences = ({
         const envelope = value.ordinary?.browser?.speed
           ? { schemaVersion: 3, preferences: value, rollback }
           : { schemaVersion: 2, preferences: value };
-        storage().setItem(protectedKey(uid), JSON.stringify(envelope));
+        const raw = JSON.stringify(envelope);
+        if (durableStorage) await durableStorage.write(uid, protectedKey(uid), raw);
+        else storage().setItem(protectedKey(uid), raw);
       } catch {
         throw storageError('BOOK_AUDIO_PREFERENCE_WRITE_FAILED', enrollmentWarning);
       }
@@ -228,9 +232,12 @@ export const createBookQaPackagePlaybackPreferences = ({
     // A read/modify/write without the origin-wide lock can lose data.
     if (locked && !memory.has(uid) && stored.warning !== memoryWarning) {
       try {
-        storage().setItem(legacyKey(uid), JSON.stringify(value));
+        const raw = JSON.stringify(value);
+        if (durableStorage) await durableStorage.write(uid, legacyKey(uid), raw);
+        else storage().setItem(legacyKey(uid), raw);
         return publish(uid, { value, warning: null });
-      } catch {
+      } catch (error) {
+        if (durableStorage) throw error;
         // Keep changes usable in this connection if storage cannot commit.
       }
     }
@@ -240,7 +247,8 @@ export const createBookQaPackagePlaybackPreferences = ({
 
   const runUpdate = (uid, apply) => {
     const locked = hasLock();
-    const run = () => {
+    const run = async () => {
+      await durableStorage?.reload();
       lifetime.signal.throwIfAborted();
       const stored = readStored(uid);
       if (stored.readOnly) {
@@ -251,7 +259,7 @@ export const createBookQaPackagePlaybackPreferences = ({
     };
     // Both generations of the app must contend on the original lock. Only
     // the current generation knows how to read or write the protected key.
-    if (locked) return locks.request(legacyKey(uid), { mode: 'exclusive', signal: lifetime.signal }, run);
+    if (locked) return runWrite(() => locks.request(legacyKey(uid), { mode: 'exclusive', signal: lifetime.signal }, run));
     const pending = memoryQueue.then(run);
     memoryQueue = pending.catch(() => {});
     return pending;
@@ -414,6 +422,7 @@ export const createBookQaPackagePlaybackPreferences = ({
     reconcile,
     refresh,
     dispose() {
+      unsubscribeDurable?.();
       lifetime.abort();
       listeners.clear();
     },

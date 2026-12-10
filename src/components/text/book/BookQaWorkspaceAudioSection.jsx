@@ -857,7 +857,7 @@ export default function BookQaWorkspaceAudioSection({
                 1. Global Defaults
               </h3>
               <span className="rounded-full border border-amber-300/90 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200">
-                Session-only in Book QA
+                {connection?.production ? 'Session-only' : 'Session-only in Book QA'}
               </span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">

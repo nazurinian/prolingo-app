@@ -7,11 +7,11 @@ const format = 'prolingo-book-recovery';
 const bytePath = index => `audio/${index}.bin`;
 
 /** Packages a verified checkpoint. Call the storage verifier again before accepting a restore. */
-export const encodeBookRecoveryArchive = async (checkpoint, { signal } = {}) => {
+export const encodeBookRecoveryArchive = async (checkpoint, { signal, physicalVersion = 2 } = {}) => {
   const { audio, ...records } = checkpoint;
   if (checkpoint.proof !== bookCheckpointProof(records.rows, records.preferences, audio)) throw Error('Book checkpoint integrity changed');
   const bytes = audio.audioBlob.map(({ blob }, index) => ({ filename: bytePath(index), blob }));
-  const manifest = new Blob([exactRecoveryJson({ format, version: 1, physicalVersion: 2, checkpoint: {
+  const manifest = new Blob([exactRecoveryJson({ format, version: 1, physicalVersion, checkpoint: {
     ...records, audio: { ...audio, audioBlob: audio.audioBlob.map(({ id, blob }, index) => ({ id, type: blob.type, path: bytePath(index) })) }
   } })], { type: 'application/json' });
   const entries = [{ filename: manifestPath, blob: manifest }, ...bytes];
@@ -21,7 +21,7 @@ export const encodeBookRecoveryArchive = async (checkpoint, { signal } = {}) => 
   return buildStoredZipBlob(entries, { relativePaths: true, signal });
 };
 
-export const decodeBookRecoveryArchive = async (file, { signal } = {}) => {
+export const decodeBookRecoveryArchive = async (file, { signal, physicalVersion = 2 } = {}) => {
   const zip = await openPortableAudioZip(file, { signal });
   const entries = new Map(zip.entries.map(entry => [entry.filename, entry]));
   const manifest = entries.get(manifestPath);
@@ -29,7 +29,7 @@ export const decodeBookRecoveryArchive = async (file, { signal } = {}) => {
   const candidate = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await (await zip.read(manifest, PORTABLE_ZIP_LIMITS.manifest)).arrayBuffer()));
   const { checkpoint } = candidate;
   const declared = checkpoint?.audio?.audioBlob;
-  if (candidate.format !== format || candidate.version !== 1 || candidate.physicalVersion !== 2 || !Array.isArray(declared)
+  if (candidate.format !== format || candidate.version !== 1 || candidate.physicalVersion !== physicalVersion || !Array.isArray(declared)
     || declared.length + 1 !== entries.size || entries.size !== zip.entries.length) throw Error('Unsupported Book recovery archive');
   const audioBlob = [];
   for (const [index, { id, type, path }] of declared.entries()) {
