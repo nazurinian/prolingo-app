@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { RotateCcw, SlidersHorizontal, AlertCircle, Link2, Unlink2, Lock, Package, Sparkles } from 'lucide-react';
+import { RotateCcw, SlidersHorizontal, AlertCircle, Link2, Unlink2, Lock, Package, Sparkles, ChevronRight } from 'lucide-react';
 import CommitOnReleaseRange from '../../common/CommitOnReleaseRange.jsx';
 import { SHARED_CONTROL_TOKENS } from '../presentation/sharedDesignTokens.js';
 import { isBookGlobalAudioDirty } from '../../../domain/text/bookQaGlobalAudioDomain.js';
@@ -35,6 +35,17 @@ export default function BookQaQuickAudio(props) {
     return props.activeDocumentTree?.uid ? <BookQuickPlayback key={props.activeDocumentTree.uid} {...props} /> : <p>Choose a Book to use Quick Audio.</p>;
   }
   return <LegacyQuickAudio {...props} />;
+}
+
+export function BookAudioControlCenterButton({ onClick, disabled }) {
+  return <button type="button" data-book-qa-open-studio="workspace" onClick={onClick} disabled={disabled}
+    className={`w-full min-h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 text-xs font-bold flex items-center justify-between gap-2 shadow-xs transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}>
+    <span className="inline-flex items-center gap-2 min-w-0">
+      <SlidersHorizontal className="w-4 h-4 shrink-0" aria-hidden="true" />
+      <span className="truncate">Audio Control Center</span>
+    </span>
+    <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-80" aria-hidden="true" />
+  </button>;
 }
 
 function BookQuickPlayback({ connection, activeDocumentTree: workspace, packagePlaybackState, playbackPreferences,
@@ -180,16 +191,7 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
           {error}
         </p>
       )}
-      {onOpenWorkspaceAudio && (
-        <button
-          type="button"
-          onClick={onOpenWorkspaceAudio}
-          className={`inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline ${SHARED_CONTROL_TOKENS.focusRing}`}
-        >
-          <SlidersHorizontal className="w-3 h-3 shrink-0" aria-hidden="true" />
-          <span>Open Audio Control Center</span>
-        </button>
-      )}
+      {onOpenWorkspaceAudio && <BookAudioControlCenterButton onClick={onOpenWorkspaceAudio} disabled={disabled} />}
     </section>
   );
 }

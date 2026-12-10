@@ -34,6 +34,7 @@ import { SharedBookPageView, SharedCardReadingSurface } from './presentation/Sha
 import { projectBookHeadings } from '../../domain/text/textBookHeadingDomain.js';
 import { BOOK_HEADING_LABELS } from '../../domain/text/bookQaHeadingAudioDomain.js';
 import { isBookBodyAudioCard } from '../../domain/text/bookQaAudioDomain.js';
+import { readBookPlaybackSystem } from '../../domain/text/bookQaOrdinaryPlaybackDomain.js';
 import { SharedUnitPlaybackContext } from './presentation/SharedUnitPlaybackContext.js';
 import { BookReaderInteractionContext } from './presentation/BookReaderInteractionContext.js';
 import BookPlaybackSettings, { BookReaderInteractionControls } from './BookPlaybackSettings.jsx';
@@ -795,6 +796,7 @@ export const TextStructuredPlayer = ({
   bookHasActivePackage = false,
   bookActiveAudioPackage = null,
   bookPackagePlaybackState = null,
+  bookHasAudioControlCenter = false,
   bookTiming = null,
   onBookInteractionChange = null,
   onBookTimingChange = null,
@@ -1206,6 +1208,16 @@ export const TextStructuredPlayer = ({
     : SHARED_SEMANTIC_COLORS.conversation.badge;
 
   const bookAudioAuthority = useMemo(() => {
+    if (bookHasAudioControlCenter) {
+      const playback = bookPackagePlaybackState?.value;
+      const system = readBookPlaybackSystem(playback);
+      if (system === 'preset' && bookActiveAudioPackage) return {
+        label: `Preset · ${bookActiveAudioPackage.name}`, shortLabel: 'Preset', isPackage: true, isTtsOnly: false
+      };
+      const browser = system === 'browser' || (system === 'legacy' && (playback?.source === 'tts-only' || isGlobalTtsOnly));
+      const label = browser ? 'Browser TTS' : 'Local Audio';
+      return { label, shortLabel: label, isPackage: false, isTtsOnly: browser };
+    }
     if (bookActiveAudioPackage) {
       const pb = bookPackagePlaybackState?.value || null;
       if (pb?.source === 'tts-only') {
@@ -1235,7 +1247,7 @@ export const TextStructuredPlayer = ({
       return { label: 'Custom Local', shortLabel: 'CUSTOM LOCAL', isPackage: false, isTtsOnly: false };
     }
     return { label: 'Local First', shortLabel: 'LOCAL FIRST', isPackage: false, isTtsOnly: false };
-  }, [bookActiveAudioPackage, bookPackagePlaybackState, playbackPreferences?.audioSourceMode, isGlobalTtsOnly]);
+  }, [bookHasAudioControlCenter, bookActiveAudioPackage, bookPackagePlaybackState, playbackPreferences?.audioSourceMode, isGlobalTtsOnly]);
 
   const desktopLayoutControl = bookDesktopLayout && (
     <div className="flex flex-wrap items-center justify-between gap-2 text-left" data-book-desktop-layout-row="true">
@@ -1347,6 +1359,7 @@ export const TextStructuredPlayer = ({
                 </span>
                 <span
                   data-book-audio-authority-badge="true"
+                  title={bookHasAudioControlCenter ? `Selected playback system · ${bookAudioAuthority.label}` : undefined}
                   className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase ${
                     bookAudioAuthority.isTtsOnly
                       ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
@@ -1517,7 +1530,7 @@ export const TextStructuredPlayer = ({
 
                   <span
                     data-book-audio-authority-badge="true"
-                    title={bookAudioAuthority.label}
+                    title={bookHasAudioControlCenter ? `Selected playback system · ${bookAudioAuthority.label}` : bookAudioAuthority.label}
                     className={`hidden md:inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold truncate max-w-[220px] shrink-0 ${
                       bookAudioAuthority.isTtsOnly
                         ? 'bg-amber-100/90 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200'

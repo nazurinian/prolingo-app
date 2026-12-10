@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ChevronDown, ChevronRight, Volume2, HardDrive, Sparkles, Plus,
   SlidersHorizontal, Trash2, Copy, Edit3, Zap, Download
@@ -8,6 +8,7 @@ import { bookAudioLanguage } from '../../../../domain/text/bookQaAudioOverrideDo
 import { resolveDefaultBookBrowserVoice } from '../../../../domain/text/bookQaOrdinaryPlaybackDomain.js';
 import { getBookRecordedProfileKey } from '../../../../domain/text/bookQaRecordedProfileDomain.js';
 import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
+import { usePresentationOverlayFocus } from '../../presentation/usePresentationOverlayFocus.js';
 import { formatBookQaError } from '../bookQaAudioUiUtils.js';
 import SampleAuditionButton from './SampleAuditionButton.jsx';
 import { BookPlaybackSpeed, PresetActivationReview } from './BookPlaybackSystemControls.jsx';
@@ -356,6 +357,11 @@ export default function PlayerSettingsArea({
   };
 
   const overrideContext = recipe => ({ workspaceUid: workspace.uid, packageId: recipe.packageId, revision: recipe.revision });
+  const overrideDialogRef = useRef(null);
+  const closeOverride = () => {
+    if (!modalBusy) { setModal(null); setErrorMsg(''); }
+  };
+  usePresentationOverlayFocus({ open: modal?.type === 'override', panelRef: overrideDialogRef, onClose: closeOverride });
   const overrideRoles = roleList.filter(role => role.key !== 'narratorFull').map(role => role.key === 'narratorSplit'
     ? { key: 'narrator', shortLabel: 'Narrator' } : role);
   const overrideBank = activePresetRow?.recipe.recipeVersion === 2
@@ -1254,9 +1260,8 @@ export default function PlayerSettingsArea({
       {modal && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
           <div role="dialog" aria-modal="true" aria-labelledby={modal.type === 'override' ? 'book-temporary-override-title' : undefined}
-            onKeyDown={event => {
-              if (event.key === 'Escape' && modal.type === 'override' && !modalBusy) { setModal(null); setErrorMsg(''); }
-            }} className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-2xl text-xs">
+            ref={modal.type === 'override' ? overrideDialogRef : undefined} tabIndex={modal.type === 'override' ? -1 : undefined}
+            className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-2xl text-xs">
             {modal.type === 'activate' && (
               <PresetActivationReview recipe={modal.recipe} preview={modal.preview} pending={modalBusy}
                 onCancel={() => setModal(null)} onConfirm={handleConfirmActivate} />
@@ -1328,12 +1333,12 @@ export default function PlayerSettingsArea({
               <>
                 <h4 id="book-temporary-override-title" className="text-sm font-black text-slate-900 dark:text-white">Temporary Override</h4>
                 <p className="text-slate-600 dark:text-slate-300">
-                  Temporarily replace recordings, live voices or unconfigured slots in ?{modal.recipe.name}?.
+                  Temporarily replace recordings, live voices or unconfigured slots in &ldquo;{modal.recipe.name}&rdquo;.
                 </p>
                 <fieldset disabled={modalBusy} className="min-w-0 space-y-2">
                   <div role="group" aria-label="Override mode" className="inline-flex gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
                     {['full', 'part'].map(mode => (
-                      <button key={mode} type="button" autoFocus={mode === modal.mode} aria-pressed={mode === modal.mode}
+                      <button key={mode} type="button" aria-pressed={mode === modal.mode}
                         onClick={() => setModal({ ...modal, mode, preview: null })}
                         className={`min-h-7 rounded-md px-3 font-bold ${SHARED_CONTROL_TOKENS.focusRing} ${mode === modal.mode ? 'bg-indigo-600 text-white' : ''}`}>
                         {mode === 'full' ? 'Full' : 'Part'}
@@ -1364,7 +1369,7 @@ export default function PlayerSettingsArea({
                       className="min-h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-2 font-semibold dark:border-slate-700 dark:bg-slate-800">
                       <option value="">No Override</option>
                       {currentOverrideVoice && !overrideVoices.some(voice => voiceKey(voice) === voiceKey(currentOverrideVoice)) && (
-                        <option value={voiceKey(currentOverrideVoice)}>Unavailable ? {currentOverrideVoice.name}</option>
+                        <option value={voiceKey(currentOverrideVoice)}>Unavailable · {currentOverrideVoice.name}</option>
                       )}
                       {groupLiveVoicesByEngineAndRegion(overrideVoices, modal.channel).map(({ flatLabel, voices }) => (
                         <optgroup key={flatLabel} label={flatLabel}>
@@ -1378,7 +1383,7 @@ export default function PlayerSettingsArea({
                   {!currentOverrideVoice && suggestedOverrideVoice && (
                     <button type="button" onClick={() => updateOverrideVoice(suggestedOverrideVoice)}
                       className="min-h-7 rounded-md px-1 font-bold text-indigo-700 dark:text-indigo-300">
-                      Use suggested voice ? {formatLiveVoiceOptionLabel(suggestedOverrideVoice, allLiveVoices)}
+                      Use suggested voice · {formatLiveVoiceOptionLabel(suggestedOverrideVoice, allLiveVoices)}
                     </button>
                   )}
                   {!overrideVoices.length && <p className="text-amber-800 dark:text-amber-200">No compatible browser voices available.</p>}
@@ -1387,14 +1392,14 @@ export default function PlayerSettingsArea({
                   <strong>{modal.preview ? 'Review affected slots' : 'Selected Overrides'}</strong>
                   {overrideSummary(overrideChoices).length
                     ? <ul className="mt-1 max-h-24 space-y-0.5 overflow-y-auto">{overrideSummary(overrideChoices, modal.preview?.counts)}</ul>
-                    : <p className="mt-1">None{modal.applied ? ' ? Apply to clear current overrides.' : ''}</p>}
+                    : <p className="mt-1">None{modal.applied ? ' · Apply to clear current overrides.' : ''}</p>}
                   {modal.applied && modal.applied.mode !== modal.mode && (
                     <p className="mt-1">Applying {modal.mode === 'full' ? 'Full' : 'Part'} replaces the current {modal.applied.mode === 'full' ? 'Full' : 'Part'} choices.</p>
                   )}
                 </div>
                 {errorMsg && <p role="alert" className="text-rose-700 dark:text-rose-300">{errorMsg}</p>}
                 <div className="flex justify-end gap-2">
-                  <button type="button" disabled={modalBusy} onClick={() => { setModal(null); setErrorMsg(''); }}
+                  <button type="button" disabled={modalBusy} onClick={closeOverride}
                     className="min-h-9 rounded-lg border border-slate-200 px-3 font-semibold dark:border-slate-700">Cancel</button>
                   {!modal.preview ? (
                     <button type="button" disabled={modalBusy || (!modal.applied && !overrideSummary(overrideChoices).length)}

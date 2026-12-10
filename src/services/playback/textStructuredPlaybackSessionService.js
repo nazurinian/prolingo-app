@@ -216,7 +216,7 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
     const recordMiss = (step, attemptedIssue) => {
       missedCount++;
       const reason = attemptedIssue ?? { reason: 'missing', channel: step.channel };
-      if (!issue || issue.reason === 'policy-skip') issue = reason;
+      if (!issue || issue.reason === 'policy-skip' || (hasControlCenter && issue.reason === 'missing' && reason.reason !== 'policy-skip')) issue = reason;
       if (hasControlCenter && reason.reason !== 'policy-skip' && !reason.failure) book.pendingSkips = (book.pendingSkips ?? 0) + 1;
     };
     for (let pass = start?.pass ?? 0; pass < plan.repeatLimit && current(); pass++) {

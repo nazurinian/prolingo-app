@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Search, Folder, FileText, SlidersHorizontal, Library, Database,
+  Search, Folder, FileText, Library, Database,
   Settings, Sun, Laptop, Moon, RefreshCcw, Activity, Terminal, ChevronDown, ChevronRight, X
 } from 'lucide-react';
 import { getTextWorkspaceBadge } from '../../../domain/text/textWorkspaceTaxonomyDomain.js';
 import { SHARED_CONTROL_TOKENS } from '../presentation/sharedDesignTokens.js';
-import BookQaQuickAudio from './BookQaQuickAudio.jsx';
+import BookQaQuickAudio, { BookAudioControlCenterButton } from './BookQaQuickAudio.jsx';
 import {
   countWorkspaceAuthoredItems,
   summarizeActiveWorkspaceSplitCoverage
@@ -44,6 +44,7 @@ export function BookQaNavigationContent({
   const [systemOpen, setSystemOpen] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
   const [qaSamplesOpen, setQaSamplesOpen] = useState(false);
+  const hasControlCenter = Boolean(bookQaConnection?.presetAudio);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -77,6 +78,10 @@ export function BookQaNavigationContent({
   const handleSelectDoc = documentId => {
     if (textLibraryCommandBusy) return;
     onSelectWorkspace?.(documentId);
+    onAfterNavigate?.();
+  };
+  const openAudioControlCenter = () => {
+    onOpenAudioStudio?.('workspace');
     onAfterNavigate?.();
   };
 
@@ -235,10 +240,7 @@ export function BookQaNavigationContent({
           generationPreferences={generationPreferences}
           activeDocumentTree={activeTextDocumentTree}
           onApplyGlobalAudio={onApplyGlobalAudio}
-          onOpenWorkspaceAudio={() => {
-            onOpenAudioStudio?.('workspace');
-            onAfterNavigate?.();
-          }}
+          onOpenWorkspaceAudio={openAudioControlCenter}
           onOpenGenerate={genReq => {
             onOpenAudioStudio?.('library', null, genReq);
             onAfterNavigate?.();
@@ -248,23 +250,9 @@ export function BookQaNavigationContent({
 
       {/* 3. Single Entry Points */}
       <nav aria-label="Book workspace tools" className="p-3 space-y-1.5 flex-shrink-0">
-        <button
-          type="button"
-          data-book-qa-open-studio="workspace"
-          onClick={() => {
-            onOpenAudioStudio?.('workspace');
-            onAfterNavigate?.();
-          }}
-          className={`w-full min-h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 text-xs font-bold flex items-center justify-between gap-2 shadow-xs transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
-        >
-          <span className="inline-flex items-center gap-2 min-w-0">
-            <SlidersHorizontal className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span className="truncate">Audio Control Center</span>
-          </span>
-          <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-80" aria-hidden="true" />
-        </button>
+        {!hasControlCenter && <BookAudioControlCenterButton onClick={openAudioControlCenter} />}
 
-        <button
+        {!hasControlCenter && <button
           type="button"
           data-book-qa-open-studio="library"
           onClick={() => {
@@ -278,7 +266,7 @@ export function BookQaNavigationContent({
             <span className="truncate">Packages &amp; Library</span>
           </span>
           <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-        </button>
+        </button>}
 
         {typeof onOpenBookQaData === 'function' && (
           <button
@@ -299,7 +287,7 @@ export function BookQaNavigationContent({
         )}
 
         {/* Compact System Disclosure */}
-        <div className="pt-1 border-t border-slate-100 dark:border-slate-800">
+        <div className={hasControlCenter ? undefined : 'pt-1 border-t border-slate-100 dark:border-slate-800'}>
           <button
             type="button"
             aria-expanded={systemOpen}

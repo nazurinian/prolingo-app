@@ -46,7 +46,8 @@ import { TextHydrationGate } from './components/text/TextHydrationGate.jsx';
 import { TextStructuredPlayer } from './components/text/TextStructuredPlayer.jsx';
 import { getBookFullPlaybackRequests, getBookSplitPlaybackRequests, projectBookBodyAudioDocument, resolveBookFullCardMediaRate, resolveBookOrdinaryListeningRate } from './domain/text/bookQaBodyAudioDomain.js';
 import { getBookPresetSourceType, readBookScopedLocalRate, resolveBookPackageSlot, resolveBookPackageTts } from './domain/text/bookQaAudioPackageDomain.js';
-import { bookPresetPlaybackOrder, bookPresetSlotKey, readBookPresetOverride, resolveBookPresetSpeech } from './domain/text/bookQaPresetPlaybackDomain.js';
+import { BOOK_EXPLICIT_OVERRIDE, bookPresetPlaybackOrder, bookPresetSlotKey, readBookPresetOverride,
+  resolveBookPresetSpeech } from './domain/text/bookQaPresetPlaybackDomain.js';
 import { getBookRecordedProfileFromDescriptor } from './domain/text/bookQaRecordedProfileDomain.js';
 import { applyBookGlobalAudioChange } from './domain/text/bookQaGlobalAudioDomain.js';
 import { readBookOrdinaryRuntime, resolveBookOrdinaryLive } from './domain/text/bookQaOrdinaryPlaybackDomain.js';
@@ -2123,9 +2124,12 @@ const MainApp = ({
       transport.canNext = false;
     }
     const media = readOwnedNowPlayingMedia(nowPlayingRefs);
+    const outcomeWorkspaceUid = transport.phase === 'idle' ? activeTextDocumentTree?.uid
+      : transport.workspace?.uid ?? nowPlaying?.workspace?.uid;
     const bookOutcome = bookQaMode && bookPlaybackOutcome?.connection === bookQaConnection
-      && bookPlaybackOutcome.workspaceUid === activeTextDocumentTree?.uid ? bookPlaybackOutcome.outcome : null;
+      && bookPlaybackOutcome.workspaceUid === outcomeWorkspaceUid ? bookPlaybackOutcome.outcome : null;
     return { nowPlaying, transport, media, bookMode: bookQaMode, bookOutcome, bookOutcomeMessage: presentBookPlaybackOutcome(bookOutcome),
+      bookOutcomeWorkspaceUid: outcomeWorkspaceUid,
       seek: seconds => seekOwnedNowPlayingMedia(nowPlayingRefs, media, seconds) };
   };
   const visiblePlaybackView = useRef({ mode, tableViewMode, activeTextDocumentId });
@@ -5046,13 +5050,18 @@ const MainApp = ({
     const standardSettings = bookPlan && !packageContext ? readBookUnitSettingsStamp(bookPlan.workspaceId, false) : null;
     const bookPreset = activeAudioPackage?.recipeVersion === 2 ? (() => {
       const api = bookQaConnection.presetPlayback;
+      const explicitAtPlay = api.captureOverrides(packageContext).get(BOOK_EXPLICIT_OVERRIDE);
       let overrides = new Map();
       const usedOverrides = new Set();
       return { snapshot: getBookPlaybackReadStamp(), ordinary: packagePlayback.ordinary, usedOverrides,
         get overrides() { return overrides; },
         async assertStart() {
           await api.assertStart(packageContext);
-          overrides = api.captureOverrides(packageContext);
+          if (explicitAtPlay) overrides = new Map([[BOOK_EXPLICIT_OVERRIDE, explicitAtPlay]]);
+          else {
+            overrides = api.captureOverrides(packageContext);
+            overrides.delete(BOOK_EXPLICIT_OVERRIDE);
+          }
         },
         expireUsedOverrides() {
           for (const key of usedOverrides) api.clearOverride(packageContext, key, overrides.get(key));
@@ -8833,6 +8842,7 @@ const MainApp = ({
         bookHasActivePackage={Boolean(activeAudioPackage)}
         bookActiveAudioPackage={activeAudioPackage}
         bookPackagePlaybackState={packagePlaybackState}
+        bookHasAudioControlCenter={Boolean(bookQaConnection?.presetAudio)}
         onOpenControlsWorkspace={() => setTextPlayerWorkspaceOpen(true)}
         bookTiming={bookTiming}
         bookResumeRevision={bookResumeRevision}

@@ -8,6 +8,7 @@ import { createBookJsonExport } from '../domain/text/bookQaTransferDomain.js';
 import { createBookQaAudioSession } from './bookQaAudioSessionService.js';
 import { createBookQaPackagePlaybackPreferences } from './persistence/bookQaPackagePlaybackPreferences.js';
 import { hasCompatibleBookAudioPackages, readBookAudioPackages } from '../domain/text/bookQaAudioPackageDomain.js';
+import { readBookPlaybackSystem } from '../domain/text/bookQaOrdinaryPlaybackDomain.js';
 import { describeBookPresetNavigation } from './bookQaPresetNavigationService.js';
 import { resolveTextLibraryDocumentTree } from '../domain/text/textLibraryDomain.js';
 import { createBookQaPresetDrafts } from './bookQaPresetDraftService.js';
@@ -155,7 +156,7 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
         const workspace = workspaceByUid(workspaceUid);
         if (!workspace) throw failure('OUT_OF_SCOPE', 'Select a current Book.');
         const { value, warning } = packagePlayback.get(workspaceUid);
-        const system = value.ordinary?.system ?? (value.packageId && value.source !== 'tts-only' ? 'preset' : 'legacy');
+        const system = readBookPlaybackSystem(value);
         return freezeTextManagementView({ workspaceUid, system, warning, banks: value.ordinary ?? null,
           recipeStatus: hasCompatibleBookAudioPackages(workspace) ? 'supported' : 'unsupported',
           presets: presetDrafts.list(workspaceUid).map(row => ({ ...row, active: system === 'preset' && value.packageId === row.recipe.packageId })) });

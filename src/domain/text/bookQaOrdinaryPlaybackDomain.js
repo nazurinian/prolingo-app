@@ -154,6 +154,9 @@ export const readBookOrdinaryRuntime = ordinary => {
   return { system, arrangement, bank, live: system === 'browser' ? bank : canUseLive ? browser[arrangement] : null };
 };
 
+export const readBookPlaybackSystem = playback => playback?.ordinary?.system
+  ?? (playback?.packageId && playback.source !== 'tts-only' ? 'preset' : 'legacy');
+
 const selectEntry = (bank, block, segment, channel, representation) => {
   const speakerId = getTextStructuredSegmentSpeakerId(segment);
   const unit = segment && block?.units?.find(item => item.id === segment.unitId);

@@ -10,6 +10,10 @@ export async function checkPlaybackSystemAlignment({ evaluate, wait, call, legac
   const quickPanel = '[data-book-qa-quick-audio-popover]';
   const quickScope = `${quickPanel} [data-d1-quick-system]`;
   const closeQuick = `${quickPanel} button[aria-label="Close Quick Audio"]`;
+  if (legacy) {
+    assert.ok(await evaluate("Boolean(document.querySelector('[aria-label=\"Book workspace tools\"] [data-book-qa-open-studio=library]'))"));
+    assert.match(await evaluate("document.querySelector('[data-book-audio-authority-badge]').textContent"), /(?:Local First|Custom Local|TTS Only)/iu);
+  }
   if (!await evaluate(`Boolean(document.querySelector('${quick}'))`)) await click('[aria-label="Collapse sidebar"]');
   if (legacy) {
     await click(quick);

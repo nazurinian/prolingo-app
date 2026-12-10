@@ -44,7 +44,7 @@ export function PresetActivationReview({ recipe, preview, pending, onCancel, onC
           type="button"
           onClick={onCancel}
           disabled={pending}
-          className={`min-h-8 px-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
+          className={`min-h-8 whitespace-nowrap px-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
         >
           Cancel
         </button>
@@ -52,9 +52,9 @@ export function PresetActivationReview({ recipe, preview, pending, onCancel, onC
           type="button"
           disabled={!preview.playable || pending}
           onClick={onConfirm}
-          className={`min-h-8 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
+          className={`min-h-8 whitespace-nowrap px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
         >
-          Confirm Activation
+          Confirm
         </button>
       </div>
     </div>

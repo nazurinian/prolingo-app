@@ -244,5 +244,5 @@ export const presentBookPlaybackOutcome = outcome => {
     : outcome.status === 'failed' ? 'Playback failed.' : outcome.status === 'single-unavailable' ? 'Audio not available.' : 'No playable audio available.';
   const guidance = ['single-unavailable', 'zero-start', 'skipped'].includes(outcome.status)
     ? 'Download audio, configure a voice, or apply a temporary override when using a preset.' : '';
-  return [lead, channel && `(${channel})`, reason, guidance].filter(Boolean).join(' ');
+  return [lead, channel && `(${channel})`, outcome.issue?.reason !== 'missing' && reason, guidance].filter(Boolean).join(' ');
 };

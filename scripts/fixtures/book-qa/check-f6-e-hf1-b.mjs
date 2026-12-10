@@ -39,6 +39,9 @@ export async function checkOwnerDownloadCorrections({ evaluate, wait, call }) {
       channels: ['text','meaning'], representations: ['split'], packageContext });
     const currentInventory = () => b.presetAudio.verifyInventory({ scope, ...stamp() });
     const inventory = await currentInventory();
+    const damaged = { ...inventory, slots: inventory.slots.map(slot => slot.ownerUid === first.uid && slot.channel === 'text'
+      ? { ...slot, stored: slot.stored.map(recording => ({ ...recording, status: 'metadata-only' })) } : slot) };
+    const repair = b.presetDownloads.projectPresets({ scope, inventory: damaged }).get(ready.packageId).rows[0].status;
     const projection = b.presetDownloads.projectPresets({ scope, inventory, route });
     const pinned = projection.get(mixed.packageId).rows.filter(row => row.status === 'missing');
     const blocked = await Promise.resolve().then(() => b.presetDownloads.previewPresets({ scope, channels: ['text'], representations: ['split'], route,
@@ -63,10 +66,11 @@ export async function checkOwnerDownloadCorrections({ evaluate, wait, call }) {
       settings.onWorkProgress(event);
     } });
     return { ready: ready.packageId, liveOnly: liveOnly.packageId, empty: empty.packageId, mixed: mixed.packageId,
-      first: first.uid, second: second.uid, blocked, pinned: pinned.map(({ channel }) => channel),
+      first: first.uid, second: second.uid, blocked, repair, pinned: pinned.map(({ channel }) => channel),
       work: multi.jobs.flatMap(job => job.rows).filter(row => row.action === 'synthesize').map(row => [row.ownerUid, row.channel, row.request.descriptor.pitch]) };
   })()`);
   assert.equal(seeded.blocked, 'INVALID_AUDIO_SCOPE');
+  assert.equal(seeded.repair, 'repair');
   assert.deepEqual(seeded.pinned, ['meaning', 'meaning']);
   assert.deepEqual(seeded.work.map(row => row.slice(1)), [['meaning', 0], ['text', 8]]);
 
@@ -111,6 +115,10 @@ export async function checkOwnerDownloadCorrections({ evaluate, wait, call }) {
   await evaluate(`(() => { for (const button of document.querySelectorAll('${tree} button[aria-expanded=false]')) button.click(); return true; })()`);
   const selectedLeaf = `[data-b7-tree-leaf*="${seeded.second}"]`;
   await wait(`document.querySelector('${selectedLeaf}')?.textContent.includes('ID only')`, 'live EN and missing ID in one leaf');
+  const idChannel = "[...document.querySelectorAll('[data-b7-preset-download] label')].find(label => label.textContent.trim() === 'Indonesian (ID)').querySelector('input')";
+  await evaluate(`${idChannel}.click(); true`);
+  await wait(`document.querySelector('${selectedLeaf}')?.textContent.endsWith('Live') && document.querySelector('${selectedLeaf} input').disabled`, 'live leaf in EN is locked');
+  await evaluate(`${idChannel}.click(); true`);
   await click(`${selectedLeaf} input`);
   await click('[data-b7-preset-preview-btn]');
   await wait(`document.querySelector('[data-b7-preview-card]')?.textContent.includes('1 new audio clip')`, 'one selected sentence review');
@@ -162,5 +170,7 @@ export async function checkOwnerDownloadCorrections({ evaluate, wait, call }) {
   await wait(`${row(seeded.ready)}?.includes('Renamed ready preset') && ${row(seeded.ready)}?.includes('Ready in scope')`, 'rename leaves ready locked');
   await evaluate(`(async () => { const a = hf1b; a.ready = await a.save({ narrator: { text: a.split(a.recorded(a.first, 'text', 12)) } }, a.ready); return true; })()`);
   await wait(`!document.querySelector('${preset(seeded.ready)}')?.disabled`, 'exact pitch change unlocks');
+  await evaluate(`(async () => { const a = hf1b; a.liveOnly = await a.save({ narrator: { text: a.split(a.recorded(a.third, 'text', 16)) } }, a.liveOnly); return true; })()`);
+  await wait(`!document.querySelector('${preset(seeded.liveOnly)}')?.disabled && ${row(seeded.liveOnly)}.includes('Recorded')`, 'Live-to-Recorded edit unlocks missing audio');
   console.log('PASS E02–E06 targeted provider, immutable per-preset selection, readiness, cancel/retry, refresh failure, large batch ' + JSON.stringify(larger));
 }

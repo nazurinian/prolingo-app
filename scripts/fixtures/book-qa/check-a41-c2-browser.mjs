@@ -179,6 +179,9 @@ try {
   } else if (process.argv.includes('--f6-e-hf1-b')) {
     const { checkOwnerDownloadCorrections } = await import('./check-f6-e-hf1-b.mjs');
     await checkOwnerDownloadCorrections({ evaluate, wait, call });
+  } else if (process.argv.includes('--f6-e-hf1-c')) {
+    const { checkOwnerIntegrationCorrections } = await import('./check-f6-e-hf1-c.mjs');
+    await checkOwnerIntegrationCorrections({ evaluate, wait, call });
   } else if (process.argv.includes('--f6-d2')) {
     const { checkF6D2Polish } = await import('./check-f6-d2.mjs');
     await checkF6D2Polish({ evaluate, wait, call });

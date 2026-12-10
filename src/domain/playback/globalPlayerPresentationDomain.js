@@ -96,13 +96,15 @@ export const presentBookPlaybackInformation = (nowPlaying, phase) => {
     voiceLabel = qualifier ? `${name} (${qualifier})` : name;
   }
   const position = join(cardCode, unitCode, segmentCode);
+  const temporary = source === 'tts' && nowPlaying.fallbackReason === 'preset-override';
   return {
-    label: join(who, channelLabel(nowPlaying.channel), actual, sourceLabel, voiceLabel, position),
-    title: join(who, channelLabel(nowPlaying.channel), actual, sourceLabel, describeBookMedia(nowPlaying).voice, position, nowPlaying.fallbackReason)
+    label: join(who, channelLabel(nowPlaying.channel), actual, sourceLabel, voiceLabel, temporary && 'Temporary', position),
+    title: join(who, channelLabel(nowPlaying.channel), actual, sourceLabel, describeBookMedia(nowPlaying).voice, position,
+      temporary ? 'Temporary preset override' : nowPlaying.fallbackReason)
   };
 };
 
-export const presentGlobalPlayer = ({ nowPlaying = {}, transport, bookMode = false }) => {
+export const presentGlobalPlayer = ({ nowPlaying = {}, transport, bookMode = false, bookOutcome }) => {
   const { workspace, card, precision, item, queue, heading, unit } = nowPlaying;
   const { cardCode, cardPosition, unitCode, segmentCode, speaker, segment } = describeAuthoredPlayback(nowPlaying);
   const headingLabel = heading && BOOK_HEADING_LABELS[heading.key];
@@ -176,10 +178,13 @@ export const presentGlobalPlayer = ({ nowPlaying = {}, transport, bookMode = fal
     ['Provider', nowPlaying.provider],
     ['Representation', representationSummary]
   ].filter(([, value]) => value);
-  const state = betweenSteps ? 'Between audio steps' : stateLabels[transport.phase];
   const ready = transport.ready;
+  const terminal = bookMode && bookOutcome?.hasControlCenter && transport.phase === 'idle' && !ready?.pending
+    ? ({ partial: 'Ended', failed: 'Playback failed', 'single-unavailable': 'Unavailable', 'zero-start': 'Unavailable', skipped: 'Skipped' })[bookOutcome.status]
+    : null;
+  const state = terminal ?? (betweenSteps ? 'Between audio steps' : stateLabels[transport.phase]);
   const readyPosition = ready && describeAuthoredPlayback(ready.identity);
-  const readyContext = ready ? join(ready.completed ? 'Completed · Ready at session start' : ready.pending ? 'Selected target' : 'Ready',
+  const readyContext = ready ? join(terminal ? 'Last target' : ready.completed ? 'Completed · Ready at session start' : ready.pending ? 'Selected target' : 'Ready',
     ready.identity.heading && BOOK_HEADING_LABELS[ready.identity.heading.key],
     readyPosition.cardCode, readyPosition.unitCode, readyPosition.segmentCode,
     ready.identity.precision === 'card' && 'Full Card',
@@ -193,7 +198,7 @@ export const presentGlobalPlayer = ({ nowPlaying = {}, transport, bookMode = fal
     title,
     context,
     status: join(state, channel, actual, labeledSource, variation),
-    compactStatus: bookMode ? bookBadgeLabels[badgePhase] : book && source ? join(channel, actual, source) : join(state, channel, actual, labeledSource),
+    compactStatus: bookMode ? terminal ?? bookBadgeLabels[badgePhase] : book && source ? join(channel, actual, source) : join(state, channel, actual, labeledSource),
     badgePhase,
     mediaLabel: book && source ? join(channel, actual, source, voice) : null,
     playbackStatus: book ? (betweenSteps ? 'Waiting for next audio' : stateLabels[transport.phase]) : null,

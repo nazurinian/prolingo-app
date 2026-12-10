@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
 
-export async function checkOwnerPlaybackCorrections({ evaluate, wait }) {
+export async function checkOwnerPlaybackCorrections({ evaluate, wait, call }) {
+  const gallery = new URL('../../../docs/milestones/book/F6/f6-e-hf1-evidence/', import.meta.url);
+  await mkdir(gallery, { recursive: true });
+  const snap = async name => {
+    const { data } = await call('Page.captureScreenshot', { format: 'png' });
+    await writeFile(new URL(name, gallery), Buffer.from(data, 'base64'));
+  };
   await evaluate(`(async () => {
     const b = fixtureBook();
     const doc = fixtureProps('[data-text-structured-player]', 'documentTree');
@@ -47,11 +54,16 @@ export async function checkOwnerPlaybackCorrections({ evaluate, wait }) {
   await wait(`${status}?.includes('Audio not available.')`, 'single unavailable');
   await evaluate(card);
   await wait(`${status}?.includes('No playable audio available.')`, 'EN-only scope must ignore ID recording');
+  assert.match(await evaluate("document.querySelector('[data-global-player]').innerText"), /Unavailable/u);
+  await snap('playback-empty-scope-dark.png');
   await evaluate('(async()=> { const a = hf1a; await a.b.presetPlayback.activate(await a.review(a.mixed, "text")); return true; })()');
   await evaluate('fixtureSpeech.length = 0; fixtureSpeechDuration = 5000; ' + card);
   await wait(`${status}?.includes('Skipping unavailable audio') && ${player}.nowPlaying?.voice?.includes('Sonia')`, 'skip transition and actual live voice');
+  assert.ok(await evaluate("document.querySelector('[data-reader-book-status]').textContent.includes('Skipping unavailable audio')"));
+  await snap('playback-skipping-dark.png');
   await evaluate('fixtureEndStep(); true');
   await wait(`${status}?.includes('at the end was skipped')`, 'unavailable tail ends once');
+  assert.match(await evaluate("document.querySelector('[data-global-player]').innerText"), /Ended/u);
 
   const reviewResults = await evaluate(`(async () => {
     const a = hf1a, api = a.b.presetPlayback, context = a.pkg(a.mixed);
@@ -80,9 +92,14 @@ export async function checkOwnerPlaybackCorrections({ evaluate, wait }) {
   await evaluate('fixtureEndStep(); true');
   await wait(`${player}.transport.phase === 'idle'`, 'transport settled');
   await evaluate(`(async()=> { const a = hf1aOverrides; await a.api.applyExplicitOverride(await a.preview('full', { all: { text: a.liveEN } })); return true; })()`);
-  await evaluate('fixtureSpeech.length = 0; ' + segment('first', 'text'));
+  await evaluate('fixtureSpeech.length = 0; ' + card);
   await wait('fixtureSpeech.some(row => row.rate === 0.85)', 'Full EN-only fills missing recording');
-  await evaluate(`(async()=> { const a = hf1aOverrides; await a.api.applyExplicitOverride(await a.preview('full', { all: { text: a.liveEN, meaning: a.liveID } })); return true; })()`);
+  await evaluate(`document.querySelector('[data-global-player] button[aria-label="Pause playback"]').click(); true`);
+  await wait(`${player}.transport.phase === 'paused'`, 'captured Full session paused');
+  await evaluate(`(async()=> { const a = hf1aOverrides; await a.api.applyExplicitOverride(await a.preview('full', {
+    all: { text: { ...a.liveEN, rate: 0.92 }, meaning: a.liveID } })); return true; })()`);
+  await evaluate(`document.querySelector('[data-global-player] button[aria-label="Resume playback"]').click(); fixtureEndStep(); true`);
+  await wait('fixtureSpeech.length >= 2 && fixtureSpeech.at(-1).rate === 0.85', 'resumed next step retains original Full choice');
   await evaluate(`document.querySelector('[data-global-player] button[aria-label="Stop playback"]').click(); true`);
   await wait(`${player}.transport.phase === 'idle'`, 'explicit stop remains neutral');
   assert.equal(await evaluate(`${player}.bookOutcome`), null);
@@ -102,15 +119,25 @@ export async function checkOwnerPlaybackCorrections({ evaluate, wait }) {
   assert.equal(fallback, 'recorded');
   const defaults = await evaluate(`(async () => {
     const { resolveBrowserTtsVoiceState } = await import('/src/domain/audio/browserTtsVoiceDecisionDomain.js');
+    const { resolveBookOrdinaryLive } = await import('/src/domain/text/bookQaOrdinaryPlaybackDomain.js');
     const voices = [fixtureInventory[0], ...[
       ['Gadis', 'id-ID'], ['Google UK English Female', 'en-GB'], ['Google Bahasa Indonesia', 'id-ID'], ['Ravi', 'en-IN']
     ].map(([name,lang]) => ({ name,lang,voiceURI:name }))];
-    return ['Edg/', 'Chrome/'].map(userAgent => {
+    const preferred = ['Edg/', 'Chrome/'].map(userAgent => {
       const { defaultEng, defaultId } = resolveBrowserTtsVoiceState(voices, { userAgent });
       return [defaultEng.name, defaultId.name];
     });
+    const ravi = voices.at(-1), doc = hf1a.doc;
+    const base = { system: 'browser', arrangement: 'single', live: { entries: [] } };
+    const normal = resolveBookOrdinaryLive(base, doc, null, null, 'text', 'split', [ravi], true);
+    const explicit = resolveBookOrdinaryLive({ ...base, live: { entries: [{ scope: 'all', channel: 'text', value: { voice: voices[0] } }] } },
+      doc, null, null, 'text', 'split', [ravi], true);
+    return { preferred, defaultWithoutPreferred: normal.voice?.name, explicit: [explicit.status, explicit.identity.name] };
   })()`);
-  assert.deepEqual(defaults.map(([en, id]) => [en.includes('Sonia') ? 'Sonia' : en, id]),
+  assert.deepEqual(defaults.preferred.map(([en, id]) => [en.includes('Sonia') ? 'Sonia' : en, id]),
     [['Sonia', 'Gadis'], ['Google UK English Female', 'Google Bahasa Indonesia']]);
+  assert.equal(defaults.defaultWithoutPreferred, 'Ravi');
+  assert.match(defaults.explicit[1], /Sonia/u);
+  assert.equal(defaults.explicit[0], 'unavailable');
   console.log('PASS E01/E07/E08 scoped warnings, real media/speech resolution, revision fencing and preferred catalogs');
 }

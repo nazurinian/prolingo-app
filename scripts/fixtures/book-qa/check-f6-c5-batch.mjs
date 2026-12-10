@@ -28,7 +28,8 @@ export async function checkFourCastWorkflow({ evaluate, wait }) {
     };
     return true;
   })()`);
-  await click('[data-book-qa-open-studio="library"]');
+  await click('[data-book-qa-sidebar] [data-book-qa-open-studio="workspace"]');
+  await click('[data-b7-area-tab="download"]');
   await click('[data-b7-open-download-btn]');
   await click('[data-b7-arrangement-tab="combination"]');
   const expected = await evaluate(`(async () => {
@@ -233,7 +234,7 @@ export async function checkFourCastWorkflow({ evaluate, wait }) {
   assert.equal(await evaluate('fixtureBook().presetAudio.read(c5BookUid).system === c5OriginalPlayback'), true);
   await press(presetButton('C5 Exact Sentence', 'Activate'), 'explicit preset activation review');
   const confirmationDialog = "document.querySelector('[role=dialog][aria-modal=true] h4')?.closest('[role=dialog]') ?? document.createElement('div')";
-  await press(buttonByLabel(confirmationDialog, 'Confirm Activation'), 'confirm activation');
+  await press(buttonByLabel(confirmationDialog, 'Confirm'), 'confirm activation');
   await wait('fixtureBook().presetAudio.read(c5BookUid).system === "preset"', 'preset activates only on confirmation');
   if (await evaluate(`Boolean(${presetButton('C5 Exact Sentence', 'Details')})`)) {
     await press(presetButton('C5 Exact Sentence', 'Details'), 'active preset details');
