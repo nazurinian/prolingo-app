@@ -16,6 +16,7 @@ export default function BookQaQuickAudioPopover({
   returnFocus,
   connection = null,
   packagePlaybackState = null,
+  readiness,
   activeAudioPackage = null,
   playbackPreferences,
   generationPreferences,
@@ -82,6 +83,7 @@ export default function BookQaQuickAudioPopover({
         <BookQaQuickAudio
           connection={connection}
           packagePlaybackState={packagePlaybackState}
+          readiness={readiness}
           activeAudioPackage={activeAudioPackage}
           playbackPreferences={playbackPreferences}
           generationPreferences={generationPreferences}

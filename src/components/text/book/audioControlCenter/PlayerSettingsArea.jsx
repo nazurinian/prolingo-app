@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ChevronDown, ChevronRight, Volume2, HardDrive, Sparkles, Plus,
   SlidersHorizontal, Trash2, Copy, Edit3, Zap, Download
@@ -12,8 +12,7 @@ import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js'
 import { usePresentationOverlayFocus } from '../../presentation/usePresentationOverlayFocus.js';
 import { formatBookQaError } from '../bookQaAudioUiUtils.js';
 import SampleAuditionButton from './SampleAuditionButton.jsx';
-import { BackToBrowserReview, BookPlaybackSpeed, PresetActivationReview } from './BookPlaybackSystemControls.jsx';
-import { waitForBrowserVoices } from '../../../../services/audio/audioRuntimeLifecycleService.js';
+import { PlaybackResetReview, BookPlaybackSpeed, PresetActivationReview } from './BookPlaybackSystemControls.jsx';
 import BookLocalCoverage from './BookLocalCoverage.jsx';
 import {
   B7_ALL_REPRESENTATIONS,
@@ -53,6 +52,7 @@ export default function PlayerSettingsArea({
   connection,
   workspace,
   presetAudioState,
+  readiness,
   packagePlaybackState,
   inventory,
   inventoryStatus,
@@ -129,37 +129,31 @@ export default function PlayerSettingsArea({
     inventoryStatus === 'ready' ? getLocalPlaybackProfiles(inventory, workspace, channel, focusedLocalRole) : []
   ])), [inventory, inventoryStatus, workspace, focusedLocalRole]);
 
-  const allLiveVoices = useMemo(() => {
-    const map = new Map();
-    [...(englishBrowserVoices || []), ...(indonesianBrowserVoices || [])].forEach(v => {
-      if (v?.voiceURI && !map.has(v.voiceURI)) map.set(v.voiceURI, v);
-    });
-    return [...map.values()];
-  }, [englishBrowserVoices, indonesianBrowserVoices]);
-  const [voiceCheckFinished, setVoiceCheckFinished] = useState(false);
-  useEffect(() => {
-    if (!expanded.browser || allLiveVoices.length || voiceCheckFinished || !globalThis.speechSynthesis) return;
-    const controller = new AbortController();
-    void waitForBrowserVoices(globalThis.speechSynthesis, { signal: controller.signal }).then(() => {
-      if (!controller.signal.aborted) setVoiceCheckFinished(true);
-    });
-    return () => controller.abort();
-  }, [expanded.browser, allLiveVoices.length, voiceCheckFinished]);
-  const checkingBrowser = Boolean(globalThis.speechSynthesis && !allLiveVoices.length && !voiceCheckFinished);
+  const allLiveVoices = readiness.voices;
+  const checkingBrowser = readiness.browser.status === 'checking';
+  const states = { browser: readiness.browser.status, local: readiness.local, preset: readiness.preset };
   const [localHelp, setLocalHelp] = useState('');
-  const deactivate = () => setModal({ type: 'deactivate', playback });
-  const handleDeactivate = async () => {
+  const resetSettings = which => setModal({ type: 'reset', system: which, expected: packagePlaybackState });
+  const handleReset = () => {
     setModalBusy(true);
-    await runAction(async () => {
-      await selectBookPlaybackSystem(connection, workspace, 'browser', modal.playback);
-      setExpanded({ browser: true });
+    void runAction(async () => {
+      await connection.presetAudio.resetConfiguration(workspace.uid, modal.system, modal.expected);
+      if (system === modal.system) setExpanded({ browser: true });
+      setLocalHelp('');
+    }, 'Playback settings reset for your next Play.').finally(() => {
       setModal(null);
+      setModalBusy(false);
     });
-    setModalBusy(false);
   };
+  const renderReset = (which, disabled = false) => <button type="button" data-hf3-reset-system={which}
+    disabled={modalBusy || disabled} onClick={() => resetSettings(which)}
+    className="min-h-8 text-xs font-semibold text-indigo-700 dark:text-indigo-300 enabled:hover:underline disabled:opacity-45">Reset to Default</button>;
+  const systemLabel = (which, label) => system !== which ? `Use ${label}`
+    : states[which] === 'ready' ? '● Active' : states[which] === 'checking' ? 'Checking…' : 'Selected · Unavailable';
 
   const speedFor = (which, preset) => <BookPlaybackSpeed key={`${workspace?.uid}:${which}:${preset?.recipe.packageId ?? ''}`}
-    system={which} preset={preset} connection={connection} workspace={workspace} playback={playback} playbackPreferences={playbackPreferences}
+    system={which} preset={preset} connection={connection} workspace={workspace} playback={playback} playbackPreferences={playbackPreferences} disabled={states[which] !== 'ready' || modalBusy}
+    availableChannels={which === 'browser' ? readiness.browser.channels : undefined}
     onEditPreset={recipe => onOpenPresetEditor?.({ packageId: recipe.packageId, originLabel: 'Player Settings · Playback Speed' })} />;
 
   const runAction = async (fn, successText = '') => {
@@ -174,22 +168,21 @@ export default function PlayerSettingsArea({
   };
 
   const handleSelectSystem = nextSystem => {
-    if (modalBusy || !connection?.ordinaryPlayback || !workspace || !playback || nextSystem === system) return;
-    if (nextSystem === 'preset') {
-      setExpanded(prev => ({ ...prev, preset: true }));
-      const last = presets.find(row => row.recipe.packageId === presetAudioState?.lastPresetId && row.sourceType !== 'empty');
-      if (last) void handleStartActivate(last.recipe);
+    if (modalBusy || !connection?.ordinaryPlayback || !workspace || !playback) return;
+    if (states[nextSystem] !== 'ready' || nextSystem === system) {
+      setExpanded(previous => ({ ...previous, [nextSystem]: true }));
+      if (nextSystem === 'local' && states.local === 'unavailable' && totalVerifiedProfiles) {
+        setLocalHelp('Select a verified recording for the current arrangement.');
+      }
       return;
     }
     setLocalHelp('');
     setModalBusy(true);
     void runAction(async () => {
-      try { await selectBookPlaybackSystem(connection, workspace, nextSystem, playback); }
-      catch (error) {
-        if (error.code !== 'BOOK_LOCAL_CONFIGURATION_REQUIRED') throw error;
-        setExpanded(previous => ({ ...previous, local: true }));
-        setLocalHelp(error.message);
-        return;
+      if (nextSystem === 'preset') {
+        await connection.presetPlayback.activateRemembered({ workspaceId: workspace.id, workspaceUid: workspace.uid });
+      } else {
+        await selectBookPlaybackSystem(connection, workspace, nextSystem, playback);
       }
       setExpanded({ [nextSystem]: true });
       setStatusMsg(`Playback system changed for the next Play.`);
@@ -400,7 +393,7 @@ export default function PlayerSettingsArea({
   const closePlayerReview = () => {
     if (!modalBusy) { setModal(null); setErrorMsg(''); }
   };
-  const reviewingPlayback = ['override', 'activate', 'deactivate'].includes(modal?.type);
+  const reviewingPlayback = ['override', 'activate', 'reset'].includes(modal?.type);
   usePresentationOverlayFocus({ open: reviewingPlayback, panelRef: overrideDialogRef, onClose: closePlayerReview });
   const overrideRoles = roleList.filter(role => role.key !== 'narratorFull').map(role => role.key === 'narratorSplit'
     ? { key: 'narrator', shortLabel: 'Narrator' } : role);
@@ -865,15 +858,16 @@ export default function PlayerSettingsArea({
                 <button
                   type="button"
                   data-b7-activate-system="browser"
+                  disabled={modalBusy}
                   aria-pressed={system === 'browser'}
                   onClick={() => handleSelectSystem('browser')}
-                  className={`min-h-8 min-w-[8.25rem] px-3 rounded-lg border text-xs font-bold inline-flex items-center justify-center transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
+                  className={`min-h-8 min-w-[8.25rem] px-3 rounded-lg border text-xs font-bold inline-flex items-center justify-center transition-colors disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${
                     system === 'browser'
                       ? 'border-transparent bg-purple-600 text-white cursor-default'
-                      : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:border-purple-400'
+                      : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 enabled:hover:border-purple-400'
                   }`}
                 >
-                  {system === 'browser' ? '● Active' : 'Use Browser TTS'}
+                  {systemLabel('browser', 'Browser TTS')}
                 </button>
                 <Volume2 className="w-4 h-4 text-purple-600 dark:text-purple-400" aria-hidden="true" />
                 <strong className="text-sm text-slate-900 dark:text-white">Browser TTS</strong>
@@ -905,7 +899,7 @@ export default function PlayerSettingsArea({
 
             {expanded.browser && (
               <div className="border-t border-slate-100 dark:border-slate-700/70 bg-slate-50/70 dark:bg-slate-900/45 px-4 py-3 space-y-2.5 text-xs">
-                {speedFor('browser')}
+                {states.browser === 'ready' ? speedFor('browser') : <p role="status" className="font-semibold text-slate-600 dark:text-slate-300">{checkingBrowser ? 'Checking browser voices…' : 'No compatible voice is available for the current Browser TTS setup.'}</p>}
                 <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600 dark:text-slate-300">
                   <span>
                     Arrangement: <strong>{browserConfig.selected === 'single' ? 'Single Voice' : 'Voice Combination'}</strong> · {checkingBrowser ? 'Checking browser voices…' : <>Detected voices: <strong>{englishBrowserVoices.length} EN</strong> · <strong>{indonesianBrowserVoices.length} ID</strong></>}
@@ -955,15 +949,16 @@ export default function PlayerSettingsArea({
                 <button
                   type="button"
                   data-b7-activate-system="local"
+                  disabled={modalBusy}
                   aria-pressed={system === 'local'}
                   onClick={() => handleSelectSystem('local')}
-                  className={`min-h-8 min-w-[8.25rem] px-3 rounded-lg border text-xs font-bold inline-flex items-center justify-center transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
+                  className={`min-h-8 min-w-[8.25rem] px-3 rounded-lg border text-xs font-bold inline-flex items-center justify-center transition-colors disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${
                     system === 'local'
                       ? 'border-transparent bg-emerald-600 text-white cursor-default'
-                      : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:border-emerald-400'
+                      : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 enabled:hover:border-emerald-400'
                   }`}
                 >
-                  {system === 'local' ? '● Active' : 'Use Local Audio'}
+                  {systemLabel('local', 'Local Audio')}
                 </button>
                 <HardDrive className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                 <strong className="text-sm text-slate-900 dark:text-white">Local Audio</strong>
@@ -985,7 +980,7 @@ export default function PlayerSettingsArea({
 
             {expanded.local && (
               <div className="border-t border-slate-100 dark:border-slate-700/70 bg-slate-50/70 dark:bg-slate-900/45 px-4 py-3 space-y-3 text-xs">
-                {system === 'local' && <button type="button" onClick={deactivate} className="min-h-8 font-semibold text-indigo-700 dark:text-indigo-300">Back to Browser TTS</button>}
+                {renderReset('local', !banks?.local && !playback?.rates.some(row => row.scope === 'global'))}
                 {localHelp && <p role="status" className="text-amber-800 dark:text-amber-200">{localHelp}</p>}
                 {inventoryStatus === 'ready' && totalVerifiedProfiles === 0 && (
                   <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 text-center space-y-2">
@@ -1199,15 +1194,16 @@ export default function PlayerSettingsArea({
                 <button
                   type="button"
                   data-b7-activate-system="preset"
+                  disabled={modalBusy}
                   aria-pressed={system === 'preset'}
                   onClick={() => handleSelectSystem('preset')}
-                  className={`min-h-8 min-w-[8.25rem] px-3 rounded-lg border text-xs font-bold inline-flex items-center justify-center transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
+                  className={`min-h-8 min-w-[8.25rem] px-3 rounded-lg border text-xs font-bold inline-flex items-center justify-center transition-colors disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${
                     system === 'preset'
                       ? 'border-transparent bg-indigo-600 text-white cursor-default'
-                      : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:border-indigo-400'
+                      : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 enabled:hover:border-indigo-400'
                   }`}
                 >
-                  {system === 'preset' ? '● Active' : 'Use Preset'}
+                  {systemLabel('preset', 'Preset')}
                 </button>
                 <Sparkles className="w-4 h-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
                 <strong className="text-sm text-slate-900 dark:text-white">Preset</strong>
@@ -1248,11 +1244,17 @@ export default function PlayerSettingsArea({
                 {activePresetRow && <section data-hf2-active-preset className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="text-sm font-bold">Active Preset</h4>
-                    <button type="button" onClick={deactivate}
-                      className="min-h-8 text-xs font-semibold text-indigo-700 dark:text-indigo-300">Back to Browser TTS</button>
+                    {renderReset('preset')}
                   </div>
                   {renderPresetCard(activePresetRow)}
                 </section>}
+                {!activePresetRow && presetAudioState?.lastPresetId && renderReset('preset')}
+                {states.preset !== 'ready' && <p role="status" className="text-xs text-slate-600 dark:text-slate-300">
+                  {states.preset === 'checking' ? 'Checking the remembered preset…' : activePresetRow ? 'Review the active preset to check its current playback.' : 'Choose and review a playable preset below.'}
+                  {states.preset === 'unavailable' && activePresetRow && <button type="button" disabled={modalBusy}
+                    onClick={() => void handleStartActivate(activePresetRow.recipe)}
+                    className="ml-2 min-h-8 font-semibold text-indigo-700 dark:text-indigo-300 enabled:hover:underline disabled:opacity-45">Review preset</button>}
+                </p>}
                 <h4 className={`text-sm font-bold ${activePresetRow ? 'border-t border-slate-200 pt-2 dark:border-slate-700' : ''}`}>Preset List <span className="text-xs font-medium text-slate-500">({presets.length})</span></h4>
                 {activePresetRow && <p className="text-xs text-slate-500">{activePresetRow.recipe.name} · Active above</p>}
 
@@ -1332,14 +1334,14 @@ export default function PlayerSettingsArea({
       {modal && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
           <div role="dialog" aria-modal="true" aria-labelledby={modal.type === 'override' ? 'book-temporary-override-title' : undefined}
-            aria-label={modal.type === 'activate' ? 'Review preset activation' : modal.type === 'deactivate' ? 'Review Browser TTS selection' : undefined}
+            aria-label={modal.type === 'activate' ? 'Review preset activation' : modal.type === 'reset' ? 'Reset playback settings' : undefined}
             ref={reviewingPlayback ? overrideDialogRef : undefined} tabIndex={reviewingPlayback ? -1 : undefined}
             className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-2xl text-xs">
             {modal.type === 'activate' && (
               <PresetActivationReview recipe={modal.recipe} preview={modal.preview} pending={modalBusy}
                 onCancel={() => setModal(null)} onConfirm={handleConfirmActivate} />
             )}
-            {modal.type === 'deactivate' && <BackToBrowserReview pending={modalBusy} onCancel={() => setModal(null)} onConfirm={handleDeactivate} />}
+            {modal.type === 'reset' && <PlaybackResetReview system={modal.system} pending={modalBusy} onCancel={() => setModal(null)} onConfirm={handleReset} />}
 
             {modal.type === 'rename' && (
               <>

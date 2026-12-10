@@ -1,0 +1,143 @@
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { listBookPortableTargets } from '../domain/text/bookPortableAudioDomain.js';
+import { BOOK_PORTABLE_KINDS } from '../domain/text/bookPortableAudioManifestDomain.js';
+import { getBookFullPlaybackRequests, getBookSplitPlaybackRequests } from '../domain/text/bookQaBodyAudioDomain.js';
+import { planBookAtomicPlayback, resolveBookAtomicHeading } from '../domain/text/bookQaHeadingAudioDomain.js';
+import { readBookOrdinaryRuntime, resolveBookOrdinaryLive } from '../domain/text/bookQaOrdinaryPlaybackDomain.js';
+import { isBrowserTtsSpeechSupported } from '../services/audio/audioPlaybackSideEffectService.js';
+import { readBrowserVoices, waitForBrowserVoices } from '../services/audio/audioRuntimeLifecycleService.js';
+
+const channels = ['text', 'meaning'];
+const zero = () => 0;
+const noop = () => {};
+const subscribeNoop = () => noop;
+const noVoices = [];
+const inventoryKey = (uid, revision, coverage) => `${uid}|${revision}|${coverage}`;
+const recordingKey = (target, channel, fingerprint) => JSON.stringify([
+  target.documentUid, target.cardUid, target.segmentUid, target.slot, channel, fingerprint
+]);
+const hasContent = ({ doc, block, segment, native }, channel) => native.slot
+  ? resolveBookAtomicHeading(doc, block, native.slot, channel)
+  : segment ? segment[channel]?.trim() : block.segments.some(item => item[channel]?.trim());
+
+export default function useBookQaPlaybackReadiness({ connection, workspace, snapshot, sessionState, playbackState, studioOpen, synth }) {
+  const api = connection?.presetAudio;
+  const value = playbackState?.value;
+  const localConfig = value?.ordinary?.local;
+  const browserConfig = value?.ordinary?.browser;
+  const assigned = Boolean(localConfig?.[localConfig.selected]?.entries.length);
+  const remembered = value?.source === 'local' && value?.packageId;
+  const rememberedRevision = playbackState?.lastPresetRevision;
+  const presetService = api && connection.presetPlayback;
+  const workspaceId = workspace?.id;
+  const workspaceUid = workspace?.uid;
+  const scope = useMemo(() => ({ workspaceId, workspaceUid }), [workspaceId, workspaceUid]);
+  const revision = sessionState?.revision;
+  const subscribeCoverage = useCallback(listener => api ? connection.audio.subscribeCoverage(listener) : noop, [api, connection]);
+  const readCoverage = useCallback(() => api ? connection.audio.getCoverageRevision() : 0, [api, connection]);
+  const coverageRevision = useSyncExternalStore(subscribeCoverage, readCoverage, zero);
+  const overrideRevision = useSyncExternalStore(presetService?.subscribeOverrides ?? subscribeNoop, presetService?.getOverrideRevision ?? zero, zero);
+  const enabled = Boolean(api && workspaceUid && (studioOpen || assigned || (remembered && rememberedRevision)) && !sessionState?.disposed);
+  const stamp = inventoryKey(workspaceUid, revision, coverageRevision);
+  const [result, setResult] = useState(null);
+  const inventoryWork = useRef(null);
+  const verify = useCallback(({ force = false } = {}) => {
+    if (!enabled || !api || connection.session.getState().view?.selection?.workspaceId !== workspaceId) return Promise.resolve(null);
+    const expectedRevision = connection.session.getState().revision;
+    const key = inventoryKey(workspaceUid, expectedRevision, connection.audio.getCoverageRevision());
+    const work = inventoryWork.current;
+    if (work?.api === api && work.stamp === key && (!force || !work.settled)) return work.promise;
+    work?.controller.abort();
+    const controller = new AbortController();
+    const next = { api, stamp: key, controller, settled: false, promise: null };
+    inventoryWork.current = next;
+    setResult({ api, stamp: key, status: 'checking' });
+    next.promise = (async () => {
+      try {
+        const inventory = await api.verifyInventory({ scope, expectedRevision, signal: controller.signal,
+          isCurrent: () => !controller.signal.aborted && connection.session.getState().view?.selection?.workspaceId === workspaceId });
+        if (controller.signal.aborted) return null;
+        setResult({ api, stamp: key, status: 'ready', inventory });
+        return inventory;
+      } catch (error) {
+        if (!controller.signal.aborted) setResult({ api, stamp: key, status: 'error', error });
+        return null;
+      } finally {
+        next.settled = true;
+      }
+    })();
+    return next.promise;
+  }, [api, connection, enabled, scope, workspaceId, workspaceUid]);
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const timer = setTimeout(() => { if (!connection.audio.pending) void verify(); }, 0);
+    return () => clearTimeout(timer);
+  }, [connection, enabled, stamp, verify]);
+  useEffect(() => () => {
+    inventoryWork.current?.controller.abort();
+    inventoryWork.current = null;
+  }, [api, scope]);
+
+  const [catalog, setCatalog] = useState(null);
+  useEffect(() => {
+    if (!api || !isBrowserTtsSpeechSupported({ synth })) return undefined;
+    const controller = new AbortController();
+    const publish = voices => setCatalog({ synth, voices });
+    const read = () => publish(readBrowserVoices(synth));
+    const initial = readBrowserVoices(synth);
+    if (initial.length) queueMicrotask(() => { if (!controller.signal.aborted) publish(initial); });
+    else void waitForBrowserVoices(synth, { signal: controller.signal }).then(voices => {
+      if (!controller.signal.aborted) publish(voices);
+    });
+    synth.addEventListener?.('voiceschanged', read, { signal: controller.signal });
+    return () => controller.abort();
+  }, [api, synth]);
+
+  const currentInventory = result?.api === api && result?.stamp === stamp && enabled ? result : null;
+  const inventory = currentInventory?.inventory ?? null;
+  const verified = useMemo(() => {
+    if (!inventory) return null;
+    const bindings = new Map(inventory.slots.flatMap(slot => slot.stored.map(row => [recordingKey(slot.target, slot.channel, row.fingerprint), row])));
+    return ({ target, descriptor, fingerprint }) => bindings.get(recordingKey(target, descriptor.channel, fingerprint));
+  }, [inventory]);
+  const targets = useMemo(() => api && workspaceId ? listBookPortableTargets(snapshot, workspaceId) : [], [api, snapshot, workspaceId]);
+  const browser = useMemo(() => {
+    if (!api || !isBrowserTtsSpeechSupported({ synth })) return { status: 'unavailable', channels: [] };
+    if (!catalog || catalog.synth !== synth) return { status: 'checking', channels: [] };
+    const runtime = readBookOrdinaryRuntime(browserConfig && { system: 'browser', browser: browserConfig }, !browserConfig);
+    const ready = channels.filter(channel => targets.some(target => target.representation !== 'full-conversation'
+      && hasContent(target, channel) && resolveBookOrdinaryLive(runtime, target.doc, target.block, target.segment,
+        channel, BOOK_PORTABLE_KINDS[target.representation], catalog.voices, true).voice));
+    return { status: ready.length ? 'ready' : 'unavailable', channels: ready };
+  }, [api, browserConfig, catalog, synth, targets]);
+  const local = useMemo(() => {
+    if (!assigned) return 'unavailable';
+    if (!verified) return currentInventory?.status === 'error' ? 'unavailable' : 'checking';
+    const options = { ordinaryPlayback: readBookOrdinaryRuntime({ system: 'local', local: localConfig, browser: browserConfig }), audioSourceMode: 'custom-local' };
+    const ready = targets.some(({ doc, block, segment, native, representation }) => channels.some(channel => {
+      const requests = native.slot ? planBookAtomicPlayback(doc, block, native.slot, channel, options)
+        : representation === 'split' ? getBookSplitPlaybackRequests(doc, block, segment, channel, options)
+          : getBookFullPlaybackRequests(doc, block, channel, options);
+      return requests.some(request => verified(request)?.status === 'ready');
+    }));
+    return ready ? 'ready' : 'unavailable';
+  }, [assigned, browserConfig, currentInventory?.status, localConfig, targets, verified]);
+  const legacyFallback = JSON.stringify([value?.policy, value?.policies, value?.tts]);
+  const presetStamp = useMemo(() => ({ verified, remembered, rememberedRevision, catalog, overrideRevision, browserConfig, legacyFallback }),
+    [verified, remembered, rememberedRevision, catalog, overrideRevision, browserConfig, legacyFallback]);
+  const [presetProof, setPresetProof] = useState(null);
+  useEffect(() => {
+    if (!presetService || !remembered || !rememberedRevision || !verified) return undefined;
+    const controller = new AbortController();
+    void presetService.isRememberedPlayable(scope, verified, controller.signal).then(ready => {
+      if (!controller.signal.aborted) setPresetProof({ stamp: presetStamp, ready });
+    }, () => {
+      if (!controller.signal.aborted) setPresetProof({ stamp: presetStamp, ready: false });
+    });
+    return () => controller.abort();
+  }, [presetService, presetStamp, remembered, rememberedRevision, scope, verified]);
+  const preset = !remembered || !rememberedRevision || currentInventory?.status === 'error' ? 'unavailable'
+    : presetProof?.stamp !== presetStamp ? 'checking' : presetProof.ready ? 'ready' : 'unavailable';
+  return { browser, local, preset, voices: catalog?.voices ?? noVoices, inventory, inventoryStatus: currentInventory?.status ?? 'checking',
+    inventoryError: currentInventory?.error, coverageRevision, verify };
+}

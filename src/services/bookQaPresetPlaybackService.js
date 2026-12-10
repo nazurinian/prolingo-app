@@ -12,8 +12,11 @@ import { canonicalJsonStringify } from '../domain/text/textCanonicalFingerprintD
 import { freezeTextManagementView } from '../domain/text/textDataManagementDomain.js';
 import { captureBookGenerateMissing, selectBookAudioTargets } from './audio/bookQaGenerateMissingService.js';
 import { readBrowserVoices } from './audio/audioRuntimeLifecycleService.js';
+import { isBrowserTtsSpeechSupported } from './audio/audioPlaybackSideEffectService.js';
 
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
+const channels = ['text', 'meaning'];
+const representations = Object.keys(BOOK_PORTABLE_KINDS);
 const packageFor = (snapshot, context) => readBookAudioPackages(snapshot.documents.find(doc => doc.uid === context.workspaceUid))
   .find(recipe => recipe.packageId === context.packageId && recipe.revision === context.revision);
 const selection = value => ({ packageId: value.packageId, source: value.source, system: value.ordinary?.system ?? null });
@@ -32,15 +35,25 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
   const reviews = new WeakMap();
   const overrideReviews = new WeakMap();
   const overrides = new Map();
+  const overrideListeners = new Set();
+  let overrideRevision = 0;
+  const notifyOverrides = () => {
+    overrideRevision++;
+    overrideListeners.forEach(listener => listener());
+  };
+  const putOverride = (key, bank) => {
+    overrides.set(key, bank);
+    notifyOverrides();
+  };
   let disposed = false;
   const overrideKey = context => JSON.stringify([context.workspaceUid, context.packageId, context.revision]);
-  const assess = async ({ request, snapshot, value, temporary }) => {
+  const assess = async ({ request, snapshot, value, temporary, verified, signal }) => {
     const { scope, channels, representations, packageContext } = request;
     const recipe = packageFor(snapshot, packageContext);
     if (!recipe) fail('STALE_AUDIO_PACKAGE', 'Review a current saved preset.');
     const { targets, union } = selectBookAudioTargets(snapshot, scope, representations, channels);
     const synth = globalThis.speechSynthesis;
-    const inventory = readBrowserVoices(synth);
+    const inventory = verified && !isBrowserTtsSpeechSupported({ synth }) ? [] : readBrowserVoices(synth);
     const options = { packageContext: { ...packageContext, playback: { ...value, source: 'local' } } };
     const rows = [];
     for (const target of targets) {
@@ -52,6 +65,7 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
           : [target];
         const paths = [];
         for (const entry of steps) {
+          signal?.throwIfAborted();
           const kind = BOOK_PORTABLE_KINDS[entry.representation];
           const slot = resolveBookPackageSlot(doc, block, entry.segment, channel, kind, options);
           const requests = bindingFor(entry, channel, options);
@@ -68,7 +82,8 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
               const clips = step === 'recorded' ? requests.slice(0, exactCount) : requests.slice(exactCount);
               if (step === 'recorded') primaryStatus = slot.local[0]?.status === 'compatible' ? 'missing' : slot.local[0]?.status ?? 'missing';
               for (const clip of clips) {
-                const result = await audio.readRuntime(clip, { withUrl: false });
+                const result = verified ? verified(clip) ?? { status: 'missing' }
+                  : await audio.readRuntime(clip, { withUrl: false });
                 if (step === 'recorded') primaryStatus = result.status;
                 if (result.status === 'ready') {
                   effective = { source: 'recorded', origin: step, fingerprint: clip.fingerprint, rate: slot.rate };
@@ -90,6 +105,7 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
             }
             if (effective) break;
           }
+          if (effective && verified) return { playable: getBookPresetSourceType(recipe) !== 'empty' };
           paths.push({ primary, primaryStatus, slotKey,
             owner: entry.segment ? { id: entry.segment.id, uid: entry.segment.uid } : null, effective });
         }
@@ -109,7 +125,11 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
       }
     }
   };
-  const unsubscribe = preferences.subscribe(pruneOverrides);
+  const unsubscribe = preferences.subscribe(() => {
+    const before = overrides.size;
+    pruneOverrides();
+    if (overrides.size !== before) notifyOverrides();
+  });
   const inspect = async (input, activation) => {
     const request = captureBookGenerateMissing(input);
     if (!request.packageContext) fail('INVALID_AUDIO_PACKAGE', 'Select a saved preset and revision.');
@@ -128,6 +148,12 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
     const preview = freezeTextManagementView({ scope: request.scope, packageContext: request.packageContext, ...assessment });
     if (activation) reviews.set(preview, { request, snapshot, fingerprint, temporary, expected: selection(value) });
     return preview;
+  };
+  const rememberedRequest = scope => {
+    const { value, lastPresetRevision } = preferences.get(scope.workspaceUid);
+    const packageContext = { workspaceUid: scope.workspaceUid, packageId: value.packageId, revision: lastPresetRevision };
+    return value.source === 'local' && packageFor(getSnapshot(), packageContext)
+      ? { scope, packageContext, channels, representations } : null;
   };
   const planOverride = ({ target, channel, representation, packageContext, live }, roleBatch) => {
     if (!packageContext || !target || representation === 'full-conversation'
@@ -172,7 +198,7 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
       fail('STALE_PRESET_OVERRIDE', 'The affected overrides changed. Review the scope again.');
     }
     for (const row of rows) slots.set(row.slotKey, live);
-    overrides.set(key, slots);
+    putOverride(key, slots);
   };
   const assertExplicitVoices = choices => {
     const inventory = readBrowserVoices(globalThis.speechSynthesis);
@@ -184,9 +210,29 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
       }
     }
   };
-  return {
+  const playback = {
     inspect: input => inspect(input, false),
     previewActivation: input => inspect(input, true),
+    getOverrideRevision: () => overrideRevision,
+    subscribeOverrides(listener) { overrideListeners.add(listener); return () => overrideListeners.delete(listener); },
+    async isRememberedPlayable(scope, verified, signal) {
+      const request = rememberedRequest(scope);
+      if (!request) return false;
+      const snapshot = getSnapshot();
+      const { value } = preferences.get(scope.workspaceUid);
+      const temporary = value.ordinary?.system ? undefined : overrides.get(overrideKey(request.packageContext));
+      const result = await assess({ request, snapshot, value, temporary, verified, signal });
+      return result.playable;
+    },
+    async activateRemembered(scope, isCurrent = () => true) {
+      const request = rememberedRequest(scope);
+      if (!request) fail('STALE_PRESET_ACTIVATION', 'Choose or review a saved preset in Player Settings.');
+      const preview = await playback.previewActivation(request);
+      if (!isCurrent()) return false;
+      if (!preview.playable) fail('PRESET_NOT_PLAYABLE', 'The remembered preset has no playable audio. Review it in Player Settings.');
+      await playback.activate(preview);
+      return true;
+    },
     activate(preview) {
       const approval = reviews.get(preview);
       if (!approval || !preview.playable) fail('PRESET_NOT_PLAYABLE', 'Review a preset with a playable path in the selected scope.');
@@ -285,7 +331,7 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
       // A fresh bank is the compare-and-swap revision, including a clear publication.
       const bank = new Map();
       if (Object.values(preview.choices).some(channels => Object.keys(channels).length)) bank.set(BOOK_EXPLICIT_OVERRIDE, preview);
-      overrides.set(key, bank);
+      putOverride(key, bank);
       return preview;
     },
     readExplicitOverride(context) {
@@ -295,11 +341,11 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
     },
     clearOverride(context, slotKey, expected) {
       const slots = overrides.get(overrideKey(context));
-      if (slotKey === undefined) overrides.set(overrideKey(context), new Map());
+      if (slotKey === undefined && slots?.size) putOverride(overrideKey(context), new Map());
       else if (slots?.has(slotKey) && (expected === undefined || slots.get(slotKey) === expected)) {
         const next = new Map(slots);
         next.delete(slotKey);
-        overrides.set(overrideKey(context), next);
+        putOverride(overrideKey(context), next);
       }
     },
     captureOverrides(context) {
@@ -310,6 +356,8 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
       disposed = true;
       unsubscribe();
       overrides.clear();
+      overrideListeners.clear();
     }
   };
+  return playback;
 };

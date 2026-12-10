@@ -169,14 +169,15 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
       read(workspaceUid) {
         const workspace = workspaceByUid(workspaceUid);
         if (!workspace) throw failure('OUT_OF_SCOPE', 'Select a current Book.');
-        const { value, warning, fresh } = packagePlayback.get(workspaceUid);
+        const { value, warning, fresh, lastPresetRevision } = packagePlayback.get(workspaceUid);
         const system = readBookPlaybackSystem(value, fresh);
         return freezeTextManagementView({ workspaceUid, system, warning, banks: value.ordinary ?? null,
-          lastPresetId: value.packageId,
+          lastPresetId: value.packageId, lastPresetRevision,
           recipeStatus: hasCompatibleBookAudioPackages(workspace) ? 'supported' : 'unsupported',
           presets: presetDrafts.list(workspaceUid).map(row => ({ ...row, active: system === 'preset' && value.packageId === row.recipe.packageId })) });
       },
       describeNavigation: request => describeBookPresetNavigation(session.getSnapshot(), request),
+      resetConfiguration: packagePlayback.resetConfiguration,
       mutate({ workspaceUid, action, packageId, expectedRecipeRevision, recipe, expectedRevision, confirmed }) {
         const workspace = workspaceByUid(workspaceUid);
         if (!workspace || !['rename', 'duplicate', 'delete'].includes(action)) {

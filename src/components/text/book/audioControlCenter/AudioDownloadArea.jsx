@@ -10,6 +10,7 @@ import { formatBookQaError } from '../bookQaAudioUiUtils.js';
 import CompactVoiceDropdown from './CompactVoiceDropdown.jsx';
 import DownloadTargetTree from './DownloadTargetTree.jsx';
 import SampleAuditionButton from './SampleAuditionButton.jsx';
+import AvailableLocalAudioFilters from './AvailableLocalAudioFilters.jsx';
 import {
   B7_MAX_BATCHES,
   B7_ALL_REPRESENTATIONS,
@@ -19,6 +20,9 @@ import {
   buildDirectVariantsFromHolders,
   collectAllTreeLeaves,
   createBlankBatchHolder,
+  defaultLibraryFilters,
+  describeLocalAudioProfiles,
+  filterLocalAudioProfiles,
   findHolderConflicts,
   formatChannelShort,
   formatCompactVoiceName,
@@ -102,11 +106,16 @@ export default function AudioDownloadArea({
   onNavigateImport,
   onNavigatePlayer,
   onOpenPresetEditor,
-  onDirtyChange
+  onDirtyChange,
+  libraryFilters,
+  onLibraryFiltersChange
 }) {
   // Landing read-only EN / ID informational tab (B7 §2: NEVER mutates download channels or playback!)
   const [infoChannel, setInfoChannel] = useState(() => persistedState?.infoChannel || 'text');
   const [expandedProfiles, setExpandedProfiles] = useState(() => persistedState?.expandedProfiles || {});
+  const channelLibrary = inventory?.byChannel?.[infoChannel];
+  const profileRows = useMemo(() => describeLocalAudioProfiles(channelLibrary, infoChannel, edgeVoices), [channelLibrary, infoChannel, edgeVoices]);
+  const filters = libraryFilters?.[infoChannel] ?? defaultLibraryFilters;
 
   // Download editor visibility (B7 §2 / B7-01: hidden until explicit Download Audio or contextual route!)
   const [holders, setHolders] = useState(() => restoreHoldersFromSnapshot(persistedState));
@@ -834,7 +843,8 @@ export default function AudioDownloadArea({
 
   // ==================== VIEW 1: AVAILABLE LOCAL AUDIO LANDING (B7 §2 / B7-01) ====================
   if (!editorOpen) {
-    const channelView = inventory?.byChannel?.[infoChannel] || { slots: [], profiles: [], missing: [], storedFull: [], compositions: [] };
+    const channelView = channelLibrary || { slots: [], profiles: [], missing: [], storedFull: [], compositions: [] };
+    const filteredProfiles = filterLocalAudioProfiles(profileRows, filters);
     const totalProfilesAllChannels = (inventory?.byChannel?.text?.profiles?.length || 0)
       + (inventory?.byChannel?.meaning?.profiles?.length || 0);
     const hasAnyLocal = totalProfilesAllChannels > 0;
@@ -964,21 +974,22 @@ export default function AudioDownloadArea({
 
           {inventoryStatus === 'ready' && channelView.profiles.length > 0 && (
             <div className="space-y-2">
-              {channelView.profiles.map(entry => {
+              <AvailableLocalAudioFilters channel={infoChannel} rows={profileRows} filters={filters} count={filteredProfiles.length}
+                onChange={next => onLibraryFiltersChange(previous => ({ ...previous, [infoChannel]: next }))} />
+              {filteredProfiles.length === 0 && <p className="rounded-lg border border-dashed border-slate-300 p-4 text-center text-xs text-slate-600 dark:border-slate-600 dark:text-slate-300">
+                No profiles match these filters. Change a filter or reset the filters to see your recordings.
+              </p>}
+              {filteredProfiles.map(({ entry, name, isFullProf, totalApplicable, readyCount, missingCount }) => {
                 const prof = entry.profile;
                 const isExp = Boolean(expandedProfiles[entry.key]);
-                const isFullProf = prof.derivationVersion !== null;
                 const repLabel = isFullProf ? 'Full Card' : 'Split / Headings';
-                const totalApplicable = channelView.slots.filter(s => (isFullProf ? s.representation === 'full-paragraph' : s.representation !== 'full-paragraph' && s.representation !== 'full-conversation')).length;
-                const readyCount = entry.readySlots.length;
-                const missingCount = Math.max(0, totalApplicable - readyCount);
 
                 return (
-                  <div key={entry.key} className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-900/55 p-3 space-y-2">
+                  <div key={entry.key} data-hf3-library-profile={entry.key} className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-900/55 p-3 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2 min-w-0">
                         <span className="text-xs font-bold text-slate-900 dark:text-white">
-                          {formatCompactVoiceName(prof.voiceId, edgeVoices)}
+                          {name}
                         </span>
                         <span className="rounded-md bg-slate-200/70 dark:bg-slate-700 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200">
                           {formatRenderVariantBadge(prof.rate, prof.pitch)}

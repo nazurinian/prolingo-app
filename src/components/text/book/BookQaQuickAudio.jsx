@@ -5,7 +5,7 @@ import { SHARED_CONTROL_TOKENS } from '../presentation/sharedDesignTokens.js';
 import { isBookGlobalAudioDirty } from '../../../domain/text/bookQaGlobalAudioDomain.js';
 import { readBookAudioPackages, resolveBookPackageLocalRate } from '../../../domain/text/bookQaAudioPackageDomain.js';
 import { TEXT_STRUCTURED_AUDIO_SOURCE_MODES } from '../../../domain/text/textStructuredPlaybackPreferenceDomain.js';
-import { BackToBrowserReview, BookPlaybackSpeed, PresetActivationReview } from './audioControlCenter/BookPlaybackSystemControls.jsx';
+import { BookPlaybackSpeed, PresetActivationReview } from './audioControlCenter/BookPlaybackSystemControls.jsx';
 import { formatPresetSourceLabel, reviewBookPresetActivation, selectBookPlaybackSystem } from './audioControlCenter/audioControlCenterUtils.js';
 import {
   BOOK_QA_SOURCE_OPTIONS,
@@ -49,14 +49,12 @@ export function BookAudioControlCenterButton({ onClick, disabled }) {
 }
 
 function BookQuickPlayback({ connection, activeDocumentTree: workspace, packagePlaybackState, playbackPreferences,
-  onOpenWorkspaceAudio, onNavigateSystem = onOpenWorkspaceAudio, disabled = false }) {
-  const [showPresets, setShowPresets] = useState(false);
+  readiness, onOpenWorkspaceAudio, disabled = false }) {
   const [review, setReview] = useState(null);
   const [reviewing, setReviewing] = useState(false);
-  const [localHelp, setLocalHelp] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const { system, banks, presets, warning, lastPresetId } = connection.presetAudio.read(workspace.uid);
+  const { system, banks, presets, warning } = connection.presetAudio.read(workspace.uid);
   const playback = packagePlaybackState?.value ?? connection.ordinaryPlayback.get(workspace.uid).value;
   const activePreset = presets.find(row => row.active);
   const choices = presets.filter(row => row.sourceType !== 'empty');
@@ -66,11 +64,12 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
     revision.current++;
     setReviewing(false);
     setReview(null);
-    setShowPresets(false);
-    setLocalHelp(null);
     setError('');
   };
-  const inspecting = showPresets || Boolean(review) || Boolean(localHelp);
+  const inspecting = reviewing || Boolean(review);
+  const states = { browser: readiness.browser.status, local: readiness.local, preset: readiness.preset };
+  const anyReady = Object.values(states).includes('ready');
+  const checking = Object.values(states).includes('checking');
   useEffect(() => {
     if (!inspecting) return;
     const outside = event => {
@@ -88,21 +87,12 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
     finally { setBusy(false); }
   };
   const start = value => {
+    if (busy || value === system || states[value] !== 'ready') return;
     cancel();
-    if (value === 'preset') {
-      setShowPresets(true);
-      if (lastPresetId && system !== 'preset') void choosePreset(lastPresetId);
-      return;
-    }
-    if (value === system) return;
     const turn = revision.current;
-    void run(async () => {
-      try { await selectBookPlaybackSystem(connection, workspace, value, playback); }
-      catch (err) {
-        if (err.code !== 'BOOK_LOCAL_CONFIGURATION_REQUIRED') throw err;
-        if (turn === revision.current) setLocalHelp({ message: err.message, reason: err.reason });
-      }
-    });
+    void run(() => value === 'preset'
+      ? connection.presetPlayback.activateRemembered({ workspaceId: workspace.id, workspaceUid: workspace.uid }, () => turn === revision.current)
+      : selectBookPlaybackSystem(connection, workspace, value, playback));
   };
   const choosePreset = async packageId => {
     const turn = ++revision.current;
@@ -131,7 +121,7 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
   return (
     <section ref={sectionRef} data-book-qa-quick-audio="true" data-d1-quick-system={system} aria-label="Quick Audio" className="space-y-2.5 text-xs"
       onKeyDown={event => { if (event.key === 'Escape' && inspecting && !busy) { event.preventDefault(); cancel(); } }}>
-      <div className="space-y-1.5">
+      {anyReady ? <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[10px] font-black uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
             Playback System
@@ -161,12 +151,12 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
                 key={value}
                 data-d1-quick-choose={value}
                 aria-pressed={active}
-                disabled={disabled || busy}
+                disabled={disabled || busy || states[value] !== 'ready'}
                 onClick={() => start(value)}
                 className={`min-h-8 rounded-lg px-1.5 py-1 text-[11px] font-bold leading-tight text-center transition-colors disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${
                   active
                     ? activeCls
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    : 'text-slate-600 dark:text-slate-300 enabled:hover:text-slate-900 dark:enabled:hover:text-white'
                 }`}
               >
                 {label}
@@ -174,15 +164,18 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
             );
           })}
         </div>
-      </div>
+      </div> : <p role="status" data-hf3-quick-placeholder className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-2 leading-snug text-slate-600 dark:text-slate-300">
+        <strong>{checking ? 'Checking audio availability…' : 'No audio available'}</strong> · Open Audio Control Center to manage voices and recordings.
+      </p>}
+      {anyReady && states[system] === 'unavailable' && <p role="status" className="text-slate-600 dark:text-slate-300">The selected system is unavailable.</p>}
 
-      {system === 'legacy' && (
+      {anyReady && system === 'legacy' && (
         <p className="rounded-lg border border-amber-200 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/30 px-2.5 py-2 text-[11px] text-amber-900 dark:text-amber-200 leading-snug">
           {playback.source === 'tts-only' ? 'Using legacy Browser TTS Only.' : 'Using existing Book playback.'} Choose a system above to switch.
         </p>
       )}
 
-      {(showPresets || system === 'preset') && choices.length > 0 && (
+      {system === 'preset' && states.preset === 'ready' && choices.length > 0 && (
         <label className="block space-y-1 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-800/60 p-2.5">
           <span className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300">Saved Preset</span>
           <select
@@ -199,18 +192,7 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
           </select>
         </label>
       )}
-      {showPresets && (!choices.length || reviewing) && <p role="status" className="text-slate-600 dark:text-slate-300">
-        {reviewing ? 'Checking preset playback…' : 'No eligible saved preset.'}
-        {!choices.length && <button type="button" onClick={() => { cancel(); onNavigateSystem?.('preset'); }}
-          className="ml-1 min-h-8 font-bold text-indigo-700 dark:text-indigo-300">Create Preset</button>}
-      </p>}
-      {showPresets && !review && <button type="button" onClick={cancel} className="min-h-8 rounded-lg border px-2">Cancel</button>}
-      {localHelp && <div className="space-y-1 text-slate-600 dark:text-slate-300">
-        <p role="status">{localHelp.message}</p>
-        <button type="button" onClick={() => { cancel(); onNavigateSystem?.(localHelp.reason === 'download' ? 'download-default' : 'local'); }}
-          className="min-h-8 font-bold text-indigo-700 dark:text-indigo-300">{localHelp.reason === 'download' ? 'Download Audio' : 'Select Voices'}</button>
-      </div>}
-
+      {reviewing && <p role="status" className="text-slate-600 dark:text-slate-300">Checking preset playback…</p>}
       {review?.preview && (
         <PresetActivationReview
           {...review}
@@ -223,15 +205,7 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
           })}
         />
       )}
-      {review?.deactivate ? <BackToBrowserReview pending={busy} onCancel={cancel} onConfirm={() => void run(async () => {
-        await selectBookPlaybackSystem(connection, workspace, 'browser', review.playback);
-        cancel();
-      })} /> : (system === 'local' || system === 'preset') && (
-        <button type="button" disabled={busy} onClick={() => { cancel(); setReview({ deactivate: true, playback }); }}
-          className="min-h-8 font-semibold text-indigo-700 dark:text-indigo-300">Back to Browser TTS</button>
-      )}
-
-      {system !== 'legacy' && (
+      {states[system] === 'ready' && (
         <BookPlaybackSpeed
           key={system}
           system={system}
@@ -241,6 +215,7 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
           playbackPreferences={playbackPreferences}
           preset={activePreset}
           disabled={disabled || busy}
+          availableChannels={system === 'browser' ? readiness.browser.channels : undefined}
         />
       )}
 

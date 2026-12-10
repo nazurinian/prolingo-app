@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { resolveDefaultBookBrowserVoice } from '../../../../domain/text/bookQaOrdinaryPlaybackDomain.js';
+import { isBookAudioPackageRecipe, suggestBookPresetName } from '../../../../domain/text/bookQaAudioPackageDomain.js';
+import { copyBookBrowserPreset } from '../../../../domain/text/bookQaBrowserPresetCopyDomain.js';
 import { resolveTextStructuredPlaybackRate } from '../../../../domain/text/textStructuredPlaybackPreferenceDomain.js';
 import { Volume2, AlertTriangle, CheckCircle2, BookmarkPlus } from 'lucide-react';
 import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
@@ -42,6 +44,7 @@ export default function AudioTtsArea({
   connection,
   workspace,
   presetAudioState,
+  readiness,
   playbackPreferences,
   presets = [],
   englishBrowserVoices = [],
@@ -141,28 +144,25 @@ export default function AudioTtsArea({
       });
       return;
     }
+    let draft;
     try {
-      const draft = connection.presetDrafts.open(workspace.uid, null);
-      const next = structuredClone(draft.recipe);
-      next.name = `${workspace.title} · Live Setup`;
-      next.arrangement = arrangement;
-      if (arrangement === 'single') {
-        const en = findBankEntry(browserConfig.single.entries, 'all', 'text')?.value;
-        const id = findBankEntry(browserConfig.single.entries, 'all', 'meaning')?.value;
-        if (en?.voice) next.narrator.text = { split: { source: 'live', live: { identity: en.voice, ...(en.rate != null ? { rate: en.rate } : {}), ...(en.pitch != null ? { pitch: en.pitch } : {}) } } };
-        if (id?.voice) next.narrator.meaning = { split: { source: 'live', live: { identity: id.voice, ...(id.rate != null ? { rate: id.rate } : {}), ...(id.pitch != null ? { pitch: id.pitch } : {}) } } };
-      } else {
-        const entries = browserConfig.combination.entries || [];
-        for (const ch of ['text', 'meaning']) {
-          const splitN = findBankEntry(entries, 'narrator', ch, 'split')?.value;
-          const fullN = findBankEntry(entries, 'narrator', ch, 'full')?.value;
-          if (splitN?.voice) (next.narrator[ch] ??= {}).split = { source: 'live', live: { identity: splitN.voice, ...(splitN.rate != null ? { rate: splitN.rate } : {}), ...(splitN.pitch != null ? { pitch: splitN.pitch } : {}) } };
-          if (fullN?.voice) (next.narrator[ch] ??= {}).full = { source: 'live', live: { identity: fullN.voice, ...(fullN.rate != null ? { rate: fullN.rate } : {}), ...(fullN.pitch != null ? { pitch: fullN.pitch } : {}) } };
-        }
+      const config = connection.ordinaryPlayback.get(workspace.uid).value.ordinary?.browser;
+      const { recipe, hasAssignment, unavailable, omitted } = copyBookBrowserPreset(workspace, config, readiness.voices, playbackPreferences);
+      if (!hasAssignment) {
+        setErrorMsg('No Browser voice can be copied yet. Check available voices or select a compatible voice.');
+        return;
       }
+      draft = connection.presetDrafts.open(workspace.uid, null);
+      const next = { ...draft.recipe, ...recipe, name: suggestBookPresetName(workspace, `${workspace.title.slice(0, 115)} · Live Setup`) };
+      if (!isBookAudioPackageRecipe({ ...next, packageId: crypto.randomUUID(), workspaceUid: workspace.uid, revision: 1 }, workspace, true)) {
+        throw new Error('The current assignments exceed what a preset can store. Simplify the Browser setup before copying.');
+      }
+      const notice = [unavailable && 'Some Browser voices are unavailable on this device. Saved voice choices were kept.',
+        omitted && 'Settings whose owner or language no longer applies were omitted.'].filter(Boolean).join(' ');
       const replaced = connection.presetDrafts.replace(draft, next);
-      onOpenPresetEditor?.({ packageId: null, existingDraft: replaced, originLabel: 'Audio TTS · Copy as Live Preset' });
+      onOpenPresetEditor?.({ packageId: null, existingDraft: replaced, originLabel: 'Audio TTS · Copy as Live Preset', notice });
     } catch (err) {
+      if (draft && connection.presetDrafts.get(workspace.uid) === draft) connection.presetDrafts.discard(draft);
       if (err?.code === 'PRESET_DRAFT_OPEN') {
         onOpenPresetEditor?.({
           packageId: null,
@@ -342,6 +342,7 @@ export default function AudioTtsArea({
 
           <button
             type="button"
+            data-hf3-copy-live-preset
             onClick={handleCopyToLivePreset}
             className="min-h-8 px-2.5 rounded-lg border border-purple-200 dark:border-purple-800 bg-purple-50/70 dark:bg-purple-950/40 text-purple-800 dark:text-purple-200 text-xs font-bold inline-flex items-center gap-1"
           >

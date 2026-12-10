@@ -19,6 +19,7 @@ export function BookQaNavigationContent({
   textLibrarySnapshot,
   activeTextDocumentId,
   activeTextDocumentTree,
+  readiness,
   textLibraryCommandBusy = false,
   onSelectWorkspace,
   bookBodyCoverage,
@@ -235,6 +236,7 @@ export function BookQaNavigationContent({
           compact={compact}
           connection={bookQaConnection}
           packagePlaybackState={packagePlaybackState}
+          readiness={readiness}
           activeAudioPackage={activeAudioPackage}
           playbackPreferences={playbackPreferences}
           generationPreferences={generationPreferences}

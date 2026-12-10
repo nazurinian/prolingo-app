@@ -202,6 +202,12 @@ const nextCopyName = (source, occupied) => {
   }
 };
 
+export const suggestBookPresetName = (document, name) => {
+  const base = name.slice(0, 128).replace(/[\uD800-\uDBFF]$/u, '').trim();
+  const occupied = new Set(readBookAudioPackages(document).map(row => presetNameKey(row.name)));
+  return occupied.has(presetNameKey(base)) ? nextCopyName(base, occupied) : base;
+};
+
 export const updateBookAudioPackageMetadata = (document, payload) => {
   if (!plain(payload, ['workspaceUid', 'action', 'packageId', 'expectedRecipeRevision', 'recipe', 'basedOn']) || payload.workspaceUid !== document.uid) {
     fail('Package must belong to the selected Workspace', 'OUT_OF_SCOPE');

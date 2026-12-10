@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   X, SlidersHorizontal, Volume2, Download, ArrowLeftRight, RefreshCcw, ArrowLeft, Square, Play, AlertTriangle
 } from 'lucide-react';
@@ -14,9 +14,6 @@ import AudioTtsArea from './AudioTtsArea.jsx';
 import AudioDownloadArea from './AudioDownloadArea.jsx';
 import SharedPresetEditorModal from './SharedPresetEditorModal.jsx';
 import { createBlankBatchHolder } from './audioControlCenterUtils.js';
-
-const NOOP_SUB = () => () => {};
-const ZERO = () => 0;
 
 const FOUR_AREAS = Object.freeze([
   { id: 'player', label: 'Player Settings', icon: SlidersHorizontal },
@@ -43,6 +40,9 @@ export default function BookAudioControlCenter({
   connection,
   workspace,
   sessionState,
+  readiness,
+  libraryFilters,
+  onLibraryFiltersChange,
   packagePlaybackState = null,
   activeAudioPackage = null,
   playbackPreferences,
@@ -94,51 +94,17 @@ export default function BookAudioControlCenter({
     setDownloadDirty(null);
     setReturnContext(null);
     setTransferArrivalTarget(null);
-    scrollPosByAreaRef.current = { player: 0, tts: 0, download: 0, transfer: 0 };
   }
+  useEffect(() => { scrollPosByAreaRef.current = { player: 0, tts: 0, download: 0, transfer: 0 }; }, [workspace?.uid]);
 
-  // Shared verified inventory (B7 §2/§8: single authoritative source for Player Local & Audio Download!)
-  const [inventory, setInventory] = useState(null);
-  const [inventoryStatus, setInventoryStatus] = useState('checking'); // 'checking' | 'ready' | 'error'
-  const [inventoryError, setInventoryError] = useState(null);
-  const invAbortRef = useRef(null);
-  useEffect(() => () => invAbortRef.current?.abort(), [connection]);
+  const { inventory, inventoryStatus, inventoryError, coverageRevision, verify: runInventoryVerification } = readiness;
+  const sessionRevision = sessionState.revision;
 
   // Shared Contextual Preset Editor modal state (backed by connection.presetDrafts)
   const [editorState, setEditorState] = useState(null); // { handle, originLabel }
   const [draftRevision, setDraftRevision] = useState(0);
   const [draftGuard, setDraftGuard] = useState(null); // { message, onDiscardAndContinue }
   const [leaveGuard, setLeaveGuard] = useState(null); // { message, onConfirm }
-
-  const subscribeSession = useCallback(
-    listener => (connection?.session?.subscribe ? connection.session.subscribe(listener) : NOOP_SUB()),
-    [connection]
-  );
-  const getSessionRev = useCallback(
-    () => (connection?.session?.getState ? connection.session.getState().revision : 0),
-    [connection]
-  );
-  const sessionRevision = useSyncExternalStore(subscribeSession, getSessionRev, ZERO);
-
-  const subscribeOrdinary = useCallback(
-    listener => (connection?.ordinaryPlayback?.subscribe ? connection.ordinaryPlayback.subscribe(listener) : NOOP_SUB()),
-    [connection]
-  );
-  const getOrdinaryStamp = useCallback(
-    () => (connection?.ordinaryPlayback && workspace ? connection.ordinaryPlayback.get(workspace.uid) : null),
-    [connection, workspace]
-  );
-  const ordinaryStamp = useSyncExternalStore(subscribeOrdinary, getOrdinaryStamp, () => null);
-
-  const subscribeCoverage = useCallback(
-    listener => (connection?.audio?.subscribeCoverage ? connection.audio.subscribeCoverage(listener) : NOOP_SUB()),
-    [connection]
-  );
-  const getCoverageRev = useCallback(
-    () => (connection?.audio?.getCoverageRevision ? connection.audio.getCoverageRevision() : 0),
-    [connection]
-  );
-  const coverageRevision = useSyncExternalStore(subscribeCoverage, getCoverageRev, ZERO);
 
   const [prevRequest, setPrevRequest] = useState(request);
   if (request !== prevRequest) {
@@ -152,8 +118,6 @@ export default function BookAudioControlCenter({
   let presetAudioState = null;
   if (connection?.presetAudio && workspace && sessionRevision >= 0) {
     try {
-      // ordinaryStamp subscription triggers re-render on ordinary playback updates
-      void ordinaryStamp;
       presetAudioState = connection.presetAudio.read(workspace.uid);
     } catch {
       presetAudioState = null;
@@ -174,69 +138,6 @@ export default function BookAudioControlCenter({
     setEditorState(null);
     setDraftRevision(v => v + 1);
   }, [connection, workspace]);
-
-  const workspaceRef = useRef(workspace);
-  useEffect(() => { workspaceRef.current = workspace; }, [workspace]);
-
-  const invStampRef = useRef('');
-  const invInFlightRef = useRef(null); // { stampKey, promise }
-  const runInventoryVerification = useCallback(async ({ force = false } = {}) => {
-    const ws = workspaceRef.current;
-    if (!connection?.presetAudio?.verifyInventory || !ws) return null;
-    const rev = connection.session.getState().revision;
-    const cov = connection.audio.getCoverageRevision();
-    const stampKey = `${ws.uid}|${rev}|${cov}`;
-    if (!force && invStampRef.current === stampKey) return null;
-    if (invInFlightRef.current?.stampKey === stampKey) {
-      return invInFlightRef.current.promise;
-    }
-    invAbortRef.current?.abort();
-    const controller = new AbortController();
-    invAbortRef.current = controller;
-    setInventoryStatus('checking');
-    setInventoryError(null);
-    const promise = (async () => {
-      try {
-        const result = await connection.presetAudio.verifyInventory({
-          scope: { workspaceId: ws.id, workspaceUid: ws.uid },
-          expectedRevision: rev,
-          isCurrent: () => connection.session.getState().view?.selection?.workspaceId === ws.id,
-          signal: controller.signal
-        });
-        if (!controller.signal.aborted) {
-          invStampRef.current = stampKey;
-          setInventory(result);
-          setInventoryStatus('ready');
-          return result;
-        }
-      } catch (err) {
-        if (!controller.signal.aborted && err?.code !== 'AUDIO_CANCELLED') {
-          setInventoryError(err);
-          setInventoryStatus('error');
-        }
-      } finally {
-        if (invAbortRef.current === controller) invAbortRef.current = null;
-        if (invInFlightRef.current?.promise === promise) {
-          invInFlightRef.current = null;
-        }
-      }
-      return null;
-    })();
-    invInFlightRef.current = { stampKey, promise };
-    return promise;
-  }, [connection]);
-
-  useEffect(() => {
-    if (!open || !connection?.presetAudio?.verifyInventory || !workspace) return undefined;
-    let active = true;
-    const timer = setTimeout(() => {
-      if (active && !connection.audio.pending) void runInventoryVerification({ force: false });
-    }, 0);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [open, connection, workspace, sessionRevision, coverageRevision, runInventoryVerification]);
 
   // Native <dialog> modal lifecycle + focus restoration
   useEffect(() => {
@@ -342,11 +243,11 @@ export default function BookAudioControlCenter({
     onClose?.();
   };
 
-  const handleOpenPresetEditor = ({ packageId = null, existingDraft = null, originLabel = '', forceGuard = false, onRetryAfterDiscard = null } = {}) => {
+  const handleOpenPresetEditor = ({ packageId = null, existingDraft = null, originLabel = '', notice, forceGuard = false, onRetryAfterDiscard = null } = {}) => {
     if (!connection?.presetDrafts || !workspace) return;
     draftOpenerRef.current = document.activeElement;
     if (existingDraft) {
-      setEditorState({ handle: existingDraft, originLabel });
+      setEditorState({ handle: existingDraft, originLabel, notice });
       return;
     }
     const openExisting = connection.presetDrafts.get(workspace.uid);
@@ -620,6 +521,7 @@ export default function BookAudioControlCenter({
             connection={connection}
             workspace={workspace}
             presetAudioState={presetAudioState}
+            readiness={readiness}
             packagePlaybackState={packagePlaybackState}
             inventory={inventory}
             inventoryStatus={inventoryStatus}
@@ -670,6 +572,7 @@ export default function BookAudioControlCenter({
             connection={connection}
             workspace={workspace}
             presetAudioState={presetAudioState}
+            readiness={readiness}
             playbackPreferences={playbackPreferences}
             presets={presetAudioState?.presets || []}
             englishBrowserVoices={englishBrowserVoices}
@@ -681,6 +584,8 @@ export default function BookAudioControlCenter({
 
         {area === 'download' && (
           <AudioDownloadArea
+            libraryFilters={libraryFilters}
+            onLibraryFiltersChange={onLibraryFiltersChange}
             connection={connection}
             workspace={workspace}
             inventory={inventory}
@@ -735,6 +640,7 @@ export default function BookAudioControlCenter({
           workspace={workspace}
           draftHandle={editorState.handle}
           originLabel={editorState.originLabel}
+          notice={editorState.notice}
           englishBrowserVoices={englishBrowserVoices}
           indonesianBrowserVoices={indonesianBrowserVoices}
           edgeVoices={edgeVoices}

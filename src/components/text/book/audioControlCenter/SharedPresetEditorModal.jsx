@@ -72,6 +72,7 @@ export default function SharedPresetEditorModal({
   workspace,
   draftHandle,
   originLabel,
+  notice,
   englishBrowserVoices = [],
   indonesianBrowserVoices = [],
   edgeVoices = [],
@@ -88,8 +89,10 @@ export default function SharedPresetEditorModal({
   const [focusedRole, setFocusedRole] = useState('narratorSplit');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [nameError, setNameError] = useState(false);
   const [naming, setNaming] = useState(null);
   const editorRef = useRef(null);
+  const nameInputRef = useRef(null);
   const namingRef = useRef(null);
   const handleDiscard = () => {
     try {
@@ -129,7 +132,11 @@ export default function SharedPresetEditorModal({
     const name = action === 'save-as' ? naming?.name : recipe.name;
     if (busy || action === 'update' && !draftHandle.dirty) return;
     if (!name?.trim()) {
-      setErrorMsg('Enter a preset name before saving.');
+      if (action === 'save-as') setNaming(previous => ({ ...previous, error: 'Please enter a preset name.' }));
+      else {
+        setNameError(true);
+        nameInputRef.current?.focus();
+      }
       return;
     }
     setBusy(true);
@@ -361,6 +368,7 @@ export default function SharedPresetEditorModal({
         </header>
 
         <div className="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-4">
+          {notice && <p role="status" className="rounded-lg bg-amber-50 p-2.5 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">{notice}</p>}
           {errorMsg && (
             <div role="alert" className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/35 p-3 text-xs text-rose-800 dark:text-rose-200 flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -370,15 +378,23 @@ export default function SharedPresetEditorModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="space-y-1 text-xs">
-              <span className="font-bold text-slate-600 dark:text-slate-300">Preset Name</span>
+              <span className="font-bold text-slate-600 dark:text-slate-300">Preset Name <span className="text-slate-500 dark:text-slate-400">(required)</span></span>
               <input
                 type="text"
+                ref={nameInputRef}
+                required
+                aria-invalid={nameError || undefined}
+                aria-describedby={nameError ? 'book-preset-required-name' : undefined}
                 data-b7-preset-name-input="true"
                 placeholder="e.g., Commute Mix"
                 value={recipe.name || ''}
-                onChange={e => replaceRecipe({ ...recipe, name: e.target.value })}
+                onChange={e => {
+                  if (e.target.value.trim()) setNameError(false);
+                  replaceRecipe({ ...recipe, name: e.target.value });
+                }}
                 className="w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 font-semibold"
               />
+              {nameError && <span id="book-preset-required-name" role="alert" className="block text-rose-700 dark:text-rose-300">Please enter a preset name.</span>}
             </label>
             <div className="space-y-1 text-xs">
               <span className="font-bold text-slate-600 dark:text-slate-300 block">Arrangement</span>
@@ -506,7 +522,7 @@ export default function SharedPresetEditorModal({
                   data-b7-preset-save-btn="true"
                   disabled={busy || !draftHandle.dirty || !recipe.name?.trim()}
                   onClick={() => void handlePublish('update')}
-                  className="min-h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  className="min-h-9 px-4 rounded-xl bg-indigo-600 enabled:hover:bg-indigo-700 disabled:opacity-45 text-white text-xs font-bold inline-flex items-center gap-1.5"
                 >
                   <Save className="w-3.5 h-3.5" /> Update Preset
                 </button>
@@ -515,9 +531,9 @@ export default function SharedPresetEditorModal({
               <button
                 type="button"
                 data-b7-preset-save-btn="true"
-                disabled={busy || !recipe.name?.trim()}
+                disabled={busy}
                 onClick={() => void handlePublish('first-save')}
-                className="min-h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                className="min-h-9 px-4 rounded-xl bg-indigo-600 enabled:hover:bg-indigo-700 disabled:opacity-45 text-white text-xs font-bold inline-flex items-center gap-1.5"
               >
                 <Save className="w-3.5 h-3.5" /> First Save
               </button>
@@ -537,7 +553,7 @@ export default function SharedPresetEditorModal({
           {naming.error && <p role="alert" className="text-rose-700 dark:text-rose-300">{naming.error}</p>}
           <div className="flex justify-end gap-2">
             <button type="button" disabled={busy} onClick={handleClose} className="min-h-9 rounded-lg border px-3 font-semibold">Cancel</button>
-            <button type="submit" disabled={busy || !naming.name.trim()} className="min-h-9 rounded-lg bg-indigo-600 px-3 font-bold text-white disabled:opacity-45">Save New</button>
+            <button type="submit" disabled={busy || !naming.name.trim()} className="min-h-9 rounded-lg bg-indigo-600 px-3 font-bold text-white enabled:hover:bg-indigo-700 disabled:opacity-45">Save New</button>
           </div>
         </form>
       </div>}

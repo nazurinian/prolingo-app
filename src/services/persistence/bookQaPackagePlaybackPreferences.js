@@ -2,7 +2,7 @@ import { getBookPresetSourceType, isBookAudioPackageId, isBookBrowserIdentity, i
   resolveBookPackageScopeControls } from '../../domain/text/bookQaAudioPackageDomain.js';
 import { getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry } from '../../domain/text/textStructuredSpeakerIdentityDomain.js';
 import { canonicalJsonStringify } from '../../domain/text/textCanonicalFingerprintDomain.js';
-import { applyBookOrdinaryPlaybackCommand, createBookOrdinaryPlayback, isBookOrdinaryPlayback } from '../../domain/text/bookQaOrdinaryPlaybackDomain.js';
+import { applyBookOrdinaryPlaybackCommand, createBookOrdinaryPlayback, isBookOrdinaryPlayback, readBookPlaybackSystem } from '../../domain/text/bookQaOrdinaryPlaybackDomain.js';
 
 const fields = (value, names) => value && Object.getPrototypeOf(value) === Object.prototype
   && Object.keys(value).every(key => names.includes(key));
@@ -95,7 +95,8 @@ export const createBookQaPackagePlaybackPreferences = ({
   const legacyKey = uid => 'prolingo-book-package-playback-v1:' + JSON.stringify([library, uid]);
   const protectedKey = uid => 'prolingo-book-package-playback-v2:' + JSON.stringify([library, uid]);
   const hasLock = () => typeof locks?.request === 'function';
-  const snapshot = (value, epoch, warning, fresh = false) => Object.freeze({ value: freeze(value), epoch, warning, fresh });
+  const snapshot = (value, epoch, warning, fresh = false, lastPresetRevision = null) =>
+    Object.freeze({ value: freeze(value), epoch, warning, fresh, lastPresetRevision });
   function freeze(value) {
     if (value && typeof value === 'object' && !Object.isFrozen(value)) {
       Object.values(value).forEach(freeze);
@@ -157,16 +158,21 @@ export const createBookQaPackagePlaybackPreferences = ({
       return { value: memory.get(uid) ?? entries.get(uid)?.value ?? defaultPreferences, warning: memoryWarning };
     }
   };
-  const publish = (uid, stored, notify = true) => {
+  const publish = (uid, stored, notify = true, activatedRevision) => {
     const { value, warning } = stored;
     // An older connected catalog may not know the selected recipe yet. The
     // effective A4 fallback must not write over the saved selection.
     const effective = selectable(findRecipe(getWorkspace(uid), value.packageId)) ? value : withoutPackage(value);
     const previous = entries.get(uid);
     const fresh = allowBrowserSpeed && stored === empty;
-    if (previous?.warning === warning && previous.fresh === fresh && same(previous.value, effective)) return previous;
+    // The protected record retains the preset ID. Only a successful activation can
+    // establish the reviewed revision for this connection.
+    const lastPresetRevision = activatedRevision ?? (effective.packageId && effective.source !== 'tts-only'
+      && previous?.value.packageId === effective.packageId ? previous.lastPresetRevision : null);
+    if (previous?.warning === warning && previous.fresh === fresh && previous.lastPresetRevision === lastPresetRevision
+      && same(previous.value, effective)) return previous;
     const epoch = previous ? previous.epoch + Number(previous.fresh !== fresh || !same(authority(previous.value), authority(effective))) : 0;
-    const next = snapshot(effective, epoch, warning, fresh);
+    const next = snapshot(effective, epoch, warning, fresh, lastPresetRevision);
     entries.set(uid, next);
     if (notify) listeners.forEach(listener => listener());
     return next;
@@ -185,9 +191,11 @@ export const createBookQaPackagePlaybackPreferences = ({
   };
   storageEvents?.addEventListener('storage', onStorage, { signal: lifetime.signal });
 
-  const persist = (uid, next, stored, locked, requireProtected = false) => {
+  const persist = (uid, next, stored, locked, requireProtected = false, activatedRevision) => {
     const protect = requireProtected || stored.partition === 'c1' || stored.partition === 'protected' || next.ordinary !== undefined;
-    if (stored.partition !== 'c1' && same(next, stored.value) && (!requireProtected || stored.partition === 'protected')) return publish(uid, stored);
+    if (stored.partition !== 'c1' && same(next, stored.value) && (!requireProtected || stored.partition === 'protected')) {
+      return publish(uid, stored, true, activatedRevision);
+    }
     const value = structuredClone(next);
     if (protect && locked && stored.warning !== memoryWarning) {
       try {
@@ -204,7 +212,7 @@ export const createBookQaPackagePlaybackPreferences = ({
       protectedValues.set(uid, value);
       pendingProtection.delete(uid);
       memory.delete(uid);
-      return publish(uid, { value, warning: null });
+      return publish(uid, { value, warning: null }, true, activatedRevision);
     }
     if (requireProtected || stored.partition === 'c1' || stored.partition === 'protected') {
       throw storageError('BOOK_AUDIO_PREFERENCE_LOCK_REQUIRED', enrollmentWarning);
@@ -288,6 +296,24 @@ export const createBookQaPackagePlaybackPreferences = ({
     });
   };
 
+  const resetConfiguration = (uid, system, expected) => runUpdate(uid, async (stored, locked) => {
+    if (!allowBrowserSpeed || !['local', 'preset'].includes(system)) throw storageError('OUT_OF_SCOPE', 'Choose a Book audio configuration to reset.');
+    const tree = await getDurableWorkspaceTree(uid);
+    lifetime.signal.throwIfAborted();
+    if (!getWorkspace(uid) || tree?.uid !== uid) throw storageError('OUT_OF_SCOPE', 'Select a current Book.');
+    const { value } = stored;
+    const current = get(uid);
+    const actual = readBookPlaybackSystem(value, stored === empty);
+    const comparable = system === 'local' && !selectable(findRecipe(getWorkspace(uid), value.packageId)) ? withoutPackage(value) : value;
+    if (expected !== current || !same(comparable, current.value)) throw storageError('STALE_BOOK_ORDINARY_AUDIO', 'Book audio changed. Review the current settings and retry.');
+    const defaults = createBookOrdinaryPlayback();
+    const ordinary = { ...(value.ordinary ?? defaults), ...(system === 'local' ? { local: defaults.local } : {}),
+      ...(actual === system ? { system: 'browser' } : {}) };
+    const next = { ...value, ordinary, rates: value.rates.filter(row => row.scope !== 'global'),
+      ...(system === 'preset' ? { packageId: null } : {}) };
+    return persist(uid, next, stored, locked, true);
+  });
+
   const update = (uid, requested, resumeLocal = false) => {
     const base = get(uid).value;
     return runUpdate(uid, async (stored, locked) => {
@@ -357,7 +383,7 @@ export const createBookQaPackagePlaybackPreferences = ({
     lifetime.signal.throwIfAborted();
     const next = { ...stored.value, packageId, source: 'local',
       ordinary: { ...(stored.value.ordinary ?? createBookOrdinaryPlayback()), system: null } };
-    return persist(uid, next, stored, locked, true);
+    return persist(uid, next, stored, locked, true, revision);
   });
   const clearUnavailable = (uid, packageId) => runUpdate(uid, async (stored, locked) => {
     if (stored.value.packageId !== packageId) return publish(uid, stored);
@@ -372,6 +398,7 @@ export const createBookQaPackagePlaybackPreferences = ({
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     update: (uid, patch) => update(uid, patch),
     updateOrdinary,
+    resetConfiguration,
     activatePreset,
     clearUnavailable,
     protectExisting,

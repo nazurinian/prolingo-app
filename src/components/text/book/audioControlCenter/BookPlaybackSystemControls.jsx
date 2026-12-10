@@ -61,20 +61,23 @@ export function PresetActivationReview({ recipe, preview, pending, onCancel, onC
   );
 }
 
-export function BackToBrowserReview({ pending, onCancel, onConfirm }) {
-  return <div role="group" aria-label="Back to Browser TTS" data-hf2-browser-review
+export function PlaybackResetReview({ system, pending, onCancel, onConfirm }) {
+  const local = system === 'local';
+  return <div role="group" aria-label={local ? 'Reset Local Audio' : 'Reset Preset playback'} data-hf3-reset-review
     className="space-y-2 rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-xs dark:border-indigo-800 dark:bg-indigo-950/40">
-    <p className="font-bold">Back to Browser TTS?</p>
-    <p>Your next Play uses Browser TTS. Your saved audio settings are kept.</p>
+    <p className="font-bold">Reset {local ? 'Local Audio' : 'Preset playback'} to default?</p>
+    <p>{local ? 'Clears Local voice selections and fallbacks.' : 'Clears the remembered preset and its temporary voices.'} This also resets the Book’s default listening speeds shared by Local Audio and recorded Presets.</p>
+    <p>If this system is active, your next Play uses Browser TTS. Recordings and saved presets are kept.</p>
     <div className="flex justify-end gap-2">
       <button type="button" disabled={pending} onClick={onCancel} className="min-h-8 rounded-lg border border-slate-300 px-3 font-semibold">Cancel</button>
-      <button type="button" disabled={pending} onClick={onConfirm} className="min-h-8 rounded-lg bg-indigo-600 px-3 font-bold text-white">Confirm</button>
+      <button type="button" disabled={pending} onClick={onConfirm} className="min-h-8 rounded-lg bg-indigo-600 px-3 font-bold text-white enabled:hover:bg-indigo-700 disabled:opacity-45">Reset</button>
     </div>
   </div>;
 }
 
-export function BookPlaybackSpeed({ system, connection, workspace, playback, playbackPreferences, preset, disabled = false, onEditPreset }) {
-  const [channel, setChannel] = useState('text');
+export function BookPlaybackSpeed({ system, connection, workspace, playback, playbackPreferences, preset, disabled = false, availableChannels, onEditPreset }) {
+  const [selectedChannel, setChannel] = useState('text');
+  const channel = availableChannels && !availableChannels.includes(selectedChannel) ? availableChannels[0] ?? selectedChannel : selectedChannel;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [previewRate, setPreviewRate] = useState(null);
@@ -155,10 +158,11 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
                   type="button"
                   key={value}
                   aria-pressed={active}
+                  disabled={warning || (availableChannels && !availableChannels.includes(value))}
                   data-d1-speed-channel={value}
                   onClick={() => { setChannel(value); setPreviewRate(null); }}
-                  className={`min-h-7 px-2.5 rounded-md text-[11px] font-bold transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
-                    active ? accentPill : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  className={`min-h-7 px-2.5 rounded-md text-[11px] font-bold transition-colors disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${
+                    active ? accentPill : 'text-slate-600 dark:text-slate-400 enabled:hover:text-slate-900 dark:enabled:hover:text-slate-200'
                   }`}
                 >
                   {formatChannelShort(value)}
@@ -189,7 +193,7 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
             data-d1-speed-value={channel}
             onPreview={setPreviewRate}
             onCommit={saveRate}
-            className={`w-full cursor-pointer h-2 disabled:opacity-45 ${accentSlider}`}
+            className={`w-full enabled:cursor-pointer h-2 disabled:opacity-45 ${accentSlider}`}
           />
         </label>
       )}
@@ -206,7 +210,7 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
                 linked: event.target.checked,
                 ...(event.target.checked ? { meaning: liveDefaults.text } : {})
               })}
-              className="w-3.5 h-3.5 rounded border-slate-300 text-purple-600 focus:ring-purple-500"
+              className="w-3.5 h-3.5 rounded border-slate-300 text-purple-600 focus:ring-purple-500 disabled:opacity-45"
             />
             <span>Link EN and ID defaults</span>
           </label>

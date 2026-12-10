@@ -55,6 +55,7 @@ import { bookHeadingBoundarySteps, planBookAtomicPlayback } from './domain/text/
 import { BOOK_HEADING_DEFAULTS } from './domain/text/textBookHeadingDomain.js';
 import { canStartVerifiedBookAudio, findBookBodyRuntime, prepareBookFullPlayback } from './services/audio/bookQaBodyAudioService.js';
 import { useBookQaBodyCoverage } from './hooks/useBookQaBodyCoverage.js';
+import useBookQaPlaybackReadiness from './hooks/useBookQaPlaybackReadiness.js';
 import TextMainReaderControl from './components/text/presentation/TextMainReaderControl.jsx';
 import BookConfirmationDialog from './components/text/book/BookConfirmationDialog.jsx';
 import { isBookQaNativeCommand, isBookQaWorkspace } from './domain/text/bookQaCapabilities.js';
@@ -8589,6 +8590,7 @@ const MainApp = ({
   // single Audio Control Center overlay section, and explicit on-demand Edge Health check.
   const [bookQaQuickAudioOpen, setBookQaQuickAudioOpen] = useState(false);
   const [bookQaAudioStudioRequest, setBookQaAudioStudioRequest] = useState(null);
+  const [bookAudioLibraryFilters, setBookAudioLibraryFilters] = useState({});
   const [bookQaEdgeHealth, setBookQaEdgeHealth] = useState({ status: 'idle', message: 'Not checked' });
   const bookGlobalPrefsRef = useRef({
     playback: textStructuredPreferences,
@@ -8667,9 +8669,13 @@ const MainApp = ({
     return en === id ? `${en}×` : `${en}/${id}×`;
   }, [bookQaConnection, packagePlayback, activeAudioPackage, textStructuredPreferences]);
 
+  const bookPlaybackReadiness = useBookQaPlaybackReadiness({ connection: bookQaConnection, workspace: activeTextDocumentTree,
+    snapshot: textLibrarySnapshot, sessionState: bookQaSessionState, playbackState: packagePlaybackState,
+    studioOpen: Boolean(bookQaAudioStudioRequest), synth });
   const bookQaNavProps = bookQaMode ? {
     bookQaConnection,
     packagePlaybackState,
+    readiness: bookPlaybackReadiness,
     activeAudioPackage,
     textLibraryCatalog,
     textLibrarySnapshot,
@@ -9147,6 +9153,7 @@ const MainApp = ({
         returnFocus={() => document.querySelector(`[data-book-qa-quick-audio-trigger="${isMobile ? 'mobile' : 'desktop'}"]`)}
         connection={bookQaConnection}
         packagePlaybackState={packagePlaybackState}
+        readiness={bookPlaybackReadiness}
         activeAudioPackage={activeAudioPackage}
         playbackPreferences={textStructuredPreferences}
         generationPreferences={structuredTextAudioGenerationPreferences}
@@ -9164,9 +9171,12 @@ const MainApp = ({
         workspace={activeTextDocumentTree}
         sessionState={bookQaSessionState}
         packagePlaybackState={packagePlaybackState}
+        readiness={bookPlaybackReadiness}
         activeAudioPackage={activeAudioPackage}
         playbackPreferences={textStructuredPreferences}
         onUpdatePlaybackBehaviour={handleStructuredTextPlaybackFeelChange}
+        libraryFilters={bookAudioLibraryFilters}
+        onLibraryFiltersChange={setBookAudioLibraryFilters}
         generationPreferences={structuredTextAudioGenerationPreferences}
         onApplyGlobalAudio={handleApplyBookGlobalAudio}
         optionsFor={bookBodyOptionsForChannel}

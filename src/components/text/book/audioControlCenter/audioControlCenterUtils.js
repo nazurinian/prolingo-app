@@ -11,7 +11,9 @@ import {
   groupBrowserTtsVoicesByRegion
 } from '../../../../domain/audio/browserTtsVoicePresentationDomain.js';
 import {
+  extractEdgeVoiceLocaleInfo,
   formatEdgeVoiceLabel,
+  getEnglishRegionCountryName,
   groupEdgeVoicesByRegion
 } from '../../../../domain/audio/voicePresentationDomain.js';
 import { localDownloadChoiceKey } from '../../../../services/bookQaPresetNavigationService.js';
@@ -251,6 +253,49 @@ export const formatRenderVariantBadge = (rate = 0, pitch = 0) => {
   if (r === 0 && p === 0) return 'Default render';
   return `${formatSignedPercent(r)} / ${formatSignedHz(p)}`;
 };
+
+export const defaultLibraryFilters = Object.freeze({ search: '', locale: '', format: '', status: '', render: '', sort: '' });
+const unknown = 'Other / Unknown';
+const languageNames = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' });
+export const localAudioLibraryCollator = new Intl.Collator('en', { sensitivity: 'base' });
+
+export function describeLocalAudioProfiles(channelView, channel, edgeVoices) {
+  if (!channelView) return [];
+  const voiceCatalog = new Map(edgeVoices.map(voice => [voice.id, voice]));
+  const full = channelView.slots.filter(slot => slot.representation === 'full-paragraph').length;
+  const split = channelView.slots.filter(slot => !slot.representation.startsWith('full-')).length;
+  return channelView.profiles.map(entry => {
+    const profile = entry.profile;
+    const voice = voiceCatalog.get(profile.voiceId);
+    const metadata = extractEdgeVoiceLocaleInfo({ id: profile.voiceId, lang: voice?.lang || voice?.locale });
+    const { language, regionCode } = metadata;
+    const region = getEnglishRegionCountryName(regionCode);
+    const locale = channel === 'text' ? (language === 'en' && region !== regionCode ? region : '') || unknown
+      : (language && languageNames.of(language)) || unknown;
+    const name = formatCompactVoiceName(profile.voiceId, edgeVoices);
+    const isFullProf = profile.derivationVersion !== null;
+    const readyCount = entry.readySlots.length;
+    const totalApplicable = (isFullProf ? full : split) || readyCount;
+    const missingCount = Math.max(0, totalApplicable - readyCount);
+    return { entry, name, locale, isFullProf, readyCount, totalApplicable, missingCount,
+      status: missingCount ? 'partial' : 'ready', format: isFullProf ? 'full' : 'split',
+      render: formatRenderVariantBadge(profile.rate, profile.pitch) === 'Default render' ? 'default' : 'custom',
+      search: [name, profile.voiceId, locale, region, voice?.lang, voice?.locale, profile.language].filter(Boolean).join(' ').toLowerCase() };
+  });
+}
+
+export function filterLocalAudioProfiles(rows, filters) {
+  const terms = filters.search.trim().toLowerCase().split(/\s+/u);
+  const filtered = rows.filter(row => terms.every(term => row.search.includes(term))
+    && ['locale', 'format', 'status', 'render'].every(key => !filters[key] || row[key] === filters[key]));
+  const sorters = {
+    az: (a, b) => localAudioLibraryCollator.compare(a.name, b.name),
+    za: (a, b) => localAudioLibraryCollator.compare(b.name, a.name),
+    coverage: (a, b) => b.readyCount / b.totalApplicable - a.readyCount / a.totalApplicable,
+    missing: (a, b) => b.missingCount - a.missingCount
+  };
+  return sorters[filters.sort] ? filtered.sort(sorters[filters.sort]) : filtered;
+}
 
 /**
  * Determine which verified inventory slots belong to a given role/channel/representations set.
