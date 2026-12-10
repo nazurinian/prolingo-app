@@ -5,6 +5,7 @@ export async function checkLocalLibrary({ evaluate, wait, call }) {
   const gallery = new URL('../../../docs/milestones/book/F6/f6-e-hf3-evidence/', import.meta.url);
   await mkdir(gallery, { recursive: true });
   const snap = async file => {
+    if (process.argv.includes('--no-screenshots')) return;
     const { data } = await call('Page.captureScreenshot', { format: 'png' });
     await writeFile(new URL(file, gallery), Buffer.from(data, 'base64'));
   };
@@ -15,7 +16,7 @@ export async function checkLocalLibrary({ evaluate, wait, call }) {
   };
   const filter = key => `[data-hf3-library-filter=${key}]`;
   const row = '[data-hf3-library-profile]';
-  const rows = () => evaluate(`[...document.querySelectorAll('${row}')].map(node => ({ key: node.dataset.hf3LibraryProfile, text: node.textContent }))`);
+  const rows = () => evaluate(`[...document.querySelectorAll('[data-hf4-voice-group]')].map(node => ({ text: node.textContent }))`);
   const count = (shown, total) => wait(`${q('[data-hf3-library-count]')}?.textContent === '${shown} of ${total} profiles'`, 'profile count');
   const set = async (key, value) => {
     await wait(`Boolean(${q(filter(key))})`, key);
@@ -60,9 +61,9 @@ export async function checkLocalLibrary({ evaluate, wait, call }) {
   const initial = await rows();
   assert.equal(await evaluate(`[...${q(filter('locale'))}.options].map(option => option.textContent).sort().join('|')`), 'All|United Kingdom|United States');
   await set('sort', 'coverage');
-  assert.match((await rows())[0].text, /Sonia.*Ready/u);
+  assert.match((await rows())[0].text, /Sonia.*Full 100%/u);
   await set('sort', 'missing');
-  assert.match((await rows())[0].text, /Jenny.*Partial/u);
+  assert.match((await rows())[0].text, /Jenny.*Split 2%/u);
   await set('sort', 'az');
   assert.match((await rows())[0].text, /Jenny/u);
   await set('sort', 'za');
@@ -71,7 +72,7 @@ export async function checkLocalLibrary({ evaluate, wait, call }) {
   await set('format', 'full');
   await set('render', 'default');
   await count(1, 3);
-  assert.match((await rows())[0].text, /Sonia.*Full Card/u);
+  assert.match((await rows())[0].text, /Sonia.*Full 100%/u);
   await click('[data-hf3-library-reset]');
   assert.deepEqual(await rows(), initial, 'reset restores existing profile order');
   await set('search', 'jenny united states');
@@ -111,6 +112,7 @@ export async function checkLocalLibrary({ evaluate, wait, call }) {
   await wait('innerWidth === 360 && document.documentElement.classList.contains("dark")', 'mobile dark');
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), true);
   await snap('local-library-en-mobile360-dark.png');
+  await click('[data-hf4-voice-group] > button[aria-expanded=false]');
   await click('[data-c4-sample-btn="available-text-en-US-JennyNeural"]');
   await wait('hf3library.sample === hf3library.custom', 'visible Sample reads exact filtered profile');
   await click(`${row} [data-c4-available-missing-btn]`);

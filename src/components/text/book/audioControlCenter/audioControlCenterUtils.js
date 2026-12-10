@@ -255,6 +255,32 @@ export const formatRenderVariantBadge = (rate = 0, pitch = 0) => {
 };
 
 export const defaultLibraryFilters = Object.freeze({ search: '', locale: '', format: '', status: '', render: '', sort: '' });
+export const formatRecordedCoverage = (ready, total) => total > 0 ? `${ready}/${total} · ${Math.round(ready / total * 100)}%` : '';
+
+export function describePresetCoverage(preset, model, inventoryStatus) {
+  if (preset.sourceType === 'live') return { status: 'live', label: 'No Download Required' };
+  if (preset.sourceType === 'empty') return { status: 'unconfigured', label: 'Not Configured' };
+  const rows = model?.rows.filter(row => row.recorded) ?? [];
+  if (model?.staleScope || inventoryStatus === 'error') return { status: 'attention', label: 'Needs Attention' };
+  if (inventoryStatus !== 'ready' || !model || rows.some(row => row.status === 'checking')) return { status: 'checking', label: 'Checking…' };
+  const total = rows.length;
+  const ready = rows.filter(row => row.status === 'ready').length;
+  const status = rows.some(row => !['ready', 'missing'].includes(row.status)) ? 'attention'
+    : !total ? 'unconfigured' : ready === total ? 'ready' : ready ? 'partial' : 'missing';
+  const label = { attention: 'Needs Attention', unconfigured: 'Not Configured', ready: 'Fully Ready', partial: 'Partially Ready', missing: 'All Missing' }[status];
+  return { status, label, count: formatRecordedCoverage(ready, total), ratio: total ? ready / total : -1 };
+}
+
+export function filterBookPresets(presets, filters, coverage) {
+  const search = filters.search?.trim().toLowerCase();
+  const matches = presets.filter(row => (!search || row.recipe.name.toLowerCase().includes(search))
+    && (!filters.arrangement || row.arrangement === filters.arrangement)
+    && (!filters.source || row.sourceType === filters.source)
+    && (!filters.coverage || coverage.get(row.recipe.packageId)?.status === filters.coverage));
+  if (filters.sort === 'az' || filters.sort === 'za') matches.sort((a,b) => (filters.sort === 'az' ? 1 : -1) * localAudioLibraryCollator.compare(a.recipe.name, b.recipe.name));
+  if (filters.sort === 'coverage') matches.sort((a,b) => (coverage.get(b.recipe.packageId)?.ratio ?? -1) - (coverage.get(a.recipe.packageId)?.ratio ?? -1));
+  return matches;
+}
 const unknown = 'Other / Unknown';
 const languageNames = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' });
 export const localAudioLibraryCollator = new Intl.Collator('en', { sensitivity: 'base' });
@@ -295,6 +321,15 @@ export function filterLocalAudioProfiles(rows, filters) {
     missing: (a, b) => b.missingCount - a.missingCount
   };
   return sorters[filters.sort] ? filtered.sort(sorters[filters.sort]) : filtered;
+}
+
+export function groupAvailableLocalAudio(rows) {
+  return [...Map.groupBy(rows, ({ entry: { profile } }) => JSON.stringify([profile.engine, profile.voiceId, profile.language]))]
+    .map(([key, matches]) => ({ key, name: matches[0].name, variants: [
+      ...Map.groupBy(matches, ({ entry: { profile } }) => JSON.stringify([profile.rate, profile.pitch, profile.rendererVersion, profile.codecProfile]))
+    ].map(([key, profiles]) => ({ key, profiles, profile: profiles[0].entry.profile }))
+      .sort((a, b) => Number(b.profile.rate === 0 && b.profile.pitch === 0) - Number(a.profile.rate === 0 && a.profile.pitch === 0)
+        || a.profile.rate - b.profile.rate || a.profile.pitch - b.profile.pitch || a.key.localeCompare(b.key)) }));
 }
 
 /**

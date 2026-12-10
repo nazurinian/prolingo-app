@@ -1,11 +1,60 @@
 import React, { useState } from 'react';
-import { CheckCircle2, AlertTriangle, Gauge } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, Gauge, Volume2, HardDrive, Package } from 'lucide-react';
 import CommitOnReleaseRange from '../../../common/CommitOnReleaseRange.jsx';
 import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
 import { readBookScopedLocalRate } from '../../../../domain/text/bookQaAudioPackageDomain.js';
 import { resolveTextStructuredPlaybackRate } from '../../../../domain/text/textStructuredPlaybackPreferenceDomain.js';
 import { formatBookQaError, upsertScopedPrefEntry } from '../bookQaAudioUiUtils.js';
-import { formatChannelShort } from './audioControlCenterUtils.js';
+import { formatChannelShort, formatCompactVoiceName, formatLiveVoiceOptionLabel } from './audioControlCenterUtils.js';
+
+export function BookSystemSummary({ system, state, readiness, edgeVoices }) {
+  const config = state.banks?.[system];
+  const arrangement = config?.selected ?? 'single';
+  const bank = config?.[arrangement];
+  const entries = bank?.entries ?? [];
+  const icon = { browser: Volume2, local: HardDrive, preset: Package }[system];
+  const Icon = icon;
+  const remembered = state.presets.find(row => row.recipe.packageId === state.lastPresetId);
+  const byChannel = ['text', 'meaning'].map(channel => {
+    if (system === 'browser') {
+      const proof = readiness.browser.byChannel?.[channel];
+      const names = proof?.voices.map(voice => formatLiveVoiceOptionLabel(voice, readiness.voices)) ?? [];
+      const saved = [...new Map(entries.filter(row => row.channel === channel).map(row => [row.value.voice.voiceURI, row.value.voice])).values()];
+      const selected = saved.length > 1 ? 'Mixed' : saved[0]?.name;
+      return names.length > 1 ? 'Mixed' : names[0] ?? (readiness.browser.status === 'checking' ? 'Checking…'
+        : selected ? `${selected} (unavailable)` : proof?.unavailable || arrangement === 'single' ? 'Unavailable' : 'Not configured');
+    }
+    const names = [...new Set(entries.filter(row => row.channel === channel).map(row => row.value.voiceId))];
+    const selected = names.length > 1 ? 'Mixed' : names[0] && formatCompactVoiceName(names[0], edgeVoices);
+    return selected ? `${selected}${readiness.local === 'checking' ? ' (checking)' : !readiness.localChannels.includes(channel) ? ' (unavailable)' : ''}` : 'Not configured';
+  });
+  const title = system === 'preset' ? remembered?.recipe.name ?? 'No remembered preset'
+    : `${arrangement === 'single' ? 'Single' : 'Combination'}${system === 'browser' && arrangement === 'single' ? entries.length ? ' · Configured' : ' · Default' : ''}`;
+  const detail = system === 'preset' ? remembered && [
+    { mixed: 'Mixed', recorded: 'Local', live: 'Live', empty: 'Not configured' }[remembered.sourceType],
+    remembered.arrangement === 'single' ? 'Single' : 'Combination', remembered.active ? 'Active' : 'Remembered',
+    readiness.preset === 'checking' ? 'Checking…' : readiness.preset !== 'ready' ? 'Review required' : null
+  ].filter(Boolean).join(' · ')
+    : [`EN: ${byChannel[0]}`, `ID: ${byChannel[1]}`,
+      system === 'local' && (bank?.followOrdinaryTts || bank?.followOrdinaryTtsWhenUnassigned) && 'Browser fallback allowed'].filter(Boolean).join(' · ');
+  return <div data-hf4-system-summary={system} className="flex min-w-0 items-start gap-1.5 text-[10.5px] leading-tight text-slate-600 dark:text-slate-300">
+    <Icon aria-label={{ browser: 'Browser TTS', local: 'Local Audio', preset: 'Preset' }[system]} className="mt-px h-3 w-3 shrink-0" />
+    <span className="min-w-0 break-words"><strong>{title}</strong>{detail && <span className="block">{detail}</span>}</span>
+  </div>;
+}
+
+export function BookRepresentationChoice({ value = 'split', onChange, disabled, compact = false }) {
+  return <div className={compact ? 'flex flex-wrap items-center justify-between gap-1' : ''}>
+    <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Audio Representation</span>
+    <div role="group" aria-label="Audio Representation" className={`inline-flex gap-1 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800 ${compact ? '' : 'mt-1 flex w-fit'}`}>
+      {['split', 'full'].map(option => <button key={option} type="button" aria-pressed={value === option} disabled={disabled}
+        data-hf4-representation={option} onClick={() => onChange?.({ playbackRepresentationMode: option })}
+        className={`min-h-8 rounded-lg px-2.5 font-bold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${value === option ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'}`}>
+        {compact ? (option === 'split' ? 'Split' : 'Full') : (option === 'split' ? 'Split Sentences' : 'Full Card / Unit')}
+      </button>)}
+    </div>
+  </div>;
+}
 
 const presetLiveRates = (recipe, channel) => {
   const rows = [recipe.mainTitle, recipe.heading, recipe.narrator, ...recipe.speakers.map(row => row.channels)]

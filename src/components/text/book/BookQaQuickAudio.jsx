@@ -5,8 +5,8 @@ import { SHARED_CONTROL_TOKENS } from '../presentation/sharedDesignTokens.js';
 import { isBookGlobalAudioDirty } from '../../../domain/text/bookQaGlobalAudioDomain.js';
 import { readBookAudioPackages, resolveBookPackageLocalRate } from '../../../domain/text/bookQaAudioPackageDomain.js';
 import { TEXT_STRUCTURED_AUDIO_SOURCE_MODES } from '../../../domain/text/textStructuredPlaybackPreferenceDomain.js';
-import { BookPlaybackSpeed, PresetActivationReview } from './audioControlCenter/BookPlaybackSystemControls.jsx';
-import { formatPresetSourceLabel, reviewBookPresetActivation, selectBookPlaybackSystem } from './audioControlCenter/audioControlCenterUtils.js';
+import { BookPlaybackSpeed, BookRepresentationChoice, BookSystemSummary, PresetActivationReview } from './audioControlCenter/BookPlaybackSystemControls.jsx';
+import { reviewBookPresetActivation, selectBookPlaybackSystem } from './audioControlCenter/audioControlCenterUtils.js';
 import {
   BOOK_QA_SOURCE_OPTIONS,
   collectActiveWorkspaceAudioOverrides,
@@ -49,12 +49,13 @@ export function BookAudioControlCenterButton({ onClick, disabled }) {
 }
 
 function BookQuickPlayback({ connection, activeDocumentTree: workspace, packagePlaybackState, playbackPreferences,
-  readiness, onOpenWorkspaceAudio, disabled = false }) {
+  readiness, onOpenWorkspaceAudio, onUpdatePlaybackBehaviour, representationLocked, disabled = false }) {
   const [review, setReview] = useState(null);
   const [reviewing, setReviewing] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const { system, banks, presets, warning } = connection.presetAudio.read(workspace.uid);
+  const state = connection.presetAudio.read(workspace.uid);
+  const { system, presets, warning } = state;
   const playback = packagePlaybackState?.value ?? connection.ordinaryPlayback.get(workspace.uid).value;
   const activePreset = presets.find(row => row.active);
   const choices = presets.filter(row => row.sourceType !== 'empty');
@@ -126,16 +127,7 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
           <span className="text-[10px] font-black uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
             Playback System
           </span>
-          {banks?.[system] && (
-            <span className="rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:text-slate-300">
-              {banks[system].selected === 'combination' ? 'Voice Combination' : 'Single Voice'}
-            </span>
-          )}
-          {system === 'preset' && activePreset && (
-            <span className="rounded-md bg-indigo-100 dark:bg-indigo-950/60 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800 dark:text-indigo-200">
-              {formatPresetSourceLabel(activePreset.recipe)}
-            </span>
-          )}
+
         </div>
 
         <div
@@ -163,6 +155,9 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
               </button>
             );
           })}
+        </div>
+        <div className="grid gap-1.5">
+          {systemButtons.map(({ value }) => <BookSystemSummary key={value} system={value} state={state} readiness={readiness} />)}
         </div>
       </div> : <p role="status" data-hf3-quick-placeholder className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-2 leading-snug text-slate-600 dark:text-slate-300">
         <strong>{checking ? 'Checking audio availability…' : 'No audio available'}</strong> · Open Audio Control Center to manage voices and recordings.
@@ -218,6 +213,9 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
           availableChannels={system === 'browser' ? readiness.browser.channels : undefined}
         />
       )}
+
+      {anyReady && <BookRepresentationChoice compact value={playbackPreferences?.playbackRepresentationMode}
+        onChange={onUpdatePlaybackBehaviour} disabled={disabled || representationLocked} />}
 
       {warning && (
         <p role="status" className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/35 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200">

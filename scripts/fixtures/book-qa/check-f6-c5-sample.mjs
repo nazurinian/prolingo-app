@@ -11,6 +11,8 @@ export async function checkSampleOwnership({ evaluate, wait }) {
   const openStudio = async () => {
     await click(studio);
     await click('[data-b7-area-tab="download"]');
+    await wait("Boolean(document.querySelector('[data-hf4-voice-group]'))", 'verified voice group');
+    await evaluate("document.querySelectorAll('[data-hf4-voice-group] > button[aria-expanded=false]').forEach(button => button.click()); true");
   };
   const close = '[data-book-qa-studio-close]';
   const getPhase = phase => wait(`${player}.transport.phase === ${JSON.stringify(phase)}`, 'Reader ' + phase);

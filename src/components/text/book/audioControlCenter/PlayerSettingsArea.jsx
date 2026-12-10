@@ -11,10 +11,13 @@ import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js'
 import { usePresentationOverlayFocus } from '../../presentation/usePresentationOverlayFocus.js';
 import { formatBookQaError } from '../bookQaAudioUiUtils.js';
 import SampleAuditionButton from './SampleAuditionButton.jsx';
-import { PlaybackResetReview, BookPlaybackSpeed, PresetActivationReview } from './BookPlaybackSystemControls.jsx';
+import { PlaybackResetReview, BookPlaybackSpeed, BookRepresentationChoice, BookSystemSummary, PresetActivationReview } from './BookPlaybackSystemControls.jsx';
 import BookLocalCoverage from './BookLocalCoverage.jsx';
+import PresetListFilters from './PresetListFilters.jsx';
 import {
   B7_ALL_REPRESENTATIONS,
+  describePresetCoverage,
+  filterBookPresets,
   formatChannelShort,
   formatCompactVoiceName,
   formatLiveVoiceOptionLabel,
@@ -57,6 +60,7 @@ export default function PlayerSettingsArea({
   inventoryStatus,
   playbackPreferences,
   onUpdatePlaybackBehaviour,
+  representationLocked,
   englishBrowserVoices = [],
   indonesianBrowserVoices = [],
   edgeVoices = [],
@@ -107,10 +111,17 @@ export default function PlayerSettingsArea({
   const [modal, setModal] = useState(null); // { type: 'activate'|'rename'|'delete'|'override', preset, ... }
   const [modalInput, setModalInput] = useState('');
   const [modalBusy, setModalBusy] = useState(false);
+  const [presetFilters, setPresetFilters] = useState({});
 
   const banks = presetAudioState?.banks || null;
   const presets = presetAudioState?.presets || [];
   const activePresetRow = presets.find(p => p.active) || null;
+  const presetProjection = useMemo(() => workspace && expanded.preset ? connection.presetDownloads.projectPresets({
+    scope: { workspaceId: workspace.id, workspaceUid: workspace.uid }, inventory, edgeVoices
+  }) : null, [connection, edgeVoices, expanded.preset, inventory, workspace]);
+  const presetCoverage = new Map(presets.map(row => [row.recipe.packageId,
+    describePresetCoverage(row, presetProjection?.get(row.recipe.packageId), inventoryStatus)]));
+  const matchingPresets = filterBookPresets(presets, presetFilters, presetCoverage);
   const playback = packagePlaybackState?.value;
   const roleList = useMemo(() => getRoleListForBook(workspace), [workspace]);
   const envLabel = useMemo(() => summarizeBrowserEnvironment(), []);
@@ -482,6 +493,7 @@ export default function PlayerSettingsArea({
   });
 
   const renderPresetCard = ({ recipe, arrangement: pArr, sourceType, active }) => {
+    const coverage = presetCoverage.get(recipe.packageId);
     const isExp = active || Boolean(expandedPresets[recipe.packageId]);
     const isV2 = recipe.recipeVersion === 2;
     const hasOpenDraftForRow = Boolean(openDraft?.packageId && openDraft.packageId === recipe.packageId);
@@ -513,6 +525,7 @@ export default function PlayerSettingsArea({
               {formatPresetSourceLabel(recipe)}
             </span>
             <span className="text-[11px] text-slate-500 dark:text-slate-400">{pArr === 'single' ? 'Single' : 'Combination'}</span>
+            {coverage?.count && <span className="text-[11px] text-slate-600 dark:text-slate-300">{coverage.count} · {coverage.label}</span>}
             {!isV2 && <span className="rounded bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:text-slate-300">Legacy</span>}
             {active && <span className="rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white">Active</span>}
             {hasOpenDraftForRow && (
@@ -738,26 +751,8 @@ export default function PlayerSettingsArea({
                     ))}
                   </div>
                 </div>
-                <div>
-                  <div className="text-[11px] font-bold text-slate-500 mb-1">Audio Representation</div>
-                  <div className="inline-flex gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5">
-                    {[
-                      { id: 'split', label: 'Split Sentences' },
-                      { id: 'full', label: 'Full Card / Unit' }
-                    ].map(opt => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => onUpdatePlaybackBehaviour?.({ playbackRepresentationMode: opt.id })}
-                        className={`min-h-8 px-3 rounded-lg font-bold ${
-                          (playbackPreferences?.playbackRepresentationMode || 'split') === opt.id ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <BookRepresentationChoice value={playbackPreferences?.playbackRepresentationMode}
+                  onChange={onUpdatePlaybackBehaviour} disabled={representationLocked} />
                 <div className="flex flex-wrap gap-3 pt-1">
                   <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
                     <input
@@ -895,6 +890,9 @@ export default function PlayerSettingsArea({
               </div>
             </div>
 
+            {presetAudioState && <div className="px-4 pb-2.5"><BookSystemSummary system="browser" state={presetAudioState}
+              readiness={readiness} edgeVoices={edgeVoices} /></div>}
+
             {expanded.browser && (
               <div className="border-t border-slate-100 dark:border-slate-700/70 bg-slate-50/70 dark:bg-slate-900/45 px-4 py-3 space-y-2.5 text-xs">
                 {states.browser === 'ready' ? speedFor('browser') : <p role="status" className="font-semibold text-slate-600 dark:text-slate-300">{checkingBrowser ? 'Checking browser voices…' : 'No compatible voice is available for the current Browser TTS setup.'}</p>}
@@ -975,6 +973,9 @@ export default function PlayerSettingsArea({
                 {expanded.local ? 'Hide' : 'Select Voices'}
               </button>
             </div>
+
+            {presetAudioState && <div className="px-4 pb-2.5"><BookSystemSummary system="local" state={presetAudioState}
+              readiness={readiness} edgeVoices={edgeVoices} /></div>}
 
             {expanded.local && (
               <div className="border-t border-slate-100 dark:border-slate-700/70 bg-slate-50/70 dark:bg-slate-900/45 px-4 py-3 space-y-3 text-xs">
@@ -1236,6 +1237,9 @@ export default function PlayerSettingsArea({
               </div>
             </div>
 
+            {presetAudioState && <div className="px-4 pb-2.5"><BookSystemSummary system="preset" state={presetAudioState}
+              readiness={readiness} edgeVoices={edgeVoices} /></div>}
+
             {expanded.preset && (
               <div className="border-t border-slate-100 dark:border-slate-700/70 bg-slate-50/70 dark:bg-slate-900/45 px-4 py-3 space-y-2.5">
                 {activePresetRow && speedFor('preset', activePresetRow)}
@@ -1254,7 +1258,8 @@ export default function PlayerSettingsArea({
                     className="ml-2 min-h-8 font-semibold text-indigo-700 dark:text-indigo-300 enabled:hover:underline disabled:opacity-45">Review preset</button>}
                 </p>}
                 <h4 className={`text-sm font-bold ${activePresetRow ? 'border-t border-slate-200 pt-2 dark:border-slate-700' : ''}`}>Preset List <span className="text-xs font-medium text-slate-500">({presets.length})</span></h4>
-                {activePresetRow && <p className="text-xs text-slate-500">{activePresetRow.recipe.name} · Active above</p>}
+                {presets.length > 0 && <PresetListFilters filters={presetFilters} onChange={setPresetFilters} count={matchingPresets.length} />}
+                {activePresetRow && matchingPresets.includes(activePresetRow) && <p className="text-xs text-slate-500">{activePresetRow.recipe.name} · Active above</p>}
 
                 {/* D01: Visible resumable new unpublished draft row (never activatable or counted as saved) */}
                 {openDraft && !openDraft.packageId && (
@@ -1320,7 +1325,8 @@ export default function PlayerSettingsArea({
                     )}
                   </div>
                 ) : (
-                  presets.filter(row => !row.active).map(renderPresetCard)
+                  matchingPresets.length ? matchingPresets.filter(row => !row.active).map(renderPresetCard)
+                    : <p className="text-xs text-slate-600 dark:text-slate-300">No saved presets match these filters.</p>
                 )}
               </div>
             )}

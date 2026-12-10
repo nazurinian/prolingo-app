@@ -4,6 +4,7 @@ import { BOOK_PORTABLE_KINDS } from '../domain/text/bookPortableAudioManifestDom
 import { getBookFullPlaybackRequests, getBookSplitPlaybackRequests } from '../domain/text/bookQaBodyAudioDomain.js';
 import { planBookAtomicPlayback, resolveBookAtomicHeading } from '../domain/text/bookQaHeadingAudioDomain.js';
 import { readBookOrdinaryRuntime, resolveBookOrdinaryLive } from '../domain/text/bookQaOrdinaryPlaybackDomain.js';
+import { bookBrowserVoiceKey } from '../domain/text/bookQaAudioPackageDomain.js';
 import { isBrowserTtsSpeechSupported } from '../services/audio/audioPlaybackSideEffectService.js';
 import { readBrowserVoices, waitForBrowserVoices } from '../services/audio/audioRuntimeLifecycleService.js';
 
@@ -105,22 +106,27 @@ export default function useBookQaPlaybackReadiness({ connection, workspace, snap
     if (!api || !isBrowserTtsSpeechSupported({ synth })) return { status: 'unavailable', channels: [] };
     if (!catalog || catalog.synth !== synth) return { status: 'checking', channels: [] };
     const runtime = readBookOrdinaryRuntime(browserConfig && { system: 'browser', browser: browserConfig }, !browserConfig);
-    const ready = channels.filter(channel => targets.some(target => target.representation !== 'full-conversation'
-      && hasContent(target, channel) && resolveBookOrdinaryLive(runtime, target.doc, target.block, target.segment,
-        channel, BOOK_PORTABLE_KINDS[target.representation], catalog.voices, true).voice));
-    return { status: ready.length ? 'ready' : 'unavailable', channels: ready };
+    const byChannel = Object.fromEntries(channels.map(channel => {
+      const choices = targets.filter(target => target.representation !== 'full-conversation' && hasContent(target, channel)).map(target =>
+        resolveBookOrdinaryLive(runtime, target.doc, target.block, target.segment, channel,
+          BOOK_PORTABLE_KINDS[target.representation], catalog.voices, true));
+      const voices = [...new Map(choices.flatMap(({ voice }) => voice ? [[bookBrowserVoiceKey(voice), voice]] : [])).values()];
+      return [channel, { voices, unavailable: choices.some(row => row.status !== 'unassigned' && !row.voice) }];
+    }));
+    const ready = channels.filter(channel => byChannel[channel].voices.length);
+    return { status: ready.length ? 'ready' : 'unavailable', channels: ready, byChannel };
   }, [api, browserConfig, catalog, synth, targets]);
-  const local = useMemo(() => {
-    if (!assigned) return 'unavailable';
-    if (!verified) return currentInventory?.status === 'error' ? 'unavailable' : 'checking';
+  const localProof = useMemo(() => {
+    if (!assigned) return { status: 'unavailable', channels: [] };
+    if (!verified) return { status: currentInventory?.status === 'error' ? 'unavailable' : 'checking', channels: [] };
     const options = { ordinaryPlayback: readBookOrdinaryRuntime({ system: 'local', local: localConfig, browser: browserConfig }), audioSourceMode: 'custom-local' };
-    const ready = targets.some(({ doc, block, segment, native, representation }) => channels.some(channel => {
+    const ready = channels.filter(channel => targets.some(({ doc, block, segment, native, representation }) => {
       const requests = native.slot ? planBookAtomicPlayback(doc, block, native.slot, channel, options)
         : representation === 'split' ? getBookSplitPlaybackRequests(doc, block, segment, channel, options)
           : getBookFullPlaybackRequests(doc, block, channel, options);
       return requests.some(request => verified(request)?.status === 'ready');
     }));
-    return ready ? 'ready' : 'unavailable';
+    return { status: ready.length ? 'ready' : 'unavailable', channels: ready };
   }, [assigned, browserConfig, currentInventory?.status, localConfig, targets, verified]);
   const legacyFallback = JSON.stringify([value?.policy, value?.policies, value?.tts]);
   const presetStamp = useMemo(() => ({ verified, remembered, rememberedRevision, catalog, overrideRevision, browserConfig, legacyFallback }),
@@ -138,6 +144,6 @@ export default function useBookQaPlaybackReadiness({ connection, workspace, snap
   }, [presetService, presetStamp, remembered, rememberedRevision, scope, verified]);
   const preset = !remembered || !rememberedRevision || currentInventory?.status === 'error' ? 'unavailable'
     : presetProof?.stamp !== presetStamp ? 'checking' : presetProof.ready ? 'ready' : 'unavailable';
-  return { browser, local, preset, voices: catalog?.voices ?? noVoices, inventory, inventoryStatus: currentInventory?.status ?? 'checking',
+  return { browser, local: localProof.status, localChannels: localProof.channels, preset, voices: catalog?.voices ?? noVoices, inventory, inventoryStatus: currentInventory?.status ?? 'checking',
     inventoryError: currentInventory?.error, coverageRevision, verify };
 }

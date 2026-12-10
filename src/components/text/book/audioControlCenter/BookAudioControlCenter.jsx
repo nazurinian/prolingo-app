@@ -49,6 +49,7 @@ export default function BookAudioControlCenter({
   activeAudioPackage = null,
   playbackPreferences,
   onUpdatePlaybackBehaviour,
+  representationLocked,
   edgeVoices = [],
   onBookQaRefresh,
   bookQaRefreshing = false,
@@ -529,6 +530,7 @@ export default function BookAudioControlCenter({
             inventoryStatus={inventoryStatus}
             playbackPreferences={playbackPreferences}
             onUpdatePlaybackBehaviour={onUpdatePlaybackBehaviour}
+            representationLocked={representationLocked}
             englishBrowserVoices={englishBrowserVoices}
             indonesianBrowserVoices={indonesianBrowserVoices}
             edgeVoices={edgeVoices}

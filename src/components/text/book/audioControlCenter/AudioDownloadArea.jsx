@@ -6,11 +6,12 @@ import {
 } from 'lucide-react';
 import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
 import { canonicalJsonStringify } from '../../../../domain/text/textCanonicalFingerprintDomain.js';
-import { formatBookQaError } from '../bookQaAudioUiUtils.js';
+import { formatBookQaError, formatSignedHz, formatSignedPercent } from '../bookQaAudioUiUtils.js';
 import CompactVoiceDropdown from './CompactVoiceDropdown.jsx';
 import DownloadTargetTree from './DownloadTargetTree.jsx';
 import SampleAuditionButton from './SampleAuditionButton.jsx';
 import AvailableLocalAudioFilters from './AvailableLocalAudioFilters.jsx';
+import PresetListFilters from './PresetListFilters.jsx';
 import {
   B7_MAX_BATCHES,
   B7_ALL_REPRESENTATIONS,
@@ -22,11 +23,15 @@ import {
   createBlankBatchHolder,
   defaultLibraryFilters,
   describeLocalAudioProfiles,
+  describePresetCoverage,
+  filterBookPresets,
+  formatRecordedCoverage,
   filterLocalAudioProfiles,
   findHolderConflicts,
   formatChannelShort,
   formatCompactVoiceName,
   formatRenderVariantBadge,
+  groupAvailableLocalAudio,
   groupLocalMissingTargets,
   groupEdgeVoicesByRegionList,
   getEligibleEdgeVoicesForChannel,
@@ -113,9 +118,12 @@ export default function AudioDownloadArea({
   // Landing read-only EN / ID informational tab (B7 §2: NEVER mutates download channels or playback!)
   const [infoChannel, setInfoChannel] = useState(() => persistedState?.infoChannel || 'text');
   const [expandedProfiles, setExpandedProfiles] = useState(() => persistedState?.expandedProfiles || {});
+  const [presetFilters, setPresetFilters] = useState({});
   const channelLibrary = inventory?.byChannel?.[infoChannel];
   const profileRows = useMemo(() => describeLocalAudioProfiles(channelLibrary, infoChannel, edgeVoices), [channelLibrary, infoChannel, edgeVoices]);
-  const filters = libraryFilters?.[infoChannel] ?? defaultLibraryFilters;
+  const libraryState = libraryFilters?.[infoChannel] ?? defaultLibraryFilters;
+  const { search, locale, format, status, render, sort } = libraryState;
+  const filters = { search, locale, format, status, render, sort };
 
   // Download editor visibility (B7 §2 / B7-01: hidden until explicit Download Audio or contextual route!)
   const [holders, setHolders] = useState(() => restoreHoldersFromSnapshot(persistedState));
@@ -201,6 +209,10 @@ export default function AudioDownloadArea({
     id, { ...model, ...(model.staleScope ? { label: 'Linked scope changed' } : summarizePresetRows(model, model.rows, inventoryStatus)) }
   ])), [projection, inventoryStatus]);
   const chosenPresets = selectedPresetIds.filter(id => presets.some(({ recipe }) => recipe.packageId === id));
+  const presetCoverage = useMemo(() => new Map(presets.map(row => [row.recipe.packageId,
+    describePresetCoverage(row, projection?.get(row.recipe.packageId), inventoryCurrent ? 'ready' : inventoryStatus === 'error' ? 'error' : 'checking')
+  ])), [presets, projection, inventoryCurrent, inventoryStatus]);
+  const matchingPresets = filterBookPresets(presets, presetFilters, presetCoverage);
   const activePresetId = chosenPresets.includes(focusedPreset) ? focusedPreset : chosenPresets[0];
   const currentConfig = presetConfigs[activePresetId];
   const currentRoute = presetRoutes[activePresetId];
@@ -845,6 +857,13 @@ export default function AudioDownloadArea({
   if (!editorOpen) {
     const channelView = channelLibrary || { slots: [], profiles: [], missing: [], storedFull: [], compositions: [] };
     const filteredProfiles = filterLocalAudioProfiles(profileRows, filters);
+    const groups = groupAvailableLocalAudio(filteredProfiles);
+    const pageCount = Math.max(1, Math.ceil(groups.length / 10));
+    const page = Math.min(libraryState.page ?? 1, pageCount);
+    const visibleGroups = groups.slice((page - 1) * 10, page * 10);
+    const changeLibrary = update => onLibraryFiltersChange(previous => ({ ...previous,
+      [infoChannel]: { ...defaultLibraryFilters, ...previous[infoChannel], ...update }
+    }));
     const totalProfilesAllChannels = (inventory?.byChannel?.text?.profiles?.length || 0)
       + (inventory?.byChannel?.meaning?.profiles?.length || 0);
     const hasAnyLocal = totalProfilesAllChannels > 0;
@@ -975,11 +994,36 @@ export default function AudioDownloadArea({
           {inventoryStatus === 'ready' && channelView.profiles.length > 0 && (
             <div className="space-y-2">
               <AvailableLocalAudioFilters channel={infoChannel} rows={profileRows} filters={filters} count={filteredProfiles.length}
-                onChange={next => onLibraryFiltersChange(previous => ({ ...previous, [infoChannel]: next }))} />
+                onChange={next => changeLibrary({ ...next, page: 1 })} />
               {filteredProfiles.length === 0 && <p className="rounded-lg border border-dashed border-slate-300 p-4 text-center text-xs text-slate-600 dark:border-slate-600 dark:text-slate-300">
                 No profiles match these filters. Change a filter or reset the filters to see your recordings.
               </p>}
-              {filteredProfiles.map(({ entry, name, isFullProf, totalApplicable, readyCount, missingCount }) => {
+              {groups.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300" data-hf4-library-pages>
+                <span>{visibleGroups.length} of {groups.length} voices ? Page {page} of {pageCount}</span>
+                {pageCount > 1 && <div className="flex gap-2">
+                  <button type="button" disabled={page === 1} onClick={() => changeLibrary({ page: page - 1 })} className="min-h-8 rounded-lg border px-2 disabled:opacity-45">Previous</button>
+                  <button type="button" disabled={page === pageCount} onClick={() => changeLibrary({ page: page + 1 })} className="min-h-8 rounded-lg border px-2 disabled:opacity-45">Next</button>
+                </div>}
+              </div>}
+              {visibleGroups.map(group => {
+                const open = Boolean(libraryState.expanded?.[group.key]);
+                const renderLabel = ({ rate, pitch }) => `${formatSignedPercent(rate)} / ${formatSignedHz(pitch)}`;
+                return <section key={group.key} data-hf4-voice-group className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900/55">
+                  <button type="button" aria-expanded={open} onClick={() => changeLibrary({ expanded: { ...libraryState.expanded, [group.key]: !open } })}
+                    className="flex min-h-8 w-full items-center gap-2 text-left text-xs font-bold">
+                    {open ? <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{group.name}
+                  </button>
+                  {!open && <ul className="space-y-0.5 pl-5 text-[11px] text-slate-600 dark:text-slate-300">
+                    {group.variants.map(({ key, profile, profiles }) => <li key={key}>
+                      {profile.rate === 0 && profile.pitch === 0 ? 'Default' : renderLabel(profile)}{': '}
+                      {profiles.map(row => `${row.isFullProf ? 'Full' : 'Split'} ${Math.round(row.readyCount / row.totalApplicable * 100)}%`).join(' ? ')}
+                    </li>)}
+                  </ul>}
+                  {open && group.variants.map(({ key, profile, profiles }) => <div key={key} className="space-y-1.5 pl-1 sm:pl-5">
+                    <h4 className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      {profile.rate === 0 && profile.pitch === 0 ? 'Default render' : 'Custom render'} ? {renderLabel(profile)}
+                    </h4>
+                    {profiles.map(({ entry, isFullProf, totalApplicable, readyCount, missingCount }) => {
                 const prof = entry.profile;
                 const isExp = Boolean(expandedProfiles[entry.key]);
                 const repLabel = isFullProf ? 'Full Card' : 'Split / Headings';
@@ -988,12 +1032,6 @@ export default function AudioDownloadArea({
                   <div key={entry.key} data-hf3-library-profile={entry.key} className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-900/55 p-3 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2 min-w-0">
-                        <span className="text-xs font-bold text-slate-900 dark:text-white">
-                          {name}
-                        </span>
-                        <span className="rounded-md bg-slate-200/70 dark:bg-slate-700 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200">
-                          {formatRenderVariantBadge(prof.rate, prof.pitch)}
-                        </span>
                         <span className="rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
                           {repLabel}
                         </span>
@@ -1002,7 +1040,7 @@ export default function AudioDownloadArea({
                             ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
                             : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
                         }`}>
-                          {readyCount}/{totalApplicable || readyCount} {missingCount === 0 ? 'Ready' : 'Partial'}
+                          {formatRecordedCoverage(readyCount, totalApplicable)} ? {missingCount === 0 ? 'Ready' : 'Partial'}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -1052,7 +1090,7 @@ export default function AudioDownloadArea({
                             if (!repTotal || (!isFullProf && rep === 'full-paragraph') || (isFullProf && rep !== 'full-paragraph')) return null;
                             return (
                               <span key={rep} className="rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-[10.5px]">
-                                {REPRESENTATION_LABELS[rep]}: <strong>{repReady}/{repTotal}</strong>
+                                {REPRESENTATION_LABELS[rep]}: <strong>{formatRecordedCoverage(repReady, repTotal)}</strong>
                               </span>
                             );
                           })}
@@ -1061,6 +1099,9 @@ export default function AudioDownloadArea({
                     )}
                   </div>
                 );
+                    })}
+                  </div>)}
+                </section>;
               })}
             </div>
           )}
@@ -1697,6 +1738,9 @@ export default function AudioDownloadArea({
 
             return (
               <div className="space-y-2">
+                <PresetListFilters filters={presetFilters} onChange={setPresetFilters} count={matchingPresets.length} selected={activeSelectedCount}
+                  hidden={chosenPresets.filter(id => !matchingPresets.some(row => row.recipe.packageId === id)).length}
+                  onClearSelection={running ? undefined : () => { setSelectedPresetIds([]); invalidatePreview(); }} />
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
                   <span data-c4-preset-limit-counter="true" className="font-semibold">
                     Selected: <strong>{activeSelectedCount}</strong> / {PRESET_DOWNLOAD_MAX_JOBS} max presets per batch
@@ -1709,7 +1753,8 @@ export default function AudioDownloadArea({
                     </span>
                   )}
                 </div>
-                {presets.map(({ recipe, sourceType: savedType }) => {
+                {matchingPresets.length === 0 && <p className="text-xs text-slate-600 dark:text-slate-300">No saved presets match these filters.</p>}
+                {matchingPresets.map(({ recipe, sourceType: savedType }) => {
                   const eligibility = presetEligibility.get(recipe.packageId);
                   const sourceType = eligibility?.sourceType ?? savedType;
                   const checked = chosenPresets.includes(recipe.packageId);
@@ -1717,6 +1762,7 @@ export default function AudioDownloadArea({
                   const disabled = !checked && (!eligibility?.selectable || blockedByLimit);
                   const label = sourceType === 'live' ? 'Live Only · No download required' : sourceType === 'empty' ? 'Not configured'
                     : eligibility?.label;
+                  const coverage = presetCoverage.get(recipe.packageId);
                   return (
                     <div key={recipe.packageId} className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2 ${
                       disabled ? 'border-slate-200 dark:border-slate-800 opacity-70 bg-slate-50/50 dark:bg-slate-900/40' : 'border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/35'
@@ -1751,6 +1797,7 @@ export default function AudioDownloadArea({
                         </span>
                         {!['empty', 'live'].includes(sourceType) && label && <span className={`text-[11px] font-semibold ${eligibility?.ready
                           ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-600 dark:text-slate-300'}`}>{label}</span>}
+                        {coverage?.count && <span className="text-[11px] text-slate-600 dark:text-slate-300">{coverage.count}</span>}
                       </label>
                       <button
                         type="button"

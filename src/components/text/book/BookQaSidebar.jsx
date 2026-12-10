@@ -20,6 +20,8 @@ export function BookQaNavigationContent({
   activeTextDocumentId,
   activeTextDocumentTree,
   readiness,
+  onUpdatePlaybackBehaviour,
+  representationLocked,
   textLibraryCommandBusy = false,
   onSelectWorkspace,
   bookBodyCoverage,
@@ -237,6 +239,8 @@ export function BookQaNavigationContent({
           connection={bookQaConnection}
           packagePlaybackState={packagePlaybackState}
           readiness={readiness}
+          onUpdatePlaybackBehaviour={onUpdatePlaybackBehaviour}
+          representationLocked={representationLocked}
           activeAudioPackage={activeAudioPackage}
           playbackPreferences={playbackPreferences}
           generationPreferences={generationPreferences}

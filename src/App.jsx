@@ -8676,6 +8676,8 @@ const MainApp = ({
     bookQaConnection,
     packagePlaybackState,
     readiness: bookPlaybackReadiness,
+    onUpdatePlaybackBehaviour: handleStructuredTextPlaybackFeelChange,
+    representationLocked: structuredTextAudioGenerationState.running,
     activeAudioPackage,
     textLibraryCatalog,
     textLibrarySnapshot,
@@ -9154,6 +9156,8 @@ const MainApp = ({
         connection={bookQaConnection}
         packagePlaybackState={packagePlaybackState}
         readiness={bookPlaybackReadiness}
+        onUpdatePlaybackBehaviour={handleStructuredTextPlaybackFeelChange}
+        representationLocked={structuredTextAudioGenerationState.running}
         activeAudioPackage={activeAudioPackage}
         playbackPreferences={textStructuredPreferences}
         generationPreferences={structuredTextAudioGenerationPreferences}
@@ -9175,6 +9179,7 @@ const MainApp = ({
         activeAudioPackage={activeAudioPackage}
         playbackPreferences={textStructuredPreferences}
         onUpdatePlaybackBehaviour={handleStructuredTextPlaybackFeelChange}
+        representationLocked={structuredTextAudioGenerationState.running}
         libraryFilters={bookAudioLibraryFilters}
         onLibraryFiltersChange={setBookAudioLibraryFilters}
         generationPreferences={structuredTextAudioGenerationPreferences}

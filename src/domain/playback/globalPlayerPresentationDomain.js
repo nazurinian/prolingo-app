@@ -82,6 +82,7 @@ export const presentBookPlaybackInformation = (nowPlaying, phase) => {
   const who = resolveBookPlaybackRole(nowPlaying, speaker);
   const actual = heading && BOOK_HEADING_LABELS[heading.key]
     || (actualRepresentation?.startsWith('full') ? 'Full' : representation[actualRepresentation]);
+  const playbackRepresentation = nowPlaying.representationFallback === true ? 'Full → Split' : actual;
   const sourceLabel = source === 'tts' ? 'Browser TTS' : BOOK_LOCAL_AUDIO_LABEL;
   let voiceLabel;
   if (nowPlaying.recordingProfiles?.length > 1) voiceLabel = 'Multiple voices';
@@ -98,8 +99,8 @@ export const presentBookPlaybackInformation = (nowPlaying, phase) => {
   const position = join(cardCode, unitCode, segmentCode);
   const temporary = source === 'tts' && nowPlaying.fallbackReason === 'preset-override';
   return {
-    label: join(who, channelLabel(nowPlaying.channel), actual, sourceLabel, voiceLabel, temporary && 'Temporary', position),
-    title: join(who, channelLabel(nowPlaying.channel), actual, sourceLabel, describeBookMedia(nowPlaying).voice, position,
+    label: join(who, channelLabel(nowPlaying.channel), playbackRepresentation, sourceLabel, voiceLabel, temporary && 'Temporary', position),
+    title: join(who, channelLabel(nowPlaying.channel), playbackRepresentation, sourceLabel, describeBookMedia(nowPlaying).voice, position,
       temporary ? 'Temporary preset override' : nowPlaying.fallbackReason)
   };
 };
