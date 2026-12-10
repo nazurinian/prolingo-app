@@ -1,4 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { getCompatibleBookBrowserVoices } from '../../../../domain/text/bookQaAudioPackageDomain.js';
+import { bookAudioLanguage } from '../../../../domain/text/bookQaAudioOverrideDomain.js';
 import {
   X, SlidersHorizontal, Volume2, Download, ArrowLeftRight, RefreshCcw, ArrowLeft, Square, Play, AlertTriangle
 } from 'lucide-react';
@@ -47,8 +49,6 @@ export default function BookAudioControlCenter({
   activeAudioPackage = null,
   playbackPreferences,
   onUpdatePlaybackBehaviour,
-  englishBrowserVoices = [],
-  indonesianBrowserVoices = [],
   edgeVoices = [],
   onBookQaRefresh,
   bookQaRefreshing = false,
@@ -98,6 +98,8 @@ export default function BookAudioControlCenter({
   useEffect(() => { scrollPosByAreaRef.current = { player: 0, tts: 0, download: 0, transfer: 0 }; }, [workspace?.uid]);
 
   const { inventory, inventoryStatus, inventoryError, coverageRevision, verify: runInventoryVerification } = readiness;
+  const englishBrowserVoices = useMemo(() => getCompatibleBookBrowserVoices(readiness.voices, bookAudioLanguage(workspace, 'text')), [readiness.voices, workspace]);
+  const indonesianBrowserVoices = useMemo(() => getCompatibleBookBrowserVoices(readiness.voices, bookAudioLanguage(workspace, 'meaning')), [readiness.voices, workspace]);
   const sessionRevision = sessionState.revision;
 
   // Shared Contextual Preset Editor modal state (backed by connection.presetDrafts)

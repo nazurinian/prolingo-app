@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { bookBrowserVoiceIdentity, bookBrowserVoiceKey } from '../../../../domain/text/bookQaAudioPackageDomain.js';
 import { X, Save, CopyPlus, Trash2, AlertTriangle } from 'lucide-react';
 import { getBookPresetSourceType } from '../../../../domain/text/bookQaAudioPackageDomain.js';
 import { resolveDefaultBookBrowserVoice } from '../../../../domain/text/bookQaOrdinaryPlaybackDomain.js';
@@ -218,26 +219,26 @@ export default function SharedPresetEditorModal({
             <select
               aria-label={`Preset ${roleMeta.shortLabel} ${formatChannelShort(ch)} live voice`}
               title={slot?.live?.identity?.name || undefined}
-              value={slot?.live?.identity?.voiceURI || ''}
+              value={bookBrowserVoiceKey(slot?.live?.identity)}
               onChange={e => {
-                const v = livePool.find(x => x.voiceURI === e.target.value);
+                const v = livePool.find(x => bookBrowserVoiceKey(x) === e.target.value);
                 if (!v) return;
                 replaceRecipe(writeRecipeSlot(recipe, roleMeta, ch, {
                   source: 'live',
-                  live: { ...slot.live, identity: { voiceURI: v.voiceURI, name: v.name, lang: v.lang } }
+                  live: { ...slot.live, identity: bookBrowserVoiceIdentity(v) }
                 }));
               }}
               className="w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-semibold"
             >
-              {slot?.live?.identity && !livePool.some(v => v.voiceURI === slot.live.identity.voiceURI) && (
-                <option value={slot.live.identity.voiceURI}>
+              {slot?.live?.identity && !livePool.some(v => bookBrowserVoiceKey(v) === bookBrowserVoiceKey(slot.live.identity)) && (
+                <option value={bookBrowserVoiceKey(slot.live.identity)} disabled>
                   [Unavailable] {formatLiveVoiceOptionLabel(slot.live.identity, livePool)}
                 </option>
               )}
               {groupLiveVoicesByEngineAndRegion(livePool, ch).map(({ flatLabel, voices: list }) => (
                 <optgroup key={flatLabel} label={flatLabel}>
                   {list.map(v => (
-                    <option key={v.voiceURI} value={v.voiceURI} title={v.name}>
+                    <option key={bookBrowserVoiceKey(v)} value={bookBrowserVoiceKey(v)} title={v.name}>
                       {formatLiveVoiceOptionLabel(v, livePool)}
                     </option>
                   ))}

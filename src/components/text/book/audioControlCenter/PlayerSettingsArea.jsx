@@ -3,8 +3,7 @@ import {
   ChevronDown, ChevronRight, Volume2, HardDrive, Sparkles, Plus,
   SlidersHorizontal, Trash2, Copy, Edit3, Zap, Download
 } from 'lucide-react';
-import { getBookPresetSourceType, isBookPresetLiveIntent, readBookPackageBrowserVoice } from '../../../../domain/text/bookQaAudioPackageDomain.js';
-import { bookAudioLanguage } from '../../../../domain/text/bookQaAudioOverrideDomain.js';
+import { bookBrowserVoiceIdentity, bookBrowserVoiceKey, getBookPresetSourceType, readBookPackageBrowserVoice } from '../../../../domain/text/bookQaAudioPackageDomain.js';
 import { hasBookExplicitOverrideChange } from '../../../../domain/text/bookQaPresetPlaybackDomain.js';
 import { resolveDefaultBookBrowserVoice } from '../../../../domain/text/bookQaOrdinaryPlaybackDomain.js';
 import { getBookRecordedProfileKey } from '../../../../domain/text/bookQaRecordedProfileDomain.js';
@@ -39,8 +38,8 @@ const findEntry = (entries = [], scope, channel, representation = undefined, spe
     && (speakerId === undefined ? true : e.speakerId === speakerId)
   )) || null
 );
-const voiceIdentity = ({ voiceURI, name, lang }) => ({ voiceURI, name, lang });
-const voiceKey = voice => JSON.stringify(voiceIdentity(voice));
+const voiceIdentity = bookBrowserVoiceIdentity;
+const voiceKey = bookBrowserVoiceKey;
 const overrideBanks = (applied) => ({ full: {}, part: {}, ...(applied ? { [applied.mode]: applied.choices } : {}) });
 
 /**
@@ -469,8 +468,7 @@ export default function PlayerSettingsArea({
   const overrideChoices = modal?.banks?.[modal.mode];
   const overrideEdits = modal?.type === 'override' && hasBookExplicitOverrideChange(modal.applied, modal.mode, overrideChoices);
   const currentOverrideVoice = overrideChoices?.[overrideRole]?.[modal.channel]?.identity;
-  const overrideVoices = modal?.type === 'override' ? (modal.channel === 'meaning' ? indonesianBrowserVoices : englishBrowserVoices)
-    .filter(voice => isBookPresetLiveIntent({ identity: voiceIdentity(voice) }, bookAudioLanguage(workspace, modal.channel))) : [];
+  const overrideVoices = modal?.type === 'override' ? (modal.channel === 'meaning' ? indonesianBrowserVoices : englishBrowserVoices) : [];
   const suggestedOverrideVoice = modal?.type === 'override'
     ? resolveDefaultBookBrowserVoice(workspace, modal.channel, overrideVoices) : null;
   const updateOverrideVoice = voice => setModal(previous => {
@@ -1441,11 +1439,14 @@ export default function PlayerSettingsArea({
                   <label className="block space-y-1">
                     <span className="font-bold text-slate-600 dark:text-slate-300">Temporary live voice</span>
                     <select value={currentOverrideVoice ? voiceKey(currentOverrideVoice) : ''}
-                      onChange={e => updateOverrideVoice(overrideVoices.find(voice => voiceKey(voice) === e.target.value))}
+                      onChange={e => {
+                        const voice = overrideVoices.find(candidate => voiceKey(candidate) === e.target.value);
+                        if (voice || !e.target.value) updateOverrideVoice(voice);
+                      }}
                       className="min-h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-2 font-semibold dark:border-slate-700 dark:bg-slate-800">
                       <option value="">No Override</option>
                       {currentOverrideVoice && !overrideVoices.some(voice => voiceKey(voice) === voiceKey(currentOverrideVoice)) && (
-                        <option value={voiceKey(currentOverrideVoice)}>Unavailable · {currentOverrideVoice.name}</option>
+                        <option value={voiceKey(currentOverrideVoice)} disabled>Unavailable · {currentOverrideVoice.name}</option>
                       )}
                       {groupLiveVoicesByEngineAndRegion(overrideVoices, modal.channel).map(({ flatLabel, voices }) => (
                         <optgroup key={flatLabel} label={flatLabel}>

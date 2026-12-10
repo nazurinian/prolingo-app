@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { resolveDefaultBookBrowserVoice } from '../../../../domain/text/bookQaOrdinaryPlaybackDomain.js';
-import { isBookAudioPackageRecipe, suggestBookPresetName } from '../../../../domain/text/bookQaAudioPackageDomain.js';
+import { bookBrowserVoiceIdentity, bookBrowserVoiceKey, isBookAudioPackageRecipe, suggestBookPresetName } from '../../../../domain/text/bookQaAudioPackageDomain.js';
 import { copyBookBrowserPreset } from '../../../../domain/text/bookQaBrowserPresetCopyDomain.js';
 import { resolveTextStructuredPlaybackRate } from '../../../../domain/text/textStructuredPlaybackPreferenceDomain.js';
 import { Volume2, AlertTriangle, CheckCircle2, BookmarkPlus } from 'lucide-react';
@@ -77,7 +77,7 @@ export default function AudioTtsArea({
   const allLiveVoices = useMemo(() => {
     const map = new Map();
     [...(englishBrowserVoices || []), ...(indonesianBrowserVoices || [])].forEach(v => {
-      if (v?.voiceURI && !map.has(v.voiceURI)) map.set(v.voiceURI, v);
+      if (!map.has(bookBrowserVoiceKey(v))) map.set(bookBrowserVoiceKey(v), v);
     });
     return [...map.values()];
   }, [englishBrowserVoices, indonesianBrowserVoices]);
@@ -97,7 +97,7 @@ export default function AudioTtsArea({
   const idVoices = useMemo(() => filterByEngine(indonesianBrowserVoices || []), [indonesianBrowserVoices, engineFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isAvailableOnDevice = voice => Boolean(
-    voice?.voiceURI && allLiveVoices.some(v => v.voiceURI === voice.voiceURI && v.name === voice.name)
+    voice?.voiceURI && allLiveVoices.some(v => bookBrowserVoiceKey(v) === bookBrowserVoiceKey(voice))
   );
 
   const handleSelectArrangement = async nextArr => {
@@ -208,17 +208,17 @@ export default function AudioTtsArea({
         <select
           aria-label={`${ch === 'text' ? 'EN' : 'ID'} live voice`}
           title={saved?.voice?.name || undefined}
-          value={saved?.voice?.voiceURI || ''}
+          value={bookBrowserVoiceKey(saved?.voice)}
           onChange={e => {
-            const uri = e.target.value;
-            if (!uri) {
+            const key = e.target.value;
+            if (!key) {
               void handleUpdateEntry(arr, target, entry, null);
               return;
             }
-            const picked = allLiveVoices.find(v => v.voiceURI === uri);
+            const picked = voicesList.find(v => bookBrowserVoiceKey(v) === key);
             if (!picked) return;
             void handleUpdateEntry(arr, target, entry, {
-              voice: { voiceURI: picked.voiceURI, name: picked.name, lang: picked.lang },
+              voice: bookBrowserVoiceIdentity(picked),
               ...(saved?.rate === undefined ? {} : { rate: saved.rate }),
               pitch
             });
@@ -226,15 +226,15 @@ export default function AudioTtsArea({
           className={`w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 ${SHARED_CONTROL_TOKENS.focusRing}`}
         >
           <option value="">{inherited ? (defaultVoice ? `Browser default · ${formatLiveVoiceOptionLabel(defaultVoice, allLiveVoices)}` : 'Browser default · Unavailable') : '— Not Configured —'}</option>
-          {saved?.voice && !savedAvail && (
-            <option value={saved.voice.voiceURI}>
-              [Unavailable] {formatLiveVoiceOptionLabel(saved.voice, allLiveVoices)}
+          {saved?.voice && !voicesList.some(voice => bookBrowserVoiceKey(voice) === bookBrowserVoiceKey(saved.voice)) && (
+            <option value={bookBrowserVoiceKey(saved.voice)} disabled>
+              {!savedAvail && '[Unavailable] '}{formatLiveVoiceOptionLabel(saved.voice, allLiveVoices)}
             </option>
           )}
           {groupedByEngineRegion.map(({ flatLabel, voices: list }) => (
             <optgroup key={flatLabel} label={flatLabel}>
               {list.map(v => (
-                <option key={v.voiceURI} value={v.voiceURI} title={v.name}>
+                <option key={bookBrowserVoiceKey(v)} value={bookBrowserVoiceKey(v)} title={v.name}>
                   {formatLiveVoiceOptionLabel(v, allLiveVoices)}
                 </option>
               ))}

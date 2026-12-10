@@ -1,4 +1,4 @@
-import { isBookBrowserIdentity, readBookPackageBrowserVoice } from './bookQaAudioPackageDomain.js';
+import { getCompatibleBookBrowserVoices, isBookBrowserIdentity, isBookBrowserVoiceLanguageCompatible, readBookPackageBrowserVoice } from './bookQaAudioPackageDomain.js';
 import { bookAudioLanguage } from './bookQaAudioOverrideDomain.js';
 import { resolveBookRecordedProfile, validateBookExplicitRecordedProfile } from './bookQaRecordedProfileDomain.js';
 import { getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry } from './textStructuredSpeakerIdentityDomain.js';
@@ -18,11 +18,6 @@ const token = value => typeof value === 'string' && value.length > 0 && value.le
 const same = (left, right) => canonicalJsonStringify(left) === canonicalJsonStringify(right);
 const scopeFields = ['scope', 'channel', 'representation', ...new Set(Object.values(ownerFields).flat())];
 const rowKey = row => JSON.stringify([row.scope, row.channel, row.representation ?? null, ...ownerFields[row.scope].map(key => row[key])]);
-const sameSpokenLanguage = (identity, language) => {
-  const [a, b] = [identity, language].map(value => String(value ?? '').toLowerCase().split(/[-_]/u));
-  const script = parts => parts.slice(1).find(part => /^[a-z]{4}$/u.test(part));
-  return Boolean(a[0] && a[0] === b[0] && (!script(a) || !script(b) || script(a) === script(b)));
-};
 
 const validScope = (row, arrangement) => {
   if (!Object.hasOwn(ownerFields, row?.scope) || !channels.includes(row.channel)
@@ -75,7 +70,7 @@ export const isBookOrdinaryPlayback = (value, extended = false) => plain(value, 
 
 const validateOwner = (document, row, system) => {
   const language = bookAudioLanguage(document, row.channel);
-  if (system === 'local' ? row.value.language !== language : !sameSpokenLanguage(row.value.voice.lang, language)) return false;
+  if (system === 'local' ? row.value.language !== language : !isBookBrowserVoiceLanguageCompatible(row.value.voice.lang, language)) return false;
   if (row.speakerId) return getTextStructuredSpeakerRegistry(document).some(speaker => speaker.id === row.speakerId);
   if (!row.cardId) return true;
   const card = document.blocks?.find(item => item.id === row.cardId && item.uid === row.cardUid);
@@ -193,10 +188,9 @@ export const readBookOrdinaryRecorded = (runtime, document, block, segment, chan
 
 export const resolveDefaultBookBrowserVoice = (document, channel, inventory, browser) => {
   const language = bookAudioLanguage(document, channel);
-  const compatible = (inventory ?? []).filter(voice => isBookBrowserIdentity({ voiceURI: voice.voiceURI, name: voice.name, lang: voice.lang })
-    && sameSpokenLanguage(voice.lang, language));
-  return channel === 'meaning' ? resolveDefaultIndonesianBrowserVoice(compatible, browser)
-    : resolveDefaultEnglishBrowserVoice(compatible, browser);
+  const compatible = getCompatibleBookBrowserVoices(inventory, language);
+  return (channel === 'meaning' ? resolveDefaultIndonesianBrowserVoice(compatible, browser)
+    : resolveDefaultEnglishBrowserVoice(compatible, browser)) ?? compatible[0] ?? null;
 };
 
 export const resolveBookOrdinaryLive = (runtime, document, block, segment, channel, representation, inventory, loaded) => {
@@ -213,7 +207,7 @@ export const resolveBookOrdinaryLive = (runtime, document, block, segment, chann
   }
   if (!row) return { status: 'unassigned', voice: null };
   const { voice, rate, pitch } = row.value;
-  const resolved = sameSpokenLanguage(voice.lang, bookAudioLanguage(document, channel))
+  const resolved = isBookBrowserVoiceLanguageCompatible(voice.lang, bookAudioLanguage(document, channel))
     ? readBookPackageBrowserVoice(voice, inventory, { loaded }) : { status: 'unavailable', voice: null };
   return { ...resolved, identity: voice, rate, pitch };
 };
