@@ -114,9 +114,14 @@ try {
           removeEventListener: voiceEvents.removeEventListener.bind(voiceEvents),
           speak(u) {
             window.fixtureSpeech.push({ voice: u.voice?.voiceURI ?? null, rate: u.rate, pitch: u.pitch, text: u.text });
-            u.onstart?.();
-            const timer = setTimeout(() => u.onend?.(), window.fixtureSpeechDuration ?? 30);
-            window.fixtureEndStep = () => { clearTimeout(timer); u.onend?.(); };
+            const start = () => {
+              window.fixtureStartSpeech = undefined;
+              u.onstart?.();
+              const timer = setTimeout(() => u.onend?.(), window.fixtureSpeechDuration ?? 30);
+              window.fixtureEndStep = () => { clearTimeout(timer); u.onend?.(); };
+            };
+            if (u.text === window.fixtureHoldSpeechText) window.fixtureStartSpeech = start;
+            else start();
           },
           cancel() {}, pause() {}, resume() {}
         }
@@ -182,6 +187,9 @@ try {
   } else if (process.argv.includes('--f6-e-hf2-c')) {
     const { checkDownloadClosure } = await import('./check-f6-e-hf2-c.mjs');
     await checkDownloadClosure({ evaluate, wait, call });
+  } else if (process.argv.includes('--f6-e-hf2-d')) {
+    const { checkSkipClosure } = await import('./check-f6-e-hf2-d.mjs');
+    await checkSkipClosure({ evaluate, wait, call });
   } else if (process.argv.includes('--f6-e-hf1-a')) {
     const { checkOwnerPlaybackCorrections } = await import('./check-f6-e-hf1-a.mjs');
     await checkOwnerPlaybackCorrections({ evaluate, wait, call });

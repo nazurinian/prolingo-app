@@ -20,6 +20,8 @@ const FAST_SETTLE_PASS_THRESHOLD_MS = 60;
 const FAST_STEP_YIELD_MS = 16;
 const FAST_PASS_BACKOFF_STEP_MS = 40;
 const FAST_PASS_MAX_YIELD_MS = 250;
+const BOOK_SKIP_NOTICE_DELAY_MS = 400;
+const BOOK_SKIP_NOTICE_REASONS = new Set(['missing', 'other-profile', 'unpaired', 'ambiguous', 'voice-unavailable', 'speech-unsupported']);
 
 const waitPlaybackFeelDelay = async ({ durationMs, waitWhilePaused, stopSignalRef, playbackSessionRef, playbackSession, pauseStateRef }) => {
   let remaining = Math.max(0, Number(durationMs) || 0);
@@ -99,6 +101,19 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
   }
   const book = { plan, stamp: bookContentStamp, connection: bookConnection, isAuthorityCurrent: isBookAuthorityCurrent,
     preset: bookPreset, cursor: previous?.book.cursor ?? start, navigation: start, expanded, cancel: new AbortController() };
+  let skipNoticeTimer;
+  let skipNoticeVisible = false;
+  const cancelSkipNoticeTimer = () => {
+    clearTimeout(skipNoticeTimer);
+    skipNoticeTimer = undefined;
+  };
+  book.clearSkipNotice = () => {
+    cancelSkipNoticeTimer();
+    if (!skipNoticeVisible) return;
+    skipNoticeVisible = false;
+    if (playbackContextRef.current?.book === book) args.onBookOutcome?.(plan, null);
+  };
+  book.cancel.signal.addEventListener('abort', book.clearSkipNotice, { once: true });
   const context = {
     kind: 'text-structured', context: TEXT_STRUCTURED_PLAYBACK_CONTEXT, documentTree, documentId: plan.workspaceId,
     documentTitle: documentTree.title, scope: plan.scope, boundary: plan.target?.boundary, commandTarget: plan.target,
@@ -121,11 +136,11 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
       book.cursor = book.attempt;
       book.attemptIssue = null;
       book.navigation = null;
-      if (book.pendingSkips || book.attemptOverrideUnavailable) {
-        args.onBookOutcome?.(plan, { status: book.pendingSkips ? 'continuing' : 'override-unavailable',
-          skipped: book.pendingSkips, overrideUnavailable: book.attemptOverrideUnavailable });
-        book.pendingSkips = 0;
-      } else if (book.attemptOverrideUnavailable === false && book.overrideNotice) {
+      book.clearSkipNotice();
+      book.pendingSkips = 0;
+      if (book.attemptOverrideUnavailable) {
+        args.onBookOutcome?.(plan, { status: 'override-unavailable' });
+      } else if (book.overrideNotice) {
         args.onBookOutcome?.(plan, null);
       }
       book.overrideNotice = book.attemptOverrideUnavailable;
@@ -218,6 +233,14 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
       const reason = attemptedIssue ?? { reason: 'missing', channel: step.channel };
       if (!issue || issue.reason === 'policy-skip' || (hasControlCenter && issue.reason === 'missing' && reason.reason !== 'policy-skip')) issue = reason;
       if (hasControlCenter && reason.reason !== 'policy-skip' && !reason.failure) book.pendingSkips = (book.pendingSkips ?? 0) + 1;
+      if (!hasControlCenter || reason.failure || !BOOK_SKIP_NOTICE_REASONS.has(reason.reason)
+        || skipNoticeTimer !== undefined || skipNoticeVisible || pauseStateRef.current || !current()) return;
+      skipNoticeTimer = setTimeout(() => {
+        skipNoticeTimer = undefined;
+        if (!current() || playbackContextRef.current?.book !== book || book.cancel.signal.aborted || pauseStateRef.current) return;
+        skipNoticeVisible = true;
+        args.onBookOutcome?.(plan, { status: 'continuing' });
+      }, BOOK_SKIP_NOTICE_DELAY_MS);
     };
     for (let pass = start?.pass ?? 0; pass < plan.repeatLimit && current(); pass++) {
       const passStarted = Date.now();

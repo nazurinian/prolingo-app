@@ -5,6 +5,7 @@ export async function checkOwnerPlaybackCorrections({ evaluate, wait, call }) {
   const gallery = new URL('../../../docs/milestones/book/F6/f6-e-hf1-evidence/', import.meta.url);
   await mkdir(gallery, { recursive: true });
   const snap = async name => {
+    if (process.argv.includes('--no-screenshots')) return;
     const { data } = await call('Page.captureScreenshot', { format: 'png' });
     await writeFile(new URL(name, gallery), Buffer.from(data, 'base64'));
   };
@@ -58,9 +59,9 @@ export async function checkOwnerPlaybackCorrections({ evaluate, wait, call }) {
   await snap('playback-empty-scope-dark.png');
   await evaluate('(async()=> { const a = hf1a; await a.b.presetPlayback.activate(await a.review(a.mixed, "text")); return true; })()');
   await evaluate('fixtureSpeech.length = 0; fixtureSpeechDuration = 5000; ' + card);
-  await wait(`${status}?.includes('Skipping unavailable audio') && ${player}.nowPlaying?.voice?.includes('Sonia')`, 'skip transition and actual live voice');
-  assert.ok(await evaluate("document.querySelector('[data-reader-book-status]').textContent.includes('Skipping unavailable audio')"));
-  await snap('playback-skipping-dark.png');
+  await wait(`${player}.nowPlaying?.voice?.includes('Sonia')`, 'next actual live voice');
+  assert.equal(await evaluate(`${status}.includes('Skipping unavailable audio')`), false);
+  assert.equal(await evaluate("document.querySelector('[data-reader-book-status]').textContent.includes('Skipping unavailable audio')"), false);
   await evaluate('fixtureEndStep(); true');
   await wait(`${status}?.includes('at the end was skipped')`, 'unavailable tail ends once');
   assert.match(await evaluate("document.querySelector('[data-global-player]').innerText"), /Ended/u);

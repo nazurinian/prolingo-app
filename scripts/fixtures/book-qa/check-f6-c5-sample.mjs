@@ -7,7 +7,11 @@ export async function checkSampleOwnership({ evaluate, wait }) {
   const resume = '[data-c4-resume-reader-btn]';
   const stop = '[data-c4-sample-banner-stop]';
   const reader = '[data-text-structured-player]';
-  const studio = '[data-book-qa-open-studio="library"]';
+  const studio = '[data-book-qa-sidebar] [data-book-qa-open-studio="workspace"]';
+  const openStudio = async () => {
+    await click(studio);
+    await click('[data-b7-area-tab="download"]');
+  };
   const close = '[data-book-qa-studio-close]';
   const getPhase = phase => wait(`${player}.transport.phase === ${JSON.stringify(phase)}`, 'Reader ' + phase);
   const sampleState = phase => wait(`Array.from(document.querySelectorAll('${sample}')).some(item => item.dataset.c4SampleState === '${phase}')`, 'sample ' + phase);
@@ -27,8 +31,7 @@ export async function checkSampleOwnership({ evaluate, wait }) {
     await b.audio.submit([...requests, full].map(entry => ({ ...entry, blob: clip })));
     await b.ordinaryPlayback.dispatch(doc.uid, { type: 'set-entry', system: 'browser', arrangement: 'single',
       target: { scope: 'all', channel: 'text' }, expected: null, value: { voice: fixtureInventory[0] } });
-    await b.ordinaryPlayback.dispatch(doc.uid, { type: 'select-system', value: 'browser',
-      expected: { system: null, packageId: null, source: 'local' } });
+    if (b.presetAudio.read(doc.uid).system !== 'browser') throw Error('Browser bank should remain selected on a fresh Book');
     window.c5Reads = [];
     window.c5Media = [];
     window.c5Phases = [];
@@ -72,7 +75,7 @@ export async function checkSampleOwnership({ evaluate, wait }) {
     window.c5NativeMedia = () => c5Media.filter(audio => audio.getAttribute('src') && !audio.paused);
     return [...requests, full].map(request => [getBookRecordedProfileKey(getBookRecordedProfileFromDescriptor(request.descriptor)), request.fingerprint]);
   })()`);
-  await click(studio);
+  await openStudio();
   await wait(`document.querySelectorAll('${sample}').length >= 2`, 'two exact pitch-variant samples');
   const choose = async index => {
     const key = JSON.stringify(profileKeys[index][0]);
@@ -200,7 +203,7 @@ export async function checkSampleOwnership({ evaluate, wait }) {
   assert.equal(await evaluate('!c5NativeMedia().some(a => a.__c5Sample)'), true);
 
   for (const [index, source, representation] of [[0, 'generated', 'split'], [2, 'full-artifact', 'full']]) {
-    await click(studio);
+    await openStudio();
     await wait(`Boolean(document.querySelector('${sample}'))`, 'recording inventory reopened');
     await click('[data-b7-area-tab="player"]');
     await wait(`Boolean(document.querySelector('[data-b7-expand-system="local"]'))`, 'Player Settings opened');
@@ -226,7 +229,7 @@ export async function checkSampleOwnership({ evaluate, wait }) {
       return { session: player.nowPlaying.sessionId, source: player.nowPlaying.source,
         representation: player.nowPlaying.actualRepresentation, position: c5LocalMedia.currentTime };
     })()`);
-    await click(studio);
+    await openStudio();
     await wait(`Boolean(document.querySelector('${sample}'))`, 'sample available during recorded Reader playback');
     await choose(1);
     await sampleState('playing');
@@ -250,7 +253,7 @@ export async function checkSampleOwnership({ evaluate, wait }) {
     await getPhase('idle');
     await click(close);
   }
-  await click(studio);
+  await openStudio();
   await wait(`Boolean(document.querySelector('${sample}'))`, 'sample before disposal');
   await choose(0);
   await sampleState('playing');
@@ -266,7 +269,7 @@ export async function checkSampleOwnership({ evaluate, wait }) {
     'changing Book detaches sample');
   await evaluate('fixtureBook().session.navigate({ workspaceId: c5Book.id }); true');
   await wait(`fixtureProps('${reader}', 'documentTree')?.id === c5Book.id`, 'original Book restored');
-  if (await evaluate(`!document.querySelector('${close}')`)) await click(studio);
+  if (await evaluate(`!document.querySelector('${close}')`)) await openStudio();
   await wait(`Boolean(document.querySelector('${sample}'))`, 'sample before disposal');
   await choose(0);
   await sampleState('playing');

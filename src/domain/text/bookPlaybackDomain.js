@@ -229,8 +229,7 @@ const playbackIssueMessages = {
 
 export const presentBookPlaybackOutcome = outcome => {
   if (!outcome || outcome.status === 'completed') return null;
-  if (outcome.status === 'continuing') return 'Skipping unavailable audio — continuing to the next playable audio…'
-    + (outcome.overrideUnavailable ? ' Temporary voice unavailable.' : '');
+  if (outcome.status === 'continuing') return 'Skipping unavailable audio…';
   if (outcome.status === 'override-unavailable') return 'Temporary voice unavailable. Using the preset’s permitted audio.';
   if (outcome.status === 'rejected') return 'Playback could not start from this selection.';
   if (outcome.status === 'stale') return 'Playback stopped because the Book or its audio settings changed.';

@@ -46,7 +46,8 @@ export async function checkDownloadClosure({ evaluate, wait, call }) {
     window.hf2c={b,doc,a,z,save};
     return {a:a.packageId,z:z.packageId,ready:ready.uid,live:live.uid,missing:missing.uid,full:other.uid,out};
   })()`);
-  assert.equal(data.out, 'INVALID_AUDIO_SCOPE');
+  const baseline = process.argv.includes('--baseline');
+  assert.equal(data.out, baseline ? '' : 'INVALID_AUDIO_SCOPE');
   const q=JSON.stringify;
   const read=selector=>`document.querySelector(${q(selector)})`;
   const click=async(selector)=>{
@@ -80,6 +81,16 @@ export async function checkDownloadClosure({ evaluate, wait, call }) {
   await click('[data-b7-open-download-btn]');
   await click('[data-b7-method-tab=preset]');
   await pick(data.a);
+  if (baseline) {
+    await pick(data.z);
+    await evaluate(`[...document.querySelectorAll('label')].find(label => label.textContent.trim() === 'Indonesian (ID)').querySelector('input').click(); true`);
+    await wait(`${read(`[data-c4-preset-checkbox="${data.z}"]`)}.disabled`, 'shared channel selection disables the other preset');
+    await click('[data-b7-preset-scope=selected]');
+    assert.equal(await evaluate(`Boolean(${read(tree)})`),true);
+    assert.equal(await evaluate(`[...document.querySelectorAll('${tree} button')].some(button => button.textContent.trim() === 'Select All')`),false);
+    console.log('REPRODUCED HF2-06/07 baseline shares the selected channel and has no scoped bulk controls');
+    return;
+  }
   await setOnly('text','split');
   await click('[data-b7-preset-scope=selected]');
   await named(tree,'Select All');

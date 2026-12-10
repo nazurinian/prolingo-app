@@ -2128,7 +2128,8 @@ const MainApp = ({
       : transport.workspace?.uid ?? nowPlaying?.workspace?.uid;
     const bookOutcome = bookQaMode && bookPlaybackOutcome?.connection === bookQaConnection
       && bookPlaybackOutcome.workspaceUid === outcomeWorkspaceUid ? bookPlaybackOutcome.outcome : null;
-    return { nowPlaying, transport, media, bookMode: bookQaMode, bookOutcome, bookOutcomeMessage: presentBookPlaybackOutcome(bookOutcome),
+    return { nowPlaying, transport, media, bookMode: bookQaMode, bookControlCenter: Boolean(bookQaConnection?.presetAudio),
+      bookOutcome, bookOutcomeMessage: presentBookPlaybackOutcome(bookOutcome),
       bookOutcomeWorkspaceUid: outcomeWorkspaceUid,
       seek: seconds => seekOwnedNowPlayingMedia(nowPlayingRefs, media, seconds) };
   };
@@ -2233,6 +2234,7 @@ const MainApp = ({
   }, [rate, currentAudioObjRef]);
 
   const publishPauseState = value => {
+    if (value) playbackContextRef.current?.book?.clearSkipNotice();
     setIsPaused(value);
     mediaSessionBindingRef.current?.sync();
   };

@@ -183,7 +183,13 @@ export const readBookAudioPackages = document => {
   return cached.packages;
 };
 
-export const editableBookPreset = ({ packageId: _packageId, workspaceUid: _workspaceUid, revision: _revision, ...recipe }) => recipe;
+export const editableBookPreset = recipe => {
+  const fields = { ...recipe };
+  delete fields.packageId;
+  delete fields.workspaceUid;
+  delete fields.revision;
+  return fields;
+};
 export const bookPresetEditKey = recipe => canonicalJsonStringify({ ...editableBookPreset(recipe), name: recipe.name?.trim() });
 const presetNameKey = name => name.trim().normalize('NFKC').toLowerCase();
 const nextCopyName = (source, occupied) => {

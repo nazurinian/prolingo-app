@@ -181,7 +181,11 @@ export async function checkFourCastWorkflow({ evaluate, wait }) {
   assert.equal(retry.count, 1);
   assert(retry.ready > 0 && retry.missing < retry.priorMissing && retry.scope === observed.jobs);
   await click(confirm);
-  await wait("document.querySelector('[data-b7-download-outcome]')?.dataset.b7DownloadOutcome === 'completed'", 'retry finishes and refreshes inventory', 120000);
+  const retryOutcome = await wait(`(() => {
+    const outcome = document.querySelector('[data-b7-download-outcome]');
+    return outcome && { status: outcome.dataset.b7DownloadOutcome, message: outcome.innerText };
+  })()`, 'retry finishes and refreshes inventory', 120000);
+  assert.equal(retryOutcome.status, 'completed', retryOutcome.message);
   await click(review);
   await wait('c5Approvals.length === 4', 'completed work verified in the refreshed preview');
   const after = await evaluate(`({ missing: c5Approvals.at(-1).preview.totals.missing, confirmed: c5Confirmations.length,

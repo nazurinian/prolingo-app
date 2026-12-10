@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { presentBookPlaybackInformation } from '../../../domain/playback/globalPlayerPresentationDomain.js';
 
 export default function BookPlaybackInfo({ snapshot = {}, workspaceUid, reader = false }) {
-  const { nowPlaying, transport, media, bookOutcome, bookOutcomeWorkspaceUid } = snapshot;
+  const { nowPlaying, transport, media, bookControlCenter, bookOutcome, bookOutcomeWorkspaceUid } = snapshot;
   const bookOutcomeMessage = !reader || bookOutcomeWorkspaceUid === workspaceUid ? snapshot.bookOutcomeMessage : null;
   const ownerUid = nowPlaying?.workspace?.uid
     ?? (transport?.phase && transport.phase !== 'idle' ? transport.workspace?.uid : null);
@@ -27,17 +27,22 @@ export default function BookPlaybackInfo({ snapshot = {}, workspaceUid, reader =
   const info = presentBookPlaybackInformation(visible ? nowPlaying : null, visible ? transport?.phase : 'idle');
   const buffering = Boolean(sourceMedia && sourceMedia === bufferingMedia && transport?.phase !== 'paused');
   const warning = bookOutcomeMessage || (buffering ? 'Buffering audio…' : '');
-  const liveTransition = ['continuing', 'override-unavailable'].includes(bookOutcome?.status)
-    && visible && ['playing', 'paused'].includes(transport?.phase);
+  const overrideFallback = bookOutcomeMessage && bookOutcome?.status === 'override-unavailable' && visible
+    && ['playing', 'paused'].includes(transport?.phase);
+  const label = bookControlCenter
+    ? (overrideFallback ? info.label : warning || info.label)
+    : (bookOutcomeMessage || (buffering ? `${warning} · ${info.label}` : info.label));
+  const detail = bookControlCenter ? [warning, info.title].filter(Boolean).join(' ') : info.title;
   return <p role="status"
     data-reader-book-status={reader ? '' : undefined}
     data-player-book-status={reader ? undefined : ''}
     data-book-playback-outcome={!reader && bookOutcomeMessage ? bookOutcome?.status : undefined}
-    title={info.title ?? undefined}
-    className={`flex min-h-12 min-w-0 items-center break-words text-[11px] leading-4 [overflow-wrap:anywhere] sm:min-h-8
+    title={detail || undefined}
+    className={`flex min-w-0 items-center text-[11px] leading-4
+      ${bookControlCenter ? 'h-12 sm:h-8' : 'min-h-12 break-words [overflow-wrap:anywhere] sm:min-h-8'}
       ${reader ? 'px-2.5' : 'mt-1'}
       ${warning ? 'font-medium text-amber-900 dark:text-amber-200' : 'text-slate-600 dark:text-slate-300'}`}>
-    <span>{bookOutcomeMessage ? (liveTransition ? `${bookOutcomeMessage} ${info.label}` : bookOutcomeMessage)
-      : (buffering ? `${warning} · ${info.label}` : info.label)}</span>
+    <span className={bookControlCenter ? 'truncate' : undefined}>{label}</span>
+    {overrideFallback && <span className="sr-only"> {bookOutcomeMessage}</span>}
   </p>;
 }
