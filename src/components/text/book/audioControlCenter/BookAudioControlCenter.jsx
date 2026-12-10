@@ -99,6 +99,7 @@ export default function BookAudioControlCenter({
   const [inventoryStatus, setInventoryStatus] = useState('checking'); // 'checking' | 'ready' | 'error'
   const [inventoryError, setInventoryError] = useState(null);
   const invAbortRef = useRef(null);
+  useEffect(() => () => invAbortRef.current?.abort(), [connection]);
 
   // Shared Contextual Preset Editor modal state (backed by connection.presetDrafts)
   const [editorState, setEditorState] = useState(null); // { handle, originLabel }
@@ -209,6 +210,7 @@ export default function BookAudioControlCenter({
           setInventoryStatus('error');
         }
       } finally {
+        if (invAbortRef.current === controller) invAbortRef.current = null;
         if (invInFlightRef.current?.promise === promise) {
           invInFlightRef.current = null;
         }
@@ -223,7 +225,7 @@ export default function BookAudioControlCenter({
     if (!open || !connection?.presetAudio?.verifyInventory || !workspace) return undefined;
     let active = true;
     const timer = setTimeout(() => {
-      if (active) void runInventoryVerification({ force: false });
+      if (active && !connection.audio.pending) void runInventoryVerification({ force: false });
     }, 0);
     return () => {
       active = false;
@@ -664,6 +666,8 @@ export default function BookAudioControlCenter({
             inventory={inventory}
             inventoryStatus={inventoryStatus}
             inventoryError={inventoryError}
+            sessionRevision={sessionRevision}
+            coverageRevision={coverageRevision}
             onReloadInventory={() => runInventoryVerification({ force: true })}
             presets={presetAudioState?.presets || []}
             edgeVoices={edgeVoices}

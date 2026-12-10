@@ -172,13 +172,18 @@ export const verifyBookRecordedProfileCatalog = async ({ snapshot, scope, option
       const describe = async entry => {
         if (observed.has(entry.fingerprint)) return observed.get(entry.fingerprint);
         let status;
-        try { status = await verify(entry, readBookAudioBinding(snapshot, entry)); }
+        let bytes;
+        try {
+          const binding = readBookAudioBinding(snapshot, entry);
+          status = await verify(entry, binding);
+          if (status === 'ready') bytes = binding.binary.bytes;
+        }
         catch (error) {
           checkCancelled(signal);
           if (error.code !== 'INVALID_AUDIO_REFERENCES') throw error;
           status = 'corrupt';
         }
-        const result = { fingerprint: entry.fingerprint, profile: getBookRecordedProfileFromDescriptor(entry.descriptor), status };
+        const result = { fingerprint: entry.fingerprint, profile: getBookRecordedProfileFromDescriptor(entry.descriptor), status, bytes };
         observed.set(entry.fingerprint, result);
         return result;
       };

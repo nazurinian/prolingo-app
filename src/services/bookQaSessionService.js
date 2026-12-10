@@ -220,7 +220,8 @@ export const createBookQaConnection = (adapter, loaded, authorization = null) =>
       },
       subscribePlayback: packagePlayback.subscribe
     } } : {}),
-    ...(audio ? { audio: { name: audio.name, submit: audio.submit, readRuntime: audio.readRuntime, getPlaybackReadStamp: audio.getPlaybackReadStamp, generate: audio.generate, generateSequence: audio.generateSequence, repair: audio.repair,
+    ...(audio ? { audio: { name: audio.name, get pending() { return audio.pending; },
+      submit: audio.submit, readRuntime: audio.readRuntime, getPlaybackReadStamp: audio.getPlaybackReadStamp, generate: audio.generate, generateSequence: audio.generateSequence, repair: audio.repair,
       previewGenerateMissing: audio.previewGenerateMissing, executeGenerateMissing: audio.executeGenerateMissing,
       previewGenerationBatch: audio.previewGenerationBatch, executeGenerationBatch: audio.executeGenerationBatch,
       exportNormal: audio.exportNormal, exportPortable: audio.exportPortable, importPortable: audio.importPortable, verifyCoverage: audio.verifyCoverage,

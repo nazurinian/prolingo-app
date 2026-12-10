@@ -4,15 +4,78 @@ import { resolveTextLibraryDocumentTree } from '../domain/text/textLibraryDomain
 import { freezeTextManagementView } from '../domain/text/textDataManagementDomain.js';
 import { captureBookContextualRequirement, compileLocalDownloadJobs, describeBookPresetNavigation, narrowBookDownloadScope } from './bookQaPresetNavigationService.js';
 import { bookDirectPresetScopes, bookDirectPresetSlotKey, buildBookDirectPresetRecipe } from './bookQaDirectPresetRecipeService.js';
+import { bookPresetIncludesDownloadTarget, readBookAudioPackages } from '../domain/text/bookQaAudioPackageDomain.js';
+import { listBookPortableTargets } from '../domain/text/bookPortableAudioDomain.js';
+import { bookDownloadSlotKey, indexBookDownloadInventory, projectBookPresetDownloadRequirements,
+  selectBookAudioTargets } from './audio/bookQaGenerateMissingService.js';
 
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 
 export const createBookQaPresetDownloads = ({ audio, drafts, getSnapshot, getDurableSnapshot }) => {
   const direct = new WeakMap();
+  const routeTargets = (snapshot, route, allowed) => {
+    const checked = describeBookPresetNavigation(snapshot, { ...route, action: 'download' });
+    if (checked.view !== 'preset' || checked.scope.workspaceUid !== allowed.workspaceUid || checked.scope.workspaceId !== allowed.workspaceId) {
+      fail('INVALID_PRESET_ROUTE', 'Open the linked preset download scope again.');
+    }
+    const { targets, union } = selectBookAudioTargets(snapshot, checked.scope, checked.representations, checked.channels);
+    return new Set(targets.flatMap(target => [...union.get(target)].map(channel => bookDownloadSlotKey(target.representation, target.owner.uid, channel))));
+  };
   const downloads = {
+    projectPresets({ scope, inventory, edgeVoices, route }) {
+      const snapshot = getSnapshot();
+      const targets = listBookPortableTargets(snapshot, scope.workspaceId);
+      const doc = targets[0]?.doc;
+      if (doc?.uid !== scope.workspaceUid) return new Map();
+      const inventoryIndex = indexBookDownloadInventory(inventory?.workspaceUid === doc.uid ? inventory : null);
+      const allowed = route ? routeTargets(snapshot, route, scope) : null;
+      return new Map(readBookAudioPackages(doc).map(recipe => {
+        const readModel = projectBookPresetDownloadRequirements({ targets, inventoryIndex, edgeVoices, recipe });
+        const rows = route ? (route.packageContext.packageId === recipe.packageId ? readModel.rows.filter(row =>
+          allowed.has(bookDownloadSlotKey(row.representation, row.ownerUid, row.channel))) : []) : readModel.rows;
+        return [recipe.packageId, { ...readModel, rows, scoped: Boolean(route || recipe.downloadScope) }];
+      }));
+    },
     previewPresets({ presets, scope, channels, representations, optionsByChannel, route, ...stamp }) {
-      if (!Array.isArray(presets) || !presets.length || new Set(presets.map(preset => preset.packageId)).size !== presets.length) {
+      if (!Array.isArray(presets) || !presets.length || presets.length > 8 || new Set(presets.map(preset => preset.packageId)).size !== presets.length) {
         fail('INVALID_AUDIO_PLAN', 'Select distinct saved presets and their revisions.');
+      }
+      if (presets.some(preset => preset.targets !== undefined)) {
+        const snapshot = getSnapshot();
+        const { targets, union } = selectBookAudioTargets(snapshot, scope, representations, channels);
+        const indexed = new Map(targets.flatMap(target => [...union.get(target)].map(channel =>
+          [bookDownloadSlotKey(target.representation, target.owner.uid, channel), target])));
+        const allowed = route ? routeTargets(snapshot, route, scope) : null;
+        const recipes = readBookAudioPackages(targets[0]?.doc);
+        const jobs = presets.flatMap(({ packageId, revision, targets: selected }) => {
+          const recipe = recipes.find(row => row.packageId === packageId && row.revision === revision);
+          if (!recipe || route && (packageId !== route.packageContext.packageId || revision !== route.packageContext.revision)
+            || !Array.isArray(selected) || !selected.length) fail('INVALID_AUDIO_SCOPE', 'Review the current preset download selection.');
+          const owners = new Map();
+          for (const { representation, ownerUid, channel } of selected) {
+            const key = bookDownloadSlotKey(representation, ownerUid, channel);
+            const target = indexed.get(key);
+            if (!target || (allowed && !allowed.has(key)) || !bookPresetIncludesDownloadTarget(recipe, target, channel)) {
+              fail('INVALID_AUDIO_SCOPE', 'Select requirements inside the saved or linked preset scope.');
+            }
+            const ownerKey = bookDownloadSlotKey(representation, ownerUid, null);
+            const { cardId, cardUid, segmentId, segmentUid } = target.native;
+            if (!owners.has(ownerKey)) owners.set(ownerKey, {
+              ...(representation === 'main-title' ? { heading: 'main-title' } : { cardId, cardUid, ...(segmentId ? { segmentId, segmentUid } : {}) }),
+              representations: [representation], channels: []
+            });
+            const owner = owners.get(ownerKey);
+            if (!owner.channels.includes(channel)) owner.channels.push(channel);
+          }
+          const exactOwners = [...owners.values()];
+          const chunks = [];
+          for (let offset = 0; offset < exactOwners.length; offset += 256) {
+            chunks.push({ scope: { workspaceId: scope.workspaceId, workspaceUid: scope.workspaceUid, selected: exactOwners.slice(offset, offset + 256) },
+              channels, representations, optionsByChannel, packageContext: { workspaceUid: scope.workspaceUid, packageId, revision } });
+          }
+          return chunks;
+        });
+        return audio.previewHolderBatch({ ...stamp, jobs });
       }
       if (route !== undefined) {
         const checked = describeBookPresetNavigation(getSnapshot(), { ...route, action: 'download' });

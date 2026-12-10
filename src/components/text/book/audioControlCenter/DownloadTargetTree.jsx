@@ -19,7 +19,7 @@ export default function DownloadTargetTree({
   holderDraft,
   inventory,
   inventoryStatus,
-  scopeOnly = false,
+  presetLeaves,
   selectedIds = [],
   readOnly = false,
   onChangeSelected
@@ -32,16 +32,18 @@ export default function DownloadTargetTree({
   // Build slot lookup for fast authoritative readiness evaluation
   const slotMap = useMemo(() => {
     const map = new Map();
+    if (presetLeaves) return map;
     for (const ch of channels) {
       for (const slot of inventory?.byChannel?.[ch]?.slots || []) {
         map.set(`${ch}|${slot.representation}|${slot.ownerUid}`, slot);
       }
     }
     return map;
-  }, [inventory, channels]);
+  }, [inventory, channels, presetLeaves]);
 
   // Evaluate leaf status across enabled channels using exact profile(s)
   const leafStateMap = useMemo(() => {
+    if (presetLeaves) return presetLeaves;
     const map = new Map();
     const evalLeaf = leaf => {
       if (!representations.includes(leaf.representation)) {
@@ -49,10 +51,6 @@ export default function DownloadTargetTree({
       }
       if (!channels.length) {
         return { visible: true, selectable: true, ready: false, repair: false, note: '' };
-      }
-      if (scopeOnly) {
-        const visible = inventoryStatus !== 'ready' || channels.some(channel => slotMap.has(`${channel}|${leaf.representation}|${leaf.ownerUid}`));
-        return { visible, selectable: visible, ready: false, repair: false, note: '' };
       }
       if (inventoryStatus === 'checking') {
         return { visible: true, selectable: true, ready: false, repair: false, note: 'Checking' };
@@ -112,7 +110,7 @@ export default function DownloadTargetTree({
     };
     visit(hierarchy);
     return map;
-  }, [hierarchy, representations, channels, inventoryStatus, slotMap, arrangement, holderDraft, workspace, scopeOnly]);
+  }, [hierarchy, representations, channels, inventoryStatus, slotMap, arrangement, holderDraft, workspace, presetLeaves]);
 
   const getSelectableLeaves = leaves => leaves.filter(l => leafStateMap.get(l.id)?.selectable);
   const getVisibleLeaves = leaves => leaves.filter(l => leafStateMap.get(l.id)?.visible);
@@ -164,7 +162,8 @@ export default function DownloadTargetTree({
         className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs ${
           st.ready
             ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20'
-            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer'
+            : st.live ? 'text-purple-800 dark:text-purple-300 bg-purple-50/50 dark:bg-purple-950/20'
+              : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer'
         }`}
       >
         <span className="flex items-center gap-2 min-w-0">
@@ -180,7 +179,8 @@ export default function DownloadTargetTree({
         {st.ready ? (
           <span className="shrink-0 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Ready</span>
         ) : st.note ? (
-          <span className={`shrink-0 text-[11px] font-semibold ${st.repair ? 'text-amber-700 dark:text-amber-300' : 'text-indigo-600 dark:text-indigo-300'}`}>
+          <span className={`shrink-0 text-[11px] font-semibold ${st.repair ? 'text-amber-700 dark:text-amber-300' : st.live
+            ? 'text-purple-700 dark:text-purple-300' : 'text-indigo-600 dark:text-indigo-300'}`}>
             {st.note}
           </span>
         ) : null}
@@ -212,8 +212,7 @@ export default function DownloadTargetTree({
           ...(group.cards || []).flatMap(c => [...(c.fullLeaf ? [c.fullLeaf] : []), ...(c.units || []).flatMap(u => u.leaves || [])])
         ];
         const visibleLeaves = getVisibleLeaves(groupLeaves);
-        const eligibleLeaves = getSelectableLeaves(groupLeaves);
-        const allReady = visibleLeaves.length > 0 && eligibleLeaves.length === 0;
+        const allReady = visibleLeaves.length > 0 && visibleLeaves.every(leaf => leafStateMap.get(leaf.id)?.ready);
         const isExp = Boolean(expanded[group.id]);
 
         return (

@@ -33,7 +33,13 @@ const errorCode = (error, status) => error?.code && typeof error.code === 'strin
     : status === 'uncertain' ? 'AUDIO_COMMIT_UNCERTAIN'
       : status === 'committed-unaccepted' ? 'AUDIO_READBACK_FAILED' : 'AUDIO_STAGE_FAILED';
 const stopReport = error => ({ code: error.code ?? 'AUDIO_GENERATION_FAILED', message: error.message,
-  status: error.status, operationId: error.operationId, reloadRequired: Boolean(error.reloadRequired) || ['STALE_RESULT', 'REFRESH_REQUIRED'].includes(error.code) });
+  status: error.status, operationId: error.operationId, reloadRequired: Boolean(error.reloadRequired) || ['STALE_RESULT', 'REFRESH_REQUIRED'].includes(error.code),
+  ...(error.failedTarget ? { failedTarget: error.failedTarget } : {}) });
+const targetFailure = (error, entry, reason, signal) => {
+  checkCancelled(signal);
+  return Object.assign(error, { failedTarget: { ...entry.target, kind: entry.kind, channel: entry.descriptor.channel,
+    voiceId: entry.descriptor.voiceId ?? null, reason } });
+};
 
 export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getMetaRecords, getRevision, publish, blockWrites, assertWritable, assertReadable, createPackage, isDestinationCurrent }) => {
   const connectionId = crypto.randomUUID();
@@ -169,7 +175,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
       const { blob } = await executeTextStructuredAudioGenerationRequest({
         engine: 'edge', text: content, engineVoiceId: descriptor.voiceId,
         edgeRate: descriptor.rate, edgePitch: descriptor.pitch, signal
-      });
+      }).catch(error => { throw targetFailure(error, entry, 'provider', signal); });
       return { blob, recovery };
     }
     if ((binding.trustedComposition || reuse) && staged.status === 'ready') return { ...staged, trustedComposition: true };
@@ -184,7 +190,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
       plan: { composition: descriptor.composition, entries: owner.dependencies, readyToCompose: true,
         fullArtifactRequirement: { descriptor } },
       blobs, signal
-    });
+    }).catch(error => { throw targetFailure(error, entry, 'composition', signal); });
     return { blob: composed.blob, trustedComposition: true, recovery };
   };
   const perform = async (items, callerSignal, generated, portable = null, sequence = null) => {
@@ -242,6 +248,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
             && (await staging.read(entry.fingerprint, binding.binary)).status === 'ready') {
             available.push(entry);
             processed++;
+            generationOwner?.onPrepared?.(entry);
             continue;
           }
         }
@@ -251,7 +258,8 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
         const prepared = generated ? (prior || carried || await render(entry, owner, initial, signal, generationOwner)) : { blob: supplied };
         const { blob, trustedComposition, recovery } = prepared;
         const proof = portable?.proofs.get(entry.fingerprint);
-        const binary = prepared.binary || (proof?.blob === blob ? proof?.binary : null) || await validateBookAudioBytes(blob, owner.format);
+        const binary = prepared.binary || (proof?.blob === blob ? proof?.binary : null) || await validateBookAudioBytes(blob, owner.format)
+          .catch(error => { throw sequence ? targetFailure(error, entry, 'invalid-audio', signal) : error; });
         checkCancelled(signal);
         generationOwner?.assertScope();
         assertBookAudioCompatibleBytes(before, entry.fingerprint, binary);
@@ -263,6 +271,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
         }
         if (!prior) renderedBytes += blob.size;
         processed++;
+        generationOwner?.onPrepared?.(entry);
         if (portable) {
           const binding = readBookAudioBinding(before, entry);
           if (binding.status === 'bound' && same(binding.binary, binary)) {
@@ -302,6 +311,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
       const job = { id: crypto.randomUUID(), library, connectionId, status: 'provisional', createdAt: Date.now(), entries, revision };
       let phase = 'staging', receipt;
       try {
+        generationOwner?.onSaving?.();
         if ([...assets.values()].some(asset => asset.recovery)) {
           const latest = await loadState();
           checkCancelled(signal);
@@ -561,12 +571,13 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
     }
   };
 
-  const executeGeneration = async (preview, { signal, onProgress } = {}, batch) => {
+  const executeGeneration = async (preview, { signal, onProgress, onWorkProgress } = {}, batch) => {
     assertCurrent();
     assertWritable();
     if (pending || generating || confirmedGeneration) fail('AUDIO_BUSY', 'Another audio operation is active on this connection');
     const confirmed = generationPreviews.get(preview);
-    if (!confirmed || confirmed.batch !== batch || (onProgress !== undefined && typeof onProgress !== 'function')) {
+    if (!confirmed || confirmed.batch !== batch || (onProgress !== undefined && typeof onProgress !== 'function')
+      || (onWorkProgress !== undefined && typeof onWorkProgress !== 'function')) {
       fail('INVALID_AUDIO_PLAN', 'Confirm an unused generation preview from this connection');
     }
     generationPreviews.delete(preview);
@@ -574,16 +585,33 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
     const trackReceipts = batch || captures.some(capture => capture.packageContext || capture.customProfilesByChannel);
     const combined = signal ? AbortSignal.any([signal, stamp.signal]) : stamp.signal;
     const work = new Set(plans.flatMap(plan => [...plan.edge, ...plan.compositions].map(({ entry }) => canonicalJsonStringify(entry))));
+    const total = work.size;
+    let lastUpdate = -Infinity;
+    const workCounters = () => ({ total, processed: total - work.size,
+      committed: owner.accepted.size, remaining: Math.max(0, total - owner.accepted.size) });
+    const notifyWork = (phase, flush = false) => {
+      if (!onWorkProgress) return;
+      const now = performance.now();
+      if (!flush && now - lastUpdate < 120) return;
+      lastUpdate = now;
+      // Display observers have no part in receipt acceptance or cancellation.
+      try { onWorkProgress({ phase, ...workCounters() }); } catch { /* observer disposed */ }
+    };
     const reports = [];
     let report;
     const progress = async phase => {
       report.phase = phase;
+      if (phase !== 'complete') notifyWork(phase);
       if (onProgress) await onProgress(structuredClone(batch ? { jobIndex: reports.length - 1, ...report,
-        totalCommitted: reports.reduce((sum, job) => sum + job.committed, 0), totalRemaining: work.size - owner.accepted.size
+        totalCommitted: reports.reduce((sum, job) => sum + job.committed, 0), totalRemaining: total - owner.accepted.size
       } : report));
     };
     const owner = {
       ...stamp, signal: combined, accepted: new Map(), physical: new Map(), reuseProofs: new Map(),
+      onPrepared(entry) {
+        if (work.delete(canonicalJsonStringify(entry))) notifyWork(report.phase);
+      },
+      onSaving() { notifyWork('saving', work.size === 0); },
       assertScope() {
         if (confirmedGeneration !== owner || owner.snapshot !== getSnapshot()) fail('AUDIO_PLAN_STALE', 'The confirmed generation lost its accepted snapshot');
         assertGenerationStamp(owner);
@@ -665,8 +693,9 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
     } finally {
       confirmedGeneration = undefined;
     }
+    notifyWork(report?.stopped ? 'stopped' : 'finished', true);
     return batch ? { jobs: reports, committed: reports.reduce((count, job) => count + job.committed, 0),
-      remaining: work.size - owner.accepted.size, stopped: report.stopped } : report;
+      remaining: total - owner.accepted.size, work: workCounters(), stopped: report.stopped } : report;
   };
   const executeGenerateMissing = (preview, options) => executeGeneration(preview, options, false);
   const executeGenerationBatch = (preview, options) => executeGeneration(preview, options, true);

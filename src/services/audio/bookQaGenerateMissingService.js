@@ -1,5 +1,5 @@
 import {
-  assertBookAudioCompatibleBytes, assertBookAudioProvisionalUnbound, assertBookAudioReferenceCapacity, bookAudioError, readBookAudioBinding
+  assertBookAudioCompatibleBytes, assertBookAudioProvisionalUnbound, assertBookAudioReferenceCapacity, BOOK_AUDIO_MAX_BYTES, bookAudioError, readBookAudioBinding
 } from '../../domain/text/bookQaAudioDomain.js';
 import { getBookBodyGenerationRequests, planBookConversationFullGeneration } from '../../domain/text/bookQaBodyAudioDomain.js';
 import { buildBookAtomicAudioRequest, planBookAtomicGeneration, resolveBookAtomicHeading } from '../../domain/text/bookQaHeadingAudioDomain.js';
@@ -92,12 +92,18 @@ export const assertBookGenerationPackage = (snapshot, { scope, packageContext })
 
 export const selectBookAudioTargets = (snapshot, scope, representations, channels) => {
   const all = listBookPortableTargets(snapshot, scope.workspaceId);
+  const byCard = scope.selected?.length > 1 ? Map.groupBy(all, target => target.block?.uid ?? null) : null;
+  const bySegment = byCard ? new Map(all.filter(target => target.segment).map(target => [target.segment.uid, target])) : null;
+  const speakers = scope.speakerId || scope.selected?.some(owner => owner.speakerId)
+    ? new Set(getTextStructuredSpeakerRegistry(all[0]?.doc).map(value => value.id)) : null;
   const union = new Map();
   for (const owner of scope.selected ?? [scope]) {
-    if (owner.speakerId && !getTextStructuredSpeakerRegistry(all[0]?.doc).some(value => value.id === owner.speakerId)) {
+    if (owner.speakerId && !speakers.has(owner.speakerId)) {
       fail('OUT_OF_SCOPE', 'The selected Speaker is not registered in this Workspace');
     }
-    const matches = all.filter(({ block, segment, representation }) =>
+    const candidates = !byCard ? all : owner.segmentUid ? [bySegment.get(owner.segmentUid)].filter(Boolean)
+      : owner.cardUid || owner.heading ? byCard.get(owner.cardUid ?? null) ?? [] : all;
+    const matches = candidates.filter(({ block, segment, representation }) =>
       (!owner.cardId || block?.id === owner.cardId && block.uid === owner.cardUid)
       && (!owner.heading || representation === owner.heading)
       && (!owner.unitId || segment?.unitId === owner.unitId && block.units.some(unit => unit.id === owner.unitId && unit.uid === owner.unitUid))
@@ -190,7 +196,63 @@ const describeTarget = (row, channel, options) => {
   const render = options.generationRender;
   const catalog = options.preferences.edgeVoices;
   const blocker = slot?.blocker ?? renderBlocker(render, catalog);
-  return entry ? { entry, blocker } : { reason: blocker ?? 'unsupported-generation-profile' };
+  const primary = slot?.primarySource ?? (slot?.profile ? 'recorded' : 'unassigned');
+  return entry ? { entry, blocker, primary } : { reason: blocker ?? 'unsupported-generation-profile', primary };
+};
+
+export const bookDownloadSlotKey = (representation, ownerUid, channel) => JSON.stringify([representation, ownerUid, channel]);
+export const indexBookDownloadInventory = inventory => inventory && ({
+  slots: new Map(inventory.slots.map(slot => [bookDownloadSlotKey(slot.representation, slot.ownerUid, slot.channel),
+    new Map(slot.stored.map(recording => [recording.fingerprint, recording]))])),
+  reusable: new Set(inventory.slots.flatMap(slot => slot.stored.filter(row => row.status === 'ready').map(row => row.fingerprint)))
+});
+
+// Same native requirements as generation planning. The connection's verified
+// inventory supplies every proof here. Review will repeat the durable checks.
+export const projectBookPresetDownloadRequirements = ({ targets, inventoryIndex, edgeVoices, recipe }) => {
+  const packageContext = { workspaceUid: recipe.workspaceUid, packageId: recipe.packageId, revision: recipe.revision };
+  const options = { packageContext, preferences: { edgeVoices } };
+  const rows = [], types = new Set();
+  const lookup = (representation, uid, channel, entry) => inventoryIndex?.slots.get(bookDownloadSlotKey(representation, uid, channel))?.get(entry.fingerprint);
+  const getStatus = (proof, entry, blocker) => {
+    if (proof?.status === 'ready') return 'ready';
+    if (proof && !['other-profile', 'missing', 'out-of-scope'].includes(proof.status)) return 'repair';
+    if (!inventoryIndex) return 'checking';
+    return blocker && !inventoryIndex.reusable.has(entry.fingerprint) ? 'unavailable' : 'missing';
+  };
+  const split = new Map();
+  for (const target of targets) {
+    const { representation, owner, native } = target;
+    for (const channel of channelOrder) {
+      const { entry, blocker, reason, primary, inputs } = describeTarget(target, channel, options);
+      if (reason === 'no-content') continue;
+      if (entry || primary === 'recorded') types.add('recorded');
+      if (primary === 'live' || reason === 'live-primary') types.add('live');
+      const proof = entry ? lookup(representation, owner.uid, channel, entry) : null;
+      const row = { ownerUid: owner.uid, representation, channel,
+        owner: representation === 'main-title' ? { heading: 'main-title' } : { cardId: native.cardId, cardUid: native.cardUid,
+          ...(native.segmentId ? { segmentId: native.segmentId, segmentUid: native.segmentUid } : {}) },
+        status: entry ? getStatus(proof, entry, blocker) : reason === 'live-primary' ? 'live'
+          : reason === 'unassigned' ? 'unassigned' : 'unavailable',
+        recorded: Boolean(entry || primary === 'recorded') };
+      if (representation === 'split' && entry) split.set(bookDownloadSlotKey('split', owner.uid, channel), { status: row.status, bytes: proof?.bytes });
+      const included = bookPresetIncludesDownloadTarget(recipe, target, channel);
+      if (included && inputs?.length && entry) {
+        // Full is enumerated before its native Split sentences, so resolve its
+        // prerequisite readiness after the shared exact Split pass below.
+        rows.push({ row, inputs, proof });
+      } else if (included) rows.push({ row });
+    }
+  }
+  return { sourceType: types.size > 1 ? 'mixed' : types.values().next().value ?? 'empty', rows: rows.map(({ row, inputs, proof }) => {
+    if (inputs) {
+      const parts = inputs.map(input => split.get(bookDownloadSlotKey('split', input.target.segmentUid, row.channel)));
+      if (parts.some(part => part?.status === 'repair') || (proof?.status === 'ready' && parts.some(part => part?.status !== 'ready'))) row.status = 'repair';
+      else if (parts.some(part => !part || part.status === 'unavailable')
+        || parts.reduce((bytes, part) => bytes + (part?.bytes ?? 0), 0) > BOOK_AUDIO_MAX_BYTES) row.status = 'unavailable';
+    }
+    return row;
+  }) };
 };
 
 const exactBinding = (snapshot, entry) => {
@@ -251,7 +313,7 @@ export const planBookGenerateMissing = async ({ snapshot, scope, channels, repre
     try {
       for (const row of collectBookPortableReferences(snapshot, [...needed].filter(Boolean), optionsByChannel[channel].preferences)) {
         if (row.ref.channel !== channel) continue;
-        const key = canonicalJsonStringify([row.ref.representation, row.ref.ownerUid, channel]);
+        const key = bookDownloadSlotKey(row.ref.representation, row.ref.ownerUid, channel);
         const matching = scopedReferences.get(key) ?? [];
         matching.push(row);
         scopedReferences.set(key, matching);
@@ -309,7 +371,7 @@ export const planBookGenerateMissing = async ({ snapshot, scope, channels, repre
     assertCurrent();
     const { entry, reason, inputs, blocker, independentInputs } = description;
     const { representation, owner, block, segment } = target;
-    const slot = canonicalJsonStringify([representation, owner.uid, channel]);
+    const slot = bookDownloadSlotKey(representation, owner.uid, channel);
     const id = canonicalJsonStringify([representation, owner.uid, channel, entry?.fingerprint ?? null]);
     if (rows.has(id)) {
       const existing = rows.get(id);
@@ -401,7 +463,7 @@ export const planBookGenerateMissing = async ({ snapshot, scope, channels, repre
   }
   assertCurrent();
   const ordered = all.flatMap(target => channels.flatMap(channel =>
-    rowsBySlot.get(canonicalJsonStringify([target.representation, target.owner.uid, channel])) ?? []));
+    rowsBySlot.get(bookDownloadSlotKey(target.representation, target.owner.uid, channel)) ?? []));
   const actionable = new Set(ordered.filter(row => row.action === 'compose' || row.action === 'bind-existing').flatMap(row => row.dependencies));
   for (const row of ordered) {
     if (!row.requested && !actionable.has(row.id) && ['synthesize', 'bind-existing'].includes(row.action)) {
