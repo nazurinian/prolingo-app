@@ -9109,7 +9109,8 @@ const MainApp = ({
 
   const renderPlaylist = () => {
     if (productionBook && mode === 'legacy') return <section className="p-4" data-legacy-placeholder>
-      <h2 className="text-lg font-semibold">Legacy</h2><p className="text-sm">Coming soon.</p>
+      <h2 className="text-lg font-semibold">Legacy</h2>
+      <p className="text-sm">Coming soon. This space is reserved for the earlier line-based pronunciation workflow. Use Table for vocabulary practice or Book for structured bilingual reading.</p>
     </section>;
     if (productionBook && mode === 'text' && !bookQaMode) return <section className="p-4" data-book-startup={bookStartupStatus}>
       <h2 className="text-lg font-semibold">Book</h2>

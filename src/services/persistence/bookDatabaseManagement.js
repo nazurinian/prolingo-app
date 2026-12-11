@@ -1,6 +1,6 @@
 import { decodeBookRecoveryArchive, encodeBookRecoveryArchive } from './bookRecoveryArchive.js';
 import { BOOK_ROUTE_CHANNEL, newProductionBookLibrary } from './bookProductionNames.js';
-import { bookArchiveFromCheckpoint, inspectBookCheckpoint, planBookCheckpointRestore, stageBookCheckpoint } from './bookRecoveryStorage.js';
+import { bookArchiveFromCheckpoint, inspectBookCheckpoint, planBookCheckpointRestore, readBookLibraryInformation, stageBookCheckpoint } from './bookRecoveryStorage.js';
 
 const filename = () => 'ProLingo-Book-Backup-' + new Date().toISOString().replace(/[:.]/gu, '-') + '.zip';
 
@@ -30,6 +30,13 @@ export const createBookDatabaseManagement = ({ route, authority, capture, prefer
   };
 
   return {
+    async readInformation() {
+      const [counts, storage] = await Promise.all([
+        authority.checkpoint(route, state => readBookLibraryInformation(state, preferences)),
+        navigator.storage?.estimate?.().catch(() => null) ?? null
+      ]);
+      return { ...counts, storage };
+    },
     exportBackup: ({ includePreferences = true } = {}) => authority.checkpoint(route, async state => {
       const archive = bookArchiveFromCheckpoint(await capture(state.active.library), { includePreferences });
       const summary = await inspectBookCheckpoint(archive);

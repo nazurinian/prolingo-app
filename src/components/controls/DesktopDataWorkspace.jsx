@@ -3,6 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowRightToLine, BookOpen, Lock, Unlock, Layers, Upload, X, FileDown, History, RotateCcw } from 'lucide-react';
 import { V510_SOURCE_KEYS, V510_SOURCE_LABELS } from '../../constants/datasetConstants';
+import DataFormatGuide from './DataFormatGuide.jsx';
 import TextLibraryShell from '../text/TextLibraryShell.jsx';
 import TextStructuredEditor from '../text/TextStructuredEditor.jsx';
 import { getTextWorkspaceBadge, getTextWorkspaceLabel } from '../../domain/text/textWorkspaceTaxonomyDomain.js';
@@ -87,6 +88,7 @@ export default function DesktopDataWorkspace({
               </div>
             ) : (
               <div className="flex-1 p-3 min-h-[220px] bg-white dark:bg-slate-800 flex flex-col gap-3">
+                  <DataFormatGuide environment="table" />
                   <div className="rounded-xl border border-violet-200 dark:border-violet-900 bg-violet-50/50 dark:bg-violet-950/20 p-3">
                       <div className="flex items-center justify-between mb-2"><div className="flex items-center gap-2"><Layers className="w-4 h-4 text-violet-600"/><span className="text-xs font-bold text-slate-700 dark:text-slate-200">Source Manager</span></div><span className={`text-[8px] font-black px-1.5 py-0.5 rounded ${isMultiSourceMode ? 'bg-violet-600 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-500'}`}>{isMultiSourceMode ? `MULTI${dirtySourceKeys.length ? ` • ${dirtySourceKeys.length}` : ''}` : 'FLAT'}</span></div>
                       <p className="text-[9px] text-slate-400 mb-2">Load MAIN first, then SENTENCE / EXP1–EXP5.</p>

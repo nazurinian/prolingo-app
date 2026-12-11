@@ -1,0 +1,83 @@
+{
+  "packageType": "prolingo-text-pack",
+  "packageVersion": 1,
+  "textSchemaVersion": 2,
+  "packageId": "prolingo-guide-paragraph-simple",
+  "exportedAt": "2026-01-01T00:00:00.000Z",
+  "importPolicy": "attach-sync",
+  "audioBinaryIncluded": false,
+  "scope": {
+    "type": "document",
+    "rootId": "DOC_000001",
+    "sourceCollectionId": null,
+    "sourceCollectionTitle": null
+  },
+  "source": {
+    "appVersion": null,
+    "checkpoint": null,
+    "engineeringLine": null
+  },
+  "collections": [],
+  "documents": [
+    {
+      "id": "DOC_000001",
+      "collectionId": null,
+      "order": 1,
+      "title": "Paragraph example (simple)",
+      "documentType": "paragraph",
+      "textLanguage": "en",
+      "meaningLanguage": "id",
+      "editorModel": "structured-v1",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "WSUID_05ba0315-0af1-4381-8f15-54afcaa29359"
+    }
+  ],
+  "blocks": [
+    {
+      "id": "TEXT_000001",
+      "documentId": "DOC_000001",
+      "order": 1,
+      "blockType": "paragraph",
+      "title": "A Quiet Morning",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "CARDUID_81753f57-867c-4e52-93f5-3c6cbb7aff47"
+    }
+  ],
+  "contentUnits": [
+    {
+      "id": "UNIT_000001",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000001",
+      "kind": "paragraph",
+      "order": 1,
+      "speakerId": null,
+      "speaker": null,
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "UNITUID_263b8357-16d7-455c-a554-a693e3753ba4"
+    }
+  ],
+  "segments": [
+    {
+      "id": "SEGMENT_000001",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000001",
+      "order": 1,
+      "text": "Mira opened the window.",
+      "meaning": "Mira membuka jendela.",
+      "speaker": null,
+      "joinAfter": "space",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "SEGUID_0c81e1b1-a4af-44c9-a103-652c59adecb2",
+      "unitId": "UNIT_000001"
+    }
+  ],
+  "audioVariants": []
+}

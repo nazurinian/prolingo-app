@@ -1,0 +1,4 @@
+Create an English–Indonesian ProLingo Table vocabulary deck about [topic], for [level], with [number] rows.
+Return only one UTF-8 CSV with this exact header:
+VOCAB_ID,NO,WORDS,PART OF SPEECH,MEANING,INFO,EN,IDN,EXP1_EN,EXP1_IDN,EXP2_EN,EXP2_IDN,EXP3_EN,EXP3_IDN,EXP4_EN,EXP4_IDN,EXP5_EN,EXP5_IDN
+Use unique uppercase IDs with underscores and unique positive integer NO values. WORDS is the English entry and MEANING is its Indonesian gloss. EN and IDN are an example sentence and its translation. Keep every unused field empty while retaining its comma. Quote any field containing a comma, quote or newline. Double internal quotes. Keep the same number of columns on every row. Do not include Markdown fences, comments or spreadsheet formulas.

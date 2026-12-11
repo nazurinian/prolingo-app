@@ -1,6 +1,6 @@
 # ProLingo V6 R1-B Book Database Management
 
-**GO for disposable Owner UAT.** This local `v6-beta` candidate starts from `99e1962fc55f78318dedca5a0721b2423585e19a`. R1-A Beta Owner Acceptance remains PASS 4/4 with all 11 checks passed. Beta deployment and R1-C are separately gated.
+**Closed. Owner UAT PASS 5/5** on application commit `e45f5f71d52333813c0c61875463436027d8cac4`. This milestone started from `99e1962fc55f78318dedca5a0721b2423585e19a`. R1-A Beta Owner Acceptance remains PASS 4/4 with all 11 checks passed. Beta deployment and R1-C remain separately gated.
 
 ## Implementation
 
@@ -15,7 +15,17 @@
 - The same flow verified a 360 px panel, real ZIP download and reselection, preference opt-out, corrupt audio payload rejection, simulated low-quota refusal, stale safety-file and stale-writer rejection, switching back with newer edits retained, and startup recovery from an unfinished restore intent. It checked the retained Legacy source and a disposable Table sentinel, with zero canonical V1 opens and zero provider synthesis calls. The authorized original was read from its existing archive. No active Owner profile was used.
 - The normal `npm run build`, scoped ESLint, Node syntax validation and `git diff --check` passed. The build retains the existing large-bundle and browser-metadata notices. R0 covers the forced Edge termination and exact preference recovery evidence. The R1-B restart check used a persisted test intent. [Focused fixture](../../../../scripts/fixtures/book-qa/check-r1-book-database-management.mjs) · [R0 Final Safety Gate](../R0/PROLINGO_V6_R0_FINAL_SAFETY_GATE.md)
 
-## Owner UAT
+## Owner acceptance
+
+| Case | Owner result |
+| --- | --- |
+| R1B-01 | PASS. Backup worked with and without playback preferences. |
+| R1B-02 | PASS. The authoritative library restored and persisted across refresh. |
+| R1B-03 | PASS. Recorded Split and Full playback worked. |
+| R1B-04 | PASS. Two-way rollback between Backup Test and the restored authoritative library recovered A Journey to London and Aku Laa. |
+| R1B-05 | PASS. Normal integration and persistence were confirmed. Aku Laa remained selected automatically. |
+
+### Original disposable UAT procedure
 
 1. Use a fresh disposable Edge profile at `http://127.0.0.1:5194/`. Open **Book Data → Backup & Restore**. Use a disposable Book and check that a normal backup downloads. Toggle preferences off and check the archive review reports zero saved preference records.
 2. Review the approved full checkpoint, download and reselect the current-library safety ZIP, then explicitly confirm restore. Check the library counts and original preset. Play one recorded Split and one Full sample, and confirm an unavailable voice is reported accurately on the test device.

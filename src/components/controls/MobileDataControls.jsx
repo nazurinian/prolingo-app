@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Layers, Upload, X, FileDown, Database, Save, Trash2, Plus, BookOpen } from 'lucide-react';
 import { V510_SOURCE_KEYS, V510_SOURCE_LABELS } from '../../constants/datasetConstants';
+import DataFormatGuide from './DataFormatGuide.jsx';
 import TextLibraryShell from '../text/TextLibraryShell.jsx';
 import TextStructuredEditor from '../text/TextStructuredEditor.jsx';
 import { isLegacyTextMode, isStructuredTextMode } from '../../domain/view/dataSystemBoundaryDomain';
@@ -74,6 +75,7 @@ export default function MobileDataControls({
   }
   return (
     <>
+              {mode === 'table' && <DataFormatGuide environment="table" />}
               {mode === 'table' && <div className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-violet-200 dark:border-violet-900 shadow-sm">
                   <div className="flex items-center justify-between mb-3"><h3 className="text-sm font-bold text-slate-800 dark:text-white flex items-center gap-2"><Layers className="w-4 h-4 text-violet-600"/> Source Manager</h3><span className={`text-[9px] font-black px-2 py-1 rounded ${isMultiSourceMode ? 'bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300' : 'bg-slate-100 dark:bg-slate-700 text-slate-500'}`}>{isMultiSourceMode ? `MULTI-SOURCE${dirtySourceKeys.length ? ` • ${dirtySourceKeys.length} DIRTY` : ''}` : 'FLAT'}</span></div>
                   <p className="text-[10px] text-slate-400 mb-3">MAIN owns VOCAB_ID + NO. Other files join by VOCAB_ID.</p>

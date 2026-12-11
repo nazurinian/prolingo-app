@@ -1,4 +1,5 @@
 import { TEXT_LIBRARY_META_KEYS } from '../../constants/textDatabaseConstants.js';
+import { readBookAudioPackages } from '../../domain/text/bookQaAudioPackageDomain.js';
 import { isBookQaWorkspace } from '../../domain/text/bookQaCapabilities.js';
 import { bookCheckpointProof, exactRecoveryJson } from '../../domain/text/bookRecoveryIntegrityDomain.js';
 import { collectBookPortableReferences, listBookPortableTargets } from '../../domain/text/bookPortableAudioDomain.js';
@@ -6,7 +7,7 @@ import { connectProductionBook } from '../bookQaSessionService.js';
 import { initializeAudioStagingV1Stores } from './audioStagingIndexedDbService.js';
 import { BOOK_PLAYBACK_PREFERENCE_PREFIXES, createBookProductionPreferences } from './bookProductionPreferences.js';
 import { deriveBookQaAudioStagingName } from './bookQaAudioStagingService.js';
-import { rekeyBookCheckpoint, verifyPreferences, verifyAudio } from './bookRecoveryVerification.js';
+import { listBookRecordingBindings, rekeyBookCheckpoint, verifyPreferences, verifyAudio } from './bookRecoveryVerification.js';
 import { createProductionBookStore, validateBookRecoveryRows } from './textDataManagementPersistenceService.js';
 
 const stores = ['audioMeta', 'audioBlob', 'batchSessions'];
@@ -85,6 +86,29 @@ const scopeToBook = (rows, audio) => {
   });
   return { ...rows, meta, documents, blocks, segments, contentUnits: rows.contentUnits.filter(row => bookIds.has(row.documentId)),
     audioVariants: rows.audioVariants.filter(row => segmentIds.has(row.segmentId)) };
+};
+
+export const readBookLibraryInformation = async (state, journal) => {
+  const library = state.active.library;
+  const [unscoped, saved, audio] = await Promise.all([
+    createProductionBookStore(library).readRecoveryRows(), journal.read(library), readAudio(library)
+  ]);
+  assert(Array.isArray(saved), 'Book preference records are unavailable');
+  const rows = scopeToBook(unscoped, audio);
+  const preferences = preferencesFor(rows.documents, saved).filter(row => row.raw !== null);
+  return {
+    workspaces: rows.documents.length,
+    cards: rows.blocks.length,
+    units: rows.contentUnits.length,
+    sentences: rows.segments.length,
+    bindings: listBookRecordingBindings(rows).length,
+    presets: rows.documents.reduce((count, row) => count + readBookAudioPackages(row).length, 0),
+    preferences: preferences.length,
+    audioBytes: audio.audioBlob.reduce((bytes, row) => bytes + row.blob.size, 0),
+    recordBytes: new Blob([JSON.stringify({ rows, preferences, audioMeta: audio.audioMeta, batchSessions: audio.batchSessions })]).size,
+    previous: Boolean(state.previous),
+    retainedLegacy: Boolean(state.retainedLegacyLibrary || unscoped.documents.some(row => row.editorModel === 'legacy-line-v1'))
+  };
 };
 
 export const bookArchiveFromCheckpoint = (checkpoint, { includePreferences = true } = {}) => {

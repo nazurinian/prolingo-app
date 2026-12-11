@@ -27,7 +27,7 @@ export const verifyPreferences = (library, rows, preferences) => {
   } finally { reader.dispose(); }
 };
 
-const bindingProofs = rows => [
+export const listBookRecordingBindings = rows => [
   ...rows.audioVariants.flatMap(record => Object.entries(readBookAudioReferences(record))),
   ...[...rows.documents, ...rows.blocks].flatMap(record => ['text', 'meaning'].flatMap(channel => Object.entries(readBookHeadingReferences(record, channel)))),
   ...rows.blocks.flatMap(record => getTextStructuredFullAudioArtifacts(record).map(item => [item.id, {
@@ -69,7 +69,7 @@ export const verifyAudio = async (library, rows, audio) => {
       if (entry.binary) committedEntries.add(exactJson([entry.fingerprint, entry.binary]));
     }
   }
-  const manifest = bindingProofs(rows);
+  const manifest = listBookRecordingBindings(rows);
   for (const [fingerprint, ref] of manifest) {
     const asset = assets.get(fingerprint);
     assert(asset && exactJson(asset.binary) === exactJson(ref.binary), 'Committed Book binding has no matching bytes');

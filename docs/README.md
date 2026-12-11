@@ -4,6 +4,8 @@ This directory is the central knowledge base for **ProLingo** (`nazurinian/proli
 
 ---
 
+Start with the [V6 user guides](user/README.md) for help using Table, Book and the available data formats. See the [Pre-Stable Release Contract](current/PROLINGO_V6_PRE_STABLE_RELEASE_CONTRACT.md) for current milestone gates.
+
 ## Current Authoritative Documents (`docs/current/`)
 
 Start here to understand the current product state, architecture, and next authorized milestone:

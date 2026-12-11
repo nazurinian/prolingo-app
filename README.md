@@ -9,8 +9,8 @@ Bilingual (**English ↔ Indonesian**) language-learning web application combini
 | Environment | Scope | Status |
 | :--- | :--- | :--- |
 | **Table (Vocabulary Study)** | Interactive vocabulary tables backed by CSV multi-source layers (`MAIN`, `SENTENCE`, `EXP`), `VOCAB_ID` identity, Memory Mode, spaced playback sequences, and batch Edge/Gemini audio generation. | **Production Stable (`main`)** (historical pre-V6 tag `v5.14.17`) |
-| **Book (Structured Text V2)** | Collection → Workspace → Card → Section/Turn → Sentence hierarchy across **Paragraph**, **Conversation**, and **Mixed** Workspaces; `Classic` & `Shared` bilingual readers (`Full Structured`, `Full Clear`, `Card`, 3D `Focus`, `Segment`); named **Audio Packages**; Browser TTS + Edge TTS rendering; Portable & Listening ZIP export. | **Isolated Book QA UAT (`test/text-v2-uat`)** — Engineering **PASS (F3-C/D `80b0448` + F4-HF1 `f1dc3fa`, GO in F4-HF1-D)**; ready for **F4 Desktop Functional Acceptance**, followed by **F5-A Desktop UI/UX**, **F5-B Mobile UI/UX**, and **F6 Final Corrections, Acceptance & UI Freeze**. Physical Android functional qualification and canonical V2 rehearsal/activation (**R0–R3**) remain **NO-GO**. |
-| **Legacy Text** | Original freeform text view retained for non-destructive backward compatibility during V2 transition. | **Preserved** |
+| **Book (Structured Text V2)** | English–Indonesian Paragraph, Conversation and Mixed Workspaces with the Shared Reader, named audio presets, transfers and full Book database backup. | Integrated on `v6-beta`. R1-B Owner UAT passed 5/5. |
+| **Legacy** | Placeholder for the earlier freeform pronunciation workflow. Existing Legacy records are preserved. | Coming soon on `v6-beta`. |
 
 ---
 
@@ -26,6 +26,8 @@ Bilingual (**English ↔ Indonesian**) language-learning web application combini
 ---
 
 ## Current Authoritative Documentation
+
+[ProLingo V6 user guides](docs/user/README.md) cover the current Beta candidate, including data formats, templates, AI prompts and Book recovery. The [Pre-Stable Release Contract](docs/current/PROLINGO_V6_PRE_STABLE_RELEASE_CONTRACT.md) records current gates and supersedes older milestone status.
 
 Start here for active project state, architecture, and the next authorized phase:
 
@@ -63,7 +65,7 @@ Start here for active project state, architecture, and the next authorized phase
 
 - **Frontend:** React 19, Vite 7, Tailwind CSS 3, Lucide React, Swiper 14.4.0
 - **Backend / TTS Proxy:** Node.js (24.x; tested `24.11.1`), Express 5, `msedge-tts`, `cors`, plus Vercel serverless API functions (`api/tts.js`, `api/health.js`, `api/gemini-*.js`)
-- **Client Storage:** Browser IndexedDB (canonical v1; isolated Book QA v2) + Web-Locked scoped device preferences
+- **Client Storage:** Browser-local Table storage and canonical Book V2 IndexedDB on Beta, with route-fenced Book writes and scoped playback preferences
 
 ---
 

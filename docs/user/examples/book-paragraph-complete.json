@@ -1,0 +1,137 @@
+{
+  "packageType": "prolingo-text-pack",
+  "packageVersion": 1,
+  "textSchemaVersion": 2,
+  "packageId": "prolingo-guide-paragraph-complete",
+  "exportedAt": "2026-01-01T00:00:00.000Z",
+  "importPolicy": "attach-sync",
+  "audioBinaryIncluded": false,
+  "scope": {
+    "type": "document",
+    "rootId": "DOC_000001",
+    "sourceCollectionId": null,
+    "sourceCollectionTitle": null
+  },
+  "source": {
+    "appVersion": null,
+    "checkpoint": null,
+    "engineeringLine": null
+  },
+  "collections": [],
+  "documents": [
+    {
+      "id": "DOC_000001",
+      "collectionId": null,
+      "order": 1,
+      "title": "Paragraph example (complete)",
+      "documentType": "paragraph",
+      "textLanguage": "en",
+      "meaningLanguage": "id",
+      "editorModel": "structured-v1",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "WSUID_e61d0c1a-d51b-4275-8b9b-2a53bf80691a"
+    }
+  ],
+  "blocks": [
+    {
+      "id": "TEXT_000001",
+      "documentId": "DOC_000001",
+      "order": 1,
+      "blockType": "paragraph",
+      "title": "A Quiet Morning",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "CARDUID_b8d8239e-862a-4c25-a17e-1da45e00501d"
+    },
+    {
+      "id": "TEXT_000002",
+      "documentId": "DOC_000001",
+      "order": 2,
+      "blockType": "paragraph",
+      "title": "At the Destination",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "CARDUID_1690ef23-f767-48d0-865c-e749fe800f11"
+    }
+  ],
+  "contentUnits": [
+    {
+      "id": "UNIT_000001",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000001",
+      "kind": "paragraph",
+      "order": 1,
+      "speakerId": null,
+      "speaker": null,
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "UNITUID_48beea55-be83-45e3-9c4b-d086cdd308c7"
+    },
+    {
+      "id": "UNIT_000002",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000002",
+      "kind": "paragraph",
+      "order": 1,
+      "speakerId": null,
+      "speaker": null,
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "UNITUID_03534063-9d09-430b-b832-389577823d43"
+    }
+  ],
+  "segments": [
+    {
+      "id": "SEGMENT_000001",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000001",
+      "order": 1,
+      "text": "Mira opened the window.",
+      "meaning": "Mira membuka jendela.",
+      "speaker": null,
+      "joinAfter": "space",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "SEGUID_a4e459f9-57b7-4bd1-93e8-1f2f2147167d",
+      "unitId": "UNIT_000001"
+    },
+    {
+      "id": "SEGMENT_000003",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000002",
+      "order": 1,
+      "text": "They arrived before noon.",
+      "meaning": "Mereka tiba sebelum tengah hari.",
+      "speaker": null,
+      "joinAfter": "space",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "SEGUID_45b32926-7a1e-4c1a-8f52-707dabd7df34",
+      "unitId": "UNIT_000002"
+    },
+    {
+      "id": "SEGMENT_000002",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000001",
+      "order": 2,
+      "text": "She heard a bird in the garden.",
+      "meaning": "Ia mendengar seekor burung di taman.",
+      "speaker": null,
+      "joinAfter": "space",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "SEGUID_f2e06860-c26f-49e9-9957-d23c1a8193f1",
+      "unitId": "UNIT_000001"
+    }
+  ],
+  "audioVariants": []
+}

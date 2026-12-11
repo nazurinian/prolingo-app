@@ -1,0 +1,251 @@
+{
+  "packageType": "prolingo-text-pack",
+  "packageVersion": 1,
+  "textSchemaVersion": 2,
+  "packageId": "prolingo-guide-mixed-complete",
+  "exportedAt": "2026-01-01T00:00:00.000Z",
+  "importPolicy": "attach-sync",
+  "audioBinaryIncluded": false,
+  "scope": {
+    "type": "document",
+    "rootId": "DOC_000001",
+    "sourceCollectionId": null,
+    "sourceCollectionTitle": null
+  },
+  "source": {
+    "appVersion": null,
+    "checkpoint": null,
+    "engineeringLine": null
+  },
+  "collections": [],
+  "documents": [
+    {
+      "id": "DOC_000001",
+      "collectionId": null,
+      "order": 1,
+      "title": "Mixed example (complete)",
+      "documentType": "mixed",
+      "textLanguage": "en",
+      "meaningLanguage": "id",
+      "editorModel": "structured-v1",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {
+        "speakerRegistryV1": [
+          {
+            "id": "SPK_1C0CC39A",
+            "label": "Mira",
+            "uid": "SPKUID_96b4f191-cc8e-4149-b2c9-8e5e213d600d"
+          },
+          {
+            "id": "SPK_A0F3A322",
+            "label": "Bayu",
+            "uid": "SPKUID_118b0b6d-30df-45ed-93b4-164396a65447"
+          }
+        ]
+      },
+      "uid": "WSUID_e6975e89-0024-4ddb-a2c3-556c51931d0f"
+    }
+  ],
+  "blocks": [
+    {
+      "id": "TEXT_000001",
+      "documentId": "DOC_000001",
+      "order": 1,
+      "blockType": "paragraph",
+      "title": "A Quiet Morning",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "CARDUID_4ade1762-d08c-46cf-99d3-98c95370775a"
+    },
+    {
+      "id": "TEXT_000002",
+      "documentId": "DOC_000001",
+      "order": 2,
+      "blockType": "conversation",
+      "title": "At the Bus Stop",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "CARDUID_afdbd755-e117-41c9-bec1-ecc7b415e27f"
+    },
+    {
+      "id": "TEXT_000003",
+      "documentId": "DOC_000001",
+      "order": 3,
+      "blockType": "paragraph",
+      "title": "At the Destination",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "CARDUID_1b9de2a7-6791-441e-aed0-58ebae65700f"
+    }
+  ],
+  "contentUnits": [
+    {
+      "id": "UNIT_000001",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000001",
+      "kind": "paragraph",
+      "order": 1,
+      "speakerId": null,
+      "speaker": null,
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "UNITUID_8531b038-583c-4b10-8f92-fc614a626383"
+    },
+    {
+      "id": "UNIT_000002",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000002",
+      "kind": "turn",
+      "order": 1,
+      "speakerId": "SPK_1C0CC39A",
+      "speaker": "Mira",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "UNITUID_3b6dcba7-7c0f-4a33-9e87-04b33098496b"
+    },
+    {
+      "id": "UNIT_000005",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000003",
+      "kind": "paragraph",
+      "order": 1,
+      "speakerId": null,
+      "speaker": null,
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "UNITUID_de87ef7b-5dc5-44ba-8787-e7792330c2fd"
+    },
+    {
+      "id": "UNIT_000003",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000002",
+      "kind": "turn",
+      "order": 2,
+      "speakerId": "SPK_A0F3A322",
+      "speaker": "Bayu",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "UNITUID_6fe64838-0a07-4e58-b40f-244b5d4bb0e9"
+    },
+    {
+      "id": "UNIT_000004",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000002",
+      "kind": "turn",
+      "order": 3,
+      "speakerId": "SPK_1C0CC39A",
+      "speaker": "Mira",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "UNITUID_b2f327c3-e020-4203-bd29-d566eb185538"
+    }
+  ],
+  "segments": [
+    {
+      "id": "SEGMENT_000001",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000001",
+      "order": 1,
+      "text": "Mira opened the window.",
+      "meaning": "Mira membuka jendela.",
+      "speaker": null,
+      "joinAfter": "space",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "SEGUID_37e5d24b-dde6-4177-8ad8-5e5a49bf2bb3",
+      "unitId": "UNIT_000001"
+    },
+    {
+      "id": "SEGMENT_000003",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000002",
+      "order": 1,
+      "text": "Does this bus go to the market?",
+      "meaning": "Apakah bus ini menuju pasar?",
+      "speaker": "Mira",
+      "joinAfter": "space",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {
+        "speakerIdentityV1": "SPK_1C0CC39A"
+      },
+      "uid": "SEGUID_15444318-3c8a-45ee-ad94-9256a486c575",
+      "unitId": "UNIT_000002"
+    },
+    {
+      "id": "SEGMENT_000006",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000003",
+      "order": 1,
+      "text": "They arrived before noon.",
+      "meaning": "Mereka tiba sebelum tengah hari.",
+      "speaker": null,
+      "joinAfter": "space",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "SEGUID_550b4d4c-8c22-4ffe-8e80-fe73e060ba7a",
+      "unitId": "UNIT_000005"
+    },
+    {
+      "id": "SEGMENT_000002",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000001",
+      "order": 2,
+      "text": "She heard a bird in the garden.",
+      "meaning": "Ia mendengar seekor burung di taman.",
+      "speaker": null,
+      "joinAfter": "space",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "SEGUID_45ea8ced-8534-4478-b1b9-90186c36135a",
+      "unitId": "UNIT_000001"
+    },
+    {
+      "id": "SEGMENT_000004",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000002",
+      "order": 2,
+      "text": "Yes, the market is the next stop.",
+      "meaning": "Ya, pasar adalah pemberhentian berikutnya.",
+      "speaker": "Bayu",
+      "joinAfter": "space",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {
+        "speakerIdentityV1": "SPK_A0F3A322"
+      },
+      "uid": "SEGUID_959c1c8f-9430-499b-8af0-d736c8a3ed50",
+      "unitId": "UNIT_000003"
+    },
+    {
+      "id": "SEGMENT_000005",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000002",
+      "order": 3,
+      "text": "Thank you for your help.",
+      "meaning": "Terima kasih atas bantuanmu.",
+      "speaker": "Mira",
+      "joinAfter": "space",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {
+        "speakerIdentityV1": "SPK_1C0CC39A"
+      },
+      "uid": "SEGUID_d08c4c90-744f-4520-9bd5-ac3e3fd6366c",
+      "unitId": "UNIT_000004"
+    }
+  ],
+  "audioVariants": []
+}
