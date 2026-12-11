@@ -5,7 +5,7 @@
 - **Isolated Book UAT branch** `test/text-v2-uat`
 - **Accepted Book UI baseline** `605264035f16bbdc68136d2fcc86e49709eb0152`
 - **Book feature/UI development** Frozen except the explicitly scoped R1-B2/R1-B3 design and pre-Stable polish below.
-- **Authorized stage** R1-B2 on local `v6-beta`. R1-B Owner UAT is closed. R1-B3, later implementation gates, Beta deployment and Production release require separate Owner approval.
+- **Authorized stage** R1-B3 on local `v6-beta` after R1-B2 acceptance. The Owner authorized publishing the accepted R1-B2 checkpoint to `v6-beta`. R1-B3 publication and R1-C require separate approval. Worktree consolidation remains in R1-D.
 
 This contract supersedes outdated F6 status and pre-release scope in the current master roadmap, handoff and Book data/audio contract. It does not replace their accepted functional and data-safety requirements.
 
@@ -68,6 +68,8 @@ Provide valid simple and complete Paragraph/Conversation/Mixed JSON and Table CS
 
 Maintain a coherent user collection of Markdown guides (general, Table data, Book data, Book audio, transfers, full Book backup/restore, AI-assisted content creation, troubleshooting), examples/templates, prompts, illustrative screenshots and approved optional Starter Books. Explain Workspace JSON vs Portable/Package/Listening ZIP vs full database archive, preference opt-out, verified safety backup, restore/rollback, and errors. Keep documentation and in-app examples aligned with actual final behavior; revise for R1-B3 before Stable. Owner's personal backup collection and original checkpoints remain private and separate from distributable examples; do not commit personal archives or private screenshots. R1-B2 does not rewrite existing storage or import engines.
 
+**R1-B2 Owner UAT PASS 5/5.** Mixed import yielded 5 Workspaces, 15 Cards, 35 Units and 98 Sentences while preserving 187 recording bindings, all 8 presets and the existing audio bytes. The Owner accepted Table CSV import, copying AI prompts, template downloads, narrow-width access and the user guides. [R1-B2 acceptance](../milestones/book/R1/PROLINGO_V6_R1_B2_DATA_GUIDES.md)
+
 ### 3.3 R1-D — Project & Repository Consolidation
 
 After accepted R1-C, inventory all Git branches, worktrees, unique commits, dirty state, recovery archives and useful regression evidence. Re-establish the official `prolingo-p12-integration-qa` workspace on `v6-beta` using Git's supported worktree/branch procedure rather than copying files; current temporary candidate is under ProLingo-R1A-Beta-20261211. Folder renaming only if approved. Preserve history and archive superseded development branches including `test/text-v2-uat` safely; keep `main` and `v6-beta` active. Verify candidate/official identity and clean state before removing temporary worktrees or obsolete generated material. Retain recovery archives outside source repository, useful fixtures and accepted evidence. Reconcile README, AGENTS.md, current roadmap/handoff/contracts and Antigravity workspace. No force deletion, loss of unique commits, or deletion of user data; destructive cleanup requires evidence and separate approval.
@@ -93,6 +95,13 @@ This is outside frozen Book feature/UI scope. Neon owns the visual design, produ
 - **Legacy:** provide only accurate purpose/status information and a coming-soon notice; data format examples and creation prompts are deferred until Legacy implementation defines its supported import contract.
 - **Accuracy and acceptance:** derive all schemas, constraints, templates and examples from the final integrated implementation and authoritative validators, not assumptions or obsolete v1 formats. Distinguish content imports from audio/preset transfer formats. Explain how to save and import AI-generated output and interpret validation errors; do not require new AI integrations or redesign import engines. Verify every published example and representative generated output through the actual Table/Book import paths in disposable data, confirming expected content and no unintended overwrites. Neon owns guide UI, wording and examples; Codex reviews technical accuracy and import compatibility as part of R2. Keep the README and any public format references consistent with the in-app guides.
 
+
+#### R1-B2 presentation backlog
+
+- Give the Book Data modal header a theme-aware, opaque surface while it remains visible during scrolling.
+- Use theme-consistent scrollbar colors in Table and Book data surfaces.
+- Improve the database statistics hierarchy and use human-readable storage units. Keep exact byte values accessible and preserve the distinction between Book bytes and browser-wide estimates.
+- Align the template preview, Copy and Download controls in Table and Book across themes and widths.
 
 ### 4.2 Scoped Book Audio Download visual polish (Owner feedback, 2026-12-11)
 

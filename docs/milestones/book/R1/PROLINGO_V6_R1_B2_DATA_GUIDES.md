@@ -1,6 +1,6 @@
 # ProLingo V6 R1-B2 data guides and Owner UAT
 
-**Ready for focused Owner UAT on local `v6-beta`.** R1-B is closed with Owner PASS 5/5. R1-B3 remains separately gated. [R1-B acceptance](PROLINGO_V6_R1_B_DATABASE_MANAGEMENT.md)
+**Closed with Owner UAT PASS 5/5** at `57a85f4dd2107331589fb24b39693cdb21475b32`. The Owner approved pushing the accepted checkpoint to `v6-beta` and starting local R1-B3. R1-B is closed with Owner PASS 5/5. [R1-B acceptance](PROLINGO_V6_R1_B_DATABASE_MANAGEMENT.md)
 
 ## Delivered
 
@@ -15,7 +15,11 @@
 - Disposable Edge verified template downloads, clipboard copy, the photo prompt, refreshed Book counts and guide layouts at 360 px. The normal build passed. Scoped lint passed for the new modules and covered components apart from the existing `set-state-in-effect` report in `MobileDataControls.jsx`, reproduced at the baseline. No live account or provider upload was needed for the synthetic photo workflow.
 - Counts report the stored inventory. Browsers may omit quota estimates, and the page neither hashes audio nor represents the latest backup as verified. The previously accepted R1-B recovery matrix was reused.
 
-## Owner UAT
+## Owner acceptance
+
+The Mixed example produced exactly **5 Workspaces, 15 Cards, 35 Units and 98 Sentences** while preserving **187 recording bindings, 8 presets and the existing audio bytes**. The Owner accepted Table CSV import, AI prompt copying, template downloads, narrow-width accessibility and the user guide collection. The four presentation follow-ups are in the Neon backlog. [Pre-Stable Release Contract](../../../current/PROLINGO_V6_PRE_STABLE_RELEASE_CONTRACT.md#r1-b2-presentation-backlog)
+
+## Original Owner UAT checklist
 
 1. In a disposable profile at `http://127.0.0.1:5194/`, open **Table → Data → Data Format & Templates**. Preview and download a CSV, then import it with a unique filename. Confirm English and Indonesian appear in the expected columns.
 2. Open **Book Data → Information**, note the counts, and download a Conversation or Mixed example. Import it from **JSON Transfer**, verify the expected Card types and speaker turns, and check that Information reflects the new copy. Review the photo prompt in the same guide.
