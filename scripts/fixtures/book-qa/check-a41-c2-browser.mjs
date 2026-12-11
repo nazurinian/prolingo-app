@@ -10,12 +10,13 @@ const origin = process.env.PROLINGO_QA_ORIGIN || 'http://127.0.0.1:5173';
 const r0Closure = process.argv.includes('--r0-closure');
 const r0Owner = process.argv.includes('--r0-owner');
 const r0Safety = process.argv.includes('--r0-safety-gate');
+const r1Retained = process.argv.includes('--r1-retained-checkpoint');
 const r1Fresh = process.argv.includes('--r1-production-fresh');
 const r1Readiness = process.argv.find(arg => ['--r1-preflight-portable', '--r1-preflight-legacy', '--r1-preflight-legacy-db'].includes(arg));
-const r1Production = r1Fresh || r1Readiness || process.argv.includes('--r1-production');
+const r1Production = r1Retained || r1Fresh || r1Readiness || process.argv.includes('--r1-production');
 const r0 = r0Closure || r0Owner || r0Safety || process.argv.includes('--r0-migration');
 if ((r0Owner || r0Safety) && origin !== 'http://127.0.0.1:5173') throw Error('R0 rehearsal requires the isolated loopback fixture origin');
-if (r1Production && origin !== 'http://127.0.0.1:5193') throw Error('R1 verification requires its disposable loopback origin');
+if (r1Production && origin !== (r1Retained ? 'http://127.0.0.1:5194' : 'http://127.0.0.1:5193')) throw Error('R1 verification requires its disposable loopback origin');
 const extendedPresetFixture = r0 || ['--final-correction', '--closing-correction', '--global-player-target'].some(flag => process.argv.includes(flag))
   || process.argv.some(arg => /^--f6-(?:c2-(?:[abcd]|hf1)|c3-b(?:-hf1)?|c4|c5-(?:sample|batch)|d1-(?:local|playback)|d2|e-hf[12]-[abcd]|e-hf3-(?:readiness|copy|library)|e-hf4-[abcd])$/u.test(arg));
 const library = (extendedPresetFixture ? 'prolingo_book_d3b_qa_c2_fixture_' : 'prolingo_text_library_d3b_qa_a41_c2_') + Date.now();
@@ -191,7 +192,8 @@ try {
   });
 
   // Connect isolated Book QA v2 demo library
-  await call('Page.navigate', { url: r1Production ? origin + '/@vite/client' : targetUrl });
+  await call('Page.navigate', { url: r1Retained ? origin + '/manifest.json' : r1Production ? origin + '/@vite/client' : targetUrl });
+  if (r1Retained) await wait("location.pathname === '/manifest.json' && document.readyState === 'complete' && Boolean(document.querySelector('pre'))", 'Script-free checkpoint restore context');
   if (!r1Production) await wait("Boolean(document.querySelector('input[aria-label=\"Opt in to isolated Book QA storage\"]'))", 'Book QA opt-in');
   if (!r0Safety && !r1Production) {
     await evaluate(`(() => {
@@ -216,7 +218,10 @@ try {
   `;
   await evaluate(reactHelper);
 
-  if (r1Production) {
+  if (r1Retained) {
+    const { checkR1RetainedCheckpoint } = await import('./check-r1-retained-checkpoint.mjs');
+    await checkR1RetainedCheckpoint({ evaluate, wait, call, origin });
+  } else if (r1Production) {
     const { checkR1Production } = await import('./check-r1-production.mjs');
     await checkR1Production({ evaluate, wait, call, origin, fresh: r1Fresh, readiness: r1Readiness });
   } else if (r0Safety) {

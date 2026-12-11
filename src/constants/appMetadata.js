@@ -1,12 +1,12 @@
-export const APP_VERSION = '6.0.3-beta.9-uat.2';
+export const APP_VERSION = '6.0.3-beta.10-rc.1';
 export const APP_VERSION_LABEL = `v${APP_VERSION}`;
-export const APP_CHECKPOINT_ID = 'TEXT-V2-UAT-2';
-export const APP_CHECKPOINT_LABEL = 'ProLingo Text v2 UAT - Isolated Beta Testing';
-export const APP_RELEASE_NAME = 'ProLingo Text v2 UAT - Isolated Beta Testing';
-export const APP_RELEASE_DATE = '2026-11-24';
+export const APP_CHECKPOINT_ID = 'BOOK-V2-R1-A-BETA-RC1';
+export const APP_CHECKPOINT_LABEL = 'ProLingo V6 Book V2 Beta candidate';
+export const APP_RELEASE_NAME = 'ProLingo V6 Book V2 Beta candidate';
+export const APP_RELEASE_DATE = '2026-12-11';
 
 export const APP_READY_LOG = `Ready. ProLingo ${APP_VERSION_LABEL} (${APP_RELEASE_NAME}).`;
-export const APP_DATA_MANAGER_RELEASE_NOTE = `${APP_VERSION_LABEL}: Isolated Text v2 UAT on the prolingo-app Preview branch, with Paragraph, Conversation and Mixed readers, disposable v2 editing and JSON recovery. Not Stable. Canonical DB/schema remain v1.`;
+export const APP_DATA_MANAGER_RELEASE_NOTE = APP_VERSION_LABEL + ". Existing V1 data requires an approved checkpoint before Book activation.";
 export const APP_MANUAL_EDITOR_RELEASE_LABEL = `${APP_VERSION_LABEL} • SENTENCE-AUTHORING`;
 
 export const APP_CHANGELOG = Object.freeze([
