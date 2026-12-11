@@ -1,0 +1,26 @@
+# ProLingo V6 F6-E-HF3 technical handoff
+
+**GO for the HF3 Owner spot-check.** Implemented and verified in `prolingo-p12-integration-qa` on `test/text-v2-uat`, starting at `fc415c844a45ba04be80bef320ad3b94fbadf622`. The scoped patch is `3abfee32ef02f08d5e9878fe789f7f697907c92c`. HF2 Owner acceptance remains recorded as 9/9 PASS. HF3 engineering results follow. Audit A–C, UI Freeze, and R0–R3 remain separate gates.
+
+| Case | Result | Correction and evidence |
+| --- | --- | --- |
+| HF3-01 | PASS | First Save previously disabled the click needed to show required-name feedback. Blank and whitespace submissions now focus the required field and show an inline error. Correction clears it and the clean Update control is genuinely disabled and dimmed. The fixture checked that invalid submission produced no Book revision. |
+| HF3-02 | PASS | Copy previously read only explicit narrator entries. The copy now resolves Single defaults and custom voices using the playback resolver, preserves rate/pitch precedence, and maps Combination title, headings, narrator, speakers, and supported exceptions. The shared editor receives a distinctly named inactive draft. The fixture checked missing and partial defaults, custom available and unavailable voices, authored rates/pitch, two saved copies, and zero synthesis. |
+| HF3-03 | PASS | Selected system previously drove Quick controls independently of readiness. Both surfaces now share actual Browser voice evidence, exact verified Local binding evidence, and a revision-scoped remembered-preset assessment. The fixture checked the all-unavailable placeholder, EN-only Browser, downloaded-only and fallback-only Local, exact Local selection, and the inactive saved-preset list. |
+| HF3-04 | PASS | Reset replaces the HF2 deactivation controls. One protected preference transaction resets Local banks and shared Book listening defaults or removes the remembered preset and its temporary voice override. The fixture covered Cancel, active and inactive Local reset, locked Local speed, preserved recordings and recipes, and Preset reset while paused followed by captured playback resuming. |
+| HF3-05 | PASS | Quick and Player Settings directly reactivate the same valid remembered revision. Both continue through the existing playability preview and activation CAS. Different choices still use the review dialog. The fixture covered first activation, different-preset Cancel and Confirm, both direct paths, and revision invalidation after Rename. |
+| HF3-06 | PASS in the focused comparison | After readiness locking, Browser → Local and Local → Browser kept the sidebar tab nodes and heights stable. The final disposable Edge run measured approximately 72/18 ms from sidebar click to selected-state publication and 88/36 ms from Player Settings, respectively. The intermittent blink did not reproduce in this fixture. No additional latency optimization was applied. |
+| HF3-07 | PASS | The existing Available Local Audio list now exposes a compact filter and sort toolbar over verified profiles. The fixture covered full English region labels, Indonesian and Javanese metadata, search, format, status, render variant, all sort modes, per-channel reset/reopen, no matches, and the exact filtered Sample and Download Missing links. Changing filters caused zero inventory reverifications and kept unfiltered totals visible. |
+
+## Verification
+
+- Disposable Edge via `node scripts/fixtures/book-qa/check-a41-c2-browser.mjs <flag>` passed `--f6-e-hf3-copy`, `--f6-e-hf3-readiness`, and `--f6-e-hf3-library`. Directly affected regressions passed `--f6-d1-local`, `--f6-d1-legacy`, and `--f6-e-hf2-c`.
+- `node --test scripts/fixtures/book-qa/check-f6-c1-preferences.test.mjs` passed both existing preference tests. Standard and gated Text UAT Vite builds passed. Scoped ESLint found zero added diagnostics across 22 JavaScript files. `git diff --check` passed.
+- The protected preference record retains the last preset ID. The verified activation revision is connection-scoped because the existing record carries no revision. A reload or new connection requires one explicit review before Quick reactivation. A recipe revision change also requires review. Library filters retain independent EN/ID choices across area changes and Audio Control Center reopen during the app session. They reset on page reload.
+- Copy retains representable saved voice identities and flags unavailable voices or obsolete targets. A configuration that cannot fit the existing preset limits receives guidance. Edge used fixture voices and local recordings. Physical Android voice discovery and live catalog behavior remain for R2.
+
+## Screenshots
+
+- [Required name, light at 390 px](f6-e-hf3-evidence/preset-name-required-mobile390.png) and [disabled clean Update, dark desktop](f6-e-hf3-evidence/preset-clean-update-desktop-dark.png)
+- [Quick Audio unavailable state](f6-e-hf3-evidence/quick-no-audio-desktop.png) and [Local speed locked after Reset](f6-e-hf3-evidence/local-reset-settings-desktop.png)
+- [Filtered Local Audio on desktop](f6-e-hf3-evidence/local-library-en-desktop.png) and [the same controls at 360 px in dark mode](f6-e-hf3-evidence/local-library-en-mobile360-dark.png)

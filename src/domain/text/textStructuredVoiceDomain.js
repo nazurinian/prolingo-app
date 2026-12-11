@@ -1,6 +1,8 @@
+import { resolveDefaultEnglishBrowserVoice, resolveDefaultIndonesianBrowserVoice } from '../audio/browserTtsVoiceDecisionDomain.js';
+
 const cleanName = value => String(value ?? '').trim();
 
-export const resolveTextStructuredBrowserVoice = (voices, preferredName = null) => {
+export const resolveTextStructuredBrowserVoice = (voices, preferredName = null, fallback = null) => {
   const list = Array.isArray(voices) ? voices.filter(Boolean) : [];
   if (!list.length) return null;
   const preferred = cleanName(preferredName);
@@ -8,16 +10,19 @@ export const resolveTextStructuredBrowserVoice = (voices, preferredName = null) 
     const exact = list.find(voice => cleanName(voice?.name) === preferred);
     if (exact) return exact;
   }
-  return list[0] || null;
+  return fallback || list[0] || null;
 };
 
 export const resolveTextStructuredBrowserVoiceState = ({
   englishVoices,
   indonesianVoices,
-  preferences
+  preferences,
+  browser
 }) => ({
-  textVoice: resolveTextStructuredBrowserVoice(englishVoices, preferences?.browserTextVoiceName),
-  meaningVoice: resolveTextStructuredBrowserVoice(indonesianVoices, preferences?.browserMeaningVoiceName)
+  textVoice: resolveTextStructuredBrowserVoice(englishVoices, preferences?.browserTextVoiceName,
+    resolveDefaultEnglishBrowserVoice(englishVoices, browser)),
+  meaningVoice: resolveTextStructuredBrowserVoice(indonesianVoices, preferences?.browserMeaningVoiceName,
+    resolveDefaultIndonesianBrowserVoice(indonesianVoices, browser))
 });
 
 export const resolveTextStructuredVoicePreferencePatch = ({ channel, voice }) => {

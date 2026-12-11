@@ -5,9 +5,11 @@ import { ArrowRightToLine, BookOpen, Lock, Unlock, Layers, Upload, X, FileDown, 
 import { V510_SOURCE_KEYS, V510_SOURCE_LABELS } from '../../constants/datasetConstants';
 import TextLibraryShell from '../text/TextLibraryShell.jsx';
 import TextStructuredEditor from '../text/TextStructuredEditor.jsx';
+import { getTextWorkspaceBadge, getTextWorkspaceLabel } from '../../domain/text/textWorkspaceTaxonomyDomain.js';
 
 export default function DesktopDataWorkspace({
   mode, textareaRef, isSystemBusy, isLocked, textContent, handleInputContentChange, handleInsertTab,
+  bookQaMode = false, onCreateBookQaSample,
   setLockedStates, isMultiSourceMode, dirtySourceKeys, isCsvDirty, openFullPackPicker,
   sourceDiagnostics, sourceChangeSummaries, sourcePack, openSourcePicker, removeSourceLayer,
   saveUpdatedSource, exportMergedDataset, csvChangeSummary, setIsChangeReviewOpen, undoStack,
@@ -19,7 +21,8 @@ export default function DesktopDataWorkspace({
 }) {
   const [textWorkspaceOpen, setTextWorkspaceOpen] = useState(false);
   const [textDataSection, setTextDataSection] = useState('library');
-  const textModeLabel = activeTextEditorModel === 'legacy-line-v1' ? 'Legacy' : activeTextDocument?.documentType === 'conversation' ? 'Conversation' : activeTextDocument?.documentType === 'paragraph' ? 'Paragraph' : activeTextEditorModel === 'structured-v1' && activeTextDocument?.documentType === 'mixed' ? 'Conversation MIX' : 'Mixed compatibility';
+  const textModeLabel = getTextWorkspaceLabel(activeTextDocument, activeTextEditorModel);
+  const textModeBadge = getTextWorkspaceBadge(activeTextDocument, activeTextEditorModel);
   const textBlockCount = activeTextDocumentTree?.blocks?.length || 0;
   const textSegmentCount = useMemo(() => (activeTextDocumentTree?.blocks || []).reduce((sum, block) => sum + (block.segments?.length || 0), 0), [activeTextDocumentTree]);
   const textSourceCount = activeTextDocumentTree?.__packActions?.sourceAttachments?.length || 0;
@@ -33,7 +36,7 @@ export default function DesktopDataWorkspace({
                       <p className="text-[10px] font-black text-slate-700 dark:text-slate-200">Text Data</p>
                       <p className="mt-0.5 text-[8px] text-slate-400 truncate">{textModeLabel} • {activeTextDocument?.title || 'No active Workspace'}</p>
                     </div>
-                    <span className="px-1.5 py-1 rounded-md bg-white dark:bg-slate-800 border border-indigo-100 dark:border-indigo-900 text-[8px] font-black text-indigo-600 dark:text-indigo-300">{textModeLabel.toUpperCase()}</span>
+                    <span className="px-1.5 py-1 rounded-md bg-white dark:bg-slate-800 border border-indigo-100 dark:border-indigo-900 text-[8px] font-black text-indigo-600 dark:text-indigo-300">{textModeBadge}</span>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5 text-center">
                     <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/30 p-2"><p className="text-sm font-black text-slate-700 dark:text-slate-200">{textBlockCount}</p><p className="text-[7px] font-black uppercase text-slate-400">{activeTextEditorModel === 'legacy-line-v1' ? 'Lines' : 'Cards'}</p></div>
@@ -69,12 +72,15 @@ export default function DesktopDataWorkspace({
                         onDeleteCollection={handleTextLibraryDeleteCollection}
                         onStructuredCommand={handleTextLibraryStructuredCommand}
                         onSectionChange={setTextDataSection}
+                        bookQaMode={bookQaMode}
+                        onCreateBookQaSample={onCreateBookQaSample}
                       />
+                      {bookQaMode && textDataSection === 'transfer' && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10px] text-amber-800 dark:border-amber-900 dark:bg-amber-950/20 dark:text-amber-200" role="note">Use Portable Audio ZIP in the Reader for scoped recording transfers. Document transfer, backup/restore and filesystem attachment remain disabled in Book QA.</p>}
                       {textDataSection === 'library' && (activeTextEditorModel === 'legacy-line-v1' ? <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/40 dark:bg-amber-950/10 p-3 space-y-2" data-text-library-content-editor="legacy">
                         <div><p className="text-[10px] font-black text-amber-700 dark:text-amber-300">Legacy pronunciation sandbox</p><p className="text-[8px] text-slate-400">One word, phrase, or sentence per line. Global Player uses browser TTS for fast pronunciation practice; no Paragraph/Conversation Card setup is required.</p></div>
                         <textarea ref={textareaRef} disabled={isSystemBusy || textLibraryCommandBusy} readOnly={isLocked || isSystemBusy || textLibraryCommandBusy} className={`w-full min-h-[220px] text-xs font-mono p-3 border rounded-lg resize-y focus:outline-indigo-500 transition-colors shadow-inner ${isLocked || isSystemBusy || textLibraryCommandBusy ? 'bg-slate-100 dark:bg-slate-950 text-slate-500' : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-white'} dark:border-slate-700`} placeholder="Type a word, phrase, or sentence to practise pronunciation" value={textContent} onChange={(e) => handleInputContentChange(e.target.value)} />
                         <div className="flex justify-end items-center gap-2"><button disabled={isLocked || isSystemBusy || textLibraryCommandBusy} onClick={handleInsertTab} className="text-[9px] px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 text-slate-500"><ArrowRightToLine className="w-3 h-3 inline mr-1"/>Add Tab</button><button disabled={isSystemBusy || textLibraryCommandBusy} onClick={() => setLockedStates(prev => ({ ...prev, [mode]: !prev[mode] }))} className="text-[9px] px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 text-slate-500">{isLocked ? <><Lock className="w-3 h-3 inline mr-1"/>Locked</> : <><Unlock className="w-3 h-3 inline mr-1"/>Unlocked</>}</button></div>
-                      </div> : <div className="space-y-2" data-text-library-content-editor="structured"><div className="px-1 text-[8px] font-bold uppercase tracking-wide text-emerald-600 dark:text-emerald-400">Workspace Content • Card/Segment editor</div><TextStructuredEditor documentTree={activeTextDocumentTree} isBusy={textLibraryCommandBusy || isSystemBusy} error={textLibraryCommandError} onCommand={handleTextLibraryStructuredCommand} audioCoverageMap={structuredTextAudioCoverageMap}/></div>)}
+                      </div> : <div className="space-y-2" data-text-library-content-editor="structured"><div className="px-1 text-[8px] font-bold uppercase tracking-wide text-emerald-600 dark:text-emerald-400">Workspace Content • Card/Segment editor</div>{bookQaMode && <p className="rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-[8px] text-amber-800 dark:border-amber-900 dark:bg-amber-950/20 dark:text-amber-200">Direct content editing is read-only in A1a. Use the transactional v2 sample actions in CREATE to verify native content commands; full editor parity is A3.</p>}<TextStructuredEditor documentTree={activeTextDocumentTree} isBusy={textLibraryCommandBusy || isSystemBusy || bookQaMode} error={textLibraryCommandError} onCommand={handleTextLibraryStructuredCommand} audioCoverageMap={structuredTextAudioCoverageMap}/></div>)}
                     </div>
                   </section>
                 </div>, document.body)}

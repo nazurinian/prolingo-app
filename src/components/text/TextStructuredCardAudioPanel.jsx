@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { OVERLAY_SOURCES, subscribeOtherPresentationOverlayOpen } from './presentation/sharedOverlayCoordinator.js';
+import { usePresentationOverlayFocus } from './presentation/usePresentationOverlayFocus.js';
 import { AlertTriangle, ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Download, FileDown, Headphones, ListOrdered, Play, Plus, RotateCcw, Server, Square, Trash2, Users, Volume2, X } from 'lucide-react';
 import {
   collectTextStructuredCardSpeakers,
   formatTextStructuredBrowserVoiceLabel,
-  getTextStructuredVoiceOverrideLabel,
   getTextStructuredVoiceOverrideProfile,
   getTextStructuredVoiceSourceDisplayLabel,
   resolveTextStructuredBrowserVoiceResolution,
@@ -24,6 +25,17 @@ import {
   TEXT_STRUCTURED_ARTIFACT_READINESS
 } from '../../domain/text/textStructuredSplitFullDomain.js';
 import { useLiveOverlayViewportRef } from '../../hooks/useStableOverlayViewport.js';
+import { BrowserTtsVoiceOptgroups, EdgeVoiceOptgroups } from '../common/GroupedVoiceSelect.jsx';
+import { dedupeBrowserTtsVoices } from '../../domain/audio/browserTtsVoicePresentationDomain.js';
+import { isEdgeVoiceUnavailable } from '../../constants/voiceConstants.js';
+import { formatEdgeVoiceLabel } from '../../domain/audio/voicePresentationDomain.js';
+import { buildTextStructuredCardMissingFullRequirements } from '../../domain/text/textStructuredBulkGenerationDomain.js';
+import { SafetyConfirmDialog } from '../modals/ConfirmDialog.jsx';
+import {
+  getTextResetButtonState,
+  isTextCardAudioDirty,
+  isTextSegmentAudioDirty
+} from '../../domain/text/textStructuredResetPresentationDomain.js';
 
 const clean = value => String(value ?? '').trim();
 
@@ -42,10 +54,6 @@ const clue = (segment, channel = 'text') => {
   if (!value) return '—';
   return value.length > 54 ? `${value.slice(0, 53)}…` : value;
 };
-
-const uniqueVoiceNames = voices => [...new Set((Array.isArray(voices) ? voices : [])
-  .map(voice => clean(voice?.name))
-  .filter(Boolean))];
 
 const clonePlaybackProfiles = profiles => (Array.isArray(profiles) ? profiles : []).map(profile => ({
   engine: clean(profile?.engine || 'edge').toLowerCase() || 'edge',
@@ -130,45 +138,148 @@ const isPlayerDraftDirty = (draft, baseline, segments) => {
   return false;
 };
 
-const VoiceSelect = ({ value, inheritedLabel, voices, disabled, onChange, testId }) => {
-  const names = uniqueVoiceNames(voices);
-  const missing = value && !names.includes(value);
+const serializePlayerRecord = record => Object.keys(record && typeof record === 'object' ? record : {})
+  .sort()
+  .reduce((acc, key) => {
+    const normalized = clean(record[key]) || null;
+    if (normalized !== null) acc.push([key, normalized]);
+    return acc;
+  }, []);
+
+const buildSavedPlayerBaselineSignature = (blockId, baseline) => JSON.stringify({
+  blockId: clean(blockId),
+  cardChannels: {
+    text: clean(baseline?.cardChannels?.text) || null,
+    meaning: clean(baseline?.cardChannels?.meaning) || null
+  },
+  speakerIds: {
+    text: serializePlayerRecord(baseline?.speakerIds?.text),
+    meaning: serializePlayerRecord(baseline?.speakerIds?.meaning)
+  },
+  speakers: {
+    text: serializePlayerRecord(baseline?.speakers?.text),
+    meaning: serializePlayerRecord(baseline?.speakers?.meaning)
+  },
+  segmentChannels: Object.keys(baseline?.segmentChannels && typeof baseline.segmentChannels === 'object' ? baseline.segmentChannels : {})
+    .sort()
+    .map(segmentId => [
+      segmentId,
+      clean(baseline.segmentChannels[segmentId]?.text) || null,
+      clean(baseline.segmentChannels[segmentId]?.meaning) || null
+    ]),
+  playbackOrder: {
+    text: Array.isArray(baseline?.playbackOrder?.text) ? baseline.playbackOrder.text : [],
+    meaning: Array.isArray(baseline?.playbackOrder?.meaning) ? baseline.playbackOrder.meaning : []
+  }
+});
+
+const memoComponent = typeof React.memo === 'function' ? React.memo : fn => fn;
+const EMPTY_VOICE_LIST = Object.freeze([]);
+
+const VoiceSelect = memoComponent(({
+  value,
+  inheritedLabel,
+  voices,
+  context = 'general',
+  disabled,
+  onChange,
+  testId,
+  onTargetChange = null,
+  targetId = null,
+  targetChannel = null,
+  targetMeta = null
+}) => {
+  const { voiceOptions, voiceNameSet } = useMemo(() => {
+    const deduped = dedupeBrowserTtsVoices(voices);
+    return {
+      voiceOptions: deduped,
+      voiceNameSet: new Set(deduped.map(voice => clean(voice?.name)).filter(Boolean))
+    };
+  }, [voices]);
+  const missing = value && !voiceNameSet.has(value);
   return <select
     value={value || ''}
     disabled={disabled}
-    onChange={event => onChange?.(event.target.value || null)}
+    onChange={event => {
+      const nextValue = event.target.value || null;
+      if (onTargetChange) {
+        if (targetId !== null) onTargetChange(targetId, targetChannel, nextValue);
+        else onTargetChange(targetChannel, nextValue, targetMeta);
+        return;
+      }
+      onChange?.(nextValue);
+    }}
     className="w-full min-w-0 min-h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs md:text-[10px] font-medium text-slate-700 dark:text-slate-200 disabled:opacity-50"
     data-text-voice-override-select={testId}
   >
     <option value="">Inherit • {inheritedLabel || 'default'}</option>
     {missing && <option value={value}>Unavailable in browser • {formatTextStructuredBrowserVoiceLabel(value)}</option>}
-    {names.map(name => <option key={name} value={name}>{formatTextStructuredBrowserVoiceLabel(name)}</option>)}
+    <BrowserTtsVoiceOptgroups voices={voiceOptions} context={context} />
   </select>;
-};
+});
 
-const EdgeVoiceSelect = ({ value, inheritedVoiceId, voices, channel = 'text', disabled, onChange, testId }) => {
-  const pool = (Array.isArray(voices) ? voices : []).filter(voice => channel === 'meaning'
-    ? !String(voice?.lang || '').startsWith('en-')
-    : String(voice?.lang || '').startsWith('en-'));
-  const known = pool.some(voice => voice?.id === value);
+const EdgeVoiceSelect = memoComponent(({
+  value,
+  inheritedVoiceId,
+  voices,
+  channel = 'text',
+  disabled,
+  onChange,
+  testId,
+  onTargetChange = null,
+  targetId = null,
+  targetMeta = undefined
+}) => {
+  const voiceList = Array.isArray(voices) ? voices : EMPTY_VOICE_LIST;
+  const context = channel === 'meaning' ? 'meaning' : 'main';
+  const known = useMemo(
+    () => voiceList.some(voice => voice?.id === value),
+    [voiceList, value]
+  );
   return <select
     value={value || ''}
     disabled={disabled}
-    onChange={event => onChange?.(event.target.value || null)}
+    onChange={event => {
+      const nextValue = event.target.value || null;
+      if (onTargetChange) {
+        if (targetMeta !== undefined) onTargetChange(targetId, channel, nextValue, targetMeta);
+        else onTargetChange(targetId, channel, nextValue);
+        return;
+      }
+      onChange?.(nextValue);
+    }}
     className="w-full min-w-0 min-h-10 rounded-xl border border-violet-200 dark:border-violet-800 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs md:text-[10px] font-medium text-violet-800 dark:text-violet-200 disabled:opacity-50"
     data-text-download-voice-select={testId}
   >
     <option value="">Inherit Edge • {compactVoiceLabel(inheritedVoiceId)}</option>
-    {value && !known && <option value={value}>{compactVoiceLabel(value)}</option>}
-    {pool.map(voice => <option key={voice.id} value={voice.id}>{voice.label || compactVoiceLabel(voice.id)}</option>)}
+    {value && !known && <option value={value} disabled>Unavailable · {value}</option>}
+    <EdgeVoiceOptgroups voices={voiceList} context={context} />
   </select>;
-};
+});
 
-const DownloadPresetSelect = ({ value, disabled, onChange, testId }) => <select value={value || TEXT_STRUCTURED_AUDIO_DOWNLOAD_MODES.DEFAULT} disabled={disabled} onChange={event => onChange?.(event.target.value)} className="w-full min-w-0 min-h-10 rounded-xl border border-violet-200 dark:border-violet-800 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[10px] font-semibold text-violet-800 dark:text-violet-200 disabled:opacity-50" data-text-card-download-preset={testId}>
+const DownloadPresetSelect = memoComponent(({
+  value,
+  disabled,
+  onChange,
+  testId,
+  onTargetChange = null,
+  targetId = null,
+  targetChannel = null
+}) => <select
+  value={value || TEXT_STRUCTURED_AUDIO_DOWNLOAD_MODES.DEFAULT}
+  disabled={disabled}
+  onChange={event => {
+    const nextValue = event.target.value;
+    if (onTargetChange) onTargetChange(targetId, targetChannel, nextValue);
+    else onChange?.(nextValue);
+  }}
+  className="w-full min-w-0 min-h-10 rounded-xl border border-violet-200 dark:border-violet-800 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[10px] font-semibold text-violet-800 dark:text-violet-200 disabled:opacity-50"
+  data-text-card-download-preset={testId}
+>
   <option value={TEXT_STRUCTURED_AUDIO_DOWNLOAD_MODES.DEFAULT}>DEFAULT • Inherit Workspace Edge</option>
   <option value={TEXT_STRUCTURED_AUDIO_DOWNLOAD_MODES.FOLLOW_PLAYER}>FOLLOW PLAYER • Match TTS Voice</option>
   <option value={TEXT_STRUCTURED_AUDIO_DOWNLOAD_MODES.CUSTOM}>CUSTOM • Pin Card Edge Voice</option>
-</select>;
+</select>);
 
 const CardPlaybackOrderEditor = ({ channel = 'text', cardOrder, globalOrder, availableLocalVoices, disabled, onChange }) => {
   const profiles = Array.isArray(cardOrder?.channels?.[channel]) ? cardOrder.channels[channel] : [];
@@ -192,7 +303,7 @@ const CardPlaybackOrderEditor = ({ channel = 'text', cardOrder, globalOrder, ava
   </div>;
 };
 
-export const TextStructuredCardAudioPanel = ({
+export const TextStructuredCardAudioPanel = memoComponent(({
   documentTree,
   block,
   englishVoices = [],
@@ -222,21 +333,43 @@ export const TextStructuredCardAudioPanel = ({
   onGenerateCardAudio,
   onCancelGeneration,
   onCardPlaybackOrderChange,
-  onExportSegmentAudio
+  onExportSegmentAudio,
+  onExportFullCardAudio,
+  resetDisabled = false,
+  onResetCardAudioPreferences = null,
+  onResetSegmentAudioPreferences = null
 }) => {
   const [activeSurface, setActiveSurface] = useState(() => (initialSurface === 'download' ? 'download' : 'player'));
   const [showSegments, setShowSegments] = useState(false);
   const [showPlayerSegments, setShowPlayerSegments] = useState(true);
   const [expandedSpeakerKey, setExpandedSpeakerKey] = useState(null);
   const [workflowExpanded, setWorkflowExpanded] = useState(false);
+  const [includeMissingFullByBlockId, setIncludeMissingFullByBlockId] = useState({});
+  const [confirmResetTarget, setConfirmResetTarget] = useState(null);
+  const cardAudioDirty = useMemo(() => isTextCardAudioDirty(block), [block]);
+  const cardResetState = getTextResetButtonState({
+    dirty: cardAudioDirty,
+    busyBlocked: Boolean(disabled || resetDisabled || generationRunning)
+  });
+  const includeMissingFullAudio = Boolean(block?.id && includeMissingFullByBlockId[block.id]);
   const overlayRef = useLiveOverlayViewportRef(true);
-  const segments = Array.isArray(block?.segments) ? block.segments : [];
+  const dialogRef = useRef(null);
+  usePresentationOverlayFocus({ open: true, panelRef: dialogRef, onClose });
+  useEffect(() => subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.CARD_AUDIO, () => onClose?.()), [onClose]);
+  const segments = useMemo(() => (Array.isArray(block?.segments) ? block.segments : []), [block?.segments]);
   const savedPlayerBaseline = useMemo(() => buildInitialPlayerDraft(block, segments), [block, segments]);
-  const [playerDraft, setPlayerDraft] = useState(() => buildInitialPlayerDraft(block, segments));
+  const savedPlayerSignature = useMemo(
+    () => buildSavedPlayerBaselineSignature(block?.id, savedPlayerBaseline),
+    [block?.id, savedPlayerBaseline]
+  );
+  const [playerDraft, setPlayerDraft] = useState(() => savedPlayerBaseline);
+  const lastSyncedSavedSignatureRef = useRef(savedPlayerSignature);
 
   useEffect(() => {
-    setPlayerDraft(buildInitialPlayerDraft(block, segments));
-  }, [block, segments]);
+    if (lastSyncedSavedSignatureRef.current === savedPlayerSignature) return;
+    lastSyncedSavedSignatureRef.current = savedPlayerSignature;
+    setPlayerDraft(savedPlayerBaseline);
+  }, [savedPlayerSignature, savedPlayerBaseline]);
 
   const isPlayerDirty = useMemo(
     () => isPlayerDraftDirty(playerDraft, savedPlayerBaseline, segments),
@@ -297,13 +430,15 @@ export const TextStructuredCardAudioPanel = ({
   const cardDownloadProfile = getTextStructuredAudioDownloadProfile(block);
   const cardPlaybackOrder = getTextStructuredAudioPlaybackOrder(draftBlock);
   const speakers = useMemo(() => collectTextStructuredCardSpeakers(block), [block]);
+  const englishVoiceOptions = useMemo(() => dedupeBrowserTtsVoices(englishVoices), [englishVoices]);
+  const indonesianVoiceOptions = useMemo(() => dedupeBrowserTtsVoices(indonesianVoices), [indonesianVoices]);
   const firstSegment = draftBlock?.segments?.[0] || segments[0] || null;
   const isConversation = block?.blockType === 'conversation';
 
   const cardChannelCoverage = useMemo(() => {
     const result = {
-      text: { total: 0, ready: 0, missing: 0, stale: 0, voices: new Set() },
-      meaning: { total: 0, ready: 0, missing: 0, stale: 0, voices: new Set() }
+      text: { total: 0, ready: 0, missing: 0, stale: 0, voices: new Set(), missingVoices: new Set() },
+      meaning: { total: 0, ready: 0, missing: 0, stale: 0, voices: new Set(), missingVoices: new Set() }
     };
     segments.forEach(segment => {
       ['text', 'meaning'].forEach(channel => {
@@ -314,7 +449,12 @@ export const TextStructuredCardAudioPanel = ({
         if (slot.status === 'ready') result[channel].ready += 1;
         else if (slot.status === 'stale' || slot.status === 'other-voice') result[channel].stale += 1;
         else result[channel].missing += 1;
-        if (slot.requiredVoiceId) result[channel].voices.add(slot.requiredVoiceId);
+        if (slot.requiredVoiceId) {
+          result[channel].voices.add(slot.requiredVoiceId);
+          if (slot.status !== 'ready') {
+            result[channel].missingVoices.add(slot.requiredVoiceId);
+          }
+        }
       });
     });
     return result;
@@ -330,8 +470,17 @@ export const TextStructuredCardAudioPanel = ({
         channel,
         preferences: generationPreferences
       });
-      const language = channel === 'meaning' ? (documentTree?.meaningLanguage || 'id-ID') : (documentTree?.textLanguage || 'en-GB');
+      const language = channel === 'meaning' ? (documentTree?.meaningLanguage || 'id') : (documentTree?.textLanguage || 'en');
       const targetVoiceId = clean(target?.voiceId) || (channel === 'meaning' ? clean(generationPreferences?.edgeMeaningVoiceId) : clean(generationPreferences?.edgeTextVoiceId));
+      if (isConversation) {
+        return {
+          channel,
+          status: TEXT_STRUCTURED_ARTIFACT_READINESS.MISSING,
+          ready: false,
+          targetVoiceId: targetVoiceId || null,
+          storedArtifactCount: 0
+        };
+      }
       const profile = targetVoiceId ? {
         engine: 'edge',
         voiceId: targetVoiceId,
@@ -358,7 +507,7 @@ export const TextStructuredCardAudioPanel = ({
       text: evaluateChannel('text'),
       meaning: evaluateChannel('meaning')
     };
-  }, [block, documentTree, firstSegment, generationPreferences, runtimeFullAudio]);
+  }, [block, documentTree, firstSegment, generationPreferences, isConversation, runtimeFullAudio]);
 
   const cardVoiceResolutions = useMemo(() => ({
     text: resolveTextStructuredBrowserVoiceResolution({
@@ -369,7 +518,8 @@ export const TextStructuredCardAudioPanel = ({
       globalVoiceName: defaultTextVoiceName,
       availableBrowserVoices: englishVoices,
       ignoreSegmentOverride: true,
-      representationMode: 'full'
+      representationMode: 'full',
+      respectConversationSync: true
     }),
     meaning: resolveTextStructuredBrowserVoiceResolution({
       documentTree,
@@ -379,17 +529,17 @@ export const TextStructuredCardAudioPanel = ({
       globalVoiceName: defaultMeaningVoiceName,
       availableBrowserVoices: indonesianVoices,
       ignoreSegmentOverride: true,
-      representationMode: 'full'
+      representationMode: 'full',
+      respectConversationSync: true
     })
   }), [documentTree, draftBlock, firstSegment, defaultTextVoiceName, defaultMeaningVoiceName, englishVoices, indonesianVoices]);
 
-  useEffect(() => {
-    const handleKeyDown = event => {
-      if (event.key === 'Escape') onClose?.();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  const findBrowserVoiceEntry = (voiceName, channel = 'text') => {
+    const cleanName = clean(voiceName);
+    if (!cleanName) return null;
+    const pool = channel === 'meaning' ? indonesianVoices : englishVoices;
+    return (Array.isArray(pool) ? pool : []).find(item => clean(item?.name || item?.voiceURI) === cleanName) || cleanName;
+  };
 
   const inheritedFor = (segment, channel, ignoreCard = false) => {
     const safeBlock = ignoreCard ? { ...draftBlock, metadata: {} } : draftBlock;
@@ -401,10 +551,10 @@ export const TextStructuredCardAudioPanel = ({
       defaultVoiceName: channel === 'meaning' ? defaultMeaningVoiceName : defaultTextVoiceName,
       ignoreSegmentOverride: true
     });
-    return `${formatTextStructuredBrowserVoiceLabel(resolved.voiceName)} · ${getTextStructuredVoiceSourceDisplayLabel(resolved.source)}`;
+    return `${formatTextStructuredBrowserVoiceLabel(findBrowserVoiceEntry(resolved.voiceName, channel))} · ${getTextStructuredVoiceSourceDisplayLabel(resolved.source)}`;
   };
 
-  const handleDraftCardVoiceChange = (channel, voiceName, speaker = null) => {
+  const handleDraftCardVoiceChange = React.useCallback((channel, voiceName, speaker = null) => {
     const cleanedVoice = clean(voiceName) || null;
     setPlayerDraft(prev => {
       if (speaker?.id) {
@@ -421,9 +571,9 @@ export const TextStructuredCardAudioPanel = ({
         cardChannels: { ...prev.cardChannels, [channel]: cleanedVoice }
       };
     });
-  };
+  }, []);
 
-  const handleDraftSegmentVoiceChange = (segmentId, channel, voiceName) => {
+  const handleDraftSegmentVoiceChange = React.useCallback((segmentId, channel, voiceName) => {
     const cleanedVoice = clean(voiceName) || null;
     setPlayerDraft(prev => ({
       ...prev,
@@ -435,9 +585,9 @@ export const TextStructuredCardAudioPanel = ({
         }
       }
     }));
-  };
+  }, []);
 
-  const handleDraftCardPlaybackOrderChange = (profiles, channel) => {
+  const handleDraftCardPlaybackOrderChange = React.useCallback((profiles, channel) => {
     setPlayerDraft(prev => ({
       ...prev,
       playbackOrder: {
@@ -445,11 +595,11 @@ export const TextStructuredCardAudioPanel = ({
         [channel]: clonePlaybackProfiles(profiles)
       }
     }));
-  };
+  }, []);
 
-  const handleResetPlayerDraft = () => {
-    setPlayerDraft(buildInitialPlayerDraft(block, segments));
-  };
+  const handleResetPlayerDraft = React.useCallback(() => {
+    setPlayerDraft(savedPlayerBaseline);
+  }, [savedPlayerBaseline]);
 
   const handleApplyPlayerDraft = () => {
     if (!isPlayerDirty || disabled) return;
@@ -508,6 +658,78 @@ export const TextStructuredCardAudioPanel = ({
   ), 0);
 
   const paragraphHasVoiceOverride = Boolean(cardProfile.channels?.text || cardProfile.channels?.meaning);
+  const unavailableMissingVoicesByChannel = Object.fromEntries(
+    ['text', 'meaning'].map(channel => {
+      const info = cardChannelCoverage[channel];
+      const needChannel = info.total > info.ready;
+      if (!info.total || !needChannel) return [channel, []];
+      const fallbackTargetVoiceId = resolveTextStructuredEffectiveDownloadVoice({
+        documentTree,
+        block,
+        segment: firstSegment,
+        channel,
+        preferences: generationPreferences
+      })?.voiceId;
+      const targetVoiceIds = [...info.missingVoices].length
+        ? [...info.missingVoices]
+        : (fallbackTargetVoiceId ? [fallbackTargetVoiceId] : []);
+      return [channel, targetVoiceIds.filter(voiceId => isEdgeVoiceUnavailable(voiceId, edgeGenerationVoices))];
+    })
+  );
+  const unavailableRegenVoicesByChannel = Object.fromEntries(
+    ['text', 'meaning'].map(channel => {
+      const info = cardChannelCoverage[channel];
+      if (!info.total) return [channel, []];
+      const fallbackTargetVoiceId = resolveTextStructuredEffectiveDownloadVoice({
+        documentTree,
+        block,
+        segment: firstSegment,
+        channel,
+        preferences: generationPreferences
+      })?.voiceId;
+      const targetVoiceIds = [...info.voices].length
+        ? [...info.voices]
+        : (fallbackTargetVoiceId ? [fallbackTargetVoiceId] : []);
+      return [channel, targetVoiceIds.filter(voiceId => isEdgeVoiceUnavailable(voiceId, edgeGenerationVoices))];
+    })
+  );
+  const missingFullRequirements = useMemo(() => (
+    isConversation
+      ? []
+      : buildTextStructuredCardMissingFullRequirements({
+          documentTree,
+          block,
+          preferences: generationPreferences,
+          runtimeFullAudio
+        })
+  ), [isConversation, documentTree, block, generationPreferences, runtimeFullAudio]);
+  const unavailableMissingFullVoices = !isConversation && includeMissingFullAudio
+    ? missingFullRequirements
+        .map(req => clean(req?.voiceId))
+        .filter(voiceId => voiceId && isEdgeVoiceUnavailable(voiceId, edgeGenerationVoices))
+    : [];
+  const unavailableMissingCardEdgeVoices = [
+    ...new Set([
+      ...(unavailableMissingVoicesByChannel.text || []),
+      ...(unavailableMissingVoicesByChannel.meaning || [])
+    ])
+  ];
+  const unavailableMissingEffectiveCardEdgeVoices = [
+    ...new Set([
+      ...unavailableMissingCardEdgeVoices,
+      ...unavailableMissingFullVoices
+    ])
+  ];
+  const unavailableRegenCardEdgeVoices = [
+    ...new Set([
+      ...(unavailableRegenVoicesByChannel.text || []),
+      ...(unavailableRegenVoicesByChannel.meaning || [])
+    ])
+  ];
+  const hasUnavailableMissingEffectiveCardEdgeVoice = unavailableMissingEffectiveCardEdgeVoices.length > 0;
+  const hasUnavailableRegenCardEdgeVoice = unavailableRegenCardEdgeVoices.length > 0;
+  const hasMissingFullToGenerate = !isConversation && includeMissingFullAudio && missingFullRequirements.length > 0;
+  const hasCardMissingToGenerate = Boolean(cardCoverage?.needDownload) || hasMissingFullToGenerate;
   const cardPlaybackStatus = playbackSourceStatus && (!playbackSourceStatus.blockId || playbackSourceStatus.blockId === block?.id)
     ? playbackSourceStatus
     : null;
@@ -520,6 +742,8 @@ export const TextStructuredCardAudioPanel = ({
     onClick={onClose}
   >
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       className="prolingo-text-audio-sheet flex w-full min-h-0 flex-col overflow-hidden rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl animate-in fade-in zoom-in-95 duration-200"
       role="dialog"
       aria-modal="true"
@@ -528,25 +752,46 @@ export const TextStructuredCardAudioPanel = ({
     >
       {/* Header */}
       <div className="prolingo-text-audio-sheet-header sticky top-0 z-10 shrink-0 border-b border-slate-100 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur px-3.5 py-2.5 md:px-4 space-y-2">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 shrink-0 rounded-xl bg-violet-100 dark:bg-violet-950/40 text-violet-600 dark:text-violet-300 flex items-center justify-center"><Volume2 className="w-4 h-4"/></div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <h3 className="text-xs md:text-sm font-black text-slate-800 dark:text-white truncate">Card Audio • {block?.title || 'Card'}</h3>
-              <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[8px] font-black uppercase ${isConversation ? 'bg-sky-100 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300' : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300'}`}>
+        <div className="flex items-start gap-2.5">
+          <div className="w-9 h-9 shrink-0 rounded-xl bg-violet-100 dark:bg-violet-950/40 text-violet-600 dark:text-violet-300 flex items-center justify-center mt-0.5"><Volume2 className="w-4 h-4"/></div>
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Card Audio Settings</span>
+              <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[9px] font-bold uppercase leading-none ${isConversation ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300' : 'bg-teal-100 text-teal-800 dark:bg-teal-950/60 dark:text-teal-300'}`}>
                 {isConversation ? 'Conversation' : 'Paragraph'}
               </span>
               {isPlayerDirty && (
-                <span className="shrink-0 rounded-md bg-amber-100 dark:bg-amber-950/60 px-1.5 py-0.5 text-[8px] font-black uppercase text-amber-800 dark:text-amber-300" data-text-card-player-dirty-badge="true">
+                <span className="shrink-0 rounded-md bg-amber-100 dark:bg-amber-950/60 px-1.5 py-0.5 text-[9px] font-bold uppercase leading-none text-amber-800 dark:text-amber-300" data-text-card-player-dirty-badge="true">
                   Unsaved Draft
                 </span>
               )}
             </div>
-            <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-              {isConversation ? `${speakers.length} speaker${speakers.length === 1 ? '' : 's'} detected` : 'Player TTS & Edge Download surfaces'} • {segments.length} segment{segments.length === 1 ? '' : 's'}
+            <h3 className="text-sm md:text-[15px] font-bold leading-snug text-slate-900 dark:text-white break-words">
+              {block?.title || 'Card'}
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              {isConversation ? `${speakers.length} speaker${speakers.length === 1 ? '' : 's'} detected` : 'Card & Segment voice overrides'} · {segments.length} segment{segments.length === 1 ? '' : 's'}
             </p>
           </div>
-          <button type="button" onClick={onClose} className="w-10 h-10 shrink-0 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center active:scale-95 transition" aria-label="Close audio settings"><X className="w-4 h-4"/></button>
+          {onResetCardAudioPreferences && (
+            <button
+              type="button"
+              disabled={cardResetState.disabled}
+              onClick={() => setConfirmResetTarget({
+                scope: 'card',
+                id: block.id,
+                title: `Reset Card "${block?.title || 'Card'}" Audio Overrides?`,
+                message: 'Clears saved Card Player & Download overrides, Card local priority, Card-speaker overrides, and its Segment overrides back to Workspace/Global inheritance (and discards unsaved drafts in this sheet). Downloaded Staging MP3 binaries and Full Card artifacts stay intact.'
+              })}
+              data-text-reset-card-audio="true"
+              className={`shrink-0 min-h-9 inline-flex items-center gap-1 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/35 px-2.5 text-[10px] font-bold text-amber-800 dark:text-amber-200 ${cardResetState.dirty && !cardResetState.busyBlocked ? 'hover:bg-amber-100' : ''} ${cardResetState.opacityClass} ${cardResetState.interactionClass}`}
+              title="Reset saved Card & Segment audio overrides to Workspace/Global inheritance"
+            >
+              <RotateCcw className="w-3 h-3"/>
+              <span>Reset Card</span>
+            </button>
+          )}
+          <button type="button" onClick={onClose} className="w-10 h-10 shrink-0 rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center active:scale-95 transition" aria-label="Close audio settings"><X className="w-4 h-4"/></button>
         </div>
 
         {/* Surface Switcher: Player vs Download */}
@@ -577,83 +822,42 @@ export const TextStructuredCardAudioPanel = ({
       </div>
 
       {/* Body */}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 md:p-4 space-y-3" style={{ paddingBottom: 'calc(0.625rem + env(safe-area-inset-bottom, 0px))' }}>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar p-3 md:p-4 space-y-3" style={{ paddingBottom: 'calc(0.625rem + env(safe-area-inset-bottom, 0px))' }}>
         {activeSurface === 'player' ? (
           <div className="space-y-3" data-text-card-audio-player-surface="true">
-            {/* 1. Effective Voice Reporting & Inheritance Chain */}
-            <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-900/70 bg-indigo-50/40 dark:bg-indigo-950/15 p-3 space-y-2.5" data-text-card-effective-voice-reporting="true">
-              <div className="flex items-start gap-2" data-text-simple-audio-rule="true">
-                <Headphones className="w-4 h-4 mt-0.5 text-indigo-600 dark:text-indigo-400 shrink-0"/>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-[10px] font-black uppercase tracking-wide text-slate-800 dark:text-slate-100">Browser TTS Voice Hierarchy & Effective Resolution</p>
-                    <span className="rounded bg-indigo-100 dark:bg-indigo-900/50 px-1.5 py-0.5 text-[8px] font-black uppercase text-indigo-700 dark:text-indigo-300">Browser SpeechSynthesis</span>
-                  </div>
-                  <p className="mt-0.5 text-[9px] leading-relaxed text-slate-600 dark:text-slate-300">
-                    Full Card TTS resolves <span className="font-bold">Card Browser TTS Voice → Workspace Narrator → Global Browser TTS</span> (ignoring Segment overrides). Split TTS resolves <span className="font-bold">Segment override → Card override → Workspace Narrator → Global Browser TTS</span>. Browser TTS voices (including Microsoft system/browser voices) are live speech synthesis, not Edge Neural MP3 downloads.
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid gap-2 md:grid-cols-2" data-text-card-voice-hierarchy-grid="true">
+            {/* 1. Compact Effective Voice Summary + Collapsible Inheritance & Playback Diagnostics */}
+            <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-900/70 bg-indigo-50/35 dark:bg-indigo-950/15 p-2.5 space-y-2" data-text-card-effective-voice-reporting="true">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" data-text-card-effective-summary="true">
                 {['text', 'meaning'].map(channel => {
                   const isMeaning = channel === 'meaning';
                   const res = cardVoiceResolutions[channel];
                   return (
                     <div
                       key={channel}
-                      className={`rounded-xl border p-2.5 space-y-1.5 ${
+                      className={`rounded-lg border px-2.5 py-2 space-y-1 bg-white/95 dark:bg-slate-900/60 ${
                         isMeaning
-                          ? 'border-emerald-200 dark:border-emerald-900/70 bg-white/90 dark:bg-slate-900/50'
-                          : 'border-indigo-200 dark:border-indigo-900/70 bg-white/90 dark:bg-slate-900/50'
+                          ? 'border-violet-200/90 dark:border-violet-900/70'
+                          : 'border-blue-200/90 dark:border-blue-900/70'
                       }`}
-                      data-text-card-voice-resolution={channel}
                     >
                       <div className="flex items-center justify-between gap-1.5">
-                        <span className={`text-[9px] font-black uppercase ${isMeaning ? 'text-emerald-700 dark:text-emerald-300' : 'text-indigo-700 dark:text-indigo-300'}`}>
-                          {isMeaning ? 'ID (Meaning) Browser TTS' : 'EN (Text) Browser TTS'}
+                        <span className={`text-[10px] font-bold uppercase tracking-wide ${isMeaning ? 'text-violet-700 dark:text-violet-300' : 'text-blue-700 dark:text-blue-300'}`}>
+                          {isMeaning ? 'ID Effective' : 'EN Effective'}
                         </span>
-                        <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[8px] font-black text-slate-600 dark:text-slate-300">
+                        <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[9px] font-semibold text-slate-600 dark:text-slate-300 shrink-0">
                           {res.effectiveSourceLabel}
                         </span>
                       </div>
-
-                      <div className="space-y-1 text-[9px]">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-slate-500 dark:text-slate-400">Global Browser TTS:</span>
-                          <span className="font-bold text-slate-700 dark:text-slate-200 truncate" title={res.globalBrowserVoiceName || 'Browser system default'}>
-                            {formatTextStructuredBrowserVoiceLabel(res.globalBrowserVoiceName)}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-slate-500 dark:text-slate-400">Workspace Narrator:</span>
-                          <span className="font-bold text-slate-700 dark:text-slate-200 truncate" title={res.workspaceNarratorVoiceName || 'Inherits Global Browser TTS'}>
-                            {res.workspaceNarratorVoiceName ? formatTextStructuredBrowserVoiceLabel(res.workspaceNarratorVoiceName) : 'Inherits Global Browser TTS'}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-slate-500 dark:text-slate-400">Card Override:</span>
-                          <span className="font-bold text-slate-700 dark:text-slate-200 truncate" title={res.cardOverrideVoiceName || 'Inherits Workspace / Global'}>
-                            {res.cardOverrideVoiceName ? formatTextStructuredBrowserVoiceLabel(res.cardOverrideVoiceName) : 'Inherits Workspace / Global'}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800 pt-1">
-                          <span className="text-slate-500 dark:text-slate-400">Requested Voice:</span>
-                          <span className="font-bold text-slate-700 dark:text-slate-200 truncate">
-                            {formatTextStructuredBrowserVoiceLabel(res.requestedVoiceName)} ({res.requestedSourceLabel})
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-black text-slate-700 dark:text-slate-200">Effective Card TTS Voice:</span>
-                          <span className={`font-black truncate ${isMeaning ? 'text-emerald-700 dark:text-emerald-300' : 'text-indigo-700 dark:text-indigo-300'}`} data-text-card-effective-voice={channel}>
-                            {formatTextStructuredBrowserVoiceLabel(res.effectiveVoiceName)} ({res.effectiveSourceLabel})
-                          </span>
-                        </div>
-                      </div>
-
+                      <p
+                        className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100"
+                        title={`${formatTextStructuredBrowserVoiceLabel(res.effectiveVoiceName)} (${res.effectiveSourceLabel})`}
+                        data-text-card-effective-voice={channel}
+                      >
+                        {formatTextStructuredBrowserVoiceLabel(res.effectiveVoiceName)}
+                      </p>
                       {res.fallbackUsed && res.fallbackReason && (
-                        <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-2 py-1.5 text-[8px] font-semibold text-amber-800 dark:text-amber-200 flex items-start gap-1.5" data-text-card-voice-fallback-warning={channel}>
-                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"/>
+                        <div className="rounded-md border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-2 py-1 text-[9px] font-semibold text-amber-800 dark:text-amber-200 flex items-start gap-1" data-text-card-voice-fallback-warning={channel}>
+                          <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"/>
                           <span>{res.fallbackReason}</span>
                         </div>
                       )}
@@ -662,11 +866,13 @@ export const TextStructuredCardAudioPanel = ({
                 })}
               </div>
 
-              {/* Actual Playback Source / Voice Status */}
-              <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-900/60 px-3 py-2 text-[9px]" data-text-card-actual-playback-source="true">
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="font-black uppercase tracking-wider text-slate-600 dark:text-slate-300">Actual Playback Source & Voice</span>
-                  <span className={`rounded px-1.5 py-0.5 text-[8px] font-black uppercase ${
+              <details className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/45 px-2.5 py-1.5" data-text-card-diagnostics-disclosure="true">
+                <summary className="cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Headphones className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0"/>
+                    <span>Voice hierarchy &amp; playback diagnostics</span>
+                  </span>
+                  <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
                     cardPlaybackStatus
                       ? cardPlaybackStatus.mode === 'local'
                         ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
@@ -675,26 +881,76 @@ export const TextStructuredCardAudioPanel = ({
                   }`}>
                     {cardPlaybackStatus
                       ? (cardPlaybackStatus.mode === 'local' ? 'Local MP3' : 'Browser TTS')
-                      : 'Idle (Ready to Play)'}
+                      : 'Idle'}
                   </span>
+                </summary>
+
+                <div className="mt-2.5 space-y-2.5">
+                  <p className="text-[10px] leading-relaxed text-slate-600 dark:text-slate-300" data-text-simple-audio-rule="true">
+                    Full Card TTS resolves <span className="font-bold">Card → Workspace → Global</span> (ignoring Segment overrides). Split TTS resolves <span className="font-bold">Segment → Card → Workspace → Global</span>. Browser TTS voices are live speech synthesis, separate from Edge MP3 downloads.
+                  </p>
+
+                  <div className="grid gap-2 md:grid-cols-2" data-text-card-voice-hierarchy-grid="true">
+                    {['text', 'meaning'].map(channel => {
+                      const isMeaning = channel === 'meaning';
+                      const res = cardVoiceResolutions[channel];
+                      return (
+                        <div
+                          key={channel}
+                          className="rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-white dark:bg-slate-900/60 p-2 space-y-1 text-[10px]"
+                          data-text-card-voice-resolution={channel}
+                        >
+                          <div className="flex items-center justify-between gap-1.5 pb-1 border-b border-slate-100 dark:border-slate-800">
+                            <span className={`font-bold uppercase ${isMeaning ? 'text-violet-700 dark:text-violet-300' : 'text-blue-700 dark:text-blue-300'}`}>
+                              {isMeaning ? 'ID (Meaning)' : 'EN (Text)'}
+                            </span>
+                            <span className="text-[9px] font-semibold text-slate-500 dark:text-slate-400">
+                              {res.effectiveSourceLabel}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-500 dark:text-slate-400">Global TTS:</span>
+                            <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">{formatTextStructuredBrowserVoiceLabel(res.globalBrowserVoiceName)}</span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-500 dark:text-slate-400">Workspace:</span>
+                            <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">{res.workspaceNarratorVoiceName ? formatTextStructuredBrowserVoiceLabel(res.workspaceNarratorVoiceName) : 'Inherited'}</span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-500 dark:text-slate-400">Card Override:</span>
+                            <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">{res.cardOverrideVoiceName ? formatTextStructuredBrowserVoiceLabel(res.cardOverrideVoiceName) : 'Inherited'}</span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800 pt-1">
+                            <span className="text-slate-500 dark:text-slate-400">Requested:</span>
+                            <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">{formatTextStructuredBrowserVoiceLabel(res.requestedVoiceName)} ({res.requestedSourceLabel})</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Actual Playback Source / Voice Status */}
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 px-2.5 py-2 text-[10px]" data-text-card-actual-playback-source="true">
+                    <span className="font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">Actual Playback Source &amp; Voice</span>
+                    {cardPlaybackStatus ? (
+                      <p className="mt-1 text-slate-600 dark:text-slate-300">
+                        <span className="font-bold">{cardPlaybackStatus.mode === 'local' ? 'Local MP3' : 'Browser TTS'}</span>
+                        {' · '}
+                        <span>Voice: {cardPlaybackStatus.effectiveVoice || cardPlaybackStatus.voice || 'Browser system default'}</span>
+                        {cardPlaybackStatus.effectiveSourceLabel ? ` (${cardPlaybackStatus.effectiveSourceLabel})` : ''}
+                        {cardPlaybackStatus.requestedVoice && cardPlaybackStatus.requestedVoice !== cardPlaybackStatus.effectiveVoice
+                          ? ` · Requested: ${cardPlaybackStatus.requestedVoice}`
+                          : ''}
+                        {cardPlaybackStatus.fallbackReason ? ` · ${cardPlaybackStatus.fallbackReason}` : ''}
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-slate-500 dark:text-slate-400">
+                        Play this Card or a Segment to inspect live Local MP3 versus Browser TTS runtime routing.
+                      </p>
+                    )}
+                  </div>
                 </div>
-                {cardPlaybackStatus ? (
-                  <p className="mt-1 text-slate-600 dark:text-slate-300">
-                    <span className="font-bold">{cardPlaybackStatus.mode === 'local' ? 'Local MP3' : 'Browser TTS'}</span>
-                    {' • '}
-                    <span>Voice: {cardPlaybackStatus.effectiveVoice || cardPlaybackStatus.voice || 'Browser system default'}</span>
-                    {cardPlaybackStatus.effectiveSourceLabel ? ` (${cardPlaybackStatus.effectiveSourceLabel})` : ''}
-                    {cardPlaybackStatus.requestedVoice && cardPlaybackStatus.requestedVoice !== cardPlaybackStatus.effectiveVoice
-                      ? ` • Requested: ${cardPlaybackStatus.requestedVoice}`
-                      : ''}
-                    {cardPlaybackStatus.fallbackReason ? ` • ${cardPlaybackStatus.fallbackReason}` : ''}
-                  </p>
-                ) : (
-                  <p className="mt-1 text-slate-500 dark:text-slate-400">
-                    Play this Card or a Segment to inspect live Local MP3 versus Browser TTS runtime routing.
-                  </p>
-                )}
-              </div>
+              </details>
             </div>
 
             {/* 2. Card Browser TTS Override */}
@@ -715,9 +971,12 @@ export const TextStructuredCardAudioPanel = ({
                       <VoiceSelect
                         value={value}
                         inheritedLabel={inheritedFor(firstSegment, channel, true)}
-                        voices={isMeaning ? indonesianVoices : englishVoices}
+                        voices={isMeaning ? indonesianVoiceOptions : englishVoiceOptions}
+                        context={isMeaning ? 'meaning' : 'main'}
                         disabled={disabled}
-                        onChange={voiceName => handleDraftCardVoiceChange(channel, voiceName, null)}
+                        onTargetChange={handleDraftCardVoiceChange}
+                        targetChannel={channel}
+                        targetMeta={null}
                         testId={`${block.id}:${channel}`}
                       />
                     </label>;
@@ -738,7 +997,8 @@ export const TextStructuredCardAudioPanel = ({
 
                 {speakers.length === 0 && <div className="rounded-xl border border-dashed border-sky-200 dark:border-sky-900 p-3 text-center text-[9px] text-slate-400">Add speaker names to Conversation Segments first.</div>}
 
-                {speakers.map(({ id, key, label }) => {
+                {speakers.map(speaker => {
+                  const { id, key, label } = speaker;
                   const sample = draftBlock.segments.find(segment => segment?.metadata?.speakerIdentityV1 === id) || draftBlock.segments.find(segment => normalizeTextStructuredSpeakerKey(segment?.speaker) === key) || null;
                   const speakerExpanded = expandedSpeakerKey === id;
                   const enOverride = cardProfile.speakerIds?.text?.[id] || cardProfile.speakers?.text?.[key] || '';
@@ -760,7 +1020,7 @@ export const TextStructuredCardAudioPanel = ({
                         const value = cardProfile.speakerIds?.[channel]?.[id] || cardProfile.speakers?.[channel]?.[key] || '';
                         return <label key={channel} className="block min-w-0">
                           <span className="mb-1 block text-[8px] font-black uppercase tracking-wide text-slate-500">{isMeaning ? 'ID (Meaning) TTS' : 'EN (Text) TTS'}</span>
-                          <VoiceSelect value={value} inheritedLabel={inheritedFor(sample, channel, true)} voices={isMeaning ? indonesianVoices : englishVoices} disabled={disabled} onChange={voiceName => handleDraftCardVoiceChange(channel, voiceName, { id, label })} testId={`${block.id}:${id}:${channel}`}/>
+                          <VoiceSelect value={value} inheritedLabel={inheritedFor(sample, channel, true)} voices={isMeaning ? indonesianVoiceOptions : englishVoiceOptions} context={isMeaning ? 'meaning' : 'main'} disabled={disabled} onTargetChange={handleDraftCardVoiceChange} targetChannel={channel} targetMeta={speaker} testId={`${block.id}:${id}:${channel}`}/>
                         </label>;
                       })}
                     </div>}
@@ -805,10 +1065,13 @@ export const TextStructuredCardAudioPanel = ({
                                 <div className="min-w-0 flex-1">
                                   <VoiceSelect
                                     value={value}
-                                    inheritedLabel={`${formatTextStructuredBrowserVoiceLabel(inherited.voiceName)} · ${getTextStructuredVoiceSourceDisplayLabel(inherited.source)}`}
-                                    voices={isMeaning ? indonesianVoices : englishVoices}
+                                    inheritedLabel={`${formatTextStructuredBrowserVoiceLabel(findBrowserVoiceEntry(inherited.voiceName, channel))} · ${getTextStructuredVoiceSourceDisplayLabel(inherited.source)}`}
+                                    voices={isMeaning ? indonesianVoiceOptions : englishVoiceOptions}
+                                    context={isMeaning ? 'meaning' : 'main'}
                                     disabled={disabled}
-                                    onChange={voiceName => handleDraftSegmentVoiceChange(segment.id, channel, voiceName)}
+                                    onTargetChange={handleDraftSegmentVoiceChange}
+                                    targetId={segment.id}
+                                    targetChannel={channel}
                                     testId={`${segment.id}:${channel}`}
                                   />
                                 </div>
@@ -870,9 +1133,13 @@ export const TextStructuredCardAudioPanel = ({
                   const info = cardChannelCoverage[channel];
                   const ready = info.total > 0 && info.ready === info.total;
                   const needChannel = info.total > info.ready;
+                  const unavailableMissingIds = unavailableMissingVoicesByChannel[channel] || [];
+                  const unavailableRegenIds = unavailableRegenVoicesByChannel[channel] || [];
+                  const hasUnavailableMissingTarget = unavailableMissingIds.length > 0;
+                  const hasUnavailableAnyTarget = unavailableRegenIds.length > 0;
                   const voiceLabels = [...info.voices].map(compactVoiceLabel);
                   const isMeaning = channel === 'meaning';
-                  return <div key={channel} className={`rounded-xl border p-2.5 flex flex-col justify-between gap-1.5 ${ready ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/20' : 'border-amber-200 dark:border-amber-900 bg-amber-50/50 dark:bg-amber-950/15'}`} data-text-card-split-readiness={channel}>
+                  return <div key={channel} className={`rounded-xl border p-2.5 flex flex-col justify-between gap-1.5 ${hasUnavailableMissingTarget || hasUnavailableAnyTarget ? 'border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/25' : ready ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/20' : 'border-amber-200 dark:border-amber-900 bg-amber-50/50 dark:bg-amber-950/15'}`} data-text-card-split-readiness={channel}>
                     <div>
                       <div className="flex items-center justify-between gap-1.5">
                         <span className={`inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider ${isMeaning ? 'text-emerald-700 dark:text-emerald-300' : 'text-indigo-700 dark:text-indigo-300'}`}>
@@ -891,11 +1158,16 @@ export const TextStructuredCardAudioPanel = ({
                           {info.missing > 0 ? `${info.missing} missing` : ''}{info.missing > 0 && info.stale > 0 ? ' • ' : ''}{info.stale > 0 ? `${info.stale} stale/other` : ''}
                         </p>
                       )}
+                      {hasUnavailableAnyTarget && (
+                        <p className="mt-1 text-[8px] font-bold text-amber-800 dark:text-amber-200" data-text-card-edge-unavailable={channel}>
+                          Unavailable in Edge: {(hasUnavailableMissingTarget ? unavailableMissingIds : unavailableRegenIds).map(id => formatEdgeVoiceLabel(id, { edgeVoices: edgeGenerationVoices })).join(', ')}. {hasUnavailableMissingTarget ? 'Switch voice to generate.' : 'Ready slots remain usable; switch voice before regenerating.'}
+                        </p>
+                      )}
                     </div>
                     {info.total > 0 && (
                       <button
                         type="button"
-                        disabled={disabled || generationRunning || !needChannel}
+                        disabled={disabled || generationRunning || !needChannel || hasUnavailableMissingTarget}
                         onClick={() => onGenerateCardAudio?.(block.id, [channel], { missingOnly: true })}
                         className={`min-h-8 w-full rounded-lg border px-2 py-1 text-[9px] font-black transition-colors disabled:opacity-40 ${
                           ready
@@ -903,7 +1175,7 @@ export const TextStructuredCardAudioPanel = ({
                             : 'border-violet-300 dark:border-violet-700 bg-violet-600 text-white hover:bg-violet-700'
                         }`}
                       >
-                        {ready ? `${isMeaning ? 'ID' : 'EN'} Split Complete` : `Generate Missing ${isMeaning ? 'ID' : 'EN'}`}
+                        {hasUnavailableMissingTarget ? 'Voice Unavailable' : ready ? `${isMeaning ? 'ID' : 'EN'} Split Complete` : `Generate Missing ${isMeaning ? 'ID' : 'EN'}`}
                       </button>
                     )}
                   </div>;
@@ -914,8 +1186,33 @@ export const TextStructuredCardAudioPanel = ({
               <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/40 p-2.5" data-text-card-full-readiness="true">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <span className="text-[9px] font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">Full Card Artifact Readiness (Independent from Split)</span>
-                  <span className="text-[8px] font-semibold text-slate-400">Generated via Bulk Audio (Full option)</span>
+                  <span className="text-[8px] font-semibold text-slate-400">
+                    {isConversation
+                      ? 'Paragraph Full MP3 option applies to Paragraph cards'
+                      : 'Generated via Bulk Audio or Card Generate Missing when enabled'}
+                  </span>
                 </div>
+                {!isConversation && (
+                  <label className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-violet-200/80 dark:border-violet-900 bg-white/85 dark:bg-slate-900/50 px-2.5 py-1.5 cursor-pointer" data-text-card-include-missing-full="true">
+                    <input
+                      type="checkbox"
+                      checked={includeMissingFullAudio}
+                      disabled={disabled || generationRunning}
+                      onChange={event => {
+                        const checked = Boolean(event.target.checked);
+                        if (!block?.id) return;
+                        setIncludeMissingFullByBlockId(prev => ({ ...prev, [block.id]: checked }));
+                      }}
+                      className="h-3.5 w-3.5 rounded accent-violet-600"
+                    />
+                    <span className="text-[9px] font-black text-violet-800 dark:text-violet-200">Also generate missing Full audio</span>
+                    <span className="ml-auto text-[8px] text-slate-400">
+                      {missingFullRequirements.length > 0
+                        ? `${missingFullRequirements.map(req => (req.channel === 'meaning' ? 'ID' : 'EN')).join(' + ')} Full missing`
+                        : 'Skips Ready & Stale Full'}
+                    </span>
+                  </label>
+                )}
                 <div className="mt-1.5 grid grid-cols-2 gap-2">
                   {['text', 'meaning'].map(channel => {
                     const fullInfo = cardFullReadinessByChannel[channel];
@@ -932,21 +1229,38 @@ export const TextStructuredCardAudioPanel = ({
                       >
                         <div className="min-w-0">
                           <span className="text-[9px] font-black text-slate-700 dark:text-slate-200">
-                            {isMeaning ? 'ID Full MP3' : 'EN Full MP3'}
+                            {isMeaning ? 'ID Full' : 'EN Full'}
                           </span>
                           <p className="truncate text-[8px] text-slate-500 dark:text-slate-400">
                             Target: {compactVoiceLabel(fullInfo.targetVoiceId)}
                           </p>
                         </div>
-                        <span className={`shrink-0 rounded px-1.5 py-0.5 text-[8px] font-black uppercase ${
-                          fullInfo.ready
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
-                            : fullInfo.status === TEXT_STRUCTURED_ARTIFACT_READINESS.STALE
-                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200'
-                              : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                        }`}>
-                          {fullInfo.ready ? 'FULL READY' : fullInfo.status === TEXT_STRUCTURED_ARTIFACT_READINESS.STALE ? 'FULL STALE' : 'FULL MISSING'}
-                        </span>
+                        <div className="shrink-0 flex items-center gap-1.5">
+                          <span className={`shrink-0 rounded px-1.5 py-0.5 text-[8px] font-black uppercase ${
+                            fullInfo.ready
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
+                              : fullInfo.status === TEXT_STRUCTURED_ARTIFACT_READINESS.STALE
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200'
+                                : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                          }`}>
+                            {fullInfo.ready ? 'FULL READY' : fullInfo.status === TEXT_STRUCTURED_ARTIFACT_READINESS.STALE ? 'FULL STALE' : 'FULL MISSING'}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={disabled || isConversation || !fullInfo.ready || generationRunning}
+                            onClick={() => onExportFullCardAudio?.(block.id, channel)}
+                            data-text-card-full-export={channel}
+                            className="min-h-8 px-2 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/40 text-[8px] font-black text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 disabled:opacity-35 inline-flex items-center gap-1"
+                            title={isConversation
+                              ? 'Full Card MP3 export is only available for Paragraph cards'
+                              : fullInfo.ready
+                                ? `Export Ready ${isMeaning ? 'ID' : 'EN'} Full Card MP3`
+                                : `Generate Ready ${isMeaning ? 'ID' : 'EN'} Full Card MP3 via Bulk Audio first`}
+                          >
+                            <FileDown className="w-3 h-3"/>
+                            <span>{isMeaning ? 'ID Full MP3' : 'EN Full MP3'}</span>
+                          </button>
+                        </div>
                       </div>
                     );
                   })}
@@ -980,8 +1294,8 @@ export const TextStructuredCardAudioPanel = ({
                       <span className="text-[9px] font-black uppercase tracking-wide text-violet-700 dark:text-violet-300">{isMeaning ? 'ID (Meaning) Preset' : 'EN (Text) Preset'}</span>
                       <span className="text-[8px] font-semibold text-slate-400 truncate max-w-[8rem]" title={inherited.voiceId}>Base: {compactVoiceLabel(inherited.voiceId)}</span>
                     </div>
-                    <DownloadPresetSelect value={mode} disabled={disabled} onChange={next => onCardDownloadModeChange?.(block.id, channel, next)} testId={`${block.id}:${channel}`}/>
-                    {mode === TEXT_STRUCTURED_AUDIO_DOWNLOAD_MODES.CUSTOM && <div className="mt-1.5"><EdgeVoiceSelect value={value} inheritedVoiceId={inherited.voiceId} voices={edgeGenerationVoices} channel={channel} disabled={disabled} onChange={voiceId => onCardDownloadVoiceChange?.(block.id, channel, voiceId, null)} testId={`${block.id}:download:${channel}`}/></div>}
+                    <DownloadPresetSelect value={mode} disabled={disabled} onTargetChange={onCardDownloadModeChange} targetId={block.id} targetChannel={channel} testId={`${block.id}:${channel}`}/>
+                    {mode === TEXT_STRUCTURED_AUDIO_DOWNLOAD_MODES.CUSTOM && <div className="mt-1.5"><EdgeVoiceSelect value={value} inheritedVoiceId={inherited.voiceId} voices={edgeGenerationVoices} channel={channel} disabled={disabled} onTargetChange={onCardDownloadVoiceChange} targetId={block.id} targetMeta={null} testId={`${block.id}:download:${channel}`}/></div>}
                     {mode === TEXT_STRUCTURED_AUDIO_DOWNLOAD_MODES.FOLLOW_PLAYER && <p className="mt-1.5 text-[8px] font-semibold text-sky-600 dark:text-sky-300">Maps each segment's effective TTS playback voice to Edge.</p>}
                   </div>;
                 })}
@@ -989,7 +1303,8 @@ export const TextStructuredCardAudioPanel = ({
 
               {isConversation && <div className="mt-2 pt-2 border-t border-violet-200/60 dark:border-violet-900/60 space-y-2">
                 <p className="text-[9px] font-semibold text-slate-500 dark:text-slate-400">Speaker Edge Overrides (optional — overrides Card preset for a specific speaker):</p>
-                {speakers.map(({ id, key, label }) => {
+                {speakers.map(speaker => {
+                  const { id, key, label } = speaker;
                   const sample = segments.find(segment => segment?.metadata?.speakerIdentityV1 === id) || segments.find(segment => normalizeTextStructuredSpeakerKey(segment?.speaker) === key) || firstSegment;
                   return <div key={`download-${id}`} className="rounded-xl border border-violet-100 dark:border-violet-900 bg-white/80 dark:bg-slate-900/40 p-2.5">
                     <p className="mb-1.5 text-[10px] font-black text-violet-700 dark:text-violet-300">{label}</p>
@@ -999,7 +1314,7 @@ export const TextStructuredCardAudioPanel = ({
                         const value = cardDownloadProfile.speakerIds?.[channel]?.[id] || cardDownloadProfile.speakers?.[channel]?.[key] || '';
                         return <label key={channel} className="block min-w-0">
                           <span className="mb-1 block text-[8px] font-bold text-slate-500">{channel === 'meaning' ? 'ID Edge Voice' : 'EN Edge Voice'}</span>
-                          <EdgeVoiceSelect value={value} inheritedVoiceId={inherited.voiceId} voices={edgeGenerationVoices} channel={channel} disabled={disabled} onChange={voiceId => onCardDownloadVoiceChange?.(block.id, channel, voiceId, { id, label })} testId={`${block.id}:${id}:download:${channel}`}/>
+                          <EdgeVoiceSelect value={value} inheritedVoiceId={inherited.voiceId} voices={edgeGenerationVoices} channel={channel} disabled={disabled} onTargetChange={onCardDownloadVoiceChange} targetId={block.id} targetMeta={speaker} testId={`${block.id}:${id}:download:${channel}`}/>
                         </label>;
                       })}
                     </div>
@@ -1059,6 +1374,30 @@ export const TextStructuredCardAudioPanel = ({
                     <div className="flex items-start gap-2">
                       <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded bg-slate-100 dark:bg-slate-800 px-1 text-[9px] font-black text-slate-600 dark:text-slate-300">#{index + 1}</span>
                       <p className="min-w-0 flex-1 text-[10px] font-semibold text-slate-700 dark:text-slate-200 truncate">{segment.speaker ? `${segment.speaker} • ` : ''}{clue(segment, 'text')}</p>
+                      {onResetSegmentAudioPreferences && (() => {
+                        const segmentResetState = getTextResetButtonState({
+                          dirty: isTextSegmentAudioDirty(segment),
+                          busyBlocked: Boolean(disabled || resetDisabled || generationRunning)
+                        });
+                        return (
+                        <button
+                          type="button"
+                          disabled={segmentResetState.disabled}
+                          onClick={() => setConfirmResetTarget({
+                            scope: 'segment',
+                            id: segment.id,
+                            title: `Reset Segment #${index + 1} Audio Overrides?`,
+                            message: 'Clears saved Segment Browser TTS and Edge download voice overrides back to Card/Workspace inheritance without deleting downloaded Staging MP3 binaries.'
+                          })}
+                          data-text-reset-segment-audio={segment.id}
+                          className={`shrink-0 inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-0.5 text-[8px] font-black text-slate-600 dark:text-slate-300 ${segmentResetState.dirty && !segmentResetState.busyBlocked ? 'hover:border-amber-300' : ''} ${segmentResetState.opacityClass} ${segmentResetState.interactionClass}`}
+                          title={`Reset Segment #${index + 1} audio overrides`}
+                        >
+                          <RotateCcw className="w-2.5 h-2.5"/>
+                          <span>Reset</span>
+                        </button>
+                        );
+                      })()}
                     </div>
 
                     {/* Generate vs Export MP3 per channel */}
@@ -1068,19 +1407,31 @@ export const TextStructuredCardAudioPanel = ({
                         const slot = audioCoverageMap?.[buildTextStructuredRuntimeAudioKey(segment.id, channel)] || { status: 'missing' };
                         const hasContent = isMeaning ? Boolean(clean(segment.meaning)) : Boolean(clean(segment.text));
                         const ready = slot.status === 'ready';
-                        return <div key={`manual-${channel}`} className={`flex min-w-0 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 ${ready ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/20' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40'}`}>
+                        const targetVoiceId = clean(slot.requiredVoiceId) || resolveTextStructuredEffectiveDownloadVoice({
+                          documentTree,
+                          block,
+                          segment,
+                          channel,
+                          preferences: generationPreferences
+                        })?.voiceId;
+                        const segmentVoiceUnavailable = hasContent && isEdgeVoiceUnavailable(targetVoiceId, edgeGenerationVoices);
+                        return <div key={`manual-${channel}`} className={`flex min-w-0 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 ${segmentVoiceUnavailable ? 'border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/20' : ready ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/20' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40'}`}>
                           <span className={`shrink-0 rounded px-1.5 py-0.5 text-[8px] font-black uppercase ${isMeaning ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200' : 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/60 dark:text-indigo-200'}`}>{isMeaning ? 'ID' : 'EN'}</span>
-                          <span className="min-w-0 flex-1 truncate text-[8px] font-medium text-slate-500 dark:text-slate-400" title={slot.requiredVoiceId || ''}>
-                            {ready ? `Ready • ${compactVoiceLabel(slot.requiredVoiceId)}` : `${slot.status || 'missing'} • ${compactVoiceLabel(slot.requiredVoiceId)}`}
+                          <span className="min-w-0 flex-1 truncate text-[8px] font-medium text-slate-500 dark:text-slate-400" title={targetVoiceId || ''}>
+                            {segmentVoiceUnavailable
+                              ? `Unavailable • ${compactVoiceLabel(targetVoiceId)}`
+                              : ready
+                                ? `Ready • ${compactVoiceLabel(targetVoiceId)}`
+                                : `${slot.status || 'missing'} • ${compactVoiceLabel(targetVoiceId)}`}
                           </span>
                           <button
                             type="button"
-                            disabled={disabled || generationRunning || !hasContent}
+                            disabled={disabled || generationRunning || !hasContent || segmentVoiceUnavailable}
                             onClick={() => onGenerateCardAudio?.(block.id, [channel], { missingOnly: false, segmentIds: [segment.id] })}
                             className="min-h-8 px-2 rounded-lg border border-violet-200 dark:border-violet-800 bg-violet-50/80 dark:bg-violet-950/40 text-[8px] font-black text-violet-700 dark:text-violet-300 hover:bg-violet-100 disabled:opacity-35"
-                            title={ready ? 'Regenerate local audio into Staging' : 'Generate local audio into Staging'}
+                            title={segmentVoiceUnavailable ? 'Selected Edge voice is unavailable; switch voice before generating' : ready ? 'Regenerate local audio into Staging' : 'Generate local audio into Staging'}
                           >
-                            {ready ? 'Regen' : 'Generate'}
+                            {segmentVoiceUnavailable ? 'Unavailable' : ready ? 'Regen' : 'Generate'}
                           </button>
                           <button
                             type="button"
@@ -1104,8 +1455,8 @@ export const TextStructuredCardAudioPanel = ({
                         const inherited = resolveTextStructuredEffectiveDownloadVoice({ documentTree, block, segment: { ...segment, metadata: { ...(segment.metadata?.speakerIdentityV1 ? { speakerIdentityV1: segment.metadata.speakerIdentityV1 } : {}) } }, channel, preferences: generationPreferences });
                         return <div key={`download-${channel}`} className="block min-w-0">
                           <span className="mb-1 block text-[8px] font-bold text-violet-600 dark:text-violet-300">{channel === 'meaning' ? 'ID download preset' : 'EN download preset'}</span>
-                          <DownloadPresetSelect value={mode} disabled={disabled} onChange={next => onSegmentDownloadModeChange?.(segment.id, channel, next)} testId={`${segment.id}:${channel}`}/>
-                          {mode === TEXT_STRUCTURED_AUDIO_DOWNLOAD_MODES.CUSTOM && <div className="mt-1.5"><EdgeVoiceSelect value={segmentDownload.channels?.[channel] || ''} inheritedVoiceId={inherited.voiceId} voices={edgeGenerationVoices} channel={channel} disabled={disabled} onChange={voiceId => onSegmentDownloadVoiceChange?.(segment.id, channel, voiceId)} testId={`${segment.id}:download:${channel}`}/></div>}
+                          <DownloadPresetSelect value={mode} disabled={disabled} onTargetChange={onSegmentDownloadModeChange} targetId={segment.id} targetChannel={channel} testId={`${segment.id}:${channel}`}/>
+                          {mode === TEXT_STRUCTURED_AUDIO_DOWNLOAD_MODES.CUSTOM && <div className="mt-1.5"><EdgeVoiceSelect value={segmentDownload.channels?.[channel] || ''} inheritedVoiceId={inherited.voiceId} voices={edgeGenerationVoices} channel={channel} disabled={disabled} onTargetChange={onSegmentDownloadVoiceChange} targetId={segment.id} testId={`${segment.id}:download:${channel}`}/></div>}
                           {mode === TEXT_STRUCTURED_AUDIO_DOWNLOAD_MODES.FOLLOW_PLAYER && <p className="mt-1.5 text-[8px] font-semibold text-sky-600 dark:text-sky-300">Follows this Segment's effective playback voice.</p>}
                         </div>;
                       })}
@@ -1135,16 +1486,21 @@ export const TextStructuredCardAudioPanel = ({
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              {(() => {
+                const playerDraftResetState = getTextResetButtonState({ dirty: isPlayerDirty, busyBlocked: disabled });
+                return (
               <button
                 type="button"
-                disabled={disabled || !isPlayerDirty}
+                disabled={playerDraftResetState.disabled}
                 onClick={handleResetPlayerDraft}
                 data-text-card-player-reset="true"
-                className="min-h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-[9px] font-black text-slate-600 dark:text-slate-300 hover:bg-slate-50 disabled:opacity-35 transition-colors inline-flex items-center gap-1"
+                className={`min-h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-[9px] font-black text-slate-600 dark:text-slate-300 ${playerDraftResetState.dirty && !playerDraftResetState.busyBlocked ? 'hover:bg-slate-50' : ''} ${playerDraftResetState.opacityClass} ${playerDraftResetState.interactionClass} inline-flex items-center gap-1`}
               >
                 <RotateCcw className="h-3.5 w-3.5"/>
                 <span>Reset</span>
               </button>
+                );
+              })()}
               <button
                 type="button"
                 disabled={disabled || !isPlayerDirty}
@@ -1169,13 +1525,18 @@ export const TextStructuredCardAudioPanel = ({
                 </span>
               </div>
               <p className="mt-0.5 text-[8px] leading-relaxed text-slate-400">
-                Generates local Split audio into Staging (shared RF deduplicated). Audio-Only and Portable ZIP exports are centralized in Bulk Audio.
+                {`Generates local Split audio${!isConversation && includeMissingFullAudio ? ' and missing Full Card audio' : ''} into Staging (shared RF deduplicated). Bulk Audio preferences stay unchanged.`}
               </p>
             </div>
             {generationRunning
               ? <button type="button" onClick={() => onCancelGeneration?.()} className="min-h-10 shrink-0 rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 px-3.5 text-[9px] font-black text-red-600 hover:bg-red-100 transition-colors"><Square className="mr-1 inline h-3 w-3 fill-current"/>STOP</button>
-              : <button type="button" disabled={disabled || !cardCoverage?.needDownload} onClick={() => onGenerateCardAudio?.(block.id, ['text', 'meaning'], { missingOnly: true })} className="min-h-10 shrink-0 rounded-xl bg-violet-600 hover:bg-violet-700 px-3.5 text-[9px] font-black text-white shadow-sm disabled:opacity-35 transition-colors"><Download className="mr-1.5 inline h-3.5 w-3.5"/>GENERATE MISSING</button>}
+              : <button type="button" disabled={disabled || hasUnavailableMissingEffectiveCardEdgeVoice || !hasCardMissingToGenerate} onClick={() => onGenerateCardAudio?.(block.id, ['text', 'meaning'], { missingOnly: true, includeMissingFull: !isConversation && includeMissingFullAudio })} data-text-card-generate-missing="true" className="min-h-10 shrink-0 rounded-xl bg-violet-600 hover:bg-violet-700 px-3.5 text-[9px] font-black text-white shadow-sm disabled:opacity-35 transition-colors"><Download className="mr-1.5 inline h-3.5 w-3.5"/>GENERATE MISSING</button>}
           </div>
+          {(hasUnavailableMissingEffectiveCardEdgeVoice || hasUnavailableRegenCardEdgeVoice) && (
+            <p className="mt-1.5 text-[8px] font-bold text-amber-800 dark:text-amber-200" role="alert" data-text-card-footer-unavailable-warning="true">
+              Unavailable Edge voice selected ({(hasUnavailableMissingEffectiveCardEdgeVoice ? unavailableMissingEffectiveCardEdgeVoices : unavailableRegenCardEdgeVoices).map(id => formatEdgeVoiceLabel(id, { edgeVoices: edgeGenerationVoices })).join(', ')}). {hasUnavailableMissingEffectiveCardEdgeVoice ? 'Switch voice before generating missing slots.' : 'Missing slots in other channels can still generate; switch voice before regenerating this channel.'}
+            </p>
+          )}
 
           <button type="button" onClick={() => setWorkflowExpanded(value => !value)} className="mt-1.5 inline-flex items-center gap-1 min-h-7 text-[8px] font-black uppercase tracking-wider text-slate-400 hover:text-violet-600 transition-colors" aria-expanded={workflowExpanded}>
             {workflowExpanded ? <ChevronDown className="w-3 h-3"/> : <ChevronRight className="w-3 h-3"/>}
@@ -1185,13 +1546,40 @@ export const TextStructuredCardAudioPanel = ({
           {workflowExpanded && <div className="mt-1.5 rounded-xl border border-violet-100 dark:border-violet-900 bg-violet-50/35 dark:bg-violet-950/10 p-2.5 space-y-2" data-text-card-audio-advanced-generation="true">
             <div className="flex items-center justify-between gap-2">
               <p className="text-[8px] leading-relaxed text-slate-500 dark:text-slate-400">Force-regenerate every Split slot in this Card with the current Edge profile.</p>
-              <button type="button" disabled={disabled || generationRunning || !cardCoverage?.total} onClick={() => onGenerateCardAudio?.(block.id, ['text', 'meaning'], { missingOnly: false })} className="shrink-0 min-h-8 rounded-lg border border-violet-200 dark:border-violet-800 bg-white dark:bg-slate-900 px-2.5 text-[8px] font-black text-violet-700 dark:text-violet-300 hover:bg-violet-50 disabled:opacity-35">REGENERATE CARD SPLIT</button>
+              <button type="button" disabled={disabled || generationRunning || hasUnavailableRegenCardEdgeVoice || !cardCoverage?.total} onClick={() => onGenerateCardAudio?.(block.id, ['text', 'meaning'], { missingOnly: false })} className="shrink-0 min-h-8 rounded-lg border border-violet-200 dark:border-violet-800 bg-white dark:bg-slate-900 px-2.5 text-[8px] font-black text-violet-700 dark:text-violet-300 hover:bg-violet-50 disabled:opacity-35">REGENERATE CARD SPLIT</button>
             </div>
           </div>}
         </div>
       )}
+
+      <SafetyConfirmDialog
+        open={Boolean(confirmResetTarget)}
+        title={confirmResetTarget?.title || 'Reset Audio Overrides?'}
+        message={confirmResetTarget?.message || ''}
+        confirmLabel="Reset"
+        tone="amber"
+        onCancel={() => setConfirmResetTarget(null)}
+        onConfirm={() => {
+          const target = confirmResetTarget;
+          setConfirmResetTarget(null);
+          if (!target) return;
+          if (target.scope === 'card') {
+            handleResetPlayerDraft();
+            onResetCardAudioPreferences?.(target.id);
+          } else if (target.scope === 'segment') {
+            setPlayerDraft(prev => ({
+              ...prev,
+              segmentChannels: {
+                ...prev.segmentChannels,
+                [target.id]: savedPlayerBaseline?.segmentChannels?.[target.id] || { text: null, meaning: null }
+              }
+            }));
+            onResetSegmentAudioPreferences?.(target.id);
+          }
+        }}
+      />
     </div>
   </div>;
-};
+});
 
 export default TextStructuredCardAudioPanel;

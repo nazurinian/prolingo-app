@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Header from './Header';
 import BottomPlayerBar from './BottomPlayerBar';
@@ -16,15 +16,44 @@ import ManualEditorModal from '../modals/ManualEditorModal';
 import { RevertAllConfirmModal, DeleteVocabularyModal, ClearViewModal, DeleteDeckModal } from '../modals/ConfirmDialog';
 import { createEmptySourcePack } from '../../utils/multiSourceUtils';
 import { MOBILE_AUX_TOP_OFFSET, MOBILE_BOTTOM_PLAYER_RESERVE_CSS, getMobilePlayerTopOffset } from '../../constants/layoutConstants';
+import { OVERLAY_SOURCES, subscribeOtherPresentationOverlayOpen } from '../text/presentation/sharedOverlayCoordinator.js';
+import { usePresentationOverlayFocus } from '../text/presentation/usePresentationOverlayFocus.js';
+
+const MobileToolsSurface = ({ open, onClose, children, extraTop = 0 }) => {
+  const panelRef = useRef(null);
+  useEffect(() => {
+    if (open) return subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.MOBILE_TOOLS, onClose);
+  }, [open, onClose]);
+  usePresentationOverlayFocus({
+    open, panelRef, onClose, contain: false,
+    returnFocus: () => document.querySelector('[data-mobile-controls-toggle]')
+  });
+  return (
+    <div
+      ref={panelRef}
+      tabIndex={-1}
+      role="region"
+      aria-label="Mobile Tools"
+      data-mobile-tools-surface="true"
+      hidden={!open}
+      className="absolute inset-0 z-30 overflow-y-auto overscroll-contain bg-slate-50 dark:bg-slate-900 md:hidden"
+      style={{ paddingTop: `${MOBILE_AUX_TOP_OFFSET + extraTop}px`, paddingBottom: MOBILE_BOTTOM_PLAYER_RESERVE_CSS }}
+    >
+      {children}
+    </div>
+  );
+};
+import { getTextWorkspaceBadge } from '../../domain/text/textWorkspaceTaxonomyDomain';
 
 export const renderMainAppShellView = (props) => {
   const {
     isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome, isSystemBusy,
+    bookQaMode = false, bookQaDatabaseName = '', bookQaRefreshing = false, bookQaPending = false, onBookQaRefresh = null, onOpenBookQaData = null, bookQaRefreshError = null, handleCreateBookQaSample, uatTabSlot, uatTable, productionBook = false,
     savedDecks, selectedDeckId, handleLoadDeck, handleDeleteDeckInit, currentDeckName, setCurrentDeckName,
     handleSaveDeck, mode, isCsvDirty, csvChangeSummary, saveUpdatedCSV, folderInputRef, audioZipInputRef,
     sourceInputRef, fullPackInputRef, handleFolderSelect, handleAudioZipSelect, handleSourceUpload, handleFullPackUpload, mobileTab,
     handleMobileTabSwitch, renderWorkspaceTabs, theme, setTheme, handleModeSwitch, sidebarSection, setSidebarSection,
-    renderControlSectionTabs, currentMapCount, renderStatusBadge, tableAudioVoiceOptions, tableLocalAudioVoiceMode, setTableLocalAudioVoiceMode, tableAudioVoicePriority, moveTableLocalAudioVoicePriority, preferLocalAudio, setPreferLocalAudio, generatorEngine,
+    renderControlSectionTabs, currentMapCount, legacyTextAudioCount = null, renderStatusBadge, tableAudioVoiceOptions, tableLocalAudioVoiceMode, setTableLocalAudioVoiceMode, tableAudioVoicePriority, moveTableLocalAudioVoicePriority, preferLocalAudio, setPreferLocalAudio, generatorEngine,
     setGeneratorEngine, aiVoiceName, setAiVoiceName, aiVoices, edgeVoices, edgeVoice,
     setEdgeVoice, edgeIndonesianVoice, setEdgeIndonesianVoice, edgeRate, setEdgeRate, edgePitch,
     setEdgePitch, edgeHealth, testEdgeBackend, userApiKey, onUserApiKeyChange,
@@ -38,9 +67,9 @@ export const renderMainAppShellView = (props) => {
     setIsClearDialogOpen, setIsChangeReviewOpen, undoStack, undoLastDataChange, isMultiSourceMode, textareaRef,
     isLocked, textContent, handleInputContentChange, handleInsertTab, setLockedStates, dirtySourceKeys,
     openFullPackPicker, sourceDiagnostics, sourceChangeSummaries, sourcePack, openSourcePicker, removeSourceLayer,
-    saveUpdatedSource, exportMergedDataset, lastDraftAutoSaveAt, renderMobileTools, renderPlaylist, isPaused,
-    isPlaying, playingIndex, speakingPart, activePlaybackList, handleSmartNav, handleGlobalPlay, forceStopAll,
-    playbackMode, cyclePlaybackMode, setPlaybackMode, setShowAppBar, playingContext, structuredTextModeActive, textPlaybackRepresentationMode, textTtsOnly, textPlaybackOrder, textPlaybackChannelMode, textActiveCursorSegmentId, onTextPlaybackRepresentationModeChange, onTextTtsOnlyChange, onOpenTextPlayer, isChangeReviewOpen,
+    saveUpdatedSource, exportMergedDataset, lastDraftAutoSaveAt, renderMobileTools, renderPlaylist, readGlobalPlayer,
+    handleSmartNav, handleGlobalPlay, forceStopAll,
+    playbackMode, cyclePlaybackMode, setPlaybackMode, setShowAppBar, structuredTextModeActive, textPlaybackRepresentationMode, textPlaybackOrder, textPlaybackChannelMode, onTextPlaybackRepresentationModeChange, onOpenTextPlayer, isChangeReviewOpen,
     applyChangeRevert, setIsRevertAllConfirmOpen, isRevertAllConfirmOpen, revertAllChanges, isManualEditorOpen, closeManualEditor,
     manualEditingId, importedRowCount, sequenceHighWater, manualForm, setManualForm, manualAdvancedOpen,
     setManualAdvancedOpen, saveManualVocabulary, isClearDialogOpen, setTableContent, setCsvBaselineContent, setSourcePack,
@@ -52,14 +81,23 @@ export const renderMainAppShellView = (props) => {
     textLibraryCatalog, activeTextDocument, activeTextDocumentTree, activeTextDocumentId, activeTextEditorModel,
     textLibraryCommandBusy, textLibraryCommandError, handleTextLibrarySelectDocument, handleTextLibraryCreateDocument,
     handleTextLibraryCreateCollection, handleTextLibraryRenameDocument, handleTextLibraryMoveDocument, handleTextLibraryDeleteDocument, handleTextLibraryRenameCollection, handleTextLibraryDeleteCollection, handleTextLibraryStructuredCommand,
-    structuredTextAudioSidebarControls, structuredTextAudioLibraryControls, structuredTextAudioCoverageMap
+    structuredTextAudioSidebarControls, structuredTextAudioLibraryControls, structuredTextAudioCoverageMap,
+    hideMobileTextDocumentStrip = false,
+    bookQaSidebarSlot = null,
+    bookQaQuickAudioSlot = null,
+    bookQaAudioStudioSlot = null,
+    bookQaQuickAudioOpen = false,
+    onToggleBookQaQuickAudio = null,
+    bookQaQuickAudioSpeedLabel = '1.0×',
+    onOpenBookQaAudioStudio = null
   } = props;
+  const uatTabHeight = uatTabSlot ? 36 : 0;
 
+  const showWorkspaceControls = !productionBook || mode === 'table' || bookQaMode;
   const mobileTextDocuments = mode === 'text' ? [
     ...(textLibraryCatalog?.rootDocuments || []),
     ...(textLibraryCatalog?.collections || []).flatMap(collection => (collection.documents || []).map(document => ({ ...document, collectionTitle: collection.title })))
   ] : [];
-  const getTextModeLabel = document => document?.editorModel === 'legacy-line-v1' ? 'LEGACY' : document?.documentType === 'conversation' ? 'CONV' : document?.documentType === 'paragraph' ? 'PARA' : 'MIXED';
 
   return (
     <div className={`bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-sans flex flex-col relative transition-colors ${isMobile ? 'min-h-[100dvh] overflow-x-hidden' : 'h-screen overflow-hidden'}`}>
@@ -80,6 +118,15 @@ export const renderMainAppShellView = (props) => {
         setCurrentDeckName={setCurrentDeckName}
         handleSaveDeck={handleSaveDeck}
         mode={mode}
+        bookQaMode={bookQaMode}
+        productionBook={productionBook}
+        bookQaDatabaseName={bookQaDatabaseName}
+        bookQaRefreshing={bookQaRefreshing}
+        bookQaPending={bookQaPending}
+        onOpenBookQaData={onOpenBookQaData}
+        uatTabSlot={uatTabSlot}
+        uatTable={uatTable}
+        onBookQaRefresh={onBookQaRefresh}
         isCsvDirty={isCsvDirty}
         csvChangeSummary={csvChangeSummary}
         saveUpdatedCSV={saveUpdatedCSV}
@@ -106,25 +153,41 @@ export const renderMainAppShellView = (props) => {
         rangeInput={rangeInput}
         setRangeInput={setRangeInput}
         handleRangeAdd={handleRangeAdd}
+        theme={theme}
+        setTheme={setTheme}
+        setSidebarSection={setSidebarSection}
+        bookQaQuickAudioOpen={bookQaQuickAudioOpen}
+        onToggleBookQaQuickAudio={onToggleBookQaQuickAudio}
+        bookQaQuickAudioSpeedLabel={bookQaQuickAudioSpeedLabel}
+        onOpenBookQaAudioStudio={onOpenBookQaAudioStudio}
       />
+
+      {bookQaRefreshError && <p role="alert" data-book-qa-refresh-error={bookQaRefreshError.code} className="fixed bottom-24 left-3 right-3 z-[60] rounded border border-amber-400 bg-amber-50 p-2 text-xs text-amber-900 md:absolute md:bottom-20">
+        {bookQaRefreshError.code}: {bookQaRefreshError.message}
+      </p>}
 
       <div className="flex-1 flex overflow-hidden relative z-0">
         
-        <SidebarShell
+        {showWorkspaceControls && <SidebarShell
           isMobile={isMobile}
           isSidebarOpen={isSidebarOpen}
           setIsSidebarOpen={setIsSidebarOpen}
           mode={mode}
           mobileTab={mobileTab}
+          bookQaMode={bookQaMode}
         >
-          <div className="flex flex-col h-full overflow-y-auto w-72 overscroll-contain custom-scrollbar"> 
+          {bookQaMode && bookQaSidebarSlot ? bookQaSidebarSlot : (
+          <div className="flex flex-col h-full min-w-0 w-72 overflow-y-auto overscroll-contain custom-scrollbar" style={{ scrollbarGutter: 'stable' }}> 
              <div className="p-4 border-b border-slate-100 dark:border-slate-700 space-y-4 flex-shrink-0">
               
               <SidebarTopControls
+                productionBook={productionBook}
+                uatTable={uatTable}
                 theme={theme}
                 setTheme={setTheme}
                 isSystemBusy={isSystemBusy}
                 mode={mode}
+                bookQaMode={bookQaMode}
                 handleModeSwitch={handleModeSwitch}
                 sidebarSection={sidebarSection}
                 renderControlSectionTabs={renderControlSectionTabs}
@@ -147,7 +210,8 @@ export const renderMainAppShellView = (props) => {
 
               </>}
 
-              {sidebarSection === 'system' && <DesktopSystemControls
+              {sidebarSection === 'system' && bookQaMode && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[9px] text-amber-800 dark:border-amber-900 dark:bg-amber-950/20 dark:text-amber-200">Use Body audio or Title and Heading audio in the Reader for scoped generation. Shared system maintenance is disabled in Book QA.</p>}
+              {sidebarSection === 'system' && !bookQaMode && <DesktopSystemControls
                 generatorEngine={generatorEngine}
                 setGeneratorEngine={setGeneratorEngine}
                 isSystemBusy={isSystemBusy}
@@ -180,6 +244,8 @@ export const renderMainAppShellView = (props) => {
                 mode={mode}
                 batchButtonRef={batchButtonRef}
                 isBatchDownloading={isBatchDownloading}
+                activeTextEditorModel={activeTextEditorModel}
+                legacyTextAudioCount={legacyTextAudioCount}
                 setIsBatchOpen={setIsBatchOpen}
                 isBatchOpen={isBatchOpen}
                 debugButtonRef={debugButtonRef}
@@ -219,7 +285,8 @@ export const renderMainAppShellView = (props) => {
 
               </>}
 
-              {sidebarSection === 'audio' && mode === 'text' && <div className="space-y-3">
+              {sidebarSection === 'audio' && mode === 'text' && bookQaMode && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[9px] text-amber-800 dark:border-amber-900 dark:bg-amber-950/20 dark:text-amber-200">Use Body audio in the Reader to configure and generate audio for this Book QA library.</p>}
+              {sidebarSection === 'audio' && mode === 'text' && !bookQaMode && <div className="space-y-3">
                 {structuredTextModeActive ? <TextStructuredAudioControls {...structuredTextAudioSidebarControls}/> : <>
                   <div className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/40 dark:bg-indigo-950/15 p-3">
                     <p className="text-[10px] font-black uppercase text-indigo-700 dark:text-indigo-300">Legacy Audio</p>
@@ -229,7 +296,8 @@ export const renderMainAppShellView = (props) => {
                 </>}
               </div>}
 
-              {sidebarSection === 'learn' && <DesktopLearnControls
+              {sidebarSection === 'learn' && bookQaMode && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[9px] text-amber-800 dark:border-amber-900 dark:bg-amber-950/20 dark:text-amber-200">Table learning controls are not part of the Book QA host.</p>}
+              {sidebarSection === 'learn' && !bookQaMode && <DesktopLearnControls
                   mode={mode}
                   renderPlaybackSequenceBuilder={renderPlaybackSequenceBuilder}
                   isMemoryMode={isMemoryMode}
@@ -239,7 +307,8 @@ export const renderMainAppShellView = (props) => {
                   advancedDatasetStats={advancedDatasetStats}
               />}
 
-              {sidebarSection === 'data' && <DesktopDataActions
+              {sidebarSection === 'data' && bookQaMode && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/20 dark:text-amber-200">Open Book Data in the AppBar to manage this library, edit Book content or transfer JSON.</p>}
+              {sidebarSection === 'data' && !bookQaMode && <DesktopDataActions
                 mode={mode}
                 isSystemBusy={isSystemBusy}
                 csvInputRef={csvInputRef}
@@ -264,7 +333,9 @@ export const renderMainAppShellView = (props) => {
             </div>
             
             {sidebarSection === 'data' && <DesktopDataWorkspace
+              onCreateBookQaSample={handleCreateBookQaSample}
               mode={mode}
+              bookQaMode={bookQaMode}
               textareaRef={textareaRef}
               isSystemBusy={isSystemBusy}
               isLocked={isLocked}
@@ -307,54 +378,60 @@ export const renderMainAppShellView = (props) => {
               structuredTextAudioCoverageMap={structuredTextAudioCoverageMap}
             />}
           </div>
-        </SidebarShell>
+          )}
+        </SidebarShell>}
 
-        {isBatchOpen && typeof document !== 'undefined' && createPortal(
-          <div className="fixed inset-0 z-[120] flex items-end justify-center md:items-center md:p-5">
-            <button
-              type="button"
-              aria-label="Close Batch workspace"
-              onClick={() => setIsBatchOpen(false)}
-              className="absolute inset-0 bg-slate-950/55 backdrop-blur-[1px]"
-            />
-            <section
-              className="relative z-10 w-full max-w-2xl overflow-y-auto rounded-t-2xl md:rounded-2xl shadow-2xl custom-scrollbar pb-[env(safe-area-inset-bottom,0px)]"
-              style={{ maxHeight: 'min(88dvh, 820px)' }}
-              aria-label="Batch workspace"
-            >
-              {renderBatchPopup({ inline: true, showClose: true })}
-            </section>
-          </div>,
-          document.body
-        )}
+        {isBatchOpen && typeof document !== 'undefined' && (() => {
+          const batchPopupNode = renderBatchPopup({ inline: true, showClose: true });
+          if (!batchPopupNode) return null;
+          return createPortal(
+            <div className="fixed inset-0 z-[120] flex items-end justify-center md:items-center md:p-5">
+              <button
+                type="button"
+                aria-label="Close Batch workspace"
+                onClick={() => setIsBatchOpen(false)}
+                className="absolute inset-0 bg-slate-950/55 backdrop-blur-[1px]"
+              />
+              <section
+                className="relative z-10 w-full max-w-2xl overflow-y-auto rounded-t-2xl md:rounded-2xl shadow-2xl custom-scrollbar pb-[env(safe-area-inset-bottom,0px)]"
+                style={{ maxHeight: 'min(88dvh, 820px)' }}
+                aria-label="Batch workspace"
+              >
+                {batchPopupNode}
+              </section>
+            </div>,
+            document.body
+          );
+        })()}
 
         {/* MAIN BODY AREA */}
-        <div className={`flex-1 bg-slate-50 dark:bg-slate-900 ${isMobile ? '' : 'overflow-hidden relative flex flex-col'}`}>
+        <div className={`flex-1 bg-slate-50 dark:bg-slate-900 ${mode === 'text' ? 'min-w-0' : ''} ${isMobile ? '' : 'overflow-hidden relative flex flex-col'}`}>
             
             {/* 4. TABLE WORKSPACE SHELL (Desktop) */}
             {!isMobile && mode === 'table' && renderWorkspaceTabs(false)}
 
-            <div
-              className={`absolute inset-0 bg-slate-50 dark:bg-slate-900 z-30 overflow-y-auto ${mobileTab === 'tools' ? 'block md:hidden' : 'hidden'}`}
-              style={isMobile ? { paddingTop: `${MOBILE_AUX_TOP_OFFSET}px`, paddingBottom: MOBILE_BOTTOM_PLAYER_RESERVE_CSS } : undefined}
+            {showWorkspaceControls && <MobileToolsSurface
+              extraTop={uatTabHeight}
+              open={isMobile && mobileTab === 'tools'}
+              onClose={() => handleMobileTabSwitch?.('player')}
             >
-                {renderMobileTools()}
-            </div>
+              {renderMobileTools()}
+            </MobileToolsSurface>}
 
             <div className={`${mobileTab === 'player' ? 'block' : 'hidden'} md:block ${isMobile ? '' : 'flex-1 overflow-hidden p-0'}`}>
                  {/* 5. SPACER OTOMATIS */}
-                 <div className={`max-w-4xl mx-auto px-2 md:px-4 ${isMobile ? 'h-auto' : 'h-full pt-2 md:pt-4'}`}
+                 <div className={`${bookQaMode && !isMobile && mode === 'text' && structuredTextModeActive ? 'h-full w-full' : `max-w-4xl mx-auto px-2 md:px-4 ${isMobile ? 'h-auto' : 'h-full pt-2 md:pt-4'}`}`}
                       style={{ 
-                          paddingTop: isMobile ? `${getMobilePlayerTopOffset(mode)}px` : '0'
+                          paddingTop: isMobile ? `${getMobilePlayerTopOffset(mode) + uatTabHeight}px` : '0'
                       }}
                  >
-                    {isMobile && mode === 'text' && <div className="mb-2 rounded-xl border border-indigo-200 dark:border-indigo-900 bg-white/95 dark:bg-slate-900/95 p-2 shadow-sm" data-mobile-text-document-strip="true">
-                      <div className="flex items-center gap-1.5 overflow-x-auto overscroll-x-contain custom-scrollbar pb-0.5">
-                        {mobileTextDocuments.map(document => <button key={document.id} type="button" disabled={textLibraryCommandBusy} onClick={() => handleTextLibrarySelectDocument?.(document.id)} className={`shrink-0 min-h-10 max-w-[180px] rounded-lg border px-2.5 py-1.5 text-left ${document.id === activeTextDocumentId ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}>
-                          <span className="block truncate text-[9px] font-black">{document.title}</span><span className={`block text-[7px] font-bold ${document.id === activeTextDocumentId ? 'text-indigo-100' : 'text-slate-400'}`}>{getTextModeLabel(document)}</span>
+                    {showWorkspaceControls && isMobile && mode === 'text' && !hideMobileTextDocumentStrip && <div className="mb-1.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 px-1.5 py-1 shadow-xs" data-mobile-text-document-strip="true">
+                      <div className="flex items-center gap-1 overflow-x-auto overscroll-x-contain custom-scrollbar">
+                        {mobileTextDocuments.map(document => <button key={document.id} type="button" aria-busy={textLibraryCommandBusy || undefined} onClick={() => { if (!textLibraryCommandBusy) handleTextLibrarySelectDocument?.(document.id); }} className={`shrink-0 min-h-9 max-w-[200px] rounded-lg border px-2.5 py-1 text-left inline-flex items-center gap-1.5 transition-colors ${document.id === activeTextDocumentId ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200'}`}>
+                          <span className="truncate text-[11px] font-bold">{document.title}</span><span className={`shrink-0 rounded px-1 py-0.5 text-[8px] font-bold uppercase ${document.id === activeTextDocumentId ? 'bg-indigo-500/70 text-indigo-50' : 'bg-slate-200/80 dark:bg-slate-700 text-slate-500 dark:text-slate-300'}`}>{getTextWorkspaceBadge(document)}</span>
                         </button>)}
-                        {!mobileTextDocuments.length && <span className="shrink-0 px-2 text-[9px] text-slate-400">No Text data yet</span>}
-                        <button type="button" onClick={() => { setSidebarSection?.('data'); handleMobileTabSwitch?.('tools'); }} className="shrink-0 min-h-10 rounded-lg border border-indigo-200 dark:border-indigo-800 px-3 text-[9px] font-black text-indigo-700 dark:text-indigo-300">DATA</button>
+                        {!mobileTextDocuments.length && <span className="shrink-0 px-2 text-[11px] text-slate-400">No Text data yet</span>}
+                        <button type="button" onClick={() => { setSidebarSection?.('data'); handleMobileTabSwitch?.('tools'); }} className="shrink-0 min-h-9 rounded-lg border border-indigo-200 dark:border-indigo-800 px-2.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">DATA</button>
                       </div>
                     </div>}
                     {renderPlaylist()}
@@ -365,30 +442,23 @@ export const renderMainAppShellView = (props) => {
       </div>
 
       {/* BOTTOM BAR - FIXED BOTTOM */}
-      <BottomPlayerBar
+      {showWorkspaceControls && <BottomPlayerBar
         isMobile={isMobile}
-        isPaused={isPaused}
-        isPlaying={isPlaying}
-        playingIndex={playingIndex}
-        speakingPart={speakingPart}
-        activePlaybackList={activePlaybackList}
+        readPlayer={readGlobalPlayer}
         handleSmartNav={handleSmartNav}
         handleGlobalPlay={handleGlobalPlay}
         forceStopAll={forceStopAll}
         playbackMode={playbackMode}
         cyclePlaybackMode={cyclePlaybackMode}
         setPlaybackMode={setPlaybackMode}
-        playingContext={playingContext}
         structuredTextModeActive={structuredTextModeActive}
         textPlaybackRepresentationMode={textPlaybackRepresentationMode}
-        textTtsOnly={textTtsOnly}
         textPlaybackOrder={textPlaybackOrder}
         textPlaybackChannelMode={textPlaybackChannelMode}
-        textActiveCursorSegmentId={textActiveCursorSegmentId}
         onTextPlaybackRepresentationModeChange={onTextPlaybackRepresentationModeChange}
-        onTextTtsOnlyChange={onTextTtsOnlyChange}
         onOpenTextPlayer={onOpenTextPlayer}
-      />
+        bookQaMode={bookQaMode}
+      />}
       {isChangeReviewOpen && (
         <ChangeReviewModal
           setIsChangeReviewOpen={setIsChangeReviewOpen}
@@ -455,6 +525,9 @@ export const renderMainAppShellView = (props) => {
           onConfirm={confirmDeleteDeck}
         />
       )}
+
+      {bookQaMode && bookQaQuickAudioSlot}
+      {bookQaMode && bookQaAudioStudioSlot}
     </div>
   );
 };

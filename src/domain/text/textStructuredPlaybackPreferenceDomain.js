@@ -95,6 +95,9 @@ const resumeModes = new Set(Object.values(TEXT_STRUCTURED_RESUME_MODES));
 const normalizeText = value => String(value ?? '').trim();
 const normalizeVoiceName = value => normalizeText(value) || null;
 const normalizeRate = value => {
+  if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) {
+    return DEFAULT_TEXT_STRUCTURED_PREFERENCES.browserTextRate;
+  }
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return DEFAULT_TEXT_STRUCTURED_PREFERENCES.browserTextRate;
   return Math.min(2, Math.max(0.5, Math.round(numeric * 10) / 10));
@@ -137,6 +140,9 @@ export const normalizeTextStructuredPreferences = candidate => {
         ? TEXT_STRUCTURED_AUDIO_SOURCE_MODES.CUSTOM_LOCAL
         : TEXT_STRUCTURED_AUDIO_SOURCE_MODES.LOCAL_FIRST,
     globalAudioPlaybackOrderV1: getTextStructuredGlobalAudioPlaybackOrder(candidate || {}),
+    // Book QA supplies these from the existing in-memory preferences. Canonical
+    // preference reads/writes strip the Book-only field at the persistence boundary.
+    ...(candidate?.bookRecordedPins ? { bookRecordedPins: { ...candidate.bookRecordedPins } } : {}),
     playbackRepresentationMode: representationModes.has(candidate?.playbackRepresentationMode)
       ? candidate.playbackRepresentationMode
       : DEFAULT_TEXT_STRUCTURED_PREFERENCES.playbackRepresentationMode,

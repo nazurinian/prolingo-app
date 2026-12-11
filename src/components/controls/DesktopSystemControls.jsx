@@ -1,8 +1,19 @@
 import React from 'react';
 import { CloudLightning, Server, FolderOpen, RotateCcw, Layers, Terminal, FileArchive, X } from 'lucide-react';
 import { GroupedVoiceSelect } from '../common/GroupedVoiceSelect';
+import CommitOnReleaseRange from '../common/CommitOnReleaseRange';
+import { isEdgeVoiceUnavailable } from '../../constants/voiceConstants';
+import { formatEdgeVoiceLabel } from '../../domain/audio/voicePresentationDomain';
 import StorageManagerPanel from '../progress/StorageManagerPanel';
 import { SafetyConfirmDialog } from '../modals/ConfirmDialog';
+import {
+  getTextSystemBoundarySummary,
+  hasActiveLegacyAudioFolder,
+  isLegacyAudioFolderSupported,
+  isTableGeneratorSystemSupported,
+  isTableStorageSystemSupported
+} from '../../domain/view/dataSystemBoundaryDomain';
+import { TextSystemAudioCard, TextSystemStorageCard } from './TextSystemBoundaryInfo';
 
 export default function DesktopSystemControls({
   generatorEngine, setGeneratorEngine, isSystemBusy, aiVoiceName, setAiVoiceName, aiVoices,
@@ -10,7 +21,7 @@ export default function DesktopSystemControls({
   edgeRate, setEdgeRate, edgePitch, setEdgePitch, edgeHealth, testEdgeBackend,
   userApiKey, onUserApiKeyChange, geminiOwnerConfigured, geminiOwnerUnlocked, onGeminiOwnerUnlock, onGeminiOwnerLock,
   geminiByokAvailable, geminiByokRegistered, onGeminiByokRegister, onGeminiByokClear,
-  folderInputRef, currentMapCount, mode, batchButtonRef,
+  folderInputRef, currentMapCount, legacyTextAudioCount = null, mode, activeTextEditorModel = null, batchButtonRef,
   isBatchDownloading, setIsBatchOpen, isBatchOpen, debugButtonRef,
   setShowLogs, showLogs, logContainerRef, systemLogs, storageRefreshToken,
   onDatasetCacheCleared, onMasteryReset, onStudyTrackingReset,
@@ -20,11 +31,25 @@ export default function DesktopSystemControls({
   const [detachFolderConfirmOpen, setDetachFolderConfirmOpen] = React.useState(false);
   const [resetCoverageConfirmOpen, setResetCoverageConfirmOpen] = React.useState(false);
   const [clearGeneratedRamConfirmOpen, setClearGeneratedRamConfirmOpen] = React.useState(false);
-  const hasActiveAudioFolder = mode === 'table' ? !!folderInputRef?.tableAudioFolderSummary?.active : currentMapCount > 0;
+  const [previewEdgeRate, setPreviewEdgeRate] = React.useState(null);
+  const [previewEdgePitch, setPreviewEdgePitch] = React.useState(null);
+  const displayEdgeRate = previewEdgeRate === null ? edgeRate : previewEdgeRate;
+  const displayEdgePitch = previewEdgePitch === null ? edgePitch : previewEdgePitch;
+  const legacyAudioFolderSupported = isLegacyAudioFolderSupported({ mode, activeTextEditorModel });
+  const hasActiveAudioFolder = hasActiveLegacyAudioFolder({
+    mode,
+    activeTextEditorModel,
+    tableAudioFolderActive: Boolean(folderInputRef?.tableAudioFolderSummary?.active),
+    legacyTextAudioCount: Number.isFinite(legacyTextAudioCount) ? legacyTextAudioCount : currentMapCount
+  });
+  const tableGeneratorSupported = isTableGeneratorSystemSupported({ mode });
+  const tableStorageSupported = isTableStorageSystemSupported({ mode });
+  const textSystemSummary = getTextSystemBoundarySummary({ mode, activeTextEditorModel });
   return (
     <>
-              {/* --- NEW: GENERATOR ENGINE SWITCHER --- */}
+              {tableGeneratorSupported ? (
               <div className="space-y-3 bg-slate-50 dark:bg-slate-700 p-3 rounded-lg border border-slate-100 dark:border-slate-600">
+              {/* --- NEW: GENERATOR ENGINE SWITCHER --- */}
                 <div className="flex items-center justify-between">
                      <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase flex items-center gap-1">
                          {generatorEngine === 'gemini' ? <CloudLightning className="w-3 h-3 text-purple-500"/> : <Server className="w-3 h-3 text-teal-500"/>}
@@ -66,15 +91,25 @@ export default function DesktopSystemControls({
                             className={`w-full text-xs p-2 border rounded bg-white dark:bg-slate-800 border-teal-100 dark:border-slate-600 text-teal-700 dark:text-teal-300 font-medium ${isSystemBusy ? 'opacity-50 cursor-not-allowed' : ''}`}
                             context="meaning" // KHUSUS INDO/REGIONAL
                         />
+                        {(isEdgeVoiceUnavailable(edgeVoice, edgeVoices) || isEdgeVoiceUnavailable(edgeIndonesianVoice, edgeVoices)) && (
+                          <div className="rounded border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-2 py-1.5 text-[9px] font-bold text-amber-800 dark:text-amber-200" role="alert" data-table-edge-unavailable-warning="desktop">
+                            Unavailable Edge voice selected (
+                            {[edgeVoice, edgeIndonesianVoice]
+                              .filter(voiceId => isEdgeVoiceUnavailable(voiceId, edgeVoices))
+                              .map(voiceId => formatEdgeVoiceLabel(voiceId, { edgeVoices }))
+                              .join(', ')}
+                            ). Switch to an available voice before generating.
+                          </div>
+                        )}
 
                         <div className="grid grid-cols-2 gap-2 mt-2">
                              <div>
-                                 <label className="text-[9px] text-slate-500 font-bold block mb-1">Rate ({edgeRate > 0 ? '+' : ''}{edgeRate}%)</label>
-                                 <input disabled={isSystemBusy} type="range" min="-50" max="50" step="10" value={edgeRate} onChange={e => setEdgeRate(parseInt(e.target.value))} className={`w-full h-1 bg-slate-300 dark:bg-slate-600 rounded-lg cursor-pointer accent-teal-600 ${isSystemBusy ? 'opacity-50 cursor-not-allowed' : ''}`} />
+                                 <label className="text-[9px] text-slate-500 font-bold block mb-1">Rate ({displayEdgeRate > 0 ? '+' : ''}{displayEdgeRate}%)</label>
+                                 <CommitOnReleaseRange disabled={isSystemBusy} min={-50} max={50} step={10} value={edgeRate} onPreview={setPreviewEdgeRate} onCommit={next => setEdgeRate(parseInt(next, 10))} className={`w-full h-1 bg-slate-300 dark:bg-slate-600 rounded-lg cursor-pointer accent-teal-600 ${isSystemBusy ? 'opacity-50 cursor-not-allowed' : ''}`} aria-label="Rate" />
                              </div>
                              <div>
-                                 <label className="text-[9px] text-slate-500 font-bold block mb-1">Pitch ({edgePitch > 0 ? '+' : ''}{edgePitch}Hz)</label>
-                                 <input disabled={isSystemBusy} type="range" min="-20" max="20" step="5" value={edgePitch} onChange={e => setEdgePitch(parseInt(e.target.value))} className={`w-full h-1 bg-slate-300 dark:bg-slate-600 rounded-lg cursor-pointer accent-teal-600 ${isSystemBusy ? 'opacity-50 cursor-not-allowed' : ''}`} />
+                                 <label className="text-[9px] text-slate-500 font-bold block mb-1">Pitch ({displayEdgePitch > 0 ? '+' : ''}{displayEdgePitch}Hz)</label>
+                                 <CommitOnReleaseRange disabled={isSystemBusy} min={-20} max={20} step={5} value={edgePitch} onPreview={setPreviewEdgePitch} onCommit={next => setEdgePitch(parseInt(next, 10))} className={`w-full h-1 bg-slate-300 dark:bg-slate-600 rounded-lg cursor-pointer accent-teal-600 ${isSystemBusy ? 'opacity-50 cursor-not-allowed' : ''}`} aria-label="Pitch" />
                              </div>
                         </div>
                         <div className={`rounded border px-2 py-2 text-[10px] ${edgeHealth.status === 'online' ? 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800 text-green-700 dark:text-green-400' : edgeHealth.status === 'error' ? 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-600 dark:text-red-400' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-600 text-slate-500 dark:text-slate-400'}`}>
@@ -104,22 +139,39 @@ export default function DesktopSystemControls({
                   {(folderInputRef?.tableAudioBatchHistoryCount || 0) > 0 && <span className={`ml-0.5 inline-flex min-w-4 items-center justify-center rounded-full px-1 text-[8px] ${isBatchOpen ? 'bg-white/20 text-white' : 'bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-200'}`}>{folderInputRef.tableAudioBatchHistoryCount}</span>}
                 </button>}
               </div>
+              ) : (
+                <TextSystemAudioCard summary={textSystemSummary} compact />
+              )}
 
               <div className="space-y-2 bg-slate-50 dark:bg-slate-700 p-3 rounded-lg border border-slate-100 dark:border-slate-600">
                 <p className="text-[10px] font-bold text-slate-400 uppercase">System Utilities</p>
-                <input type="password" autoComplete="off" placeholder={geminiOwnerUnlocked ? "Owner Key Active (server)" : geminiByokRegistered ? "Your API key is registered" : "Your Gemini API Key"} className={`text-xs border border-slate-300 dark:border-slate-600 rounded px-2 py-2 w-full dark:bg-slate-800 dark:text-white ${geminiOwnerUnlocked ? 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800 text-green-700 dark:text-green-400' : ''}`} value={geminiOwnerUnlocked || geminiByokRegistered ? "" : userApiKey} disabled={geminiOwnerUnlocked || geminiByokRegistered || !geminiByokAvailable} onChange={onUserApiKeyChange} />
-                {!geminiOwnerUnlocked && !geminiByokRegistered && geminiByokAvailable && <button type="button" disabled={isSystemBusy || !userApiKey.trim()} onClick={onGeminiByokRegister} className="w-full px-2 py-1.5 rounded border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold text-indigo-700 dark:text-indigo-300 disabled:opacity-50">Save My API Key</button>}
-                {!geminiOwnerUnlocked && geminiByokRegistered && <button type="button" disabled={isSystemBusy} onClick={onGeminiByokClear} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-600 text-[10px] font-bold text-slate-600 dark:text-slate-300 disabled:opacity-50">Remove My API Key</button>}
-                {!geminiOwnerUnlocked && geminiOwnerConfigured && <button type="button" disabled={isSystemBusy} onClick={onGeminiOwnerUnlock} className="w-full px-2 py-1.5 rounded border border-purple-200 dark:border-purple-800 text-[10px] font-bold text-purple-700 dark:text-purple-300 disabled:opacity-50">Owner Unlock</button>}
-                {geminiOwnerUnlocked && <button type="button" disabled={isSystemBusy} onClick={onGeminiOwnerLock} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-600 text-[10px] font-bold text-slate-600 dark:text-slate-300 disabled:opacity-50">Owner Lock</button>}
-                {!geminiByokAvailable && !geminiOwnerUnlocked && <p className="text-[9px] text-amber-600 dark:text-amber-400">BYOK vault belum dikonfigurasi di server.</p>}
-                {hasActiveAudioFolder ? (
-                  <div className="grid grid-cols-2 gap-2">
-                    <button disabled={isSystemBusy} onClick={() => folderInputRef.refreshAudioFolder?.() ?? folderInputRef.current?.click()} className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-bold border bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300 border-green-200 dark:border-green-800 disabled:opacity-50"><RotateCcw className="w-3.5 h-3.5"/> Refresh Audio</button>
-                    <button disabled={isSystemBusy} onClick={() => folderInputRef.openAudioFolder?.({ forcePicker: true }) ?? folderInputRef.current?.click()} className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-bold border bg-green-600 text-white border-green-700 disabled:opacity-50"><FolderOpen className="w-3.5 h-3.5"/> Change Folder</button>
+                {tableGeneratorSupported && (
+                  <>
+                    <input type="password" autoComplete="off" placeholder={geminiOwnerUnlocked ? "Owner Key Active (server)" : geminiByokRegistered ? "Your API key is registered" : "Your Gemini API Key"} className={`text-xs border border-slate-300 dark:border-slate-600 rounded px-2 py-2 w-full dark:bg-slate-800 dark:text-white ${geminiOwnerUnlocked ? 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800 text-green-700 dark:text-green-400' : ''}`} value={geminiOwnerUnlocked || geminiByokRegistered ? "" : userApiKey} disabled={geminiOwnerUnlocked || geminiByokRegistered || !geminiByokAvailable} onChange={onUserApiKeyChange} />
+                    {!geminiOwnerUnlocked && !geminiByokRegistered && geminiByokAvailable && <button type="button" disabled={isSystemBusy || !userApiKey.trim()} onClick={onGeminiByokRegister} className="w-full px-2 py-1.5 rounded border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold text-indigo-700 dark:text-indigo-300 disabled:opacity-50">Save My API Key</button>}
+                    {!geminiOwnerUnlocked && geminiByokRegistered && <button type="button" disabled={isSystemBusy} onClick={onGeminiByokClear} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-600 text-[10px] font-bold text-slate-600 dark:text-slate-300 disabled:opacity-50">Remove My API Key</button>}
+                    {!geminiOwnerUnlocked && geminiOwnerConfigured && <button type="button" disabled={isSystemBusy} onClick={onGeminiOwnerUnlock} className="w-full px-2 py-1.5 rounded border border-purple-200 dark:border-purple-800 text-[10px] font-bold text-purple-700 dark:text-purple-300 disabled:opacity-50">Owner Unlock</button>}
+                    {geminiOwnerUnlocked && <button type="button" disabled={isSystemBusy} onClick={onGeminiOwnerLock} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-600 text-[10px] font-bold text-slate-600 dark:text-slate-300 disabled:opacity-50">Owner Lock</button>}
+                    {!geminiByokAvailable && !geminiOwnerUnlocked && <p className="text-[9px] text-amber-600 dark:text-amber-400">BYOK vault belum dikonfigurasi di server.</p>}
+                  </>
+                )}
+                {legacyAudioFolderSupported ? (
+                  hasActiveAudioFolder ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button disabled={isSystemBusy} onClick={() => folderInputRef.refreshAudioFolder?.() ?? folderInputRef.current?.click()} className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-bold border bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300 border-green-200 dark:border-green-800 disabled:opacity-50"><RotateCcw className="w-3.5 h-3.5"/> Refresh Audio</button>
+                      <button disabled={isSystemBusy} onClick={() => folderInputRef.openAudioFolder?.({ forcePicker: true }) ?? folderInputRef.current?.click()} className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-bold border bg-green-600 text-white border-green-700 disabled:opacity-50"><FolderOpen className="w-3.5 h-3.5"/> Change Folder</button>
+                    </div>
+                  ) : (
+                    <button disabled={isSystemBusy} onClick={() => folderInputRef.openAudioFolder?.({ forcePicker: false }) ?? folderInputRef.current?.click()} className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-bold border bg-slate-800 dark:bg-slate-900 text-white border-slate-900 dark:border-slate-600 disabled:opacity-50"><FolderOpen className="w-3.5 h-3.5"/> Load Audio Folder</button>
+                  )
+                ) : activeTextEditorModel === 'structured-v1' ? (
+                  <div data-structured-text-audio-folder-notice="desktop" className="rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 px-2.5 py-2 text-[10px] text-slate-500 dark:text-slate-400">
+                    Structured Text manages audio in the <span className="font-bold text-slate-700 dark:text-slate-200">Audio</span> tab (Staging, Audio Library &amp; Portable ZIP). Legacy Audio Folder is not used here.
                   </div>
                 ) : (
-                  <button disabled={isSystemBusy} onClick={() => folderInputRef.openAudioFolder?.({ forcePicker: false }) ?? folderInputRef.current?.click()} className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-bold border bg-slate-800 dark:bg-slate-900 text-white border-slate-900 dark:border-slate-600 disabled:opacity-50"><FolderOpen className="w-3.5 h-3.5"/> Load Audio Folder</button>
+                  <div data-legacy-audio-folder-pending="desktop" className="rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 px-2.5 py-2 text-[10px] text-slate-500 dark:text-slate-400">
+                    Audio Folder is available for Table and Legacy Text documents.
+                  </div>
                 )}
                 {mode === 'table' && folderInputRef?.tableAudioFolderSummary?.active && <button disabled={isSystemBusy} onClick={() => setDetachFolderConfirmOpen(true)} className="w-full flex items-center justify-center gap-1.5 px-2 py-2 rounded-md text-[10px] font-bold border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 disabled:opacity-35"><X className="w-3.5 h-3.5"/> Detach Audio Folder</button>}
                 {mode === 'table' && <div className="rounded-lg border border-indigo-100 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/15 p-2">
@@ -152,19 +204,23 @@ export default function DesktopSystemControls({
                 {showLogs && <div ref={logContainerRef} className="max-h-36 overflow-y-auto rounded bg-slate-900 p-2 font-mono text-[8px] text-slate-300 space-y-1">{systemLogs.length ? systemLogs.slice(-12).map((log, i) => <div key={`${log.time}-${i}`}><span className="text-slate-500">[{log.time}]</span> <span className={log.type === 'Error' ? 'text-red-400' : log.type === 'Warn' ? 'text-yellow-400' : 'text-blue-400'}>{log.type}</span>: {log.message}</div>) : <div className="text-slate-500 italic">No logs available.</div>}</div>}
               </div>
 
-              <StorageManagerPanel
-                refreshToken={storageRefreshToken}
-                onDatasetCacheCleared={onDatasetCacheCleared}
-                onMasteryReset={onMasteryReset}
-                onStudyTrackingReset={onStudyTrackingReset}
-                masteryByVocabId={masteryByVocabId}
-                activityByVocabId={activityByVocabId}
-                currentVocabIds={currentVocabIds}
-                onProgressRestored={onProgressRestored}
-              />
+              {tableStorageSupported ? (
+                <StorageManagerPanel
+                  refreshToken={storageRefreshToken}
+                  onDatasetCacheCleared={onDatasetCacheCleared}
+                  onMasteryReset={onMasteryReset}
+                  onStudyTrackingReset={onStudyTrackingReset}
+                  masteryByVocabId={masteryByVocabId}
+                  activityByVocabId={activityByVocabId}
+                  currentVocabIds={currentVocabIds}
+                  onProgressRestored={onProgressRestored}
+                />
+              ) : (
+                <TextSystemStorageCard summary={textSystemSummary} compact />
+              )}
 
       <SafetyConfirmDialog
-        open={detachFolderConfirmOpen}
+        open={tableStorageSupported && detachFolderConfirmOpen}
         title="Detach Table audio folder?"
         message="Melepas Audio Folder Table dari ProLingo dan menghapus daftar audio/Downloaded* Table yang tersimpan. File audio asli di folder tidak dihapus. ZIP yang masih diload tetap aktif."
         confirmLabel="Detach Folder"
@@ -172,7 +228,7 @@ export default function DesktopSystemControls({
         onConfirm={() => { setDetachFolderConfirmOpen(false); folderInputRef.detachAudioFolder?.(); }}
       />
       <SafetyConfirmDialog
-        open={clearZipConfirmOpen}
+        open={tableStorageSupported && clearZipConfirmOpen}
         title="Clear loaded ZIP archives?"
         message={`Melepas ${folderInputRef?.tableAudioZipSummary?.archiveCount || 0} ZIP dari sesi ProLingo. File ZIP asli tidak dihapus, Audio Folder tetap aktif, dan status Downloaded* Table lama di-reset agar coverage dihitung ulang dari source yang masih aktif.`}
         confirmLabel="Clear ZIP"
@@ -180,7 +236,7 @@ export default function DesktopSystemControls({
         onConfirm={() => { setClearZipConfirmOpen(false); folderInputRef.clearAudioZip?.(); }}
       />
       <SafetyConfirmDialog
-        open={clearGeneratedRamConfirmOpen}
+        open={tableStorageSupported && clearGeneratedRamConfirmOpen}
         title="Clear runtime audio cache?"
         message="Melepas hanya runtime ObjectURL/cache audio sementara (legacy generated + playback cache Staging/ZIP). Blob yang tersimpan di Audio Staging IndexedDB tidak dihapus. Folder/ZIP, CSV, IndexedDB, login, cookie, dan export history tetap aman."
         confirmLabel="Clear Audio RAM"
@@ -188,7 +244,7 @@ export default function DesktopSystemControls({
         onConfirm={() => { setClearGeneratedRamConfirmOpen(false); folderInputRef.clearGeneratedAudioRam?.(); }}
       />
       <SafetyConfirmDialog
-        open={resetCoverageConfirmOpen}
+        open={tableStorageSupported && resetCoverageConfirmOpen}
         title="Reset Table audio coverage memory?"
         message="Menghapus hanya riwayat Exported/Downloaded* Table dan metadata coverage legacy. Audio Staging IndexedDB tidak dihapus, Folder/ZIP tetap aktif, dan CSV/login/cookie/data situs lain tidak disentuh."
         confirmLabel="Reset Coverage"

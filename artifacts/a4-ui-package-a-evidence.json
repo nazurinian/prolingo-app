@@ -1,0 +1,98 @@
+{
+  "suite": "A4-UI Package A (UI1 + UI2)",
+  "database": "prolingo_text_library_d3b_qa_a4_ui_pkg_a",
+  "checks": [
+    {
+      "id": "UI1-01",
+      "detail": "Desktop expanded slim sidebar (264px), active-only readiness badge, zero duplicate mode toggles"
+    },
+    {
+      "id": "UI1-02",
+      "detail": "Library tree search filters and clears accurately across Root and Custom Collections"
+    },
+    {
+      "id": "UI1-03",
+      "detail": "Quick Audio source switch + Custom Local notice + CommitOnRelease slider (zero remount) + scoped dirty Reset"
+    },
+    {
+      "id": "UI1-04",
+      "detail": "Desktop collapsed sidebar reclaims full width and exposes Quick Audio popover with Escape dismissal"
+    },
+    {
+      "id": "UI1-05",
+      "detail": "Mobile 390px Reader-first shell & 1-tap Quick Audio sheet verified (bottom=764px, zero X-overflow)"
+    },
+    {
+      "id": "UI2-01",
+      "detail": "Single native <dialog> Audio Control Center with 4 tabs (Workspace Audio, Cards, Audio Library, Transfer) verified in Light theme"
+    },
+    {
+      "id": "UI2-02",
+      "detail": "Workspace Audio Dark theme verified and restored to Light theme"
+    },
+    {
+      "id": "UI2-03",
+      "detail": "Workspace Narrator preserves explicit-equal-to-parent (1.0x) across Refresh and cleans cleanly on scoped Reset"
+    },
+    {
+      "id": "UI2-04",
+      "detail": "Expanded Speaker Editor persisted 0.9x speed + Advanced Speaker Synchronization toggle & scoped Reset verified"
+    },
+    {
+      "id": "UI1-06",
+      "detail": "Truthful Quick Audio override disclosure verified: \"Workspace overrides active (not governed by Global speed):James EN (0.9×)View in...\""
+    },
+    {
+      "id": "UI2-05",
+      "detail": "Exact Recorded Profile Picker verified Sonia default, Sonia +20%/+10 Hz, and Ana with exact 1/N slot counts, zero RF hash leaks, and independent Edge target"
+    },
+    {
+      "id": "UI2-06",
+      "detail": "360px narrow screen (zero X-overflow) + real STALE_RESULT banner & explicit Refresh reconciliation verified"
+    }
+  ],
+  "screenshots": {
+    "01_desktop_expanded_sidebar": "artifacts/a4-ui-package-a-screenshots/01-desktop-expanded-sidebar.png",
+    "02_desktop_collapsed_sidebar": "artifacts/a4-ui-package-a-screenshots/02-desktop-collapsed-sidebar.png",
+    "03_mobile_reader_quick_audio": "artifacts/a4-ui-package-a-screenshots/03-mobile-reader-quick-audio.png",
+    "04_workspace_audio_light": "artifacts/a4-ui-package-a-screenshots/04-workspace-audio-light.png",
+    "05_workspace_audio_dark": "artifacts/a4-ui-package-a-screenshots/05-workspace-audio-dark.png",
+    "06_expanded_speaker_editor": "artifacts/a4-ui-package-a-screenshots/06-expanded-speaker-editor.png",
+    "07_exact_recorded_profile_picker": "artifacts/a4-ui-package-a-screenshots/07-exact-recorded-profile-picker.png",
+    "08_narrow_360_and_error_state": "artifacts/a4-ui-package-a-screenshots/08-narrow-360-and-error-state.png"
+  },
+  "sidebarMetrics": {
+    "width": 264,
+    "readinessBadges": 1,
+    "duplicateModeSwitch": 0,
+    "overflowX": false
+  },
+  "pickerSummary": {
+    "rows": [
+      {
+        "voiceId": "en-GB-SoniaNeural",
+        "rate": 0,
+        "pitch": 0,
+        "splitText": "Split: 1/37 Sentences ready"
+      },
+      {
+        "voiceId": "en-GB-SoniaNeural",
+        "rate": 20,
+        "pitch": 10,
+        "splitText": "Split: 1/37 Sentences ready"
+      },
+      {
+        "voiceId": "en-US-AnaNeural",
+        "rate": 0,
+        "pitch": 0,
+        "splitText": "Split: 1/37 Sentences ready"
+      }
+    ],
+    "hasRfHashLeak": false
+  },
+  "narrowCheck": {
+    "errorCode": "STALE_RESULT",
+    "overflowX": false,
+    "dialogOverflowX": false
+  }
+}

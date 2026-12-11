@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, CheckSquare, Circle, CheckCircle2, FileArchive, Loader2, Music, Square, X, Download, FolderTree, Layers, Sparkles } from 'lucide-react';
+import { AlertTriangle, CheckSquare, Circle, CheckCircle2, FileArchive, Loader2, Music, RotateCcw, Square, X, Download, FolderTree, Layers, Sparkles } from 'lucide-react';
 import { SafetyConfirmDialog } from '../modals/ConfirmDialog.jsx';
 import { getTextStructuredBatchTelemetrySnapshot, subscribeTextStructuredBatchTelemetry } from '../../services/audio/textStructuredBatchTelemetryService.js';
 import {
@@ -7,6 +7,12 @@ import {
   applyTextStructuredBulkVoiceSelectionChange,
   validateTextStructuredBulkVoiceDraft
 } from '../../domain/text/textStructuredBulkGenerationDomain.js';
+import { TEXT_STRUCTURED_EDITOR_MODEL } from '../../constants/textDatabaseConstants.js';
+import { getTextWorkspaceLabel } from '../../domain/text/textWorkspaceTaxonomyDomain.js';
+import { isEdgeVoiceUnavailable } from '../../constants/voiceConstants.js';
+import { formatEdgeVoiceLabel, groupEdgeVoicesByRegion } from '../../domain/audio/voicePresentationDomain.js';
+import { EdgeVoiceOptgroups } from '../common/GroupedVoiceSelect.jsx';
+import { getTextResetButtonState, isTextBulkGenerationDirty } from '../../domain/text/textStructuredResetPresentationDomain.js';
 
 const compactVoiceLabel = value => {
   const raw = String(value || '').trim();
@@ -15,7 +21,9 @@ const compactVoiceLabel = value => {
   return tail.replace(/Neural$/i, '').replace(/Multilingual$/i, '') || raw;
 };
 
-const ToggleRow = ({ checked, disabled = false, onClick, children, tone = 'indigo', selectionMode = 'multiple', testId = undefined }) => {
+const memoComponent = typeof React.memo === 'function' ? React.memo : fn => fn;
+
+const ToggleRow = memoComponent(({ checked, disabled = false, onClick, children, tone = 'indigo', selectionMode = 'multiple', testId = undefined }) => {
   const activeClass = tone === 'amber'
     ? 'text-amber-700 dark:text-amber-300'
     : 'text-indigo-700 dark:text-indigo-300';
@@ -35,16 +43,71 @@ const ToggleRow = ({ checked, disabled = false, onClick, children, tone = 'indig
       <span className="truncate">{children}</span>
     </button>
   );
-};
+});
 
-const ScopeButton = ({ active, disabled, onClick, children }) => <button
+const ScopeButton = memoComponent(({ active, disabled, onClick, children }) => <button
   type="button"
   disabled={disabled}
   onClick={onClick}
   className={`min-h-9 rounded-lg border px-2.5 py-1.5 text-[9px] font-black transition ${active ? 'border-cyan-600 bg-cyan-600 text-white shadow-sm' : 'border-cyan-200 dark:border-cyan-900 bg-white dark:bg-slate-900 text-cyan-800 dark:text-cyan-300 hover:bg-cyan-50/60'} disabled:opacity-35`}
->{children}</button>;
+>{children}</button>);
 
-export const TextBatchPopup = ({
+const TextBatchLiveTelemetry = memoComponent(({ fallbackTotal = 0 }) => {
+  const liveTelemetry = React.useSyncExternalStore(
+    subscribeTextStructuredBatchTelemetry,
+    getTextStructuredBatchTelemetrySnapshot,
+    getTextStructuredBatchTelemetrySnapshot
+  );
+  if (!liveTelemetry?.sessionId) return null;
+  const progressTotal = Number(liveTelemetry?.total || fallbackTotal || 0);
+  const progressDone = Number(liveTelemetry?.processed || 0);
+  const progressPercent = progressTotal > 0 ? Math.min(100, Math.round((progressDone / progressTotal) * 100)) : 0;
+
+  return (
+    <div className="rounded-xl border border-cyan-200 dark:border-cyan-900 bg-cyan-50/60 dark:bg-cyan-950/15 p-3 text-[9px] space-y-2" data-live-batch-telemetry="text">
+      <div className="flex items-center justify-between gap-2 font-black text-cyan-800 dark:text-cyan-300">
+        <span>Live Bulk Audio • {String(liveTelemetry.status || 'idle').replaceAll('-', ' ')}</span>
+        <span>{progressDone}/{progressTotal} ({progressPercent}%)</span>
+      </div>
+      <div className="h-2 w-full overflow-hidden rounded-full bg-cyan-100 dark:bg-cyan-950">
+        <div className="h-full rounded-full bg-cyan-600 transition-all duration-200" style={{ width: `${progressPercent}%` }} />
+      </div>
+      <div className="grid grid-cols-2 gap-1 text-[8px] text-slate-600 dark:text-slate-300">
+        <span>Ready est.: {liveTelemetry.readyEstimate || 0}</span><span>Missing est.: {liveTelemetry.missingEstimate || 0}</span>
+        <span>Stale est.: {liveTelemetry.staleEstimate || 0}</span><span>Failed: {liveTelemetry.failed || 0}</span>
+        <span>Logical scope: {liveTelemetry.logicalRequirements || 0}</span><span>Unique physical: {liveTelemetry.uniquePhysicalRequirements || 0}</span>
+        <span>Selected logical: {liveTelemetry.selectedLogicalRequirements || 0}</span><span>Selected physical: {liveTelemetry.selectedUniquePhysicalRequirements || 0}</span>
+        <span>Generated physical: {liveTelemetry.generatedPhysical ?? liveTelemetry.generated ?? 0}</span><span>Reused physical: {liveTelemetry.reusedPhysical || 0}</span>
+        <span>Skipped Ready: {liveTelemetry.skippedReady || 0}</span><span>Skipped Stale: {liveTelemetry.skippedStale || 0}</span>
+        <span>Remaining selected: {liveTelemetry.remaining || 0}</span>
+      </div>
+      <p className="text-[8px] text-cyan-700/80 dark:text-cyan-300/80">Counter UI only • no per-audio IndexedDB inventory scan{liveTelemetry.reconciled ? ' • final durable commit reconciled' : ''}.</p>
+    </div>
+  );
+});
+
+const TextBatchStopButtonContent = memoComponent(({ fallbackTotal = 0, fallbackStatusText = '' }) => {
+  const liveTelemetry = React.useSyncExternalStore(
+    subscribeTextStructuredBatchTelemetry,
+    getTextStructuredBatchTelemetrySnapshot,
+    getTextStructuredBatchTelemetrySnapshot
+  );
+  if (!liveTelemetry?.sessionId) {
+    return <>{fallbackStatusText || 'STOP BULK JOB'}</>;
+  }
+  const progressTotal = Number(liveTelemetry?.total || fallbackTotal || 0);
+  const progressDone = Number(liveTelemetry?.processed || 0);
+  const status = String(liveTelemetry?.status || '').toLowerCase();
+  if (status === 'cancelling') {
+    return <>Stopping… {progressDone}/{progressTotal}</>;
+  }
+  if (status === 'completed' || status === 'completed-with-errors') {
+    return <>Completing {progressDone}/{progressTotal}</>;
+  }
+  return <>STOP {progressDone}/{progressTotal}</>;
+});
+
+export const TextBatchPopup = memoComponent(({
   batchPanelRef,
   setIsBatchOpen,
   structuredTextBatch,
@@ -52,6 +115,7 @@ export const TextBatchPopup = ({
   showClose = true
 }) => {
   const [bulkExportConfirmFormat, setBulkExportConfirmFormat] = React.useState(null);
+  const [bulkResetConfirmOpen, setBulkResetConfirmOpen] = React.useState(false);
   const savedTextVoiceIds = Array.isArray(structuredTextBatch?.preferences?.bulkTextVoiceIds)
     ? structuredTextBatch.preferences.bulkTextVoiceIds
     : [];
@@ -88,11 +152,6 @@ export const TextBatchPopup = ({
     }
   }, [structuredTextBatch?.preferences?.bulkMeaningVoiceIds]);
 
-  const liveTelemetry = React.useSyncExternalStore(
-    subscribeTextStructuredBatchTelemetry,
-    getTextStructuredBatchTelemetrySnapshot,
-    getTextStructuredBatchTelemetrySnapshot
-  );
   const rawGenerationCoverage = structuredTextBatch?.generationCoverage || structuredTextBatch?.coverage || {};
   const exportCoverage = structuredTextBatch?.exportCoverage || {};
   const exportFormat = structuredTextBatch?.preferences?.bulkExportFormat || 'portable-zip';
@@ -111,7 +170,8 @@ export const TextBatchPopup = ({
     includeText: includeTextChannel,
     includeMeaning: includeMeaningChannel,
     textVoiceIds: bulkTextVoiceIds,
-    meaningVoiceIds: bulkMeaningVoiceIds
+    meaningVoiceIds: bulkMeaningVoiceIds,
+    edgeVoices: structuredTextBatch?.voices
   });
 
   // Never silently substitute previous/default voices when UI draft is empty (0 selected).
@@ -151,13 +211,53 @@ export const TextBatchPopup = ({
       }
     : rawGenerationCoverage;
 
-  const englishBulkVoices = (structuredTextBatch?.voices || []).filter(v => String(v?.lang || '').startsWith('en-'));
-  const meaningBulkVoices = (structuredTextBatch?.voices || []).filter(v => /-ID$/i.test(String(v?.lang || '')));
+  const batchVoices = structuredTextBatch?.voices;
+  const {
+    englishBulkVoices,
+    meaningBulkVoices,
+    englishBulkGroups,
+    meaningBulkGroups
+  } = React.useMemo(() => {
+    const allVoices = Array.isArray(batchVoices) ? batchVoices : [];
+    const enVoices = allVoices.filter(v => String(v?.lang || '').startsWith('en-'));
+    const idVoices = allVoices.filter(v => /-ID$/i.test(String(v?.lang || '')));
+    return {
+      englishBulkVoices: enVoices,
+      meaningBulkVoices: idVoices,
+      englishBulkGroups: Object.entries(groupEdgeVoicesByRegion(enVoices, 'main'))
+        .filter(([, items]) => items.length > 0),
+      meaningBulkGroups: Object.entries(groupEdgeVoicesByRegion(idVoices, 'meaning'))
+        .filter(([, items]) => items.length > 0)
+    };
+  }, [batchVoices]);
+  const missingBulkTextVoiceIds = bulkTextVoiceIds.filter(voiceId => !englishBulkVoices.some(voice => voice.id === voiceId));
+  const missingBulkMeaningVoiceIds = bulkMeaningVoiceIds.filter(voiceId => !meaningBulkVoices.some(voice => voice.id === voiceId));
+  const missingGlobalTextEdgeVoiceId = structuredTextBatch?.preferences?.edgeTextVoiceId
+    && !englishBulkVoices.some(voice => voice.id === structuredTextBatch.preferences.edgeTextVoiceId)
+    ? structuredTextBatch.preferences.edgeTextVoiceId
+    : '';
+  const missingGlobalMeaningEdgeVoiceId = structuredTextBatch?.preferences?.edgeMeaningVoiceId
+    && !meaningBulkVoices.some(voice => voice.id === structuredTextBatch.preferences.edgeMeaningVoiceId)
+    ? structuredTextBatch.preferences.edgeMeaningVoiceId
+    : '';
+  const selectedExportTextVoiceId = structuredTextBatch?.preferences?.bulkExportTextVoiceId || bulkTextVoiceIds[0] || '';
+  const missingExportTextVoiceId = selectedExportTextVoiceId
+    && !englishBulkVoices.some(voice => voice.id === selectedExportTextVoiceId)
+    ? selectedExportTextVoiceId
+    : '';
+  const selectedExportMeaningVoiceId = structuredTextBatch?.preferences?.bulkExportMeaningVoiceId || bulkMeaningVoiceIds[0] || '';
+  const missingExportMeaningVoiceId = selectedExportMeaningVoiceId
+    && !meaningBulkVoices.some(voice => voice.id === selectedExportMeaningVoiceId)
+    ? selectedExportMeaningVoiceId
+    : '';
   const cardOptions = structuredTextBatch?.cardOptions || [];
   const workspaceOptions = structuredTextBatch?.workspaceOptions || structuredTextBatch?.documentOptions || [];
   const selectedWorkspaceIds = textScope?.selectedDocumentIds || [];
   const resolvedWorkspaces = structuredTextBatch?.workspacesResolved || structuredTextBatch?.documentsResolved || [];
   const running = Boolean(structuredTextBatch?.running);
+  const resetDisabled = Boolean(structuredTextBatch?.resetDisabled);
+  const bulkDirty = isTextBulkGenerationDirty(structuredTextBatch?.preferences || {});
+  const bulkResetState = getTextResetButtonState({ dirty: bulkDirty, busyBlocked: running || resetDisabled });
   const hasCollectionScope = Boolean(structuredTextBatch?.activeCollectionId) && workspaceOptions.some(workspace => workspace.collectionId === structuredTextBatch.activeCollectionId);
   const selectedCard = cardOptions.find(card => card.id === textScope?.cardId) || cardOptions[0] || null;
   const failedJobs = structuredTextBatch?.generationState?.failedJobs || [];
@@ -264,10 +364,6 @@ export const TextBatchPopup = ({
     ? 'w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden flex flex-col animate-in fade-in duration-150'
     : 'absolute top-full left-0 mt-2 w-[22rem] sm:w-[25rem] max-h-[82vh] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xl rounded-2xl z-[100] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200';
 
-  const progressTotal = Number(liveTelemetry?.total || generationCoverage?.total || 0);
-  const progressDone = Number(liveTelemetry?.processed || 0);
-  const progressPercent = progressTotal > 0 ? Math.min(100, Math.round((progressDone / progressTotal) * 100)) : 0;
-
   const enPlanStatusText = !includeTextChannel
     ? 'Channel disabled (not generated)'
     : bulkTextVoiceSummary.length > 0
@@ -280,6 +376,20 @@ export const TextBatchPopup = ({
       ? bulkMeaningVoiceSummary.join(' + ')
       : '0 selected (choose at least 1 ID voice)';
 
+  const draftBlocked = voiceValidation.noChannelsEnabled || voiceValidation.hasInvalidEnabledChannel;
+  const opVoiceValidation = structuredTextBatch?.operationVoiceValidation || structuredTextBatch?.bulkPlan?.operationVoiceValidation || null;
+  const canGenerateMissing = !draftBlocked && !(opVoiceValidation ? opVoiceValidation.missing?.hasUnavailableVoice : voiceValidation.hasUnavailableVoice);
+  const canGenerateMissingAndStale = !draftBlocked && !(opVoiceValidation ? opVoiceValidation.missingAndStale?.hasUnavailableVoice : voiceValidation.hasUnavailableVoice);
+  const canRegenerateSelected = !draftBlocked && !(opVoiceValidation ? opVoiceValidation.all?.hasUnavailableVoice : voiceValidation.hasUnavailableVoice);
+  const hasAnyBlockedOpVoice = opVoiceValidation
+    ? Boolean(
+        ((generationCoverage?.needGenerateMissing || 0) > 0 && opVoiceValidation.missing?.hasUnavailableVoice)
+        || ((generationCoverage?.stale || 0) > 0 && opVoiceValidation.missingAndStale?.hasUnavailableVoice)
+        || ((generationCoverage?.total || 0) > 0 && opVoiceValidation.all?.hasUnavailableVoice)
+      )
+    : voiceValidation.hasUnavailableVoice;
+  const showBlockedGenerateBanner = draftBlocked || hasAnyBlockedOpVoice;
+
   return (
     <div ref={batchPanelRef} className={panelClass} data-text-batch-workspace="true">
       {/* Header */}
@@ -288,7 +398,22 @@ export const TextBatchPopup = ({
           <Layers className="w-4 h-4 text-teal-400 shrink-0"/>
           <span className="truncate">Bulk Audio • Structured Text</span>
         </div>
-        <span className="ml-auto shrink-0 rounded-full bg-teal-500/25 px-2 py-0.5 text-[8px] font-black uppercase text-teal-100">Edge • Workspace-aware</span>
+        <div className="ml-auto flex items-center gap-1.5 shrink-0">
+          <span className="rounded-full bg-teal-500/25 px-2 py-0.5 text-[8px] font-black uppercase text-teal-100">Edge • Workspace-aware</span>
+          {structuredTextBatch?.resetPreferences && (
+            <button
+              type="button"
+              disabled={bulkResetState.disabled}
+              onClick={() => setBulkResetConfirmOpen(true)}
+              data-text-reset-bulk-preferences="true"
+              className={`inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-500/20 px-2 py-1 text-[9px] font-black text-amber-100 ${bulkResetState.dirty && !bulkResetState.busyBlocked ? 'hover:bg-amber-500/35' : ''} ${bulkResetState.opacityClass} ${bulkResetState.interactionClass}`}
+              title="Reset Bulk Audio generation and export preferences to defaults"
+            >
+              <RotateCcw className="w-3 h-3"/>
+              <span>Reset Bulk</span>
+            </button>
+          )}
+        </div>
         {showClose && <button type="button" onClick={() => setIsBatchOpen(false)} className="rounded-lg p-1 hover:bg-white/10" aria-label="Close Text Batch"><X className="w-4 h-4"/></button>}
       </div>
 
@@ -327,7 +452,7 @@ export const TextBatchPopup = ({
 
           {scopeMode === 'selected' && <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-cyan-100 dark:border-cyan-900 bg-white/80 dark:bg-slate-900/45 p-2" data-text-batch-selected-workspaces="true">
             {workspaceOptions.map(workspace => <ToggleRow key={workspace.id} checked={selectedWorkspaceIds.includes(workspace.id)} disabled={running} onClick={() => toggleSelectedWorkspace(workspace.id)}>
-              {workspace.title} • {workspace.collectionTitle || 'Unfiled'} • {workspace.documentType === 'mixed' ? 'Conversation MIX' : workspace.documentType || 'text'}
+              {workspace.title} • {workspace.collectionTitle || 'Unfiled'} • {getTextWorkspaceLabel(workspace, TEXT_STRUCTURED_EDITOR_MODEL)}
             </ToggleRow>)}
             {!workspaceOptions.length && <p className="text-[8px] text-slate-400">No structured Workspaces available.</p>}
           </div>}
@@ -403,7 +528,7 @@ export const TextBatchPopup = ({
           </div>
 
           {/* EN Edge Voices: Single Voice vs Multiple Voices */}
-          <div className={`rounded-lg border p-2.5 space-y-2 ${!includeTextChannel ? 'border-slate-200 dark:border-slate-800 bg-slate-100/60 dark:bg-slate-900/25 opacity-65' : voiceValidation.textEmptyWarning ? 'border-amber-300 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/20' : 'border-indigo-100 dark:border-indigo-900 bg-white/85 dark:bg-slate-900/40'}`} data-text-bulk-en-voice-section="true">
+          <div className={`rounded-lg border p-2.5 space-y-2 ${!includeTextChannel ? 'border-slate-200 dark:border-slate-800 bg-slate-100/60 dark:bg-slate-900/25 opacity-65' : (voiceValidation.textEmptyWarning || voiceValidation.unavailableTextWarning) ? 'border-amber-300 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/20' : 'border-indigo-100 dark:border-indigo-900 bg-white/85 dark:bg-slate-900/40'}`} data-text-bulk-en-voice-section="true">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="min-w-0">
                 <p className="text-[9px] font-black text-indigo-700 dark:text-indigo-300">
@@ -440,18 +565,66 @@ export const TextBatchPopup = ({
             </div>
 
             {includeTextChannel ? (
-              <div className="max-h-40 space-y-1 overflow-y-auto pr-1" data-text-bulk-en-voices="true">
-                {englishBulkVoices.map(voice => (
-                  <ToggleRow
-                    key={voice.id}
-                    checked={bulkTextVoiceIds.includes(voice.id)}
-                    disabled={running}
-                    selectionMode={textVoiceMode}
-                    testId={`text:${voice.id}`}
-                    onClick={() => toggleBulkVoice('bulkTextVoiceIds', voice.id, textVoiceMode)}
-                  >
-                    {voice.label || voice.id}
-                  </ToggleRow>
+              <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1" data-text-bulk-en-voices="true">
+                {missingBulkTextVoiceIds.map(voiceId => (
+                  <div key={`missing-text-${voiceId}`} className="flex items-center gap-1">
+                    <ToggleRow
+                      checked={true}
+                      disabled={running}
+                      selectionMode={textVoiceMode}
+                      testId={`text:${voiceId}`}
+                      onClick={() => toggleBulkVoice('bulkTextVoiceIds', voiceId, textVoiceMode)}
+                    >
+                      Unavailable · {voiceId}
+                    </ToggleRow>
+                    {!running && (
+                      <button
+                        type="button"
+                        onClick={() => toggleBulkVoice('bulkTextVoiceIds', voiceId, TEXT_STRUCTURED_BULK_VOICE_SELECTION_MODES.MULTIPLE)}
+                        data-text-bulk-remove-unavailable={`text:${voiceId}`}
+                        className="shrink-0 rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-1.5 py-1 text-[8px] font-black text-amber-800 dark:text-amber-200 hover:bg-amber-100"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {englishBulkGroups.map(([groupLabel, groupVoices]) => (
+                  <div key={groupLabel} className="space-y-0.5 pt-1 first:pt-0" data-text-bulk-region-group={groupLabel}>
+                    <div className="px-1.5 py-0.5 text-[7px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                      {groupLabel}
+                    </div>
+                    {groupVoices.map(voice => {
+                      const isChecked = bulkTextVoiceIds.includes(voice.id);
+                      const voiceUnavailable = isEdgeVoiceUnavailable(voice, structuredTextBatch?.voices);
+                      return (
+                        <div key={voice.id} className="flex items-center gap-1">
+                          <ToggleRow
+                            checked={isChecked}
+                            disabled={running || (voiceUnavailable && !isChecked)}
+                            selectionMode={textVoiceMode}
+                            testId={`text:${voice.id}`}
+                            onClick={() => {
+                              if (voiceUnavailable && !isChecked) return;
+                              toggleBulkVoice('bulkTextVoiceIds', voice.id, textVoiceMode);
+                            }}
+                          >
+                            {formatEdgeVoiceLabel(voice, { edgeVoices: structuredTextBatch?.voices })}
+                          </ToggleRow>
+                          {isChecked && voiceUnavailable && !running && (
+                            <button
+                              type="button"
+                              onClick={() => toggleBulkVoice('bulkTextVoiceIds', voice.id, TEXT_STRUCTURED_BULK_VOICE_SELECTION_MODES.MULTIPLE)}
+                              data-text-bulk-remove-unavailable={`text:${voice.id}`}
+                              className="shrink-0 rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-1.5 py-1 text-[8px] font-black text-amber-800 dark:text-amber-200 hover:bg-amber-100"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 ))}
               </div>
             ) : (
@@ -460,16 +633,16 @@ export const TextBatchPopup = ({
               </p>
             )}
 
-            {voiceValidation.textEmptyWarning && (
+            {(voiceValidation.textEmptyWarning || voiceValidation.unavailableTextWarning) && (
               <div className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-100/80 dark:bg-amber-950/50 px-2.5 py-1.5 text-[8px] font-bold text-amber-900 dark:text-amber-200 flex items-start gap-1.5" role="alert" data-text-bulk-voice-warning="text">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"/>
-                <span>{voiceValidation.textEmptyWarning}</span>
+                <span>{[voiceValidation.textEmptyWarning, voiceValidation.unavailableTextWarning].filter(Boolean).join(' ')}</span>
               </div>
             )}
           </div>
 
           {/* ID Edge Voices: Single Voice vs Multiple Voices */}
-          <div className={`rounded-lg border p-2.5 space-y-2 ${!includeMeaningChannel ? 'border-slate-200 dark:border-slate-800 bg-slate-100/60 dark:bg-slate-900/25 opacity-65' : voiceValidation.meaningEmptyWarning ? 'border-amber-300 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/20' : 'border-amber-100 dark:border-amber-900 bg-white/85 dark:bg-slate-900/40'}`} data-text-bulk-id-voice-section="true">
+          <div className={`rounded-lg border p-2.5 space-y-2 ${!includeMeaningChannel ? 'border-slate-200 dark:border-slate-800 bg-slate-100/60 dark:bg-slate-900/25 opacity-65' : (voiceValidation.meaningEmptyWarning || voiceValidation.unavailableMeaningWarning) ? 'border-amber-300 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/20' : 'border-amber-100 dark:border-amber-900 bg-white/85 dark:bg-slate-900/40'}`} data-text-bulk-id-voice-section="true">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="min-w-0">
                 <p className="text-[9px] font-black text-amber-700 dark:text-amber-300">
@@ -506,19 +679,68 @@ export const TextBatchPopup = ({
             </div>
 
             {includeMeaningChannel ? (
-              <div className="max-h-32 space-y-1 overflow-y-auto pr-1" data-text-bulk-id-voices="true">
-                {meaningBulkVoices.map(voice => (
-                  <ToggleRow
-                    key={voice.id}
-                    checked={bulkMeaningVoiceIds.includes(voice.id)}
-                    disabled={running}
-                    tone="amber"
-                    selectionMode={meaningVoiceMode}
-                    testId={`meaning:${voice.id}`}
-                    onClick={() => toggleBulkVoice('bulkMeaningVoiceIds', voice.id, meaningVoiceMode)}
-                  >
-                    {voice.label || voice.id}
-                  </ToggleRow>
+              <div className="max-h-32 space-y-1.5 overflow-y-auto pr-1" data-text-bulk-id-voices="true">
+                {missingBulkMeaningVoiceIds.map(voiceId => (
+                  <div key={`missing-meaning-${voiceId}`} className="flex items-center gap-1">
+                    <ToggleRow
+                      checked={true}
+                      disabled={running}
+                      tone="amber"
+                      selectionMode={meaningVoiceMode}
+                      testId={`meaning:${voiceId}`}
+                      onClick={() => toggleBulkVoice('bulkMeaningVoiceIds', voiceId, meaningVoiceMode)}
+                    >
+                      Unavailable · {voiceId}
+                    </ToggleRow>
+                    {!running && (
+                      <button
+                        type="button"
+                        onClick={() => toggleBulkVoice('bulkMeaningVoiceIds', voiceId, TEXT_STRUCTURED_BULK_VOICE_SELECTION_MODES.MULTIPLE)}
+                        data-text-bulk-remove-unavailable={`meaning:${voiceId}`}
+                        className="shrink-0 rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-1.5 py-1 text-[8px] font-black text-amber-800 dark:text-amber-200 hover:bg-amber-100"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {meaningBulkGroups.map(([groupLabel, groupVoices]) => (
+                  <div key={groupLabel} className="space-y-0.5 pt-1 first:pt-0" data-text-bulk-region-group={groupLabel}>
+                    <div className="px-1.5 py-0.5 text-[7px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                      {groupLabel}
+                    </div>
+                    {groupVoices.map(voice => {
+                      const isChecked = bulkMeaningVoiceIds.includes(voice.id);
+                      const voiceUnavailable = isEdgeVoiceUnavailable(voice, structuredTextBatch?.voices);
+                      return (
+                        <div key={voice.id} className="flex items-center gap-1">
+                          <ToggleRow
+                            checked={isChecked}
+                            disabled={running || (voiceUnavailable && !isChecked)}
+                            tone="amber"
+                            selectionMode={meaningVoiceMode}
+                            testId={`meaning:${voice.id}`}
+                            onClick={() => {
+                              if (voiceUnavailable && !isChecked) return;
+                              toggleBulkVoice('bulkMeaningVoiceIds', voice.id, meaningVoiceMode);
+                            }}
+                          >
+                            {formatEdgeVoiceLabel(voice, { edgeVoices: structuredTextBatch?.voices })}
+                          </ToggleRow>
+                          {isChecked && voiceUnavailable && !running && (
+                            <button
+                              type="button"
+                              onClick={() => toggleBulkVoice('bulkMeaningVoiceIds', voice.id, TEXT_STRUCTURED_BULK_VOICE_SELECTION_MODES.MULTIPLE)}
+                              data-text-bulk-remove-unavailable={`meaning:${voice.id}`}
+                              className="shrink-0 rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-1.5 py-1 text-[8px] font-black text-amber-800 dark:text-amber-200 hover:bg-amber-100"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 ))}
               </div>
             ) : (
@@ -527,10 +749,10 @@ export const TextBatchPopup = ({
               </p>
             )}
 
-            {voiceValidation.meaningEmptyWarning && (
+            {(voiceValidation.meaningEmptyWarning || voiceValidation.unavailableMeaningWarning) && (
               <div className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-100/80 dark:bg-amber-950/50 px-2.5 py-1.5 text-[8px] font-bold text-amber-900 dark:text-amber-200 flex items-start gap-1.5" role="alert" data-text-bulk-voice-warning="meaning">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"/>
-                <span>{voiceValidation.meaningEmptyWarning}</span>
+                <span>{[voiceValidation.meaningEmptyWarning, voiceValidation.unavailableMeaningWarning].filter(Boolean).join(' ')}</span>
               </div>
             )}
           </div>
@@ -546,12 +768,14 @@ export const TextBatchPopup = ({
             <div className="mt-2 grid gap-2">
               <label className="text-[8px] font-bold text-slate-600 dark:text-slate-300">Global Edge EN Default Voice
                 <select disabled={running} value={structuredTextBatch?.preferences?.edgeTextVoiceId || ''} onChange={e => structuredTextBatch?.onPreferencesChange?.({ edgeTextVoiceId: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-[10px] dark:text-white">
-                  {englishBulkVoices.map(v => <option key={v.id} value={v.id}>{v.label || v.id}</option>)}
+                  {missingGlobalTextEdgeVoiceId && <option value={missingGlobalTextEdgeVoiceId} disabled>Unavailable · {missingGlobalTextEdgeVoiceId}</option>}
+                  <EdgeVoiceOptgroups voices={structuredTextBatch?.voices} context="main" />
                 </select>
               </label>
               <label className="text-[8px] font-bold text-slate-600 dark:text-slate-300">Global Edge ID / Meaning Default Voice
                 <select disabled={running} value={structuredTextBatch?.preferences?.edgeMeaningVoiceId || ''} onChange={e => structuredTextBatch?.onPreferencesChange?.({ edgeMeaningVoiceId: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-[10px] dark:text-white">
-                  {meaningBulkVoices.map(v => <option key={v.id} value={v.id}>{v.label || v.id}</option>)}
+                  {missingGlobalMeaningEdgeVoiceId && <option value={missingGlobalMeaningEdgeVoiceId} disabled>Unavailable · {missingGlobalMeaningEdgeVoiceId}</option>}
+                  <EdgeVoiceOptgroups voices={structuredTextBatch?.voices} context="meaning" />
                 </select>
               </label>
             </div>
@@ -614,7 +838,7 @@ export const TextBatchPopup = ({
             <b>Logical requirements</b> count every selected Split sentence + Full card slot across chosen voices. <b>Unique physical requirements</b> count deduplicated renders (shared RF / Full identity synthesized once). <b>Reusable physical</b> means the audio binary is already staged and only needs linking. Eligible Paragraph Cards: {generationCoverage?.eligibleBlockCount || 0}{generationCoverage?.skippedConversationBlockCount ? ` • Conversation skipped: ${generationCoverage.skippedConversationBlockCount} (use Card Audio)` : ''}.
           </p>
 
-          {!voiceValidation.canGenerate && (
+          {showBlockedGenerateBanner && (
             <div className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-2.5 py-2 text-[8px] font-bold text-amber-800 dark:text-amber-200" data-text-bulk-generate-blocked-reason="true">
               {voiceValidation.noChannelsEnabled
                 ? 'Enable at least one channel (EN or ID) to generate audio.'
@@ -625,22 +849,22 @@ export const TextBatchPopup = ({
           {/* Primary Generation / Stop Controls */}
           <div className="space-y-1.5 pt-1">
             {running ? (
-              <button type="button" onClick={structuredTextBatch?.cancel} className="w-full min-h-10 rounded-xl bg-red-600 hover:bg-red-700 py-2 px-3 text-xs font-black text-white shadow-sm transition-colors">
+              <button type="button" onClick={structuredTextBatch?.cancel} data-text-batch-stop-button="true" className="w-full min-h-10 rounded-xl bg-red-600 hover:bg-red-700 py-2 px-3 text-xs font-black text-white shadow-sm transition-colors">
                 <Loader2 className="mr-1.5 inline h-3.5 w-3.5 animate-spin"/>
-                {structuredTextBatch?.statusText || 'STOP BULK JOB'}
+                <TextBatchStopButtonContent fallbackTotal={generationCoverage?.total || 0} fallbackStatusText={structuredTextBatch?.statusText} />
               </button>
             ) : (
               <>
-                <button type="button" disabled={!voiceValidation.canGenerate || !(generationCoverage?.needGenerateMissing || 0)} onClick={structuredTextBatch?.downloadMissing} data-text-bulk-generate-missing="true" className="w-full min-h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 py-2 px-3 text-xs font-black text-white shadow-sm disabled:opacity-35 transition-colors">
+                <button type="button" disabled={!canGenerateMissing || !(generationCoverage?.needGenerateMissing || 0)} onClick={structuredTextBatch?.downloadMissing} data-text-bulk-generate-missing="true" className="w-full min-h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 py-2 px-3 text-xs font-black text-white shadow-sm disabled:opacity-35 transition-colors">
                   <Download className="mr-1.5 inline h-3.5 w-3.5"/>
                   GENERATE MISSING ({generationCoverage?.needGenerateMissing || 0})
                 </button>
                 {(generationCoverage?.stale || 0) > 0 && (
-                  <button type="button" disabled={!voiceValidation.canGenerate || !(generationCoverage?.needGenerateWithStale || 0)} onClick={structuredTextBatch?.downloadMissingAndStale} data-text-bulk-generate-missing-stale="true" className="w-full min-h-9 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 py-1.5 text-[10px] font-black text-amber-800 dark:text-amber-300 disabled:opacity-35">
+                  <button type="button" disabled={!canGenerateMissingAndStale || !(generationCoverage?.needGenerateWithStale || 0)} onClick={structuredTextBatch?.downloadMissingAndStale} data-text-bulk-generate-missing-stale="true" className="w-full min-h-9 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 py-1.5 text-[10px] font-black text-amber-800 dark:text-amber-300 disabled:opacity-35">
                     GENERATE MISSING + STALE ({generationCoverage?.needGenerateWithStale || 0})
                   </button>
                 )}
-                <button type="button" disabled={!voiceValidation.canGenerate || !(generationCoverage?.total || 0)} onClick={structuredTextBatch?.redownloadAll} data-text-bulk-regenerate-selected="true" className="w-full min-h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 py-1.5 text-[9px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 disabled:opacity-35">
+                <button type="button" disabled={!canRegenerateSelected || !(generationCoverage?.total || 0)} onClick={structuredTextBatch?.redownloadAll} data-text-bulk-regenerate-selected="true" className="w-full min-h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 py-1.5 text-[9px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 disabled:opacity-35">
                   REGENERATE SELECTED ({generationCoverage?.total || 0})
                 </button>
               </>
@@ -649,25 +873,7 @@ export const TextBatchPopup = ({
         </div>
 
         {/* Live Telemetry & Progress Bar */}
-        {liveTelemetry?.sessionId && <div className="rounded-xl border border-cyan-200 dark:border-cyan-900 bg-cyan-50/60 dark:bg-cyan-950/15 p-3 text-[9px] space-y-2" data-live-batch-telemetry="text">
-          <div className="flex items-center justify-between gap-2 font-black text-cyan-800 dark:text-cyan-300">
-            <span>Live Bulk Audio • {String(liveTelemetry.status || 'idle').replaceAll('-', ' ')}</span>
-            <span>{liveTelemetry.processed || 0}/{liveTelemetry.total || 0} ({progressPercent}%)</span>
-          </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-cyan-100 dark:bg-cyan-950">
-            <div className="h-full rounded-full bg-cyan-600 transition-all duration-200" style={{ width: `${progressPercent}%` }} />
-          </div>
-          <div className="grid grid-cols-2 gap-1 text-[8px] text-slate-600 dark:text-slate-300">
-            <span>Ready est.: {liveTelemetry.readyEstimate || 0}</span><span>Missing est.: {liveTelemetry.missingEstimate || 0}</span>
-            <span>Stale est.: {liveTelemetry.staleEstimate || 0}</span><span>Failed: {liveTelemetry.failed || 0}</span>
-            <span>Logical scope: {liveTelemetry.logicalRequirements || 0}</span><span>Unique physical: {liveTelemetry.uniquePhysicalRequirements || 0}</span>
-            <span>Selected logical: {liveTelemetry.selectedLogicalRequirements || 0}</span><span>Selected physical: {liveTelemetry.selectedUniquePhysicalRequirements || 0}</span>
-            <span>Generated physical: {liveTelemetry.generatedPhysical ?? liveTelemetry.generated ?? 0}</span><span>Reused physical: {liveTelemetry.reusedPhysical || 0}</span>
-            <span>Skipped Ready: {liveTelemetry.skippedReady || 0}</span><span>Skipped Stale: {liveTelemetry.skippedStale || 0}</span>
-            <span>Remaining selected: {liveTelemetry.remaining || 0}</span>
-          </div>
-          <p className="text-[8px] text-cyan-700/80 dark:text-cyan-300/80">Counter UI only • no per-audio IndexedDB inventory scan{liveTelemetry.reconciled ? ' • final durable commit reconciled' : ''}.</p>
-        </div>}
+        <TextBatchLiveTelemetry fallbackTotal={generationCoverage?.total || 0} />
 
         {/* Failed Jobs */}
         {failedJobs.length > 0 && <details className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50/60 dark:bg-red-950/15 p-3 text-[9px]" data-text-bulk-failures="true" open>
@@ -710,13 +916,15 @@ export const TextBatchPopup = ({
 
           {exportVoicePolicy === 'selected' && <div className="grid grid-cols-2 gap-2" data-text-bulk-export-selected-voices="true">
             <label className="text-[8px] font-bold text-slate-600 dark:text-slate-300">EN selected voice
-              <select disabled={running} value={structuredTextBatch?.preferences?.bulkExportTextVoiceId || bulkTextVoiceIds[0] || ''} onChange={event => structuredTextBatch?.onPreferencesChange?.({ bulkExportTextVoiceId: event.target.value })} className="mt-1 w-full rounded-lg border border-teal-200 dark:border-teal-900 bg-white dark:bg-slate-900 p-2 text-[9px] dark:text-white">
-                {englishBulkVoices.map(voice => <option key={voice.id} value={voice.id}>{voice.label || voice.id}</option>)}
+              <select disabled={running} value={selectedExportTextVoiceId} onChange={event => structuredTextBatch?.onPreferencesChange?.({ bulkExportTextVoiceId: event.target.value })} className="mt-1 w-full rounded-lg border border-teal-200 dark:border-teal-900 bg-white dark:bg-slate-900 p-2 text-[9px] dark:text-white">
+                {missingExportTextVoiceId && <option value={missingExportTextVoiceId} disabled>Unavailable · {missingExportTextVoiceId}</option>}
+                <EdgeVoiceOptgroups voices={structuredTextBatch?.voices} context="main" disableUnavailable={false} />
               </select>
             </label>
             <label className="text-[8px] font-bold text-slate-600 dark:text-slate-300">ID selected voice
-              <select disabled={running} value={structuredTextBatch?.preferences?.bulkExportMeaningVoiceId || bulkMeaningVoiceIds[0] || ''} onChange={event => structuredTextBatch?.onPreferencesChange?.({ bulkExportMeaningVoiceId: event.target.value })} className="mt-1 w-full rounded-lg border border-teal-200 dark:border-teal-900 bg-white dark:bg-slate-900 p-2 text-[9px] dark:text-white">
-                {meaningBulkVoices.map(voice => <option key={voice.id} value={voice.id}>{voice.label || voice.id}</option>)}
+              <select disabled={running} value={selectedExportMeaningVoiceId} onChange={event => structuredTextBatch?.onPreferencesChange?.({ bulkExportMeaningVoiceId: event.target.value })} className="mt-1 w-full rounded-lg border border-teal-200 dark:border-teal-900 bg-white dark:bg-slate-900 p-2 text-[9px] dark:text-white">
+                {missingExportMeaningVoiceId && <option value={missingExportMeaningVoiceId} disabled>Unavailable · {missingExportMeaningVoiceId}</option>}
+                <EdgeVoiceOptgroups voices={structuredTextBatch?.voices} context="meaning" disableUnavailable={false} />
               </select>
             </label>
           </div>}
@@ -751,8 +959,25 @@ export const TextBatchPopup = ({
         onConfirm={() => { const format = bulkExportConfirmFormat; setBulkExportConfirmFormat(null); structuredTextBatch?.exportBulk?.({ format }); }}
       />
 
+      <SafetyConfirmDialog
+        open={bulkResetConfirmOpen}
+        title="Reset Bulk Audio Preferences to Defaults?"
+        message="Restores Bulk Audio defaults with Split enabled, Full disabled, both channels enabled, Sonia EN, Gadis ID, and Auto Export disabled. Keeps Global Edge settings, Staging MP3 binaries, and Workspace/Card overrides."
+        confirmLabel="Reset Bulk"
+        tone="amber"
+        onCancel={() => setBulkResetConfirmOpen(false)}
+        onConfirm={() => {
+          setBulkResetConfirmOpen(false);
+          setDraftTextEmpty(false);
+          setDraftMeaningEmpty(false);
+          setTextVoiceMode(TEXT_STRUCTURED_BULK_VOICE_SELECTION_MODES.SINGLE);
+          setMeaningVoiceMode(TEXT_STRUCTURED_BULK_VOICE_SELECTION_MODES.SINGLE);
+          structuredTextBatch?.resetPreferences?.();
+        }}
+      />
+
     </div>
   );
-};
+});
 
 export default TextBatchPopup;

@@ -1,9 +1,7 @@
-import { initialEdgeVoices } from '../../constants/voiceConstants.js';
+import { DEFAULT_EDGE_EN_VOICE_ID, DEFAULT_EDGE_ID_VOICE_ID, initialEdgeVoices, isEdgeVoiceUnavailable } from '../../constants/voiceConstants.js';
 import { normalizeTextStructuredSpeakerKey } from './textStructuredAudioIdentityDomain.js';
-import { collectTextStructuredConversationSpeakerIdentities, getTextStructuredSegmentSpeakerId } from './textStructuredSpeakerIdentityDomain.js';
-import { getTextStructuredAudioSyncProfile } from './textStructuredAudioSyncProfileDomain.js';
-import { getTextStructuredSpeakerAssignedVoiceName } from './textStructuredSpeakerVoiceProfileDomain.js';
-import { resolveTextStructuredEffectiveVoiceProfile } from './textStructuredVoiceAssignmentDomain.js';
+import { getTextStructuredSegmentSpeakerId } from './textStructuredSpeakerIdentityDomain.js';
+import { resolveTextStructuredConversationSyncedVoiceProfile } from './textStructuredVoiceAssignmentDomain.js';
 
 export const TEXT_STRUCTURED_AUDIO_DOWNLOAD_PROFILE_KEY = 'audioDownloadProfileV1';
 export const TEXT_STRUCTURED_AUDIO_DOWNLOAD_MODES = Object.freeze({
@@ -145,11 +143,14 @@ const mapPlaybackVoiceToEdge = ({ playbackVoiceName, defaultEdgeVoiceId, edgeVoi
   const requested = clean(playbackVoiceName);
   const fallback = clean(defaultEdgeVoiceId);
   const voices = Array.isArray(edgeVoices) ? edgeVoices : [];
+  const activeVoices = voices.filter(voice => !isEdgeVoiceUnavailable(voice, voices));
   if (!requested) return { voiceId: fallback, matched: false, playbackVoiceName: null };
-  const exact = voices.find(voice => lower(voice?.id) === requested.toLowerCase());
+  const exact = activeVoices.find(voice => lower(voice?.id) === requested.toLowerCase());
   if (exact) return { voiceId: exact.id, matched: true, playbackVoiceName: requested };
   const token = extractPersonToken(requested);
-  const match = token ? voices.find(voice => lower(voice?.id).includes(`-${token}neural`) || lower(voice?.label).startsWith(`${token} `) || lower(voice?.label) === token) : null;
+  const match = token
+    ? activeVoices.find(voice => lower(voice?.id).includes(`-${token}neural`) || lower(voice?.label).startsWith(`${token} `) || lower(voice?.label) === token)
+    : null;
   return { voiceId: match?.id || fallback, matched: Boolean(match), playbackVoiceName: requested };
 };
 
@@ -162,32 +163,18 @@ export const resolveTextStructuredEffectiveDownloadVoice = ({
 }) => {
   const normalizedChannel = channel === 'meaning' ? 'meaning' : 'text';
   const defaultVoiceId = clean(normalizedChannel === 'meaning' ? preferences?.edgeMeaningVoiceId : preferences?.edgeTextVoiceId)
-    || (normalizedChannel === 'meaning' ? 'su-ID-TutiNeural' : 'en-GB-SoniaNeural');
+    || (normalizedChannel === 'meaning' ? DEFAULT_EDGE_ID_VOICE_ID : DEFAULT_EDGE_EN_VOICE_ID);
   const defaultPlaybackVoiceName = clean(normalizedChannel === 'meaning' ? preferences?.playbackMeaningVoiceName : preferences?.playbackTextVoiceName) || null;
   const edgeVoices = Array.isArray(preferences?.edgeVoices) && preferences.edgeVoices.length ? preferences.edgeVoices : initialEdgeVoices;
 
   const followPlayer = source => {
-    let playback = resolveTextStructuredEffectiveVoiceProfile({
+    const playback = resolveTextStructuredConversationSyncedVoiceProfile({
       documentTree,
       block,
       segment,
       channel: normalizedChannel,
       defaultVoiceName: defaultPlaybackVoiceName
     });
-    const syncProfile = getTextStructuredAudioSyncProfile(documentTree);
-    if (block?.blockType === 'conversation' && syncProfile.voice?.[normalizedChannel] === true) {
-      const speakers = collectTextStructuredConversationSpeakerIdentities(documentTree);
-      const firstSpeaker = speakers[0] || null;
-      if (firstSpeaker) {
-        const syncedVoice = getTextStructuredSpeakerAssignedVoiceName({
-          documentTree,
-          speaker: firstSpeaker.label,
-          speakerId: firstSpeaker.id,
-          channel: normalizedChannel
-        }) || defaultPlaybackVoiceName;
-        playback = { ...playback, voiceName: syncedVoice || playback.voiceName, source: 'sync-speaker-1' };
-      }
-    }
     const mapped = mapPlaybackVoiceToEdge({ playbackVoiceName: playback.voiceName, defaultEdgeVoiceId: defaultVoiceId, edgeVoices });
     return {
       voiceId: mapped.voiceId || defaultVoiceId,
@@ -233,3 +220,35 @@ export const resolveTextStructuredEffectiveDownloadVoice = ({
 
   return { voiceId: defaultVoiceId, source: 'global-download', presetMode: TEXT_STRUCTURED_AUDIO_DOWNLOAD_MODES.DEFAULT };
 };
+
+const inspectFollowPlayerModes = (record, usage) => {
+  const modes = (record?.metadata?.[TEXT_STRUCTURED_AUDIO_DOWNLOAD_PROFILE_KEY] || record?.[TEXT_STRUCTURED_AUDIO_DOWNLOAD_PROFILE_KEY])?.modes;
+  if (!modes || typeof modes !== 'object') return;
+  if (modes.text === TEXT_STRUCTURED_AUDIO_DOWNLOAD_MODES.FOLLOW_PLAYER) usage.text = true;
+  if (modes.meaning === TEXT_STRUCTURED_AUDIO_DOWNLOAD_MODES.FOLLOW_PLAYER) usage.meaning = true;
+};
+
+export const getTextStructuredTreesFollowPlayerUsage = (documentTrees = []) => {
+  const usage = { text: false, meaning: false, any: false };
+  const trees = Array.isArray(documentTrees) ? documentTrees : [documentTrees];
+  for (const tree of trees) {
+    if (!tree) continue;
+    inspectFollowPlayerModes(tree, usage);
+    if (usage.text && usage.meaning) break;
+    for (const block of (Array.isArray(tree.blocks) ? tree.blocks : [])) {
+      inspectFollowPlayerModes(block, usage);
+      if (usage.text && usage.meaning) break;
+      for (const segment of (Array.isArray(block?.segments) ? block.segments : [])) {
+        inspectFollowPlayerModes(segment, usage);
+        if (usage.text && usage.meaning) break;
+      }
+      if (usage.text && usage.meaning) break;
+    }
+    if (usage.text && usage.meaning) break;
+  }
+  usage.any = usage.text || usage.meaning;
+  return usage;
+};
+
+export const getTextStructuredTreeFollowPlayerUsage = (documentTree = null) =>
+  getTextStructuredTreesFollowPlayerUsage(documentTree ? [documentTree] : []);

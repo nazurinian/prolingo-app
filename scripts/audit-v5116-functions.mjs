@@ -7,7 +7,7 @@ import traverseModule from '@babel/traverse';
 const traverse = traverseModule.default;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const srcRoot = path.join(root, 'src');
-const outputPath = path.join(root, 'docs', 'M1_FUNCTION_WIRING_AUDIT.md');
+const outputPath = path.join(root, 'docs', 'architecture', 'M1_FUNCTION_WIRING_AUDIT.md');
 
 const parserPlugins = [
   'jsx',

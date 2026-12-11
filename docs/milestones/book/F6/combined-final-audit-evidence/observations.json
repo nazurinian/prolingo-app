@@ -1,0 +1,1860 @@
+{
+  "fresh": {
+    "title": "ProLingo Text v2 UAT",
+    "body": "ProLingo v6.0.3-beta.9-uat.2\n\nCheckpoint: TEXT-V2-UAT-2\n\nBOOK QA · ISOLATED V2\nprolingo_book_d3b_qa_c2_fixture_1796909696117\nBook Data\nA Journey to London\nParagraph · A morning by the river\nConversation · At the information desk\nStress · Book audio and Reader\nMIXED\nTable\nLegacy\nBook\nBOOK LIBRARY\n4 Workspaces\nROOT (DEFAULT)\nA Journey to London\nMIXED\n4 Cards · 37 Sentences\n0/74 Split ready\nParagraph · A morning by the river\nPARAGRAPH\n2 Cards · 6 Sentences\nConversation · At the information desk\nCONVERSATION\n2 Cards · 6 Sentences\nStress · Book audio and Reader\nMIXED\n4 Cards · 43 Sentences\nPLAYBACK SYSTEM\nSingle · Default\nEN: Sonia (UK) · ID: Gadis (ID)\nSingle\nEN: Not configured · ID: Not configured\nNo remembered preset\nBrowser TTS\nLocal Audio\nPreset\nPlayback Speed\nEN\nID\nBrowser default (EN)\n1.00×\nLink EN and ID defaults\n\nExplicit voice and role rates in Audio TTS take precedence.\n\nAudio Representation\nSplit\nFull\nAudio Control Center\nBook Data\nSystem\nClassic\nShared\nTap to Play\nContinue From Here\nFollow Playback\nReturn to Playing\nFrom selected\nBook Player Settings\n\nReady to play\n\nTitle and Heading visibility\n\nMIXED\n\n•\nSPLIT • SENTENCE\nLang: EN\nBROWSER TTS\n4 cards • 37/37 playable • narra",
+    "dbs": [
+      [
+        "prolingo_book_d3b_qa_c2_fixture_1796909696117",
+        2
+      ]
+    ]
+  },
+  "setup": {
+    "names": {
+      "mix": "3c64a903-2de4-4c7a-b773-888403ea52bd",
+      "live": "948f4624-f6f2-434d-8711-accce021260c"
+    },
+    "card": "TEXT_000001",
+    "segments": [
+      [
+        "SEGUID_95232080-9ece-453d-b292-514d174cea9c",
+        "James woke up earlier than usual because he was travelling to London that morning.",
+        "James bangun lebih awal dari biasanya karena pagi itu ia akan bepergian ke London."
+      ],
+      [
+        "SEGUID_05e739f0-1a66-4ac7-8b1b-60970b572b23",
+        "He had packed his suitcase the night before, but he still needed to check a few things.",
+        "Ia telah mengemas kopernya malam sebelumnya, tetapi masih perlu memeriksa beberapa hal."
+      ],
+      [
+        "SEGUID_a6c40123-e22c-450c-a9d4-e32ffee5979d",
+        "After having breakfast, he checked his train schedule and made sure that his phone was fully charged.",
+        "Setelah sarapan, ia memeriksa jadwal kereta dan memastikan ponselnya terisi penuh."
+      ],
+      [
+        "SEGUID_4ad28330-fbfa-44df-ada1-2ba1540fcb48",
+        "He left the house at half past seven, feeling excited about the journey ahead.",
+        "Ia meninggalkan rumah pukul setengah delapan, merasa bersemangat menghadapi perjalanan itu."
+      ]
+    ],
+    "workspace": {
+      "workspaceId": "DOC_000001",
+      "workspaceUid": "WSUID_aea7df6d-040e-4151-9116-e98920c328e3"
+    }
+  },
+  "before": {
+    "value": {
+      "schemaVersion": 1,
+      "packageId": "3c64a903-2de4-4c7a-b773-888403ea52bd",
+      "source": "local",
+      "rates": [],
+      "tts": [],
+      "policy": null,
+      "policies": [],
+      "ordinary": {
+        "system": null,
+        "browser": {
+          "selected": "single",
+          "single": {
+            "entries": []
+          },
+          "combination": {
+            "entries": []
+          }
+        },
+        "local": {
+          "selected": "single",
+          "single": {
+            "entries": [
+              {
+                "scope": "all",
+                "channel": "text",
+                "representation": "split",
+                "value": {
+                  "engine": "edge",
+                  "voiceId": "en-GB-SoniaNeural",
+                  "rate": 0,
+                  "pitch": 0,
+                  "language": "en",
+                  "rendererVersion": "prolingo-edge-v1",
+                  "codecProfile": "mp3-default-v1",
+                  "schemaVersion": 1,
+                  "derivationVersion": null
+                }
+              }
+            ]
+          },
+          "combination": {
+            "entries": []
+          }
+        }
+      }
+    },
+    "lastPresetRevision": 1,
+    "system": "preset",
+    "lastPresetId": "3c64a903-2de4-4c7a-b773-888403ea52bd",
+    "buttons": [
+      {
+        "sys": "browser",
+        "disabled": false,
+        "pressed": "false"
+      },
+      {
+        "sys": "local",
+        "disabled": false,
+        "pressed": "false"
+      },
+      {
+        "sys": "preset",
+        "disabled": false,
+        "pressed": "true"
+      }
+    ],
+    "quick": "PLAYBACK SYSTEM\nSingle · Default\nEN: Sonia (UK) · ID: Gadis (ID)\nSingle\nEN: Sonia (UK) · ID: Not configured\nLondon mixed audit\nMixed · Combination · Active\nBrowser TTS\nLocal Audio\nPreset\nPlayback Speed\nEN\nID\nRecorded listening (EN)\n1.00×\n\nShared by Local Audio and recorded Presets in this Book. Scoped listening settings take precedence.\n\nEN recipe live speed: 1.00×. Allowed fallback voices use their own settings.\nSaved Preset\nChoose a preset\nLondon mixed audit\nSonia Live audit\n\nAudio Representation\nSplit\nFull\nAudio Control Center"
+  },
+  "desktopGeometry": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "wrap": {
+      "w": 230,
+      "h": 576.625,
+      "top": 259,
+      "right": 242,
+      "bottom": 835.625
+    },
+    "row": {
+      "w": 230,
+      "h": 40,
+      "top": 745.625,
+      "right": 242,
+      "bottom": 785.625
+    },
+    "group": {
+      "w": 84,
+      "h": 38,
+      "top": 746.625,
+      "right": 233,
+      "bottom": 784.625
+    },
+    "targets": [
+      {
+        "w": 41.671875,
+        "h": 32,
+        "top": 749.625,
+        "right": 193.671875,
+        "bottom": 781.625
+      },
+      {
+        "w": 36.328125,
+        "h": 32,
+        "top": 749.625,
+        "right": 230,
+        "bottom": 781.625
+      }
+    ],
+    "fullScroll": 1440,
+    "bodyScroll": 1440
+  },
+  "playing": {
+    "source": "generated",
+    "voice": "en-GB-SoniaNeural",
+    "precision": "segment",
+    "workspace": "A Journey to London",
+    "card": "Preparing for the Journey"
+  },
+  "leaves": [
+    {
+      "id": "leaf:seg:SEGUID_95232080-9ece-453d-b292-514d174cea9c",
+      "txt": "S1: James woke up earlier than usual because he was travelling to London\nRecorded ready",
+      "disabled": true,
+      "checked": false,
+      "title": ""
+    },
+    {
+      "id": "leaf:seg:SEGUID_05e739f0-1a66-4ac7-8b1b-60970b572b23",
+      "txt": "S2: He had packed his suitcase the night before, but he still needed to\nNot configured",
+      "disabled": true,
+      "checked": false,
+      "title": ""
+    },
+    {
+      "id": "leaf:seg:SEGUID_a6c40123-e22c-450c-a9d4-e32ffee5979d",
+      "txt": "S3: After having breakfast, he checked his train schedule and made sure",
+      "disabled": false,
+      "checked": false,
+      "title": ""
+    },
+    {
+      "id": "leaf:seg:SEGUID_4ad28330-fbfa-44df-ada1-2ba1540fcb48",
+      "txt": "S4: He left the house at half past seven, feeling excited about the jour\nEN only",
+      "disabled": false,
+      "checked": false,
+      "title": ""
+    }
+  ],
+  "approvals": [
+    {
+      "ms": 28.900000005960464,
+      "totals": {
+        "logicalRequirements": 2,
+        "ready": 0,
+        "reusable": 0,
+        "missing": 2,
+        "uniqueNewSynthesis": 2,
+        "composable": 0,
+        "blocked": 0,
+        "liveOmitted": 0
+      },
+      "jobs": [
+        [
+          {
+            "owner": "SEGUID_a6c40123-e22c-450c-a9d4-e32ffee5979d",
+            "channel": "text",
+            "action": "synthesize",
+            "reason": null
+          },
+          {
+            "owner": "SEGUID_a6c40123-e22c-450c-a9d4-e32ffee5979d",
+            "channel": "meaning",
+            "action": "synthesize",
+            "reason": null
+          }
+        ]
+      ]
+    }
+  ],
+  "projected": {
+    "sourceType": "mixed",
+    "scoped": false,
+    "counts": {
+      "unassigned": 78,
+      "ready": 1,
+      "live": 1,
+      "missing": 12
+    },
+    "rows": [
+      {
+        "ownerUid": "SEGUID_95232080-9ece-453d-b292-514d174cea9c",
+        "channel": "text",
+        "representation": "split",
+        "status": "ready",
+        "recorded": true
+      },
+      {
+        "ownerUid": "SEGUID_95232080-9ece-453d-b292-514d174cea9c",
+        "channel": "meaning",
+        "representation": "split",
+        "status": "unassigned",
+        "recorded": false
+      },
+      {
+        "ownerUid": "SEGUID_05e739f0-1a66-4ac7-8b1b-60970b572b23",
+        "channel": "text",
+        "representation": "split",
+        "status": "live",
+        "recorded": false
+      },
+      {
+        "ownerUid": "SEGUID_05e739f0-1a66-4ac7-8b1b-60970b572b23",
+        "channel": "meaning",
+        "representation": "split",
+        "status": "unassigned",
+        "recorded": false
+      },
+      {
+        "ownerUid": "SEGUID_a6c40123-e22c-450c-a9d4-e32ffee5979d",
+        "channel": "text",
+        "representation": "split",
+        "status": "missing",
+        "recorded": true
+      },
+      {
+        "ownerUid": "SEGUID_a6c40123-e22c-450c-a9d4-e32ffee5979d",
+        "channel": "meaning",
+        "representation": "split",
+        "status": "missing",
+        "recorded": true
+      },
+      {
+        "ownerUid": "SEGUID_4ad28330-fbfa-44df-ada1-2ba1540fcb48",
+        "channel": "text",
+        "representation": "split",
+        "status": "missing",
+        "recorded": true
+      },
+      {
+        "ownerUid": "SEGUID_4ad28330-fbfa-44df-ada1-2ba1540fcb48",
+        "channel": "meaning",
+        "representation": "split",
+        "status": "unassigned",
+        "recorded": false
+      }
+    ]
+  },
+  "beforeConfirmCalls": 0,
+  "metrics": {
+    "inventory": [
+      {
+        "ms": 132.69999999552965,
+        "slots": 92
+      }
+    ],
+    "projection": [
+      {
+        "ms": 30.900000005960464,
+        "presets": 2,
+        "rows": 184
+      },
+      {
+        "ms": 20.299999997019768,
+        "presets": 2,
+        "rows": 184
+      },
+      {
+        "ms": 21.5,
+        "presets": 2,
+        "rows": 184
+      },
+      {
+        "ms": 19.399999998509884,
+        "presets": 2,
+        "rows": 184
+      },
+      {
+        "ms": 20.80000000447035,
+        "presets": 2,
+        "rows": 184
+      }
+    ],
+    "assess": [
+      1
+    ]
+  },
+  "afterConfirm": {
+    "calls": 2,
+    "report": [
+      "Audio Download",
+      "Configure Download",
+      "Download Summary",
+      "Review Preset Download",
+      "Refreshing verified audio…100%",
+      "2/2 processed · 2 saved · 0 remaining"
+    ]
+  },
+  "inspect": {
+    "playable": true,
+    "rows": [
+      {
+        "target": {
+          "documentId": "DOC_000001",
+          "documentUid": "WSUID_aea7df6d-040e-4151-9116-e98920c328e3",
+          "cardId": "TEXT_000001",
+          "cardUid": "CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c",
+          "segmentId": "SEGMENT_000001",
+          "segmentUid": "SEGUID_95232080-9ece-453d-b292-514d174cea9c"
+        },
+        "channel": "text",
+        "representation": "split",
+        "paths": [
+          {
+            "primary": "recorded",
+            "primaryStatus": "ready",
+            "slotKey": "[\"text\",\"split\",\"TEXT_000001\",\"CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c\",\"UNIT_000001\",\"UNITUID_699fab12-4470-418a-a258-3b40b0fa9386\",\"SEGMENT_000001\",\"SEGUID_95232080-9ece-453d-b292-514d174cea9c\"]",
+            "owner": {
+              "id": "SEGMENT_000001",
+              "uid": "SEGUID_95232080-9ece-453d-b292-514d174cea9c"
+            },
+            "effective": {
+              "source": "recorded",
+              "origin": "recorded",
+              "fingerprint": "rf-sha256-b80e8cd648a5d66fe51b3a11865bdfe61238035fbacfb0cea42e5751865d11a0",
+              "rate": 1
+            }
+          }
+        ]
+      },
+      {
+        "target": {
+          "documentId": "DOC_000001",
+          "documentUid": "WSUID_aea7df6d-040e-4151-9116-e98920c328e3",
+          "cardId": "TEXT_000001",
+          "cardUid": "CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c",
+          "segmentId": "SEGMENT_000001",
+          "segmentUid": "SEGUID_95232080-9ece-453d-b292-514d174cea9c"
+        },
+        "channel": "meaning",
+        "representation": "split",
+        "paths": [
+          {
+            "primary": "unassigned",
+            "primaryStatus": "unassigned",
+            "slotKey": "[\"meaning\",\"split\",\"TEXT_000001\",\"CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c\",\"UNIT_000001\",\"UNITUID_699fab12-4470-418a-a258-3b40b0fa9386\",\"SEGMENT_000001\",\"SEGUID_95232080-9ece-453d-b292-514d174cea9c\"]",
+            "owner": {
+              "id": "SEGMENT_000001",
+              "uid": "SEGUID_95232080-9ece-453d-b292-514d174cea9c"
+            },
+            "effective": null
+          }
+        ]
+      },
+      {
+        "target": {
+          "documentId": "DOC_000001",
+          "documentUid": "WSUID_aea7df6d-040e-4151-9116-e98920c328e3",
+          "cardId": "TEXT_000001",
+          "cardUid": "CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c",
+          "segmentId": "SEGMENT_000002",
+          "segmentUid": "SEGUID_05e739f0-1a66-4ac7-8b1b-60970b572b23"
+        },
+        "channel": "text",
+        "representation": "split",
+        "paths": [
+          {
+            "primary": "live",
+            "primaryStatus": "available",
+            "slotKey": "[\"text\",\"split\",\"TEXT_000001\",\"CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c\",\"UNIT_000001\",\"UNITUID_699fab12-4470-418a-a258-3b40b0fa9386\",\"SEGMENT_000002\",\"SEGUID_05e739f0-1a66-4ac7-8b1b-60970b572b23\"]",
+            "owner": {
+              "id": "SEGMENT_000002",
+              "uid": "SEGUID_05e739f0-1a66-4ac7-8b1b-60970b572b23"
+            },
+            "effective": {
+              "source": "live",
+              "origin": "preset-primary",
+              "voice": "Microsoft Sonia Online (Natural) - English (United Kingdom)",
+              "identity": {
+                "voiceURI": "fixture:sonia",
+                "name": "Microsoft Sonia Online (Natural) - English (United Kingdom)",
+                "lang": "en-GB"
+              },
+              "rate": 1,
+              "pitch": 1
+            }
+          }
+        ]
+      },
+      {
+        "target": {
+          "documentId": "DOC_000001",
+          "documentUid": "WSUID_aea7df6d-040e-4151-9116-e98920c328e3",
+          "cardId": "TEXT_000001",
+          "cardUid": "CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c",
+          "segmentId": "SEGMENT_000002",
+          "segmentUid": "SEGUID_05e739f0-1a66-4ac7-8b1b-60970b572b23"
+        },
+        "channel": "meaning",
+        "representation": "split",
+        "paths": [
+          {
+            "primary": "unassigned",
+            "primaryStatus": "unassigned",
+            "slotKey": "[\"meaning\",\"split\",\"TEXT_000001\",\"CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c\",\"UNIT_000001\",\"UNITUID_699fab12-4470-418a-a258-3b40b0fa9386\",\"SEGMENT_000002\",\"SEGUID_05e739f0-1a66-4ac7-8b1b-60970b572b23\"]",
+            "owner": {
+              "id": "SEGMENT_000002",
+              "uid": "SEGUID_05e739f0-1a66-4ac7-8b1b-60970b572b23"
+            },
+            "effective": null
+          }
+        ]
+      },
+      {
+        "target": {
+          "documentId": "DOC_000001",
+          "documentUid": "WSUID_aea7df6d-040e-4151-9116-e98920c328e3",
+          "cardId": "TEXT_000001",
+          "cardUid": "CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c",
+          "segmentId": "SEGMENT_000003",
+          "segmentUid": "SEGUID_a6c40123-e22c-450c-a9d4-e32ffee5979d"
+        },
+        "channel": "text",
+        "representation": "split",
+        "paths": [
+          {
+            "primary": "recorded",
+            "primaryStatus": "ready",
+            "slotKey": "[\"text\",\"split\",\"TEXT_000001\",\"CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c\",\"UNIT_000001\",\"UNITUID_699fab12-4470-418a-a258-3b40b0fa9386\",\"SEGMENT_000003\",\"SEGUID_a6c40123-e22c-450c-a9d4-e32ffee5979d\"]",
+            "owner": {
+              "id": "SEGMENT_000003",
+              "uid": "SEGUID_a6c40123-e22c-450c-a9d4-e32ffee5979d"
+            },
+            "effective": {
+              "source": "recorded",
+              "origin": "recorded",
+              "fingerprint": "rf-sha256-ef25919b8d91c5dcd965fb46975989bb38f48724ed22064b6783dd0a21bdc76f",
+              "rate": 1
+            }
+          }
+        ]
+      },
+      {
+        "target": {
+          "documentId": "DOC_000001",
+          "documentUid": "WSUID_aea7df6d-040e-4151-9116-e98920c328e3",
+          "cardId": "TEXT_000001",
+          "cardUid": "CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c",
+          "segmentId": "SEGMENT_000003",
+          "segmentUid": "SEGUID_a6c40123-e22c-450c-a9d4-e32ffee5979d"
+        },
+        "channel": "meaning",
+        "representation": "split",
+        "paths": [
+          {
+            "primary": "recorded",
+            "primaryStatus": "ready",
+            "slotKey": "[\"meaning\",\"split\",\"TEXT_000001\",\"CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c\",\"UNIT_000001\",\"UNITUID_699fab12-4470-418a-a258-3b40b0fa9386\",\"SEGMENT_000003\",\"SEGUID_a6c40123-e22c-450c-a9d4-e32ffee5979d\"]",
+            "owner": {
+              "id": "SEGMENT_000003",
+              "uid": "SEGUID_a6c40123-e22c-450c-a9d4-e32ffee5979d"
+            },
+            "effective": {
+              "source": "recorded",
+              "origin": "recorded",
+              "fingerprint": "rf-sha256-40bb9bd9f36f9c853538668e4465ac7e69f174c3649a95f9dd3b338c734a0f5f",
+              "rate": 1
+            }
+          }
+        ]
+      },
+      {
+        "target": {
+          "documentId": "DOC_000001",
+          "documentUid": "WSUID_aea7df6d-040e-4151-9116-e98920c328e3",
+          "cardId": "TEXT_000001",
+          "cardUid": "CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c",
+          "segmentId": "SEGMENT_000004",
+          "segmentUid": "SEGUID_4ad28330-fbfa-44df-ada1-2ba1540fcb48"
+        },
+        "channel": "text",
+        "representation": "split",
+        "paths": [
+          {
+            "primary": "recorded",
+            "primaryStatus": "missing",
+            "slotKey": "[\"text\",\"split\",\"TEXT_000001\",\"CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c\",\"UNIT_000001\",\"UNITUID_699fab12-4470-418a-a258-3b40b0fa9386\",\"SEGMENT_000004\",\"SEGUID_4ad28330-fbfa-44df-ada1-2ba1540fcb48\"]",
+            "owner": {
+              "id": "SEGMENT_000004",
+              "uid": "SEGUID_4ad28330-fbfa-44df-ada1-2ba1540fcb48"
+            },
+            "effective": null
+          }
+        ]
+      },
+      {
+        "target": {
+          "documentId": "DOC_000001",
+          "documentUid": "WSUID_aea7df6d-040e-4151-9116-e98920c328e3",
+          "cardId": "TEXT_000001",
+          "cardUid": "CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c",
+          "segmentId": "SEGMENT_000004",
+          "segmentUid": "SEGUID_4ad28330-fbfa-44df-ada1-2ba1540fcb48"
+        },
+        "channel": "meaning",
+        "representation": "split",
+        "paths": [
+          {
+            "primary": "unassigned",
+            "primaryStatus": "unassigned",
+            "slotKey": "[\"meaning\",\"split\",\"TEXT_000001\",\"CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c\",\"UNIT_000001\",\"UNITUID_699fab12-4470-418a-a258-3b40b0fa9386\",\"SEGMENT_000004\",\"SEGUID_4ad28330-fbfa-44df-ada1-2ba1540fcb48\"]",
+            "owner": {
+              "id": "SEGMENT_000004",
+              "uid": "SEGUID_4ad28330-fbfa-44df-ada1-2ba1540fcb48"
+            },
+            "effective": null
+          }
+        ]
+      }
+    ]
+  },
+  "withoutSonia": {
+    "playable": true,
+    "rows": [
+      {
+        "target": {
+          "documentId": "DOC_000001",
+          "documentUid": "WSUID_aea7df6d-040e-4151-9116-e98920c328e3",
+          "cardId": "TEXT_000001",
+          "cardUid": "CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c",
+          "segmentId": "SEGMENT_000001",
+          "segmentUid": "SEGUID_95232080-9ece-453d-b292-514d174cea9c"
+        },
+        "channel": "text",
+        "representation": "split",
+        "paths": [
+          {
+            "primary": "recorded",
+            "primaryStatus": "ready",
+            "slotKey": "[\"text\",\"split\",\"TEXT_000001\",\"CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c\",\"UNIT_000001\",\"UNITUID_699fab12-4470-418a-a258-3b40b0fa9386\",\"SEGMENT_000001\",\"SEGUID_95232080-9ece-453d-b292-514d174cea9c\"]",
+            "owner": {
+              "id": "SEGMENT_000001",
+              "uid": "SEGUID_95232080-9ece-453d-b292-514d174cea9c"
+            },
+            "effective": {
+              "source": "recorded",
+              "origin": "recorded",
+              "fingerprint": "rf-sha256-b80e8cd648a5d66fe51b3a11865bdfe61238035fbacfb0cea42e5751865d11a0",
+              "rate": 1
+            }
+          }
+        ]
+      },
+      {
+        "target": {
+          "documentId": "DOC_000001",
+          "documentUid": "WSUID_aea7df6d-040e-4151-9116-e98920c328e3",
+          "cardId": "TEXT_000001",
+          "cardUid": "CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c",
+          "segmentId": "SEGMENT_000001",
+          "segmentUid": "SEGUID_95232080-9ece-453d-b292-514d174cea9c"
+        },
+        "channel": "meaning",
+        "representation": "split",
+        "paths": [
+          {
+            "primary": "unassigned",
+            "primaryStatus": "unassigned",
+            "slotKey": "[\"meaning\",\"split\",\"TEXT_000001\",\"CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c\",\"UNIT_000001\",\"UNITUID_699fab12-4470-418a-a258-3b40b0fa9386\",\"SEGMENT_000001\",\"SEGUID_95232080-9ece-453d-b292-514d174cea9c\"]",
+            "owner": {
+              "id": "SEGMENT_000001",
+              "uid": "SEGUID_95232080-9ece-453d-b292-514d174cea9c"
+            },
+            "effective": null
+          }
+        ]
+      },
+      {
+        "target": {
+          "documentId": "DOC_000001",
+          "documentUid": "WSUID_aea7df6d-040e-4151-9116-e98920c328e3",
+          "cardId": "TEXT_000001",
+          "cardUid": "CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c",
+          "segmentId": "SEGMENT_000002",
+          "segmentUid": "SEGUID_05e739f0-1a66-4ac7-8b1b-60970b572b23"
+        },
+        "channel": "text",
+        "representation": "split",
+        "paths": [
+          {
+            "primary": "live",
+            "primaryStatus": "unavailable",
+            "slotKey": "[\"text\",\"split\",\"TEXT_000001\",\"CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c\",\"UNIT_000001\",\"UNITUID_699fab12-4470-418a-a258-3b40b0fa9386\",\"SEGMENT_000002\",\"SEGUID_05e739f0-1a66-4ac7-8b1b-60970b572b23\"]",
+            "owner": {
+              "id": "SEGMENT_000002",
+              "uid": "SEGUID_05e739f0-1a66-4ac7-8b1b-60970b572b23"
+            },
+            "effective": null
+          }
+        ]
+      },
+      {
+        "target": {
+          "documentId": "DOC_000001",
+          "documentUid": "WSUID_aea7df6d-040e-4151-9116-e98920c328e3",
+          "cardId": "TEXT_000001",
+          "cardUid": "CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c",
+          "segmentId": "SEGMENT_000002",
+          "segmentUid": "SEGUID_05e739f0-1a66-4ac7-8b1b-60970b572b23"
+        },
+        "channel": "meaning",
+        "representation": "split",
+        "paths": [
+          {
+            "primary": "unassigned",
+            "primaryStatus": "unassigned",
+            "slotKey": "[\"meaning\",\"split\",\"TEXT_000001\",\"CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c\",\"UNIT_000001\",\"UNITUID_699fab12-4470-418a-a258-3b40b0fa9386\",\"SEGMENT_000002\",\"SEGUID_05e739f0-1a66-4ac7-8b1b-60970b572b23\"]",
+            "owner": {
+              "id": "SEGMENT_000002",
+              "uid": "SEGUID_05e739f0-1a66-4ac7-8b1b-60970b572b23"
+            },
+            "effective": null
+          }
+        ]
+      },
+      {
+        "target": {
+          "documentId": "DOC_000001",
+          "documentUid": "WSUID_aea7df6d-040e-4151-9116-e98920c328e3",
+          "cardId": "TEXT_000001",
+          "cardUid": "CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c",
+          "segmentId": "SEGMENT_000003",
+          "segmentUid": "SEGUID_a6c40123-e22c-450c-a9d4-e32ffee5979d"
+        },
+        "channel": "text",
+        "representation": "split",
+        "paths": [
+          {
+            "primary": "recorded",
+            "primaryStatus": "ready",
+            "slotKey": "[\"text\",\"split\",\"TEXT_000001\",\"CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c\",\"UNIT_000001\",\"UNITUID_699fab12-4470-418a-a258-3b40b0fa9386\",\"SEGMENT_000003\",\"SEGUID_a6c40123-e22c-450c-a9d4-e32ffee5979d\"]",
+            "owner": {
+              "id": "SEGMENT_000003",
+              "uid": "SEGUID_a6c40123-e22c-450c-a9d4-e32ffee5979d"
+            },
+            "effective": {
+              "source": "recorded",
+              "origin": "recorded",
+              "fingerprint": "rf-sha256-ef25919b8d91c5dcd965fb46975989bb38f48724ed22064b6783dd0a21bdc76f",
+              "rate": 1
+            }
+          }
+        ]
+      },
+      {
+        "target": {
+          "documentId": "DOC_000001",
+          "documentUid": "WSUID_aea7df6d-040e-4151-9116-e98920c328e3",
+          "cardId": "TEXT_000001",
+          "cardUid": "CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c",
+          "segmentId": "SEGMENT_000003",
+          "segmentUid": "SEGUID_a6c40123-e22c-450c-a9d4-e32ffee5979d"
+        },
+        "channel": "meaning",
+        "representation": "split",
+        "paths": [
+          {
+            "primary": "recorded",
+            "primaryStatus": "ready",
+            "slotKey": "[\"meaning\",\"split\",\"TEXT_000001\",\"CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c\",\"UNIT_000001\",\"UNITUID_699fab12-4470-418a-a258-3b40b0fa9386\",\"SEGMENT_000003\",\"SEGUID_a6c40123-e22c-450c-a9d4-e32ffee5979d\"]",
+            "owner": {
+              "id": "SEGMENT_000003",
+              "uid": "SEGUID_a6c40123-e22c-450c-a9d4-e32ffee5979d"
+            },
+            "effective": {
+              "source": "recorded",
+              "origin": "recorded",
+              "fingerprint": "rf-sha256-40bb9bd9f36f9c853538668e4465ac7e69f174c3649a95f9dd3b338c734a0f5f",
+              "rate": 1
+            }
+          }
+        ]
+      },
+      {
+        "target": {
+          "documentId": "DOC_000001",
+          "documentUid": "WSUID_aea7df6d-040e-4151-9116-e98920c328e3",
+          "cardId": "TEXT_000001",
+          "cardUid": "CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c",
+          "segmentId": "SEGMENT_000004",
+          "segmentUid": "SEGUID_4ad28330-fbfa-44df-ada1-2ba1540fcb48"
+        },
+        "channel": "text",
+        "representation": "split",
+        "paths": [
+          {
+            "primary": "recorded",
+            "primaryStatus": "missing",
+            "slotKey": "[\"text\",\"split\",\"TEXT_000001\",\"CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c\",\"UNIT_000001\",\"UNITUID_699fab12-4470-418a-a258-3b40b0fa9386\",\"SEGMENT_000004\",\"SEGUID_4ad28330-fbfa-44df-ada1-2ba1540fcb48\"]",
+            "owner": {
+              "id": "SEGMENT_000004",
+              "uid": "SEGUID_4ad28330-fbfa-44df-ada1-2ba1540fcb48"
+            },
+            "effective": null
+          }
+        ]
+      },
+      {
+        "target": {
+          "documentId": "DOC_000001",
+          "documentUid": "WSUID_aea7df6d-040e-4151-9116-e98920c328e3",
+          "cardId": "TEXT_000001",
+          "cardUid": "CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c",
+          "segmentId": "SEGMENT_000004",
+          "segmentUid": "SEGUID_4ad28330-fbfa-44df-ada1-2ba1540fcb48"
+        },
+        "channel": "meaning",
+        "representation": "split",
+        "paths": [
+          {
+            "primary": "unassigned",
+            "primaryStatus": "unassigned",
+            "slotKey": "[\"meaning\",\"split\",\"TEXT_000001\",\"CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c\",\"UNIT_000001\",\"UNITUID_699fab12-4470-418a-a258-3b40b0fa9386\",\"SEGMENT_000004\",\"SEGUID_4ad28330-fbfa-44df-ada1-2ba1540fcb48\"]",
+            "owner": {
+              "id": "SEGMENT_000004",
+              "uid": "SEGUID_4ad28330-fbfa-44df-ada1-2ba1540fcb48"
+            },
+            "effective": null
+          }
+        ]
+      }
+    ]
+  },
+  "mobileDialog": {
+    "width": 360,
+    "scrollWidth": 360,
+    "active": "<button type=\"button\" aria-label=\"Refresh Book QA library\" class=\"h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 inline-flex items-center gap-1.5 text-xs font-semibold",
+    "dialog": {
+      "x": 12,
+      "y": -284.75,
+      "width": 336,
+      "height": 2830,
+      "top": -284.75,
+      "right": 348,
+      "bottom": 2545.25,
+      "left": 12
+    }
+  },
+  "mobileGeometry": {
+    "viewport": [
+      360,
+      844
+    ],
+    "wrap": {
+      "w": 314,
+      "h": 508,
+      "top": 178,
+      "right": 337,
+      "bottom": 686
+    },
+    "row": {
+      "w": 314,
+      "h": 40,
+      "top": 646,
+      "right": 337,
+      "bottom": 686
+    },
+    "group": {
+      "w": 84,
+      "h": 38,
+      "top": 647,
+      "right": 328,
+      "bottom": 685
+    },
+    "targets": [
+      {
+        "w": 41.671875,
+        "h": 32,
+        "top": 650,
+        "right": 288.671875,
+        "bottom": 682
+      },
+      {
+        "w": 36.328125,
+        "h": 32,
+        "top": 650,
+        "right": 325,
+        "bottom": 682
+      }
+    ],
+    "fullScroll": 360,
+    "bodyScroll": 360
+  },
+  "beforeReload": {
+    "value": {
+      "schemaVersion": 1,
+      "packageId": "3c64a903-2de4-4c7a-b773-888403ea52bd",
+      "source": "local",
+      "rates": [],
+      "tts": [],
+      "policy": null,
+      "policies": [],
+      "ordinary": {
+        "system": null,
+        "browser": {
+          "selected": "single",
+          "single": {
+            "entries": []
+          },
+          "combination": {
+            "entries": []
+          }
+        },
+        "local": {
+          "selected": "single",
+          "single": {
+            "entries": [
+              {
+                "scope": "all",
+                "channel": "text",
+                "representation": "split",
+                "value": {
+                  "engine": "edge",
+                  "voiceId": "en-GB-SoniaNeural",
+                  "rate": 0,
+                  "pitch": 0,
+                  "language": "en",
+                  "rendererVersion": "prolingo-edge-v1",
+                  "codecProfile": "mp3-default-v1",
+                  "schemaVersion": 1,
+                  "derivationVersion": null
+                }
+              }
+            ]
+          },
+          "combination": {
+            "entries": []
+          }
+        }
+      }
+    },
+    "lastPresetRevision": 1,
+    "system": "preset",
+    "lastPresetId": "3c64a903-2de4-4c7a-b773-888403ea52bd",
+    "buttons": [
+      {
+        "sys": "browser",
+        "disabled": false,
+        "pressed": "false"
+      },
+      {
+        "sys": "local",
+        "disabled": false,
+        "pressed": "false"
+      },
+      {
+        "sys": "preset",
+        "disabled": false,
+        "pressed": "true"
+      }
+    ],
+    "quick": "PLAYBACK SYSTEM\nSingle · Default\nEN: Sonia (UK) · ID: Gadis (ID)\nSingle\nEN: Sonia (UK) · ID: Not configured\nLondon mixed audit\nMixed · Combination · Active\nBrowser TTS\nLocal Audio\nPreset\nPlayback Speed\nEN\nID\nRecorded listening (EN)\n1.00×\n\nShared by Local Audio and recorded Presets in this Book. Scoped listening settings take precedence.\n\nEN recipe live speed: 1.00×. Allowed fallback voices use their own settings.\nSaved Preset\nChoose a preset\nLondon mixed audit\nSonia Live audit\n\nAudio Representation\nSplit\nFull\nAudio Control Center"
+  },
+  "afterReload": {
+    "value": {
+      "schemaVersion": 1,
+      "packageId": "3c64a903-2de4-4c7a-b773-888403ea52bd",
+      "source": "local",
+      "rates": [],
+      "tts": [],
+      "policy": null,
+      "policies": [],
+      "ordinary": {
+        "system": null,
+        "browser": {
+          "selected": "single",
+          "single": {
+            "entries": []
+          },
+          "combination": {
+            "entries": [
+              {
+                "scope": "narrator",
+                "channel": "meaning",
+                "representation": "split",
+                "value": {
+                  "voice": {
+                    "voiceURI": "fixture:gadis",
+                    "name": "Microsoft Gadis Online (Natural) - Indonesian (Indonesia)",
+                    "lang": "id-ID"
+                  },
+                  "rate": 1,
+                  "pitch": 1
+                }
+              },
+              {
+                "scope": "narrator",
+                "channel": "text",
+                "representation": "split",
+                "value": {
+                  "voice": {
+                    "voiceURI": "fixture:sonia",
+                    "name": "Microsoft Sonia Online (Natural) - English (United Kingdom)",
+                    "lang": "en-GB"
+                  },
+                  "rate": 1,
+                  "pitch": 1
+                }
+              }
+            ]
+          }
+        },
+        "local": {
+          "selected": "single",
+          "single": {
+            "entries": [
+              {
+                "scope": "all",
+                "channel": "text",
+                "representation": "split",
+                "value": {
+                  "engine": "edge",
+                  "voiceId": "en-GB-SoniaNeural",
+                  "rate": 0,
+                  "pitch": 0,
+                  "language": "en",
+                  "rendererVersion": "prolingo-edge-v1",
+                  "codecProfile": "mp3-default-v1",
+                  "schemaVersion": 1,
+                  "derivationVersion": null
+                }
+              }
+            ]
+          },
+          "combination": {
+            "entries": []
+          }
+        }
+      }
+    },
+    "lastPresetRevision": null,
+    "system": "preset",
+    "lastPresetId": "3c64a903-2de4-4c7a-b773-888403ea52bd",
+    "quick": "PLAYBACK SYSTEM\nSingle · Default\nEN: Sonia (UK) · ID: Gadis (ID)\nSingle\nEN: Sonia (UK) · ID: Not configured\nLondon mixed audit\nMixed · Combination · Active · Review required\nBrowser TTS\nLocal Audio\nPreset\n\nThe selected system is unavailable.\n\nAudio Representation\nSplit\nFull\nAudio Control Center",
+    "buttons": [
+      {
+        "system": "browser",
+        "disabled": false,
+        "pressed": "false"
+      },
+      {
+        "system": "local",
+        "disabled": false,
+        "pressed": "false"
+      },
+      {
+        "system": "preset",
+        "disabled": true,
+        "pressed": "true"
+      }
+    ]
+  },
+  "afterReloadPlayback": {
+    "source": "generated",
+    "voice": "en-GB-SoniaNeural",
+    "precision": "segment",
+    "workspace": "A Journey to London",
+    "card": "Preparing for the Journey",
+    "transport": "playing"
+  },
+  "policy": {
+    "lastPresetRevision": null,
+    "scope": {
+      "workspaceId": "DOC_000001",
+      "workspaceUid": "WSUID_aea7df6d-040e-4151-9116-e98920c328e3"
+    },
+    "fallbackAvailable": [
+      {
+        "segment": 1,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "ready",
+        "effective": "recorded",
+        "voice": null
+      },
+      {
+        "segment": 1,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": "ordinary-combination",
+        "voice": "Microsoft Gadis Online (Natural) - Indonesian (Indonesia)"
+      },
+      {
+        "segment": 2,
+        "channel": "text",
+        "primary": "live",
+        "status": "available",
+        "effective": "preset-primary",
+        "voice": "Microsoft Sonia Online (Natural) - English (United Kingdom)"
+      },
+      {
+        "segment": 2,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": "ordinary-combination",
+        "voice": "Microsoft Gadis Online (Natural) - Indonesian (Indonesia)"
+      },
+      {
+        "segment": 3,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "ready",
+        "effective": "recorded",
+        "voice": null
+      },
+      {
+        "segment": 3,
+        "channel": "meaning",
+        "primary": "recorded",
+        "status": "ready",
+        "effective": "recorded",
+        "voice": null
+      },
+      {
+        "segment": 4,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "missing",
+        "effective": "ordinary-combination",
+        "voice": "Microsoft Sonia Online (Natural) - English (United Kingdom)"
+      },
+      {
+        "segment": 4,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": "ordinary-combination",
+        "voice": "Microsoft Gadis Online (Natural) - Indonesian (Indonesia)"
+      },
+      {
+        "segment": 5,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "missing",
+        "effective": "ordinary-combination",
+        "voice": "Microsoft Sonia Online (Natural) - English (United Kingdom)"
+      },
+      {
+        "segment": 5,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": "ordinary-combination",
+        "voice": "Microsoft Gadis Online (Natural) - Indonesian (Indonesia)"
+      },
+      {
+        "segment": 6,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "missing",
+        "effective": "ordinary-combination",
+        "voice": "Microsoft Sonia Online (Natural) - English (United Kingdom)"
+      },
+      {
+        "segment": 6,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": "ordinary-combination",
+        "voice": "Microsoft Gadis Online (Natural) - Indonesian (Indonesia)"
+      },
+      {
+        "segment": 7,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "missing",
+        "effective": "ordinary-combination",
+        "voice": "Microsoft Sonia Online (Natural) - English (United Kingdom)"
+      },
+      {
+        "segment": 7,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": "ordinary-combination",
+        "voice": "Microsoft Gadis Online (Natural) - Indonesian (Indonesia)"
+      },
+      {
+        "segment": 8,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "missing",
+        "effective": "ordinary-combination",
+        "voice": "Microsoft Sonia Online (Natural) - English (United Kingdom)"
+      },
+      {
+        "segment": 8,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": "ordinary-combination",
+        "voice": "Microsoft Gadis Online (Natural) - Indonesian (Indonesia)"
+      }
+    ],
+    "baseline": [
+      {
+        "segment": 1,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "ready",
+        "effective": "recorded",
+        "voice": null
+      },
+      {
+        "segment": 1,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": null,
+        "voice": null
+      },
+      {
+        "segment": 2,
+        "channel": "text",
+        "primary": "live",
+        "status": "available",
+        "effective": "preset-primary",
+        "voice": "Microsoft Sonia Online (Natural) - English (United Kingdom)"
+      },
+      {
+        "segment": 2,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": null,
+        "voice": null
+      },
+      {
+        "segment": 3,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "ready",
+        "effective": "recorded",
+        "voice": null
+      },
+      {
+        "segment": 3,
+        "channel": "meaning",
+        "primary": "recorded",
+        "status": "ready",
+        "effective": "recorded",
+        "voice": null
+      },
+      {
+        "segment": 4,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "missing",
+        "effective": null,
+        "voice": null
+      },
+      {
+        "segment": 4,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": null,
+        "voice": null
+      },
+      {
+        "segment": 5,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "missing",
+        "effective": null,
+        "voice": null
+      },
+      {
+        "segment": 5,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": null,
+        "voice": null
+      },
+      {
+        "segment": 6,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "missing",
+        "effective": null,
+        "voice": null
+      },
+      {
+        "segment": 6,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": null,
+        "voice": null
+      },
+      {
+        "segment": 7,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "missing",
+        "effective": null,
+        "voice": null
+      },
+      {
+        "segment": 7,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": null,
+        "voice": null
+      },
+      {
+        "segment": 8,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "missing",
+        "effective": null,
+        "voice": null
+      },
+      {
+        "segment": 8,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": null,
+        "voice": null
+      }
+    ],
+    "withoutLive": [
+      {
+        "segment": 1,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "ready",
+        "effective": "recorded",
+        "voice": null
+      },
+      {
+        "segment": 1,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": "ordinary-combination",
+        "voice": "Microsoft Gadis Online (Natural) - Indonesian (Indonesia)"
+      },
+      {
+        "segment": 2,
+        "channel": "text",
+        "primary": "live",
+        "status": "unavailable",
+        "effective": null,
+        "voice": null
+      },
+      {
+        "segment": 2,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": "ordinary-combination",
+        "voice": "Microsoft Gadis Online (Natural) - Indonesian (Indonesia)"
+      },
+      {
+        "segment": 3,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "ready",
+        "effective": "recorded",
+        "voice": null
+      },
+      {
+        "segment": 3,
+        "channel": "meaning",
+        "primary": "recorded",
+        "status": "ready",
+        "effective": "recorded",
+        "voice": null
+      },
+      {
+        "segment": 4,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "missing",
+        "effective": null,
+        "voice": null
+      },
+      {
+        "segment": 4,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": "ordinary-combination",
+        "voice": "Microsoft Gadis Online (Natural) - Indonesian (Indonesia)"
+      },
+      {
+        "segment": 5,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "missing",
+        "effective": null,
+        "voice": null
+      },
+      {
+        "segment": 5,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": "ordinary-combination",
+        "voice": "Microsoft Gadis Online (Natural) - Indonesian (Indonesia)"
+      },
+      {
+        "segment": 6,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "missing",
+        "effective": null,
+        "voice": null
+      },
+      {
+        "segment": 6,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": "ordinary-combination",
+        "voice": "Microsoft Gadis Online (Natural) - Indonesian (Indonesia)"
+      },
+      {
+        "segment": 7,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "missing",
+        "effective": null,
+        "voice": null
+      },
+      {
+        "segment": 7,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": "ordinary-combination",
+        "voice": "Microsoft Gadis Online (Natural) - Indonesian (Indonesia)"
+      },
+      {
+        "segment": 8,
+        "channel": "text",
+        "primary": "recorded",
+        "status": "missing",
+        "effective": null,
+        "voice": null
+      },
+      {
+        "segment": 8,
+        "channel": "meaning",
+        "primary": "unassigned",
+        "status": "unassigned",
+        "effective": "ordinary-combination",
+        "voice": "Microsoft Gadis Online (Natural) - Indonesian (Indonesia)"
+      }
+    ],
+    "scenarios": [
+      {
+        "name": "catalogAvailable",
+        "ms": 47.100000001490116,
+        "rows": [
+          {
+            "segment": 1,
+            "channel": "text",
+            "status": "ready",
+            "recorded": true
+          },
+          {
+            "segment": 1,
+            "channel": "meaning",
+            "status": "unassigned",
+            "recorded": false
+          },
+          {
+            "segment": 2,
+            "channel": "text",
+            "status": "live",
+            "recorded": false
+          },
+          {
+            "segment": 2,
+            "channel": "meaning",
+            "status": "unassigned",
+            "recorded": false
+          },
+          {
+            "segment": 3,
+            "channel": "text",
+            "status": "ready",
+            "recorded": true
+          },
+          {
+            "segment": 3,
+            "channel": "meaning",
+            "status": "ready",
+            "recorded": true
+          },
+          {
+            "segment": 4,
+            "channel": "text",
+            "status": "missing",
+            "recorded": true
+          },
+          {
+            "segment": 4,
+            "channel": "meaning",
+            "status": "unassigned",
+            "recorded": false
+          }
+        ]
+      },
+      {
+        "name": "noSonia",
+        "ms": 45.399999998509884,
+        "rows": [
+          {
+            "segment": 1,
+            "channel": "text",
+            "status": "ready",
+            "recorded": true
+          },
+          {
+            "segment": 1,
+            "channel": "meaning",
+            "status": "unassigned",
+            "recorded": false
+          },
+          {
+            "segment": 2,
+            "channel": "text",
+            "status": "live",
+            "recorded": false
+          },
+          {
+            "segment": 2,
+            "channel": "meaning",
+            "status": "unassigned",
+            "recorded": false
+          },
+          {
+            "segment": 3,
+            "channel": "text",
+            "status": "ready",
+            "recorded": true
+          },
+          {
+            "segment": 3,
+            "channel": "meaning",
+            "status": "ready",
+            "recorded": true
+          },
+          {
+            "segment": 4,
+            "channel": "text",
+            "status": "unavailable",
+            "recorded": true
+          },
+          {
+            "segment": 4,
+            "channel": "meaning",
+            "status": "unassigned",
+            "recorded": false
+          }
+        ]
+      }
+    ],
+    "inventoryMs": 115.90000000596046,
+    "storageFields": [
+      "schemaVersion",
+      "packageId",
+      "source",
+      "rates",
+      "tts",
+      "policy",
+      "policies",
+      "ordinary"
+    ],
+    "activeRecipeRevision": 1
+  },
+  "activationText": "Activate “London mixed audit”?\n\nPlayable in this Book. Takes effect on your next Play.\n\nCancel\nConfirm",
+  "afterReview": {
+    "value": {
+      "schemaVersion": 1,
+      "packageId": "3c64a903-2de4-4c7a-b773-888403ea52bd",
+      "source": "local",
+      "rates": [],
+      "tts": [],
+      "policy": null,
+      "policies": [],
+      "ordinary": {
+        "system": null,
+        "browser": {
+          "selected": "single",
+          "single": {
+            "entries": []
+          },
+          "combination": {
+            "entries": [
+              {
+                "scope": "narrator",
+                "channel": "meaning",
+                "representation": "split",
+                "value": {
+                  "voice": {
+                    "voiceURI": "fixture:gadis",
+                    "name": "Microsoft Gadis Online (Natural) - Indonesian (Indonesia)",
+                    "lang": "id-ID"
+                  },
+                  "rate": 1,
+                  "pitch": 1
+                }
+              },
+              {
+                "scope": "narrator",
+                "channel": "text",
+                "representation": "split",
+                "value": {
+                  "voice": {
+                    "voiceURI": "fixture:sonia",
+                    "name": "Microsoft Sonia Online (Natural) - English (United Kingdom)",
+                    "lang": "en-GB"
+                  },
+                  "rate": 1,
+                  "pitch": 1
+                }
+              }
+            ]
+          }
+        },
+        "local": {
+          "selected": "single",
+          "single": {
+            "entries": [
+              {
+                "scope": "all",
+                "channel": "text",
+                "representation": "split",
+                "value": {
+                  "engine": "edge",
+                  "voiceId": "en-GB-SoniaNeural",
+                  "rate": 0,
+                  "pitch": 0,
+                  "language": "en",
+                  "rendererVersion": "prolingo-edge-v1",
+                  "codecProfile": "mp3-default-v1",
+                  "schemaVersion": 1,
+                  "derivationVersion": null
+                }
+              }
+            ]
+          },
+          "combination": {
+            "entries": []
+          }
+        }
+      }
+    },
+    "lastPresetRevision": 1,
+    "system": "preset",
+    "lastPresetId": "3c64a903-2de4-4c7a-b773-888403ea52bd",
+    "quick": "PLAYBACK SYSTEM\nSingle · Default\nEN: Sonia (UK) · ID: Gadis (ID)\nSingle\nEN: Sonia (UK) · ID: Not configured\nLondon mixed audit\nMixed · Combination · Active\nBrowser TTS\nLocal Audio\nPreset\nPlayback Speed\nEN\nID\nRecorded listening (EN)\n1.00×\n\nShared by Local Audio and recorded Presets in this Book. Scoped listening settings take precedence.\n\nEN recipe live speed: 1.00×. Allowed fallback voices use their own settings.\nSaved Preset\nChoose a preset\nLondon mixed audit\nSonia Live audit\nFallback audit\n\nAudio Representation\nSplit\nFull\nAudio Control Center",
+    "buttons": [
+      {
+        "system": "browser",
+        "disabled": false,
+        "pressed": "false"
+      },
+      {
+        "system": "local",
+        "disabled": false,
+        "pressed": "false"
+      },
+      {
+        "system": "preset",
+        "disabled": false,
+        "pressed": "true"
+      }
+    ]
+  },
+  "editor": {
+    "startFocus": "<div tabindex=\"-1\" role=\"dialog\" aria-modal=\"true\" aria-label=\"Shared Contextual Preset Editor\" class=\"w-full max-w-4xl max-h-[92dvh] rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 s",
+    "tabExit": false,
+    "firstExit": null,
+    "switches": [
+      {
+        "within": true,
+        "tag": "BUTTON",
+        "label": null,
+        "text": "Close",
+        "studio": true
+      },
+      {
+        "within": true,
+        "tag": "INPUT",
+        "label": null,
+        "text": "",
+        "studio": true
+      },
+      {
+        "within": true,
+        "tag": "BUTTON",
+        "label": null,
+        "text": "Single Voice",
+        "studio": true
+      },
+      {
+        "within": true,
+        "tag": "BUTTON",
+        "label": null,
+        "text": "Voice Combination",
+        "studio": true
+      }
+    ]
+  },
+  "revisedPreset": {
+    "old": 1,
+    "rev": 2,
+    "last": 1,
+    "newSpeech": [
+      {
+        "voice": "fixture:new-english",
+        "identity": {
+          "voiceURI": "fixture:new-english",
+          "name": "Audit alternate English",
+          "lang": "en-GB"
+        },
+        "catalogueObject": true,
+        "rate": 1,
+        "pitch": 1,
+        "text": "James woke up earlier than usual because he was travelling to London that morning."
+      }
+    ],
+    "quick": "PLAYBACK SYSTEM\nSingle · Default\nEN: Sonia (UK) · ID: Gadis (ID)\nSingle\nEN: Sonia (UK) · ID: Not configured\nSonia Live audit\nLive · Combination · Active · Review required\nBrowser TTS\nLocal Audio\nPreset\n\nThe selected system is unavailable.\n\nAudio Representation\nSplit\nFull\nAudio Control Center"
+  },
+  "stress": {
+    "name": "Stress · Book audio and Reader",
+    "segments": 43,
+    "ms": 73.60000000149012,
+    "slots": 94,
+    "projection": [
+      {
+        "ms": 14.099999994039536,
+        "presets": 12,
+        "rows": 1128
+      },
+      {
+        "ms": 5.300000004470348,
+        "presets": 12,
+        "rows": 1128
+      },
+      {
+        "ms": 5,
+        "presets": 12,
+        "rows": 1128
+      },
+      {
+        "ms": 4.5,
+        "presets": 12,
+        "rows": 1128
+      },
+      {
+        "ms": 5.699999995529652,
+        "presets": 12,
+        "rows": 1128
+      },
+      {
+        "ms": 4.600000001490116,
+        "presets": 12,
+        "rows": 1128
+      },
+      {
+        "ms": 4.5,
+        "presets": 12,
+        "rows": 1128
+      }
+    ]
+  },
+  "downloadFocus": {
+    "afterApply": {
+      "target": "BODY",
+      "text": [
+        "ProLingo v6.0.3-beta.9-uat.2",
+        "",
+        "Checkpoint: TEXT-V2-UAT-2"
+      ],
+      "inConfigure": false,
+      "dialog": false
+    },
+    "nextTab": {
+      "target": "BUTTON",
+      "text": [
+        "London mixed audit"
+      ],
+      "inConfigure": true,
+      "dialog": true
+    }
+  },
+  "narrow": {
+    "viewport": 320,
+    "docScroll": 320,
+    "stageWidth": 294,
+    "stageScroll": 294,
+    "leaf": {
+      "text": "S3: After having breakfast, he checked his train schedule and made sure ",
+      "width": 28,
+      "scroll": 378,
+      "whiteSpace": "nowrap",
+      "title": ""
+    },
+    "quick": {
+      "bounds": [
+        204,
+        288
+      ],
+      "width": 272,
+      "scroll": 272
+    }
+  },
+  "leafCounts": {
+    "total": 46,
+    "disabled": 35,
+    "enabled": 11
+  },
+  "fallbackEdit": {
+    "before": {
+      "source": "recorded",
+      "profile": {
+        "engine": "edge",
+        "voiceId": "en-GB-SoniaNeural",
+        "rate": 0,
+        "pitch": 0,
+        "language": "en",
+        "rendererVersion": "prolingo-edge-v1",
+        "codecProfile": "mp3-default-v1",
+        "schemaVersion": 1,
+        "derivationVersion": null
+      },
+      "policy": [
+        "custom-tts",
+        "skip"
+      ],
+      "followOrdinary": true
+    },
+    "selected": "en-GB-RyanNeural",
+    "dirty": true,
+    "after": {
+      "source": "recorded",
+      "profile": {
+        "engine": "edge",
+        "voiceId": "en-GB-RyanNeural",
+        "rate": 0,
+        "pitch": 0,
+        "language": "en",
+        "rendererVersion": "prolingo-edge-v1",
+        "codecProfile": "mp3-default-v1",
+        "schemaVersion": 1,
+        "derivationVersion": null
+      }
+    },
+    "saved": {
+      "source": "recorded",
+      "profile": {
+        "engine": "edge",
+        "voiceId": "en-GB-SoniaNeural",
+        "rate": 0,
+        "pitch": 0,
+        "language": "en",
+        "rendererVersion": "prolingo-edge-v1",
+        "codecProfile": "mp3-default-v1",
+        "schemaVersion": 1,
+        "derivationVersion": null
+      },
+      "policy": [
+        "custom-tts",
+        "skip"
+      ],
+      "followOrdinary": true
+    }
+  },
+  "singleNone": {
+    "savedFull": null,
+    "split": "live",
+    "firstFull": {
+      "primary": "live",
+      "primaryStatus": "available",
+      "slotKey": "[\"text\",\"full\",\"TEXT_000001\",\"CARDUID_12e030f5-33a4-4fd6-99d9-3dd91d47896c\",null,null,null,null]",
+      "owner": null,
+      "effective": {
+        "source": "live",
+        "origin": "preset-primary",
+        "voice": "Microsoft Sonia Online (Natural) - English (United Kingdom)",
+        "identity": {
+          "voiceURI": "fixture:sonia",
+          "name": "Microsoft Sonia Online (Natural) - English (United Kingdom)",
+          "lang": "en-GB"
+        },
+        "rate": 1,
+        "pitch": 1
+      }
+    },
+    "playable": true
+  }
+}

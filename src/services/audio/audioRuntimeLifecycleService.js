@@ -1,42 +1,72 @@
-import { encodeWAV } from '../../utils/audioUtils';
-import { resolveBrowserTtsVoiceState } from '../../domain/audio/browserTtsVoiceDecisionDomain';
+import { encodeWAV } from '../../utils/audioUtils.js';
+import { resolveBrowserTtsVoiceState } from '../../domain/audio/browserTtsVoiceDecisionDomain.js';
 
 export const executeSilentAudioAnchorEffect = ({ silentWavUrlRef, silentAudioRef }) => {
-      // Create 30 seconds of silence WAV
-      const silentWavBlob = new Blob([encodeWAV(new Int16Array(48000 * 30))], { type: 'audio/wav' });
-      const url = URL.createObjectURL(silentWavBlob);
-      silentWavUrlRef.current = url;
+  const sampleRate = 24000;
+  const silentWavBlob = new Blob([encodeWAV(new Int16Array(sampleRate * 30), sampleRate)], { type: 'audio/wav' });
+  const url = URL.createObjectURL(silentWavBlob);
+  const audio = new Audio(url);
+  audio.loop = true;
+  audio.volume = 0.01;
+  silentAudioRef.current = audio;
+  silentWavUrlRef.current = url;
 
-      const audio = new Audio(url);
-      audio.loop = true;
-      audio.volume = 0.01; // Tiny volume to ensure system treats as active audio
-      silentAudioRef.current = audio;
-      
-      return () => {
-          if (silentAudioRef.current) {
-              silentAudioRef.current.pause();
-              silentAudioRef.current = null;
-          }
-          if (silentWavUrlRef.current) {
-              URL.revokeObjectURL(silentWavUrlRef.current);
-          }
-      };
+  return () => {
+    audio.pause();
+    if (silentAudioRef.current === audio) silentAudioRef.current = null;
+    if (silentWavUrlRef.current === url) silentWavUrlRef.current = null;
+    URL.revokeObjectURL(url);
+  };
 };
 
 export const executeBrowserTtsVoiceLifecycleEffect = ({
-  synth, selectedVoiceRef, selectedIndonesianVoiceRef, setVoices, setSelectedVoice,
-  setIndonesianVoices, setSelectedIndonesianVoice
+  synth,
+  selectedVoiceRef,
+  selectedIndonesianVoiceRef,
+  selectedVoiceExplicitRef = null,
+  selectedIndonesianVoiceExplicitRef = null,
+  setVoices,
+  setSelectedVoice,
+  setIndonesianVoices,
+  setSelectedIndonesianVoice
 }) => {
+    // Some browsers expose no speechSynthesis API at all. Leave the voice
+    // lists empty and let the playback service exit safely in that case.
+    if (!synth || typeof synth.getVoices !== 'function') {
+      setVoices([]);
+      setIndonesianVoices([]);
+      return () => {};
+    }
+    let autoSelectedEngName = '';
+    let autoSelectedIdName = '';
     const loadVoices = () => {
       const allVoices = synth.getVoices();
       const voiceState = resolveBrowserTtsVoiceState(allVoices);
       if (!voiceState) return;
 
       setVoices(voiceState.engVoices);
-      if (!selectedVoiceRef.current && voiceState.defaultEng) setSelectedVoice(voiceState.defaultEng);
+      const currentEngName = String(selectedVoiceRef.current?.name || '').trim();
+      const canAutoUpdateEng = !currentEngName || (
+        !selectedVoiceExplicitRef?.current
+        && Boolean(autoSelectedEngName)
+        && currentEngName === autoSelectedEngName
+      );
+      if (canAutoUpdateEng && voiceState.defaultEng && voiceState.defaultEng.name !== currentEngName) {
+        autoSelectedEngName = String(voiceState.defaultEng.name || '').trim();
+        setSelectedVoice(voiceState.defaultEng);
+      }
 
       setIndonesianVoices(voiceState.idVoices);
-      if (!selectedIndonesianVoiceRef.current && voiceState.defaultId) setSelectedIndonesianVoice(voiceState.defaultId);
+      const currentIdName = String(selectedIndonesianVoiceRef.current?.name || '').trim();
+      const canAutoUpdateId = !currentIdName || (
+        !selectedIndonesianVoiceExplicitRef?.current
+        && Boolean(autoSelectedIdName)
+        && currentIdName === autoSelectedIdName
+      );
+      if (canAutoUpdateId && voiceState.defaultId && voiceState.defaultId.name !== currentIdName) {
+        autoSelectedIdName = String(voiceState.defaultId.name || '').trim();
+        setSelectedIndonesianVoice(voiceState.defaultId);
+      }
     };
     
     loadVoices();
@@ -57,3 +87,27 @@ export const executeBrowserTtsVoiceLifecycleEffect = ({
         clearTimeout(timeoutId);
     };
 };
+export const readBrowserVoices = synth => {
+  try { return Array.from(synth?.getVoices?.() ?? []); }
+  catch { return []; }
+};
+
+export const waitForBrowserVoices = (synth, { signal, timeoutMs = 750 } = {}) => new Promise(resolve => {
+  if (signal?.aborted) { resolve([]); return; }
+  let timer;
+  const finish = voices => {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
+    synth?.removeEventListener?.('voiceschanged', check);
+    resolve(voices);
+  };
+  const check = () => {
+    const voices = readBrowserVoices(synth);
+    if (voices.length) finish(voices);
+  };
+  const cancel = () => finish([]);
+  timer = setTimeout(() => finish(readBrowserVoices(synth)), timeoutMs);
+  signal?.addEventListener('abort', cancel, { once: true });
+  synth?.addEventListener?.('voiceschanged', check);
+  check();
+});

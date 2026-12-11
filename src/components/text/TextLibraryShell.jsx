@@ -1,11 +1,38 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { TEXT_LIBRARY_COMMAND_TYPES } from '../../domain/text/textLibraryCommandDomain.js';
+import { resolveBookMainTitle } from '../../domain/text/textBookHeadingDomain.js';
+import {
+  TEXT_LIBRARY_FILTER_OPTIONS,
+  TEXT_WORKSPACE_CREATE_OPTIONS,
+  getTextWorkspaceFilterEmptyLabel,
+  getTextWorkspaceLabel,
+  resolveTextWorkspaceType
+} from '../../domain/text/textWorkspaceTaxonomyDomain.js';
 import { AlertTriangle, BookOpen, ChevronRight, Copy, Database, Download, Edit3, FileText, Layers, Link2, Loader2, PlayCircle, Plus, RefreshCcw, Save, Search, SkipForward, Trash2, Unlink, Upload, X } from 'lucide-react';
 
-const typeLabel = document => document?.editorModel === 'legacy-line-v1' ? 'Legacy' : document?.documentType === 'conversation' ? 'Conversation' : document?.documentType === 'paragraph' ? 'Paragraph' : document?.editorModel === 'structured-v1' && document?.documentType === 'mixed' ? 'Conversation • MIX' : 'Mixed (compatibility)';
-const typeKey = document => document?.editorModel === 'legacy-line-v1' ? 'legacy' : document?.documentType === 'paragraph' ? 'paragraph' : document?.editorModel === 'structured-v1' && ['conversation', 'mixed'].includes(document?.documentType) ? 'conversation' : 'mixed';
-
 const formatBytes = value => { const bytes = Math.max(0, Number(value || 0)); if (bytes < 1024) return `${bytes} B`; if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`; return `${(bytes / (1024 * 1024)).toFixed(1)} MB`; };
+
+const LINKED_TITLE_DRAFT = { mode: 'workspace-name', en: '', id: '' };
+const toMainTitleInput = ({ mode, en, id }) => ({ mode, ...(mode === 'custom' ? { en } : {}), id });
+export const BookMainTitleFields = ({ value, onChange, disabled }) => {
+  const inputClass = 'block w-full min-h-10 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-sm';
+  return (
+    <fieldset disabled={disabled} className="space-y-1.5 text-xs text-slate-700 dark:text-slate-200">
+      <legend className="font-semibold">Main Title</legend>
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={value.mode === 'workspace-name'}
+          onChange={event => onChange({ ...value, mode: event.target.checked ? 'workspace-name' : 'custom' })} />
+        Use Workspace Name as Main Title
+      </label>
+      {value.mode === 'custom' && <label className="block">Main Title EN
+        <input required className={inputClass} value={value.en} onChange={event => onChange({ ...value, en: event.target.value })} />
+      </label>}
+      <label className="block">Main Title ID (optional)
+        <input className={inputClass} value={value.id} onChange={event => onChange({ ...value, id: event.target.value })} />
+      </label>
+    </fieldset>
+  );
+};
 
 export const TextLibraryShell = ({
   catalog,
@@ -24,6 +51,8 @@ export const TextLibraryShell = ({
   onDeleteCollection,
   onStructuredCommand,
   onSectionChange,
+  bookQaMode = false,
+  onCreateBookQaSample = null,
   compact = false
 }) => {
   const [createMode, setCreateMode] = useState(null);
@@ -38,6 +67,11 @@ export const TextLibraryShell = ({
   const [collectionRenameTitle, setCollectionRenameTitle] = useState('');
   const [deleteDocumentArmed, setDeleteDocumentArmed] = useState(false);
   const [renameTitle, setRenameTitle] = useState('');
+  const [newMainTitle, setNewMainTitle] = useState(LINKED_TITLE_DRAFT);
+  const [renameMainTitle, setRenameMainTitle] = useState(LINKED_TITLE_DRAFT);
+  const [renameWorkspaceId, setRenameWorkspaceId] = useState(null);
+  const activeBookTitle = bookQaMode && activeDocument ? resolveBookMainTitle(activeDocument) : null;
+  const showRename = renameOpen && (!bookQaMode || renameWorkspaceId === activeDocumentId);
   const sourceAttachInputRef = useRef(null);
   const sourceCopyInputRef = useRef(null);
   const externalJsonInputRef = useRef(null);
@@ -76,12 +110,18 @@ export const TextLibraryShell = ({
     ...(catalog?.rootDocuments || []).map(document => ({ ...document, collectionTitle: 'Unfiled / Library Root' })),
     ...(catalog?.collections || []).flatMap(collection => (collection.documents || []).map(document => ({ ...document, collectionTitle: collection.title })))
   ], [catalog]);
-  const filteredDocuments = libraryFilter === 'all' ? allDocuments : allDocuments.filter(document => typeKey(document) === libraryFilter);
+  const filteredDocuments = libraryFilter === 'all'
+    ? allDocuments
+    : allDocuments.filter(document => resolveTextWorkspaceType(document) === libraryFilter);
 
   const createDemo = async mode => {
     if (isBusy || demoBusy) return;
     setDemoBusy(mode);
     try {
+      if (bookQaMode) {
+        await onCreateBookQaSample?.(mode);
+        return;
+      }
       const result = await onCreateDocument?.({
         title: mode === 'legacy' ? 'Demo • Legacy Pronunciation' : mode === 'paragraph' ? 'Demo • Paragraph' : 'Demo • Conversation • 3 Speakers',
         documentType: mode === 'legacy' ? 'mixed' : mode,
@@ -119,11 +159,13 @@ export const TextLibraryShell = ({
       title,
       documentType: newDocumentType === 'legacy' ? 'mixed' : newDocumentType,
       editorModel: newDocumentType === 'legacy' ? 'legacy-line-v1' : 'structured-v1',
-      collectionId: newDocumentCollectionId || null
+      collectionId: newDocumentCollectionId || null,
+      ...(bookQaMode ? { mainTitle: toMainTitleInput(newMainTitle) } : {})
     });
     if (!result) return;
     setNewDocumentTitle('');
     setNewDocumentType('paragraph');
+    if (bookQaMode) setNewMainTitle(LINKED_TITLE_DRAFT);
     setCreateMode(null);
   };
 
@@ -138,10 +180,25 @@ export const TextLibraryShell = ({
 
   const submitRename = async () => {
     const title = renameTitle.trim();
-    if (!activeDocument?.id || !title || isBusy) return;
-    const result = await onRenameDocument?.(activeDocument.id, title);
+    if (!activeDocument?.id || !title || isBusy || !showRename) return;
+    let mainTitle;
+    if (activeBookTitle && (!activeBookTitle.saved || renameMainTitle.edited)) {
+      const { mode, en, id, idEdited } = renameMainTitle;
+      mainTitle = { mode, ...(mode === 'custom' ? { en } : {}), ...(idEdited ? { id } : {}) };
+    }
+    const result = await onRenameDocument?.(activeDocument.id, title, mainTitle);
     if (!result) return;
     setRenameOpen(false);
+  };
+
+  const toggleRename = () => {
+    setRenameTitle(activeDocument.title || '');
+    if (activeBookTitle) {
+      setRenameWorkspaceId(activeDocument.id);
+      setRenameMainTitle({ mode: activeBookTitle.mode, en: activeBookTitle.en, id: activeBookTitle.id });
+    }
+    setRenameOpen(!showRename);
+    setDeleteDocumentArmed(false);
   };
 
   const submitMove = async () => {
@@ -335,24 +392,24 @@ export const TextLibraryShell = ({
       </div>
 
       <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white/60 dark:bg-slate-900/30 px-2.5 py-2" data-text-data-section-description="true">
-        <p className="text-[9px] text-slate-500 dark:text-slate-400">{dataSection === 'library' ? 'Read and find Workspaces, then jump directly to their content.' : dataSection === 'create' ? 'Create Workspaces or Book Collections, or load isolated starter demos.' : dataSection === 'manage' ? 'Rename, move, organise, or safely delete existing local data.' : 'Import, export, attach/sync JSON sources, and manage full database backup/restore.'}</p>
+        <p className="text-[9px] text-slate-500 dark:text-slate-400">{dataSection === 'library' ? 'Read and find Workspaces, then jump directly to their content.' : dataSection === 'create' ? 'Create Workspaces or Book Collections, or load isolated starter demos.' : dataSection === 'manage' ? (bookQaMode ? 'Rename and move through scoped v2 commands. Delete is reserved for the confirmed QA maintenance workflow.' : 'Rename, move, organise, or safely delete existing local data.') : bookQaMode ? 'File transfers, backups and restore are unavailable in A1a until the separate audio and transfer boundary is integrated.' : 'Import, export, attach/sync JSON sources, and manage full database backup/restore.'}</p>
       </div>
 
       {dataSection === 'library' && <div className="space-y-2" data-text-library-mode-tabs="true">
-        <div className="grid grid-cols-4 gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-900/60 p-1" role="tablist" aria-label="Text Library mode filter">
-          {[['all','All'],['legacy','Legacy'],['paragraph','Paragraph'],['conversation','Conversation']].map(([key,label]) => <button key={key} type="button" role="tab" aria-selected={libraryFilter === key} onClick={() => setLibraryFilter(key)} className={`min-h-10 rounded-lg px-1.5 py-2 text-[9px] font-black transition ${libraryFilter === key ? 'bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 shadow-sm' : 'text-slate-500 dark:text-slate-400'}`}>{label}</button>)}
+        <div className="grid grid-cols-3 sm:grid-cols-5 gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-900/60 p-1" role="tablist" aria-label="Text Library mode filter">
+          {TEXT_LIBRARY_FILTER_OPTIONS.map(({ key, label }) => <button key={key} type="button" role="tab" aria-selected={libraryFilter === key} onClick={() => setLibraryFilter(key)} className={`min-h-10 rounded-lg px-1.5 py-2 text-[9px] font-black transition ${libraryFilter === key ? 'bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 shadow-sm' : 'text-slate-500 dark:text-slate-400'}`}>{label}</button>)}
         </div>
         {filteredDocuments.length > 0 ? <div className="max-h-48 overflow-y-auto overscroll-contain custom-scrollbar space-y-1" data-text-library-unified-list="true">
           {filteredDocuments.map(document => <button key={document.id} type="button" disabled={isBusy} onClick={() => onSelectDocument?.(document.id)} className={`w-full min-h-11 rounded-lg border px-2.5 py-2 text-left transition ${document.id === activeDocumentId ? 'border-indigo-400 bg-indigo-600 text-white' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/50 text-slate-600 dark:text-slate-300'}`}>
-            <div className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate text-[10px] font-black">{document.title}</span><span className={`shrink-0 rounded px-1.5 py-0.5 text-[7px] font-black uppercase ${document.id === activeDocumentId ? 'bg-white/15 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}`}>{typeLabel(document)}</span></div>
+            <div className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate text-[10px] font-black">{document.title}</span><span className={`shrink-0 rounded px-1.5 py-0.5 text-[7px] font-black uppercase ${document.id === activeDocumentId ? 'bg-white/15 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}`}>{getTextWorkspaceLabel(document)}</span></div>
             <p className={`mt-0.5 truncate text-[8px] ${document.id === activeDocumentId ? 'text-indigo-100' : 'text-slate-400'}`}>{document.collectionTitle} • {document.id}</p>
           </button>)}
-        </div> : <div className="rounded-xl border border-dashed border-indigo-200 dark:border-indigo-900 bg-white/70 dark:bg-slate-900/30 p-3 text-center" data-text-library-empty-filter="true"><p className="text-[10px] font-black text-slate-600 dark:text-slate-300">No {libraryFilter === 'all' ? 'Text' : typeLabel({ editorModel: libraryFilter === 'legacy' ? 'legacy-line-v1' : 'structured-v1', documentType: libraryFilter })} workspaces</p><p className="mt-1 text-[8px] text-slate-400">Create fresh data in CREATE, import an existing JSON source in TRANSFER, or load a starter demo.</p></div>}
+        </div> : <div className="rounded-xl border border-dashed border-indigo-200 dark:border-indigo-900 bg-white/70 dark:bg-slate-900/30 p-3 text-center" data-text-library-empty-filter="true"><p className="text-[10px] font-black text-slate-600 dark:text-slate-300">No {getTextWorkspaceFilterEmptyLabel(libraryFilter)} workspaces</p><p className="mt-1 text-[8px] text-slate-400">Create fresh data in CREATE, import an existing JSON source in TRANSFER, or load a starter demo.</p></div>}
       </div>}
 
       {dataSection === 'create' && <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" data-text-create-actions="true">
         <button type="button" disabled={isBusy} onClick={() => setCreateMode(current => current === 'document' ? null : 'document')} className={`min-h-11 rounded-xl border px-3 py-2 text-left transition ${createMode === 'document' ? 'border-indigo-400 bg-indigo-600 text-white' : 'border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300'}`}>
-          <span className="block text-[10px] font-black"><Plus className="w-3 h-3 inline mr-1"/>Create Workspace</span><span className={`mt-0.5 block text-[8px] ${createMode === 'document' ? 'text-indigo-100' : 'text-slate-400'}`}>Legacy, Paragraph, Conversation, or Conversation MIX</span>
+          <span className="block text-[10px] font-black"><Plus className="w-3 h-3 inline mr-1"/>Create Workspace</span><span className={`mt-0.5 block text-[8px] ${createMode === 'document' ? 'text-indigo-100' : 'text-slate-400'}`}>{bookQaMode ? 'Paragraph, Conversation, or Mixed v2' : 'Legacy, Paragraph, Conversation, or Mixed'}</span>
         </button>
         <button type="button" disabled={isBusy} onClick={() => setCreateMode(current => current === 'collection' ? null : 'collection')} className={`min-h-11 rounded-xl border px-3 py-2 text-left transition ${createMode === 'collection' ? 'border-indigo-400 bg-indigo-600 text-white' : 'border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300'}`}>
           <span className="block text-[10px] font-black"><Layers className="w-3 h-3 inline mr-1"/>Create Book Collection</span><span className={`mt-0.5 block text-[8px] ${createMode === 'collection' ? 'text-indigo-100' : 'text-slate-400'}`}>Optional organiser; Workspaces may stay Unfiled</span>
@@ -360,9 +417,9 @@ export const TextLibraryShell = ({
       </div>}
 
       {dataSection === 'create' && <div className="rounded-xl border border-violet-200 dark:border-violet-900 bg-violet-50/50 dark:bg-violet-950/15 p-2.5" data-text-library-demos="true">
-        <div className="flex items-center justify-between gap-2"><div><p className="text-[9px] font-black text-violet-700 dark:text-violet-300">Starter Demos</p><p className="text-[8px] text-slate-400">Create isolated local samples for Player/Audio testing.</p></div><PlayCircle className="w-4 h-4 text-violet-500"/></div>
-        <div className="mt-2 grid grid-cols-3 gap-1.5">{[['legacy','Legacy'],['paragraph','Paragraph'],['conversation','Conversation • 3']].map(([key,label]) => <button key={key} type="button" disabled={isBusy || Boolean(demoBusy)} onClick={() => createDemo(key)} className="min-h-10 rounded-lg border border-violet-200 dark:border-violet-800 bg-white dark:bg-slate-900 px-1 py-2 text-[8px] font-black text-violet-700 dark:text-violet-300 disabled:opacity-40">{demoBusy === key ? 'Creating…' : label}</button>)}</div>
-        <p className="mt-1.5 text-[7px] leading-relaxed text-slate-400">Paragraph and Conversation demos include EN + ID/Meaning segments. Conversation uses David, Maya, and Nina. Legacy creates a clean pronunciation sandbox so you can paste/type any word or phrase without structured Cards.</p>
+        <div className="flex items-center justify-between gap-2"><div><p className="text-[9px] font-black text-violet-700 dark:text-violet-300">{bookQaMode ? 'Transactional v2 Samples' : 'Starter Demos'}</p><p className="text-[8px] text-slate-400">{bookQaMode ? 'Creates fresh structured records through the authoritative Book QA session; no audio is marked Ready.' : 'Create isolated local samples for Player/Audio testing.'}</p></div><PlayCircle className="w-4 h-4 text-violet-500"/></div>
+        <div className="mt-2 grid grid-cols-3 gap-1.5">{(bookQaMode ? [['paragraph','Paragraph'],['conversation','Conversation • 3'],['mixed','Mixed']] : [['legacy','Legacy'],['paragraph','Paragraph'],['conversation','Conversation • 3']]).map(([key,label]) => <button key={key} type="button" disabled={isBusy || Boolean(demoBusy)} onClick={() => createDemo(key)} className="min-h-10 rounded-lg border border-violet-200 dark:border-violet-800 bg-white dark:bg-slate-900 px-1 py-2 text-[8px] font-black text-violet-700 dark:text-violet-300 disabled:opacity-40">{demoBusy === key ? 'Creating…' : label}</button>)}</div>
+        <p className="mt-1.5 text-[7px] leading-relaxed text-slate-400">{bookQaMode ? 'Each sample uses native document, Card, Section/Turn, Speaker and Segment commands. The connected library remains the only writable snapshot.' : 'Paragraph and Conversation demos include EN + ID/Meaning segments. Conversation uses David, Maya, and Nina. Legacy creates a clean pronunciation sandbox so you can paste/type any word or phrase without structured Cards.'}</p>
       </div>}
 
       {dataSection === 'library' && !documentCount && <div className="rounded-xl border border-dashed border-indigo-200 dark:border-indigo-900 bg-white/70 dark:bg-slate-900/30 p-4 text-center" data-text-library-empty="true">
@@ -439,7 +496,7 @@ export const TextLibraryShell = ({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 flex-wrap">
               <p className="text-xs font-bold text-slate-800 dark:text-white truncate">{activeDocument.title}</p>
-              <span className="text-[8px] font-black px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300">{typeLabel(activeDocument)}</span>
+              <span className="text-[8px] font-black px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300">{getTextWorkspaceLabel(activeDocument)}</span>
               {!compact && <span className={`text-[8px] font-black px-1.5 py-0.5 rounded ${activeDocument.editorModel === 'structured-v1' ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300' : 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300'}`}>{activeDocument.editorModel === 'structured-v1' ? 'STRUCTURED V1' : 'LEGACY'}</span>}
             </div>
             {!compact && <p className="text-[8px] font-mono text-slate-400 mt-1">{activeDocument.id}</p>}
@@ -583,12 +640,16 @@ export const TextLibraryShell = ({
         <div className="flex flex-wrap items-center gap-2">
           <div className="min-w-[12rem] flex-1">
             <p className="text-[9px] font-black text-slate-600 dark:text-slate-300">Workspace actions</p>
-            <p className="text-[8px] text-slate-400 truncate">{typeLabel(activeDocument)} • {activeDocument.id}</p>
+            <p className="text-[8px] text-slate-400 truncate">{getTextWorkspaceLabel(activeDocument)} • {activeDocument.id}</p>
           </div>
-          <button type="button" disabled={isBusy} onClick={() => { setRenameTitle(activeDocument.title || ''); setRenameOpen(value => !value); setDeleteDocumentArmed(false); }} className="min-h-10 px-2.5 rounded-lg border border-indigo-200 dark:border-indigo-800 text-[8px] font-black text-indigo-600 dark:text-indigo-300"><Edit3 className="w-3 h-3 inline mr-1"/>Rename</button>
+          <button type="button" disabled={isBusy} onClick={toggleRename} className="min-h-10 px-2.5 rounded-lg border border-indigo-200 dark:border-indigo-800 text-[8px] font-black text-indigo-600 dark:text-indigo-300"><Edit3 className="w-3 h-3 inline mr-1"/>Rename</button>
           {onMoveDocument && <button type="button" disabled={isBusy || Boolean(activeDocumentAttachment)} onClick={() => { setMoveCollectionId(activeDocument.collectionId || ''); setMoveOpen(value => !value); setDeleteDocumentArmed(false); }} className="min-h-10 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[8px] font-black text-slate-600 dark:text-slate-300 disabled:opacity-40" title={activeDocumentAttachment ? 'Attached source Workspaces keep source ownership location. Detach first before moving.' : 'Move Workspace to Unfiled / Library Root or another Book Collection'}><Layers className="w-3 h-3 inline mr-1"/>Move</button>}
-          <button type="button" disabled={isBusy || Boolean(activeDocumentAttachment)} onClick={requestDeleteDocument} className={`min-h-10 px-2.5 rounded-lg border text-[8px] font-black disabled:opacity-40 ${deleteDocumentArmed ? 'border-red-500 bg-red-600 text-white' : 'border-red-200 dark:border-red-900 text-red-500'}`} title={activeDocumentAttachment ? 'This Workspace belongs to an attached source. Detach or Remove Source Data first.' : 'Delete local Workspace'}><Trash2 className="w-3 h-3 inline mr-1"/>{deleteDocumentArmed ? 'Confirm delete Workspace' : 'Delete Workspace'}</button>
+          {!bookQaMode && <button type="button" disabled={isBusy || Boolean(activeDocumentAttachment)} onClick={requestDeleteDocument} className={`min-h-10 px-2.5 rounded-lg border text-[8px] font-black disabled:opacity-40 ${deleteDocumentArmed ? 'border-red-500 bg-red-600 text-white' : 'border-red-200 dark:border-red-900 text-red-500'}`} title={activeDocumentAttachment ? 'This Workspace belongs to an attached source. Detach or Remove Source Data first.' : 'Delete local Workspace'}><Trash2 className="w-3 h-3 inline mr-1"/>{deleteDocumentArmed ? 'Confirm delete Workspace' : 'Delete Workspace'}</button>}
         </div>
+        {activeBookTitle?.diagnostic && <p className="text-xs text-amber-700 dark:text-amber-300" data-book-title-diagnostic={activeBookTitle.diagnostic}>
+          {activeBookTitle.diagnostic === 'BOOK_MAIN_TITLE_INVALID' ? 'Saved Main Title is invalid.' : 'Main Title has not been saved.'}
+          {activeBookTitle.en ? ` Linked preview: ${activeBookTitle.en}.` : ''} Use Rename to save a valid Main Title.
+        </p>}
         {activeDocumentAttachment && <p className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-950/20 px-2.5 py-2 text-[8px] leading-relaxed text-amber-700 dark:text-amber-300">This Workspace is owned by attached source <b>{activeDocumentAttachment.packageId}</b>. Direct Move/Delete is intentionally locked. Use TRANSFER → Attached sources → <b>Detach (keep local)</b> or <b>Remove Source Data</b>.</p>}
         {activeCollection && <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
           <div className="min-w-0 flex-1"><p className="text-[9px] font-black text-slate-600 dark:text-slate-300">Book Collection</p><p className="text-[8px] text-slate-400 truncate">{activeCollection.title} • {activeCollection.id}</p></div>
@@ -603,7 +664,7 @@ export const TextLibraryShell = ({
         <div className="space-y-1.5 max-h-36 overflow-y-auto custom-scrollbar">
           {(catalog.collections || []).map(collection => <div key={collection.id} className="flex items-center gap-2 rounded-md bg-slate-50 dark:bg-slate-800/60 px-2 py-1.5">
             <div className="min-w-0 flex-1"><p className="text-[8px] font-black text-slate-600 dark:text-slate-300 truncate">{collection.title}</p><p className="text-[7px] text-slate-400">{collection.documents?.length || 0} workspace(s) • {collection.id}</p></div>
-            {(collection.documents?.length || 0) === 0 ? <button type="button" disabled={isBusy} onClick={async () => { if (typeof window !== 'undefined' && !window.confirm(`Delete empty Book Collection “${collection.title}”?`)) return; await onDeleteCollection?.(collection.id); }} className="min-h-9 px-2 flex items-center justify-center rounded-lg border border-red-200 dark:border-red-900 text-[7px] font-black text-red-500 disabled:opacity-40" title="Delete empty Book Collection"><Trash2 className="mr-1 h-3 w-3"/>DELETE EMPTY</button> : <span className="shrink-0 text-[7px] font-semibold text-slate-400">Remove {collection.documents?.length || 0} Workspace(s) first</span>}
+            {!bookQaMode && ((collection.documents?.length || 0) === 0 ? <button type="button" disabled={isBusy} onClick={async () => { if (typeof window !== 'undefined' && !window.confirm(`Delete empty Book Collection “${collection.title}”?`)) return; await onDeleteCollection?.(collection.id); }} className="min-h-9 px-2 flex items-center justify-center rounded-lg border border-red-200 dark:border-red-900 text-[7px] font-black text-red-500 disabled:opacity-40" title="Delete empty Book Collection"><Trash2 className="mr-1 h-3 w-3"/>DELETE EMPTY</button> : <span className="shrink-0 text-[7px] font-semibold text-slate-400">Remove {collection.documents?.length || 0} Workspace(s) first</span>)}
           </div>)}
         </div>
       </div>}
@@ -614,11 +675,17 @@ export const TextLibraryShell = ({
         <button type="button" onClick={() => setCollectionRenameOpen(false)} className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-slate-400"><X className="w-3.5 h-3.5"/></button>
       </div>}
 
-      {dataSection === 'manage' && renameOpen && <div className="flex gap-1.5">
+      {dataSection === 'manage' && showRename && <>
+        <div className="flex gap-1.5">
         <input value={renameTitle} onChange={event => setRenameTitle(event.target.value)} onKeyDown={event => event.key === 'Enter' && submitRename()} disabled={isBusy} className="flex-1 min-w-0 min-h-11 text-sm md:text-xs px-2 py-2 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white" autoFocus={!compact} />
-        <button type="button" disabled={isBusy || !renameTitle.trim()} onClick={submitRename} className="p-1.5 rounded bg-indigo-600 text-white disabled:opacity-40"><Save className="w-3.5 h-3.5"/></button>
+        <button type="button" aria-label="Save Workspace" disabled={isBusy || !renameTitle.trim()} onClick={submitRename} className="p-1.5 rounded bg-indigo-600 text-white disabled:opacity-40"><Save className="w-3.5 h-3.5"/></button>
         <button type="button" disabled={isBusy} onClick={() => setRenameOpen(false)} className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-slate-500"><X className="w-3.5 h-3.5"/></button>
-      </div>}
+        </div>
+        {bookQaMode && <BookMainTitleFields value={renameMainTitle} disabled={isBusy}
+          onChange={next => setRenameMainTitle(previous => ({
+            ...next, edited: true, idEdited: previous.idEdited || next.id !== previous.id
+          }))} />}
+      </>}
 
       {dataSection === 'manage' && moveOpen && activeDocument && <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/30 p-2.5 space-y-2" data-text-document-move="true">
         <div><p className="text-[9px] font-black text-slate-600 dark:text-slate-300">Move Workspace</p><p className="text-[8px] text-slate-400">Permanent DOC_ID stays unchanged. Only its Library/Book Collection location changes.</p></div>
@@ -633,18 +700,19 @@ export const TextLibraryShell = ({
       </div>}
 
       {dataSection === 'create' && createMode === 'document' && <div className="rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 p-2 space-y-2">
-        <p className="text-[9px] font-black uppercase tracking-wide text-indigo-600 dark:text-indigo-300">New Structured Workspace</p>
+        <p className="text-[9px] font-black uppercase tracking-wide text-indigo-600 dark:text-indigo-300">New Text Workspace</p>
         <input value={newDocumentTitle} onChange={event => setNewDocumentTitle(event.target.value)} onKeyDown={event => event.key === 'Enter' && submitDocument()} placeholder="Workspace title" disabled={isBusy} className="w-full min-h-11 text-sm md:text-xs px-2 py-2 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 dark:text-white" autoFocus={!compact} />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 p-1" data-text-create-mode-tabs="true">
-            {[['legacy','Legacy'],['paragraph','Paragraph'],['conversation','Conversation'],['mixed','Conversation MIX']].map(([key,label]) => <button key={key} type="button" disabled={isBusy} onClick={() => setNewDocumentType(key)} className={`min-h-10 rounded-md px-1 text-[8px] font-black ${newDocumentType === key ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-300'}`}>{label}</button>)}
+            {TEXT_WORKSPACE_CREATE_OPTIONS.filter(({ key }) => !bookQaMode || key !== 'legacy').map(({ key, label }) => <button key={key} type="button" disabled={isBusy} onClick={() => setNewDocumentType(key)} className={`min-h-10 rounded-md px-1 text-[8px] font-black ${newDocumentType === key ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-300'}`}>{label}</button>)}
           </div>
           <select value={newDocumentCollectionId} onChange={event => setNewDocumentCollectionId(event.target.value)} disabled={isBusy} className="min-h-11 text-sm md:text-[10px] p-2 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 dark:text-white">
             <option value="">Unfiled / Library Root</option>
             {(catalog?.collections || []).map(collection => <option key={collection.id} value={collection.id}>{collection.title}</option>)}
           </select>
         </div>
-        {newDocumentType === 'mixed' && <p className="text-[8px] leading-relaxed text-sky-600 dark:text-sky-300">Conversation MIX can order Paragraph TITLE/PARAGRAPH Cards and Conversation Cards inside one Workspace. Paragraph uses narrator rules; each Conversation Card uses only its referenced speakers.</p>}
+        {bookQaMode && <BookMainTitleFields value={newMainTitle} onChange={setNewMainTitle} disabled={isBusy} />}
+        {newDocumentType === 'mixed' && <p className="text-[8px] leading-relaxed text-sky-600 dark:text-sky-300">Mixed can combine Paragraph Cards{bookQaMode ? '' : ' (Title and Paragraph roles)'} and Conversation Cards inside one Workspace. Paragraph uses narrator rules. Each Conversation Card uses only its referenced speakers.</p>}
         <button type="button" disabled={isBusy || !newDocumentTitle.trim()} onClick={submitDocument} className="w-full flex items-center justify-center gap-1 py-1.5 rounded bg-indigo-600 text-white text-[10px] font-bold disabled:opacity-40"><Plus className="w-3 h-3"/>Create & Open</button>
       </div>}
 

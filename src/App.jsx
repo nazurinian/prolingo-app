@@ -1,7 +1,7 @@
 /* ProLingo - Modular Application Shell */
 /* eslint-disable no-control-regex */
 // eslint-disable-next-line no-unused-vars
-import React, { useState, useEffect, useRef, memo, useMemo, useCallback, useLayoutEffect } from 'react';
+import React, { useState, useEffect, useRef, memo, useMemo, useCallback, useLayoutEffect, useSyncExternalStore } from 'react';
 import { useMainAppPrimaryState } from './hooks/useMainAppPrimaryState';
 import { useMainAppRuntimeRefs } from './hooks/useMainAppRuntimeRefs';
 import { useMasteryProgressState } from './hooks/useMasteryProgressState';
@@ -22,7 +22,6 @@ import { GroupedVoiceSelect } from './components/common/GroupedVoiceSelect';
 import { HighlightedText } from './components/common/HighlightedText';
 import { LandingPage } from './components/landing/LandingPage';
 import Header from './components/layout/Header';
-import BottomPlayerBar from './components/layout/BottomPlayerBar';
 import MobileTools from './components/layout/MobileTools';
 import SidebarShell from './components/layout/SidebarShell';
 import SidebarTopControls from './components/layout/SidebarTopControls';
@@ -45,10 +44,38 @@ import { MemoizedRow } from './components/table/MemoizedRow';
 import { MemoizedTextRow } from './components/table/MemoizedTextRow';
 import { TextHydrationGate } from './components/text/TextHydrationGate.jsx';
 import { TextStructuredPlayer } from './components/text/TextStructuredPlayer.jsx';
+import { getBookFullPlaybackRequests, getBookSplitPlaybackRequests, projectBookBodyAudioDocument, resolveBookFullCardMediaRate, resolveBookOrdinaryListeningRate } from './domain/text/bookQaBodyAudioDomain.js';
+import { getBookPresetSourceType, readBookScopedLocalRate, readRememberedBookPreset, resolveBookPackageSlot, resolveBookPackageTts } from './domain/text/bookQaAudioPackageDomain.js';
+import { BOOK_EXPLICIT_OVERRIDE, bookPresetPlaybackOrder, bookPresetSlotKey, readBookPresetOverride,
+  resolveBookPresetSpeech } from './domain/text/bookQaPresetPlaybackDomain.js';
+import { getBookRecordedProfileFromDescriptor } from './domain/text/bookQaRecordedProfileDomain.js';
+import { applyBookGlobalAudioChange } from './domain/text/bookQaGlobalAudioDomain.js';
+import { readBookOrdinaryRuntime, resolveBookOrdinaryLive } from './domain/text/bookQaOrdinaryPlaybackDomain.js';
+import { bookHeadingBoundarySteps, planBookAtomicPlayback } from './domain/text/bookQaHeadingAudioDomain.js';
+import { BOOK_HEADING_DEFAULTS } from './domain/text/textBookHeadingDomain.js';
+import { canStartVerifiedBookAudio, findBookBodyRuntime, prepareBookFullPlayback } from './services/audio/bookQaBodyAudioService.js';
+import { useBookQaBodyCoverage } from './hooks/useBookQaBodyCoverage.js';
+import useBookQaPlaybackReadiness from './hooks/useBookQaPlaybackReadiness.js';
+import TextMainReaderControl from './components/text/presentation/TextMainReaderControl.jsx';
+import BookConfirmationDialog from './components/text/book/BookConfirmationDialog.jsx';
+import { isBookQaNativeCommand, isBookQaWorkspace } from './domain/text/bookQaCapabilities.js';
+import { createBookQaSample } from './domain/text/bookQaSampleDomain.js';
+import { selectTextMainReaderPresentation } from './domain/text/textMainReaderDomain.js';
+import { resolveNowPlayingReaderCursor } from './domain/text/textCardPresentationCursorDomain.js';
+import {
+  TEXT_WORKSPACE_STYLE_SCOPES,
+  loadTextMainReaderPreference,
+  normalizeTextMainReaderPreference,
+  normalizeTextWorkspacePreferenceKey,
+  resetTextMainReaderWorkspaceStyle,
+  resolveTextMainReaderWorkspaceStyle,
+  saveTextMainReaderPreference,
+  updateTextMainReaderWorkspaceStyle
+} from './services/persistence/textMainReaderPreferenceService.js';
 import { renderPlaylistViewport } from './components/table/PlaylistViewport';
 import { DEFAULT_ROW_HEIGHT_MOBILE, DEFAULT_ROW_HEIGHT_PC, OVERSCAN, V510_SOURCE_KEYS, V510_SOURCE_LABELS, V58_CANONICAL_HEADERS } from './constants/datasetConstants';
 import { V5116_CONTROL_SECTIONS, V5116_CONTROL_SECTION_KEYS, V511_DEFAULT_DELAYS, V511_DELAY_OPTIONS, V511_PLAYBACK_PARTS, V511_PLAYBACK_PRESETS } from './constants/playbackConstants';
-import { initialEdgeVoices } from './constants/voiceConstants';
+import { applyEdgeVoiceCompatibilityResult, getEdgeVoiceDiagnostic, isEdgeVoiceUnavailable } from './constants/voiceConstants';
 import { downloadTextFile, encodeWAV, formatVoiceLabel, getAdvancedContentCount, getAdvancedExpressionPairs, getAudioFilenameIdentity, getItemPartText, getRecordAudioNo, getStableAudioIdentity, getVocabIdentity, groupVoicesByRegion, hasAdvancedContent, isIndonesianAudioPart, sanitizeFilename, triggerBrowserDownload, writeString } from './utils/audioUtils';
 import { canonicalizeTableContent, createEmptyManualForm, csvEscape, detectDelimiter, getMaxAssignedNoFromRecords, getMaxManualIdFromRecords, getNextManualVocabId, getRecordSignature, getTableChangeSummary, normalizeHeaderKey, normalizeVocabId, parseDelimitedText, parseTableRecords, serializeTableRecords, validateTableRecords } from './utils/csvUtils';
 import { createEmptySourcePack, detectV510SourceKey, getDuplicateSourceIds, getSourceChangeSummary, getSourceDiagnostics, mergeSourcePackBaselines, normalizeDeckEntry, normalizeSourcePack, parseLayerSourceRecords, readV510FileText, serializeLayerSourceRecords, serializeMainSourceRecords, serializeSourceFromMerged } from './utils/multiSourceUtils';
@@ -69,31 +96,37 @@ import { resolveDraftCacheMetadata } from './domain/dataset/draftCacheMetadataDo
 import { resolveExportSourceMetadata, resolveSavedSourceMetadata } from './domain/dataset/exportSourceMetadataDomain';
 import { resolveFullPackImportState, resolveSingleSourceImportState } from './domain/dataset/sourceImportStateDomain';
 import { resolveManualAddForm, resolveManualAddNextNo, resolveManualEditAdvancedOpen, resolveManualEditForm } from './domain/dataset/manualEditorStateDomain';
-import { resolveActivePlaybackList, resolveAdvancedDatasetStats, resolveCurrentPlayerList, resolveMasterFilteredPlaylist, resolveSourceChangeSummaries } from './domain/view/mainAppDerivedStateDomain';
+import { resolveAdvancedDatasetStats, resolveCurrentPlayerList, resolveMasterFilteredPlaylist, resolveSourceChangeSummaries } from './domain/view/mainAppDerivedStateDomain';
 import { resolveMasteryProgressStatistics } from './domain/progress/masteryStatisticsDomain';
 import { resolveStudyActivityStatistics } from './domain/progress/studyTrackingDomain.js';
 import { resolveAudioFallbackVoice, resolveLocalAudioUrl } from './domain/audio/audioSourceRoutingDomain';
-import { resolveBrowserTtsVoiceState } from './domain/audio/browserTtsVoiceDecisionDomain';
 import { resolveGeneratedAudioMapKey, shouldIgnoreLocalAudioFailure, shouldResolveLocalAudioFailure } from './domain/audio/audioTtsCompletionFailureDomain';
 import { executeAudioGenerationService, executeEdgeBackendHealthService, executeGeminiByokClearService, executeGeminiByokRegisterService, executeGeminiOwnerLockService, executeGeminiOwnerStatusService, executeGeminiOwnerUnlockService } from './services/audio/audioTtsSideEffectService';
 import { executeAudioBatchDownloadService } from './services/audio/audioBatchDownloadService';
-import { buildTableAudioBatchCoverage, shouldDownloadTableCoverageSlot } from './domain/audio/audioDownloadCoverageDomain.js';
+import { buildTableAudioBatchCoverage, resolveTableBatchUnavailableVoices, shouldDownloadTableCoverageSlot } from './domain/audio/audioDownloadCoverageDomain.js';
 import { buildTableAudioGeneratedVariantInventory, buildTableAudioPresenceMap, buildTableAudioVoiceOptions, mergeTableAudioVariantInventories, reconcileTableAudioVoicePriority, resolveTableAudioPlaybackVariant, summarizeTableAudioVariantInventory, tableAudioVariantsFromRecords } from './domain/audio/tableAudioVariantInventoryDomain.js';
 import { buildTableAudioStagingVariantInventory, filterTableAudioBatchSessionsForPlaylist, filterTableAudioStagingRecordsForPlaylist, filterTableAudioVariantInventoryForPlaylist, isSameLogicalAudioVoice, isTableAudioScopeMatch, resolveBatchSessionAvailability, resolveTableAudioBookId, summarizeAudioStagingRecords } from './domain/audio/audioStagingDomain.js';
 import { clearTableAudioFolderRuntimeCache, executeAudioFolderSelectService, executeRememberedAudioFolderOpenService, executeRememberedAudioFolderRestoreService, forgetRememberedAudioFolderHandle, getTableAudioFolderVariantObjectUrl } from './services/audio/audioFolderLifecycleService';
 import { clearTableAudioZipRuntimeCache, getTableAudioZipVariantObjectUrl, readTableAudioZipVariantBlob, scanTableAudioZipFiles } from './services/audio/tableAudioZipArchiveService.js';
-import { executeAudioSourcePlaybackService, executeBrowserTtsPlaybackService } from './services/audio/audioPlaybackSideEffectService';
-import { executeBrowserTtsVoiceLifecycleEffect, executeSilentAudioAnchorEffect } from './services/audio/audioRuntimeLifecycleService';
+import { executeAudioSourcePlaybackService, executeBrowserTtsPlaybackService, isBrowserTtsSpeechSupported } from './services/audio/audioPlaybackSideEffectService';
+import { executeBrowserTtsVoiceLifecycleEffect, executeSilentAudioAnchorEffect, readBrowserVoices, waitForBrowserVoices } from './services/audio/audioRuntimeLifecycleService';
 import { executeGlobalPlaybackSessionService } from './services/playback/globalPlaybackSessionService';
+import { bindNowPlayingRuntime, matchesStructuredPlaybackControl, readBookTargetIdentity, readOwnedNowPlaying, readOwnedNowPlayingMedia, seekOwnedNowPlayingMedia } from './domain/playback/nowPlayingDomain.js';
+import { resolveGlobalPlayerTransport } from './domain/playback/globalPlayerPresentationDomain.js';
+import { NowPlayingContext } from './components/playback/NowPlayingContext.js';
+import { OVERLAY_SOURCES, announcePresentationOverlayOpen } from './components/text/presentation/sharedOverlayCoordinator.js';
 import { executeMediaSessionLifecycleService } from './services/playback/mediaSessionLifecycleService';
-import { executeForceStopPlaybackService, executeGlobalPlayInteraction, executeIndependentPlaybackInteraction, executeManualRowPlaybackInteraction, executeSmartPlaybackNavigation } from './services/playback/playbackInteractionService';
+import { executeForceStopPlaybackService, executeGlobalPlayInteraction, executeIndependentPlaybackInteraction, executeManualRowPlaybackInteraction, executeSmartPlaybackNavigation, stopPlaybackStep } from './services/playback/playbackInteractionService';
 import { executeMobileTabSwitch, executeModeSwitch, executeTableViewTabSwitch } from './services/navigation/viewNavigationService';
+import { buildLegacyTextAudioDatasetSignature, getBatchScopeKey, isBatchPopupAllowed, isLegacyAudioFolderSupported, isLegacyTextMode, isMatchingAudioFolderScope, resolveGuardedBatchOpenValue, shouldClearLegacyTextAudioOnDocumentState } from './domain/view/dataSystemBoundaryDomain';
 import { executeMobileHeaderScroll, executePendingScrollRestoration } from './services/navigation/scrollViewportService';
 import { executeActiveRowAutoFollowEffect, executeBodyScrollLockEffect, executeBodyThemeBackgroundEffect, executeForegroundPlaybackVisibilityEffect, executeLogAutoScrollEffect, executeMobileHeaderScrollListenerEffect, executeMobileWindowScrollEffect, executeResponsiveViewportLifecycleEffect, executeSidebarHeaderVisibilityEffect, executeUnsavedCsvBeforeUnloadEffect } from './services/navigation/appWindowLifecycleService';
 import { executeApplyChangeRevert, executeBatchRangeBlur, executeConfirmDeleteStructuredItem, executeRevertAllChanges, executeSaveManualVocabulary, executeStudyRangeAdd, executeToggleCellReveal, executeUndoLastDataChange } from './services/dataset/datasetInteractionService';
 import { executePlaylistContentSyncEffect, executeResetFullState, executeResetTextState, executeSystemLogAppend } from './services/app/mainAppStateLifecycleService';
 import { executeAddTextItem, executeClearStudyQueue, executeCloseManualEditor, executeDeleteStructuredItemPrompt, executeDeleteTextItem, executeInsertTab, executeMenuToggle, executeOpenManualAdd, executeOpenManualEdit, executeToggleStudyItem } from './services/dataset/manualTextStudyInteractionService';
-import { executePausePlayback, executeResumePlayback, executeSafePlayTransition, executeSettlePlaybackPromise, executeWaitPlaybackDelay, executeWaitWhilePaused } from './services/playback/playbackRuntimeControlService';
+import { executePausePlayback, executeResumePlayback, executeSafePlayTransition, executeSettlePlaybackPromise, executeWaitPlaybackDelay, executeWaitWhilePaused, navigateOwnedPlayback, readOwnedPlaybackSession } from './services/playback/playbackRuntimeControlService';
+import { createManagedBookSampleAuditionHost, INITIAL_SAMPLE_AUDITION_STATE } from './services/playback/bookSampleAuditionService.js';
+import { getBookContentStamp, getBookUnitSettingsStamp, normalizeBookInteraction, normalizeBookTiming, presentBookPlaybackOutcome, resolveBookPlaybackIntent, resolveBookTextClick } from './domain/text/bookPlaybackDomain.js';
 import { executeApplyPlaybackPreset, executeChangeVocabularyPlayOrder, executeMovePlaybackSequencePart, executeResetPlaybackDelays, executeResetPlaybackSequence, executeReshuffleVocabularyPlayback, executeSetPlaybackDelay, executeSetPlaybackSequencePartRepeat, executeShufflePlaybackSequence, executeTogglePlaybackSequencePart, resolvePlaybackSequencePartAvailable } from './services/playback/playbackConfigurationService';
 import { executeCsvImportFileService, executeFullPackImportService, executeSourceLayerImportService } from './services/persistence/datasetImportFileService';
 import { executeExportMergedDatasetService, executeExportTableCsvService, executeRemoveSourceLayerService, executeSaveUpdatedCsvService, executeSaveUpdatedSourceService } from './services/persistence/datasetPersistenceService';
@@ -103,27 +136,27 @@ import { executeCycleMasteryState } from './services/progress/masteryInteraction
 import { executeRecordStudyActivity } from './services/progress/studyTrackingInteractionService.js';
 import { reconcileTextIdentityState } from './domain/text/textIdentityDomain';
 import { resolveTextLibraryCatalog, resolveTextLibraryDocumentTree } from './domain/text/textLibraryDomain.js';
-import { TEXT_STRUCTURED_PLAYBACK_CONTEXT, TEXT_STRUCTURED_PLAYBACK_SCOPES, resolveStructuredTextNavigationTarget, resolveStructuredTextPlaybackOrder, resolveStructuredTextPlaybackList } from './domain/text/textStructuredPlaybackDomain.js';
-import { hasStructuredTextPlayableChannel, normalizeTextStructuredPreferences, resolveTextStructuredManualPlaybackProfile, resolveTextStructuredPlaybackRate, TEXT_STRUCTURED_AUDIO_SOURCE_MODES, TEXT_STRUCTURED_ORDER_MODES, TEXT_STRUCTURED_PLAYBACK_CHANNEL_MODES, TEXT_STRUCTURED_PLAYBACK_REPRESENTATION_MODES, TEXT_STRUCTURED_RESUME_MODES } from './domain/text/textStructuredPlaybackPreferenceDomain.js';
+import { TEXT_STRUCTURED_PLAYBACK_CONTEXT, TEXT_STRUCTURED_PLAYBACK_SCOPES, resolveScopedStructuredTextPlaybackSourceStatus, resolveStructuredTextNavigationTarget, resolveStructuredTextSmartNavigationContext, resolveStructuredTextPlaybackList } from './domain/text/textStructuredPlaybackDomain.js';
+import { hasStructuredTextPlayableChannel, normalizeTextStructuredPreferences, resolveStructuredTextPlaybackChannelOrder, resolveTextStructuredManualPlaybackProfile, resolveTextStructuredPlaybackRate, TEXT_STRUCTURED_AUDIO_SOURCE_MODES, TEXT_STRUCTURED_ORDER_MODES, TEXT_STRUCTURED_PLAYBACK_CHANNEL_MODES, TEXT_STRUCTURED_PLAYBACK_REPRESENTATION_MODES, TEXT_STRUCTURED_RESUME_MODES } from './domain/text/textStructuredPlaybackPreferenceDomain.js';
 import { resolveTextStructuredBrowserVoiceState, resolveTextStructuredVoicePreferencePatch } from './domain/text/textStructuredVoiceDomain.js';
 import { buildTextStructuredRuntimeAudioKey, buildTextStructuredRuntimeAudioStatusMap, resolveTextStructuredRuntimeAudio } from './domain/text/textStructuredAudioRuntimeDomain.js';
 import { summarizeTextStructuredAudioRuntimeInventory } from './domain/text/textStructuredAudioInventoryDomain.js';
 import { buildTextStructuredAudioCoverageMap, summarizeTextStructuredAudioCoverage, shouldDownloadTextStructuredCoverageSlot } from './domain/text/textStructuredAudioCoverageDomain.js';
-import { buildTextStructuredAudioDownloadProfileMetadata, resolveTextStructuredEffectiveDownloadVoice } from './domain/text/textStructuredAudioDownloadProfileDomain.js';
+import { buildTextStructuredAudioDownloadProfileMetadata, getTextStructuredTreeFollowPlayerUsage, getTextStructuredTreesFollowPlayerUsage, resolveTextStructuredEffectiveDownloadVoice } from './domain/text/textStructuredAudioDownloadProfileDomain.js';
 import { buildTextStructuredAudioPlaybackOrderMetadata, buildTextStructuredGlobalAudioPlaybackOrderPreference, getTextStructuredGlobalAudioPlaybackOrder, resolveTextStructuredEffectivePlaybackOrder, resolveTextStructuredEffectiveTtsOnly } from './domain/text/textStructuredAudioPlaybackOrderDomain.js';
 import { buildTextStructuredGeneratedFilename, buildTextStructuredGenerationJobs, normalizeTextStructuredAudioGenerationPreferences, resolveTextStructuredGenerationVoiceState } from './domain/text/textStructuredAudioGenerationDomain.js';
-import { getTextStructuredSpeakerAssignedVoiceName, getTextStructuredSpeakerVoiceMap } from './domain/text/textStructuredSpeakerVoiceProfileDomain.js';
-import { buildTextStructuredSegmentSpeakerIdentityMetadata, buildTextStructuredSpeakerVoiceProfileV2Metadata, buildTextStructuredUpsertSpeakerRegistryMetadata, collectTextStructuredConversationSpeakerIdentities, getTextStructuredSegmentSpeakerId } from './domain/text/textStructuredSpeakerIdentityDomain.js';
+import { getTextStructuredSpeakerVoiceMap } from './domain/text/textStructuredSpeakerVoiceProfileDomain.js';
+import { buildTextStructuredSpeakerVoiceProfileV2Metadata, collectTextStructuredConversationSpeakerIdentities } from './domain/text/textStructuredSpeakerIdentityDomain.js';
 import { buildTextStructuredAudioContentFingerprint } from './domain/text/textStructuredAudioIdentityDomain.js';
 import { buildTextStructuredAudioRenderFingerprint, TEXT_AUDIO_CODEC_PROFILE, TEXT_AUDIO_RENDERER_PROFILE_VERSION } from './domain/text/textStructuredAudioRenderFingerprintDomain.js';
 import { buildTextStructuredAudioRequirementsForSnapshot } from './domain/text/textStructuredAudioRequirementDomain.js';
-import { buildTextStructuredBatchSelection, buildTextStructuredBatchWorkspaceSelection, resolveTextStructuredBatchTargetWorkspaceIds } from './domain/text/textStructuredBatchDomain.js';
-import { buildTextStructuredBulkGenerationPlan, selectTextStructuredBulkGenerationRequirements, summarizeTextStructuredBulkPhysicalWork, TEXT_STRUCTURED_BULK_REPRESENTATIONS, TEXT_STRUCTURED_BULK_REQUIREMENT_STATUS } from './domain/text/textStructuredBulkGenerationDomain.js';
+import { buildTextStructuredBatchWorkspaceSelection, normalizeTextStructuredBatchScope, resolveTextStructuredBatchTargetWorkspaceIds } from './domain/text/textStructuredBatchDomain.js';
+import { buildTextStructuredBulkGenerationPlan, buildTextStructuredCardMissingFullRequirements, selectTextStructuredBulkGenerationRequirements, summarizeTextStructuredBulkPhysicalWork, TEXT_STRUCTURED_BULK_REPRESENTATIONS, TEXT_STRUCTURED_BULK_REQUIREMENT_STATUS } from './domain/text/textStructuredBulkGenerationDomain.js';
 import { buildTextStructuredBulkExportPlan, TEXT_STRUCTURED_BULK_EXPORT_FORMATS } from './domain/text/textStructuredBulkExportDomain.js';
-import { publishTextStructuredBatchTelemetry, resetTextStructuredBatchTelemetry } from './services/audio/textStructuredBatchTelemetryService.js';
-import { buildTextStructuredVoiceOverrideMetadata, getTextStructuredVoiceSourceDisplayLabel, resolveTextStructuredEffectiveVoiceForItem } from './domain/text/textStructuredVoiceAssignmentDomain.js';
+import { publishTextStructuredBatchTelemetry, publishTextStructuredBatchTelemetryThrottled, resetTextStructuredBatchTelemetry } from './services/audio/textStructuredBatchTelemetryService.js';
+import { buildTextStructuredVoiceOverrideMetadata, resolveTextStructuredBrowserVoiceResolution } from './domain/text/textStructuredVoiceAssignmentDomain.js';
 import { buildTextStructuredPlaybackRateProfileMetadata, getTextStructuredPlaybackRateProfile, resolveTextStructuredEffectivePlaybackRate } from './domain/text/textStructuredPlaybackRateProfileDomain.js';
-import { buildTextStructuredLocalAudioProfileMetadata, collectTextStructuredAvailableLocalVoices, getTextStructuredLocalAudioProfile, resolveTextStructuredCustomLocalAudioVoice } from './domain/text/textStructuredLocalAudioProfileDomain.js';
+import { buildTextStructuredLocalAudioProfileMetadata, collectTextStructuredAvailableLocalVoices, resolveTextStructuredEffectiveCustomLocalVoice } from './domain/text/textStructuredLocalAudioProfileDomain.js';
 import { buildTextStructuredAudioSyncProfileMetadata, getTextStructuredAudioSyncProfile } from './domain/text/textStructuredAudioSyncProfileDomain.js';
 import { buildTextStructuredBlockRuntimePlaybackPlan, TEXT_STRUCTURED_RUNTIME_PLAYBACK_STEP_TYPES } from './domain/text/textStructuredRuntimePlaybackPlanDomain.js';
 import { TEXT_LIBRARY_COMMAND_TYPES } from './domain/text/textLibraryCommandDomain.js';
@@ -134,32 +167,84 @@ import { executeProLingoTextPackExport, executeProLingoTextPackFileAttachOrSync,
 import { executeProLingoTextExternalJsonFileDecision, executeProLingoTextExternalJsonFileInitialImport, inspectProLingoTextExternalJsonFile } from './services/persistence/textExternalJsonService.js';
 import { executeProLingoTextDatabaseBackupExport, executeProLingoTextDatabaseReplaceRestore, readProLingoTextDatabaseBackupFile } from './services/persistence/textDatabaseBackupService.js';
 import { executeTextAudioVariantBulkUpsert, executeTextFullAudioArtifactBulkUpsert } from './services/persistence/textLibraryCommandService.js';
-import { syncLegacyTextProjectionToDatabase } from './services/persistence/textLibraryIndexedDbService.js';
+import { readTextLibrarySnapshot, syncLegacyTextProjectionToDatabase } from './services/persistence/textLibraryIndexedDbService.js';
 import { APP_CHECKPOINT_ID, APP_VERSION } from './constants/appMetadata.js';
 import { executeStructuredTextPlaybackSessionService } from './services/playback/textStructuredPlaybackSessionService.js';
 import { executeStructuredTextRuntimeAudioPlaybackService } from './services/playback/textStructuredAudioRuntimeService.js';
-import { executeTextStructuredPreferencePersistenceEffect } from './services/persistence/textStructuredPreferenceService.js';
-import { executeTextStructuredAudioGenerationPreferencePersistenceEffect, loadTextStructuredAudioGenerationPreferences } from './services/persistence/textStructuredAudioGenerationPreferenceService.js';
+import {
+  canExecuteTextStructuredReset,
+  TEXT_STRUCTURED_RESET_SCOPES
+} from './domain/text/textStructuredResetDomain.js';
+import { executeTextStructuredPreferencePersistenceEffect, resetTextStructuredPreferences } from './services/persistence/textStructuredPreferenceService.js';
+import { executeTextStructuredAudioGenerationPreferencePersistenceEffect, loadTextStructuredAudioGenerationPreferences, resetTextStructuredAudioGenerationPreferences } from './services/persistence/textStructuredAudioGenerationPreferenceService.js';
 import { clearAudioDownloadHistoryForMode, clearPersistedAudioDownloadHistoryForMode, loadAudioDownloadHistory, persistAudioDownloadHistory, recordAudioDownloadHistory } from './services/persistence/audioDownloadHistoryService.js';
 import { executeTextStructuredAudioGenerationRequest } from './services/audio/textStructuredAudioGenerationService.js';
-import { buildCanonicalTextCardZipFilename, buildCanonicalTextConsolidatedZipFilename, buildCanonicalTextFullArtifactFilename } from './domain/text/textFilenameDomain.js';
+import { buildCanonicalTextFullArtifactFilename } from './domain/text/textFilenameDomain.js';
 import { buildProLingoTextAudioManifest, TEXT_AUDIO_MANIFEST_FILENAME } from './domain/text/textAudioManifestDomain.js';
 import { buildTextAudioIndexCsv, TEXT_AUDIO_INDEX_FILENAME } from './domain/text/textAudioIndexDomain.js';
 import { buildTextStructuredFullArtifactRecord, getTextStructuredFullAudioArtifacts } from './domain/text/textStructuredSplitFullDomain.js';
 import { triggerBrowserZipDownload } from './services/audio/browserZipService.js';
 import { exportStagedAudioZipGroups, exportTableAudioRecordZipGroups, DIRECT_MP3_BATCH_LIMIT } from './services/audio/audioBatchExportService.js';
-import { clearAudioStagingExportHistoryForMode, clearAudioStagingForMode, clearAudioStagingRuntimeCache, deleteAudioBatchSession, getAudioStagingBlob, getAudioStagingObjectUrl, listAudioBatchSessions, listAudioStagingMetadata, markAudioStagingExported, putAudioStagingBlob, recoverInterruptedAudioBatchSessions, releaseAudioStagingBlobs, requestPersistentAudioStorage, saveAudioBatchSession } from './services/persistence/audioStagingIndexedDbService.js';
+import { clearAudioStagingExportHistoryForMode, clearAudioStagingForMode, clearAudioStagingRuntimeCacheForMode, deleteAudioBatchSession, getAudioStagingBlob, getAudioStagingObjectUrl, listAudioBatchSessions, listAudioStagingMetadata, markAudioStagingExported, putAudioStagingBlob, recoverInterruptedAudioBatchSessions, releaseAudioStagingBlobs, requestPersistentAudioStorage, saveAudioBatchSession } from './services/persistence/audioStagingIndexedDbService.js';
 import { executeTextStructuredEdgeHealthCheck } from './services/audio/textStructuredEdgeAudioDownloadService.js';
-import { buildDerivedTextFullAudioFilename, buildDerivedTextFullAudioWav } from './services/audio/textStructuredFullAudioExportService.js';
+import {
+  executeStructuredTextBatchConsolidatedZipExport,
+  executeStructuredTextBatchReadyMp3Export,
+  executeStructuredTextCardZipExport,
+  executeStructuredTextFullCardAudioExport,
+  TEXT_MULTI_PART_ZIP_WAVE_DELAY_MS
+} from './services/audio/textStructuredCardExportService.js';
 import { clearTextStructuredAudioFolderRuntimeCache, executeTextStructuredAudioFolderChoose, executeTextStructuredAudioFolderReconnect, executeTextStructuredAudioFolderRestore, getTextStructuredAudioFolderRuntimeObjectUrl, readTextStructuredAudioFolderFiles, readTextStructuredAudioFolderRuntimeBlob, scanTextStructuredAudioFolderFiles, writeTextStructuredAudioFile } from './services/audio/textStructuredAudioFolderService.js';
-import { clearTextStructuredAudioZipRuntimeCache, getTextStructuredAudioZipRuntimeObjectUrl, readTextStructuredAudioZipRuntimeBlob, scanTextStructuredAudioZipFiles } from './services/audio/textStructuredAudioZipArchiveService.js';
-import { clearTextAudioStagingRuntimeCache, exportTextAudioStagingZipChunks, getTextAudioStagingBlob, getTextAudioStagingObjectUrl, listTextAudioStagingMetadata, putTextAudioStagingBlob, putTextFullAudioStagingBlob, releaseTextAudioStaging, releaseTextAudioStagingRecords, resolveTextAudioStagingPhysicalIdentity, summarizeTextAudioStaging, TEXT_AUDIO_STAGING_ZIP_MAX_BYTES } from './services/persistence/textAudioStagingService.js';
+import { clearTextStructuredAudioZipRuntimeCache, getTextStructuredAudioZipRuntimeObjectUrl, readTextStructuredAudioZipRuntimeBlob } from './services/audio/textStructuredAudioZipArchiveService.js';
+import {
+  createTextStructuredAudioZipImportCoordinator,
+  executeTextStructuredAudioZipImport,
+  mergeTextLibraryZipMetadataCommitIntoSnapshot,
+  rollbackCompletedTextStructuredAudioZipImport
+} from './services/audio/textStructuredAudioZipImportService.js';
+import { clearTextAudioStagingRuntimeCache, getTextAudioStagingBlob, getTextAudioStagingObjectUrl, listTextAudioStagingMetadata, putTextAudioStagingBlob, putTextFullAudioStagingBlob, reconcileTextAudioStagingRuntimeBindings, releaseTextAudioStaging, releaseTextAudioStagingRecords, TEXT_AUDIO_STAGING_ZIP_MAX_BYTES } from './services/persistence/textAudioStagingService.js';
 import { executeTextAudioStagingGarbageCollection } from './services/persistence/textAudioStagingGcService.js';
 
 
 const TABLE_LOCAL_AUDIO_PLAYBACK_PREF_KEY = 'prolingo_table_local_audio_playback_v1';
 const TEXT_BATCH_RUNTIME_FLUSH_INTERVAL = 256;
 const TEXT_BATCH_STATUS_RENDER_INTERVAL = 10;
+const EMPTY_STRUCTURED_MAP = Object.freeze({});
+const emptyPackagePlayback = () => null;
+const subscribePackageNoop = () => () => {};
+const EMPTY_STRUCTURED_LIST = Object.freeze([]);
+const EMPTY_STRUCTURED_LOCAL_VOICES = Object.freeze({
+  channels: Object.freeze({ text: EMPTY_STRUCTURED_LIST, meaning: EMPTY_STRUCTURED_LIST }),
+  segments: EMPTY_STRUCTURED_MAP,
+  speakerIds: EMPTY_STRUCTURED_MAP
+});
+const EMPTY_STRUCTURED_DOCUMENT_COVERAGE = Object.freeze({
+  total: 0, ready: 0, downloaded: 0, metadataOnly: 0, legacyUnverified: 0,
+  otherVoice: 0, otherProfile: 0, stale: 0, missing: 0, needDownload: 0, covered: 0
+});
+
+const resolveStructuredTextBatchTargetTreesList = ({ snapshot, targetIds, activeTree }) => {
+  if (!snapshot || !Array.isArray(targetIds) || !targetIds.length) return EMPTY_STRUCTURED_LIST;
+  if (activeTree && targetIds.length === 1 && targetIds[0] === activeTree.id) return [activeTree];
+  return targetIds
+    .map(documentId => (activeTree && documentId === activeTree.id ? activeTree : resolveTextLibraryDocumentTree(snapshot, documentId)))
+    .filter(documentTree => documentTree?.editorModel === 'structured-v1');
+};
+
+const buildStructuredTextBatchScopeSelection = ({ targetTrees, activeDocumentId, scopeMode, cardId }) => ({
+  documents: (Array.isArray(targetTrees) ? targetTrees : [])
+    .filter(tree => Boolean(tree?.id))
+    .map(tree => ({
+      id: tree.id,
+      title: tree.title || 'Text Workspace',
+      scope: normalizeTextStructuredBatchScope({
+        documentTree: tree,
+        scope: tree.id === activeDocumentId && (scopeMode || 'workspace') === 'card'
+          ? { cardId: cardId || null }
+          : null
+      })
+    }))
+});
 const compactVoiceFilenameLabel = value => {
   const raw = String(value || '').trim();
   if (!raw) return 'Voice';
@@ -197,13 +282,48 @@ const loadTableLocalAudioPlaybackPreference = () => {
   }
 };
 
+const subscribeNoBookQaSession = () => () => {};
+const getEmptyBookQaSessionSnapshot = () => null;
+const rejectBookQaLocalSnapshotWrite = () => {
+  throw new Error('Book QA projections are session-owned; local Text snapshots cannot be written.');
+};
 // --- MAIN COMPONENT ---
-const MainApp = ({ goHome, theme, setTheme }) => {
+const MainApp = ({
+  goHome, theme, setTheme,
+  bookQaConnection = null,
+  BookQaSidebarComponent = null,
+  BookQaMobileDrawerComponent = null,
+  BookQaQuickAudioPopoverComponent = null,
+  BookQaAudioStudioComponent = null,
+  onBookQaRefresh = null,
+  onOpenBookQaData = null,
+  bookQaRefreshing = false,
+  bookQaRefreshError = null,
+  uatTabSlot = null,
+  uatTable = false,
+  productionBook = false,
+  bookStartupStatus = null
+}) => {
+  const isolatedBook = !productionBook && Boolean(bookQaConnection?.session);
+  const skipLegacyText = productionBook || isolatedBook || uatTable;
+  const [bookSampleRequest, setBookSampleRequest] = useState(null);
+  const bookQaSession = bookQaConnection?.session || null;
+  const bookQaSnapshot = useSyncExternalStore(
+    bookQaSession?.subscribe || subscribeNoBookQaSession,
+    bookQaSession?.getSnapshot || getEmptyBookQaSessionSnapshot,
+    getEmptyBookQaSessionSnapshot
+  );
+  const bookQaSessionState = useSyncExternalStore(
+    bookQaSession?.subscribe || subscribeNoBookQaSession,
+    bookQaSession?.getState || getEmptyBookQaSessionSnapshot,
+    getEmptyBookQaSessionSnapshot
+  );
   const {
     mode, setMode, tableViewMode, setTableViewMode, studyQueue, setStudyQueue,
     rangeInput, setRangeInput, tableContent, setTableContent, textContent, setTextContent, textIdentityState, setTextIdentityState,
-    legacyTextBootstrapState, activeTextDocumentId, setActiveTextDocumentId, textLibrarySnapshot, setTextLibrarySnapshot,
-    textDatabaseStatus, setTextDatabaseStatus, textDatabaseError, setTextDatabaseError,
+    legacyTextBootstrapState, activeTextDocumentId: localActiveTextDocumentId, setActiveTextDocumentId: setLocalActiveTextDocumentId,
+    textLibrarySnapshot: localTextLibrarySnapshot, setTextLibrarySnapshot: setLocalTextLibrarySnapshot,
+    textDatabaseStatus: localTextDatabaseStatus, setTextDatabaseStatus, textDatabaseError: localTextDatabaseError, setTextDatabaseError,
     textStructuredPreferences, setTextStructuredPreferences, playlist, setPlaylist, newTextItem, setNewTextItem, csvBaselineContent, setCsvBaselineContent,
     pendingDeleteItem, setPendingDeleteItem, masterSearch, setMasterSearch, masterFilter, setMasterFilter,
     isChangeReviewOpen, setIsChangeReviewOpen, isRevertAllConfirmOpen, setIsRevertAllConfirmOpen, undoStack, setUndoStack,
@@ -235,11 +355,19 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     setScrollTop, containerHeight, setContainerHeight, rowHeights, setRowHeights, isMobile,
     setIsMobile, showAppBar, setShowAppBar, lastScrollY, isAutoScrolling, isSystemBusy,
     silentAudioRef, silentWavUrlRef,
-  } = useMainAppPrimaryState();
+  } = useMainAppPrimaryState({ initialMode: isolatedBook ? 'text' : 'table', sessionOnly: isolatedBook, skipText: skipLegacyText });
+  const bookQaMode = isolatedBook || (productionBook && mode === 'text' && Boolean(bookQaConnection?.session));
 
-  const { masteryByVocabId, setMasteryByVocabId } = useMasteryProgressState();
+  const activeTextDocumentId = bookQaMode ? (bookQaSessionState?.view?.selection?.workspaceId || null) : localActiveTextDocumentId;
+  const textLibrarySnapshot = bookQaMode ? bookQaSnapshot : localTextLibrarySnapshot;
+  const textDatabaseStatus = bookQaMode ? (bookQaSessionState?.disposed ? 'error' : 'ready') : localTextDatabaseStatus;
+  const textDatabaseError = bookQaMode ? bookQaSessionState?.error || null : localTextDatabaseError;
+  const setTextLibrarySnapshot = bookQaMode ? rejectBookQaLocalSnapshotWrite : setLocalTextLibrarySnapshot;
+  const setActiveTextDocumentId = bookQaMode ? rejectBookQaLocalSnapshotWrite : setLocalActiveTextDocumentId;
+
+  const { masteryByVocabId, setMasteryByVocabId } = useMasteryProgressState({ sessionOnly: isolatedBook });
   const { masteryFilter, setMasteryFilter } = useMasteryFilterState();
-  const { activityByVocabId, setActivityByVocabId } = useStudyTrackingState();
+  const { activityByVocabId, setActivityByVocabId } = useStudyTrackingState({ sessionOnly: isolatedBook });
   // UI-only session metadata so loaded audio can show its provider without changing URL-only playback maps.
   const [generatedAudioMeta, setGeneratedAudioMeta] = useState({});
   // Final Text C2: canonical JSON source attachments live in Text IndexedDB META.
@@ -251,18 +379,19 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   const [tableAudioFolderVariantInventory, setTableAudioFolderVariantInventory] = useState({});
   const [tableAudioZipVariantInventory, setTableAudioZipVariantInventory] = useState({});
   const [tableAudioZipSources, setTableAudioZipSources] = useState([]);
-  const [tableLocalAudioPlaybackPreference, setTableLocalAudioPlaybackPreference] = useState(loadTableLocalAudioPlaybackPreference);
+  const [tableLocalAudioPlaybackPreference, setTableLocalAudioPlaybackPreference] = useState(() => bookQaMode ? { voiceMode: 'auto', voicePriority: [] } : loadTableLocalAudioPlaybackPreference());
   // C3.4: delivery history persists the fact that a browser download/package was
   // triggered even when mobile Chrome cannot re-open Downloads for verification.
-  const [audioDownloadHistory, setAudioDownloadHistory] = useState(loadAudioDownloadHistory);
+  const [audioDownloadHistory, setAudioDownloadHistory] = useState(() => bookQaMode ? {} : loadAudioDownloadHistory());
   const audioDownloadHistoryRef = useRef(audioDownloadHistory);
   const recordAudioDownloadHistoryDurably = useCallback((records) => {
+    if (bookQaMode) return {};
     const next = recordAudioDownloadHistory(audioDownloadHistoryRef.current || {}, records);
     audioDownloadHistoryRef.current = next;
     persistAudioDownloadHistory(next);
     setAudioDownloadHistory(next);
     return next;
-  }, []);
+  }, [bookQaMode]);
   // v5.13.0 / R2: generated Table audio lives in a separate IndexedDB staging
   // database. React keeps metadata only; binary Blobs are resolved lazily.
   const [tableAudioStagingRecords, setTableAudioStagingRecords] = useState([]);
@@ -278,17 +407,44 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   const [pendingTextLibrarySearchAction, setPendingTextLibrarySearchAction] = useState(null);
   const [textLibrarySearchFocusTarget, setTextLibrarySearchFocusTarget] = useState(null);
   const textLibrarySearchFocusNonceRef = useRef(0);
+  const selectedVoiceExplicitRef = useRef(false);
+  const selectedIndonesianVoiceExplicitRef = useRef(false);
   // P4-A10: session-only URLs for structured Text audio. IndexedDB stores metadata only.
   const [structuredTextAudioRuntimeUrls, setStructuredTextAudioRuntimeUrls] = useState({});
   // beta.8/P3: Full Audio Artifacts are block-level derived binaries, not Segment AudioVariants.
   // Keep their session runtime handles separate so existing Split pruning cannot discard them.
   const [structuredTextFullAudioRuntimeUrls, setStructuredTextFullAudioRuntimeUrls] = useState({});
   const [structuredTextPlaybackSourceStatus, setStructuredTextPlaybackSourceStatus] = useState(null);
+  const [bookPlaybackOutcome, setBookPlaybackOutcome] = useState(null);
   const structuredTextAudioRuntimeUrlsRef = useRef({});
   const structuredTextFullAudioRuntimeUrlsRef = useRef({});
   // HF4-D: Text-only cursor and shuffled card order survive Stop, while
   // Table and other documents keep their independent navigation state.
-  const structuredTextResumeCursorRef = useRef({ documentId: null, segmentId: null, orderedList: null });
+  const structuredTextResumeCursorRef = useRef({ documentId: null, workspaceUid: null, segmentId: null, orderedList: null });
+  const bookReadyRef = useRef(null);
+  const [bookReplacementGrant, setBookReplacementGrant] = useState(null);
+  const [bookSelection, setBookSelection] = useState(null);
+  const [bookInteraction, setBookInteraction] = useState(() => normalizeBookInteraction());
+  const [bookTimingExtras, setBookTimingExtras] = useState({});
+  const bookStampCache = useRef(new WeakMap());
+  const bookUnitSettingsCache = useRef(new WeakMap());
+  const readBookContentStamp = useCallback(workspaceId => {
+    const snapshot = bookQaSession?.getSnapshot();
+    if (!snapshot || !workspaceId) return null;
+    let cache = bookStampCache.current.get(snapshot);
+    if (!cache) bookStampCache.current.set(snapshot, cache = new Map());
+    if (!cache.has(workspaceId)) cache.set(workspaceId, getBookContentStamp(snapshot, workspaceId));
+    return cache.get(workspaceId);
+  }, [bookQaSession]);
+  const readBookUnitSettingsStamp = (workspaceId, includeRate = true) => {
+    const snapshot = bookQaSession?.getSnapshot();
+    if (!snapshot) return null;
+    let cache = bookUnitSettingsCache.current.get(snapshot);
+    if (!cache) bookUnitSettingsCache.current.set(snapshot, cache = new Map());
+    const key = JSON.stringify([workspaceId, includeRate]);
+    if (!cache.has(key)) cache.set(key, getBookUnitSettingsStamp(snapshot, workspaceId, includeRate));
+    return cache.get(key);
+  };
   // Final Text C6: Text binary staging is separate from core Text DB and keeps Blob data out of React state.
   const [structuredTextAudioStagingSummary, setStructuredTextAudioStagingSummary] = useState({ count: 0, bytes: 0, voices: {} });
   const structuredTextAudioStagingSummaryRef = useRef({ count: 0, bytes: 0, voices: {} });
@@ -297,8 +453,9 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   const structuredTextAudioPendingVariantRef = useRef(new Map());
   const structuredTextAudioPendingCountersRef = useRef(null);
   const structuredTextAudioStagingHydratedRef = useRef(false);
+  const structuredTextAudioStagingHydrationTokenRef = useRef(0);
   // P4-A12: Text-owned generator/folder state. These preferences never read Table generator settings.
-  const [structuredTextAudioGenerationPreferences, setStructuredTextAudioGenerationPreferences] = useState(loadTextStructuredAudioGenerationPreferences);
+  const [structuredTextAudioGenerationPreferences, setStructuredTextAudioGenerationPreferences] = useState(() => skipLegacyText ? normalizeTextStructuredAudioGenerationPreferences(null) : loadTextStructuredAudioGenerationPreferences());
   const [structuredTextAudioGenerationState, setStructuredTextAudioGenerationState] = useState({ running: false, completed: 0, total: 0, current: null, failedJobs: [], lastStatus: null, processed: 0, generated: 0, skippedReady: 0, failed: 0, remaining: 0, readyEstimate: 0, missingEstimate: 0 });
   const [structuredTextBatchScope, setStructuredTextBatchScope] = useState({ scopeMode: 'collection', documentId: null, collectionId: null, selectedDocumentIds: [], cardId: null, startCard: 1, endCard: 1 });
   const [structuredTextEdgeHealth, setStructuredTextEdgeHealth] = useState({ status: 'idle', message: 'Not tested' });
@@ -314,6 +471,21 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   const structuredTextAudioDirectoryHandleRef = useRef(null);
   const structuredTextAudioRememberedHandleRef = useRef(null);
   const structuredTextAudioFolderRestoreAttemptedRef = useRef(false);
+  const textLibrarySnapshotRef = useRef(textLibrarySnapshot);
+  const [structuredTextZipImportBusy, setStructuredTextZipImportBusy] = useState(false);
+  const structuredTextZipImportPendingCountRef = useRef(0);
+  const structuredTextZipImportCoordinatorRef = useRef(null);
+  if (!structuredTextZipImportCoordinatorRef.current) {
+    structuredTextZipImportCoordinatorRef.current = createTextStructuredAudioZipImportCoordinator();
+  }
+
+  useEffect(() => {
+    textLibrarySnapshotRef.current = textLibrarySnapshot;
+  }, [textLibrarySnapshot]);
+
+  useEffect(() => () => {
+    structuredTextZipImportCoordinatorRef.current?.cancelActive('Structured Text unmounted during Portable ZIP import.');
+  }, []);
 
   useEffect(() => {
     structuredTextAudioRuntimeUrlsRef.current = structuredTextAudioRuntimeUrls;
@@ -324,13 +496,14 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   }, [structuredTextFullAudioRuntimeUrls]);
 
   useEffect(() => {
+    if (skipLegacyText) return undefined;
     executeTextStructuredAudioGenerationPreferencePersistenceEffect(structuredTextAudioGenerationPreferences);
-  }, [structuredTextAudioGenerationPreferences]);
+  }, [structuredTextAudioGenerationPreferences, skipLegacyText]);
 
   useEffect(() => {
     audioDownloadHistoryRef.current = audioDownloadHistory;
-    persistAudioDownloadHistory(audioDownloadHistory);
-  }, [audioDownloadHistory]);
+    if (!bookQaMode) persistAudioDownloadHistory(audioDownloadHistory);
+  }, [audioDownloadHistory, bookQaMode]);
 
   useEffect(() => {
     const validIds = new Set((textLibrarySnapshot?.audioVariants || []).map(item => item.id));
@@ -474,15 +647,11 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       mode, playlist, tableViewMode, studyQueueSet, masterFilteredPlaylist
   }), [playlist, mode, tableViewMode, studyQueueSet, masterFilteredPlaylist]);
 
-  const legacyActivePlaybackList = useMemo(() => resolveActivePlaybackList({
-      playingContext, playlist, studyQueueSet, masterFilteredPlaylist, vocabularyPlayOrder, activeVocabularyOrder
-  }), [playingContext, playlist, studyQueueSet, masterFilteredPlaylist, vocabularyPlayOrder, activeVocabularyOrder]);
-
 
   useEffect(() => executeUnsavedCsvBeforeUnloadEffect({ isCsvDirty }), [isCsvDirty]);
 
   // v5.8.3: debounce-save the WORKING COPY to ProLingo cache. This never marks the CSV clean.
-  useEffect(() => executeDraftAutosaveEffect({
+  useEffect(() => bookQaMode ? undefined : executeDraftAutosaveEffect({
       isCsvDirty,
       mode,
       currentDeckName,
@@ -496,7 +665,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       setSelectedDeckId,
       setLastDraftAutoSaveAt,
       addLog
-  }), [isCsvDirty, mode, currentDeckName, tableContent, csvBaselineContent, sourcePack, sequenceHighWater, manualIdHighWater, importedRowCount]);
+  }), [bookQaMode, isCsvDirty, mode, currentDeckName, tableContent, csvBaselineContent, sourcePack, sequenceHighWater, manualIdHighWater, importedRowCount]);
 
   const aiVoices = [
     { id: "Kore", label: "Kore (F)", gender: "Female" },
@@ -541,26 +710,28 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   
   useEffect(() => executePlaybackSequencePersistenceEffect({
     playbackSequence,
-    playbackSequenceRef
-  }), [playbackSequence]);
+    playbackSequenceRef, persist: !bookQaMode
+  }), [playbackSequence, bookQaMode]);
 
   useEffect(() => executePlaybackDelaysPersistenceEffect({
     playbackDelays,
-    playbackDelaysRef
-  }), [playbackDelays]);
+    playbackDelaysRef, persist: !bookQaMode
+  }), [playbackDelays, bookQaMode]);
 
   useEffect(() => executeVocabularyPlayOrderPersistenceEffect({
     vocabularyPlayOrder,
     vocabularyPlayOrderRef,
     activeVocabularyOrderRef,
-    setActiveVocabularyOrder
-  }), [vocabularyPlayOrder]);
-
-  useEffect(() => executeControlSectionPersistenceEffect(sidebarSection), [sidebarSection]);
+    setActiveVocabularyOrder, persist: !bookQaMode
+  }), [vocabularyPlayOrder, bookQaMode]);
 
   useEffect(() => {
-    executeTextStructuredPreferencePersistenceEffect(textStructuredPreferences);
-  }, [textStructuredPreferences]);
+    if (!bookQaMode) executeControlSectionPersistenceEffect(sidebarSection);
+  }, [sidebarSection, bookQaMode]);
+
+  useEffect(() => {
+    if (!skipLegacyText) executeTextStructuredPreferencePersistenceEffect(textStructuredPreferences);
+  }, [textStructuredPreferences, skipLegacyText]);
 
   useEffect(() => {
     activeVocabularyOrderRef.current = activeVocabularyOrder;
@@ -574,7 +745,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       selectedIndonesianVoiceRef.current = selectedIndonesianVoice;
   }, [selectedIndonesianVoice]);
 
-  useEffect(() => executeStartupRestoreEffect({
+  useEffect(() => isolatedBook ? undefined : executeStartupRestoreEffect({
     setSavedDecks,
     setTableContent,
     setCsvBaselineContent,
@@ -588,11 +759,12 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     addLog,
     forceStopAll
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), []);
+  }), [isolatedBook]);
 
   // --- VOICE PERSISTENCE (Browser TTS) ---
   useEffect(() => executeBrowserTtsVoiceLifecycleEffect({
-    synth, selectedVoiceRef, selectedIndonesianVoiceRef, setVoices, setSelectedVoice,
+    synth, selectedVoiceRef, selectedIndonesianVoiceRef, selectedVoiceExplicitRef,
+    selectedIndonesianVoiceExplicitRef, setVoices, setSelectedVoice,
     setIndonesianVoices, setSelectedIndonesianVoice
   })
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -619,107 +791,55 @@ const MainApp = ({ goHome, theme, setTheme }) => {
 
   const addLog = useCallback((type, message) => executeSystemLogAppend({ type, message, setSystemLogs }), [setSystemLogs]);
 
+  const rehydrateStructuredTextAudioStagingRuntime = useCallback(async (
+    snapshot,
+    { resetExisting = false, markHydrated = true } = {}
+  ) => {
+    if (bookQaMode) return null;
+    if (!Array.isArray(snapshot?.audioVariants) || !Array.isArray(snapshot?.blocks)) return null;
+    const hydrationToken = ++structuredTextAudioStagingHydrationTokenRef.current;
+    if (markHydrated) structuredTextAudioStagingHydratedRef.current = true;
+    try {
+      if (resetExisting) clearTextAudioStagingRuntimeCache();
+      const rows = await listTextAudioStagingMetadata({ includeReleased: false });
+      if (hydrationToken !== structuredTextAudioStagingHydrationTokenRef.current) return null;
+      const plan = reconcileTextAudioStagingRuntimeBindings({
+        snapshot,
+        activeRecords: rows || [],
+        prevRuntimeAudioUrls: structuredTextAudioRuntimeUrlsRef.current,
+        prevRuntimeFullAudioUrls: structuredTextFullAudioRuntimeUrlsRef.current,
+        resetExisting
+      });
+      structuredTextAudioStagingRecordsRef.current = plan.stagingRecordsMap;
+      structuredTextAudioStagingSummaryRef.current = plan.stagingSummary;
+      setStructuredTextAudioStagingSummary(plan.stagingSummary);
+      structuredTextAudioRuntimeUrlsRef.current = plan.runtimeAudioUrls;
+      structuredTextFullAudioRuntimeUrlsRef.current = plan.runtimeFullAudioUrls;
+      setStructuredTextAudioRuntimeUrls(plan.runtimeAudioUrls);
+      setStructuredTextFullAudioRuntimeUrls(plan.runtimeFullAudioUrls);
+      (plan.revokedUrls || []).forEach(url => {
+        try { URL.revokeObjectURL(url); } catch { /* noop */ }
+      });
+      return plan;
+    } catch (error) {
+      if (hydrationToken === structuredTextAudioStagingHydrationTokenRef.current) {
+        structuredTextAudioStagingHydratedRef.current = false;
+      }
+      addLog('Warn', `Text Staging restore failed: ${error?.message || error}`);
+      return null;
+    }
+  }, [addLog, bookQaMode]);
+
   useEffect(() => {
+    if (bookQaMode) return undefined;
     if (textDatabaseStatus !== 'ready' || structuredTextAudioStagingHydratedRef.current) return;
     if (!Array.isArray(textLibrarySnapshot?.audioVariants) || !Array.isArray(textLibrarySnapshot?.blocks)) return;
-    structuredTextAudioStagingHydratedRef.current = true;
-    let cancelled = false;
-    listTextAudioStagingMetadata({ includeReleased: false }).then(rows => {
-      if (cancelled) return;
-      const active = (rows || []).filter(record => record?.hasBlob);
-      structuredTextAudioStagingRecordsRef.current = new Map(active.map(record => [record.id, record]));
-      const stagingSummary = summarizeTextAudioStaging(active);
-      structuredTextAudioStagingSummaryRef.current = stagingSummary;
-      setStructuredTextAudioStagingSummary(stagingSummary);
-
-      const variants = textLibrarySnapshot?.audioVariants || [];
-      const variantsById = new Map(variants.map(item => [String(item?.id || '').toUpperCase(), item]));
-      const variantsByRf = new Map();
-      variants.forEach(variant => {
-        const rf = String(variant?.metadata?.audioRenderFingerprintV1 || '').toLowerCase();
-        if (!rf) return;
-        const list = variantsByRf.get(rf) || [];
-        list.push(variant);
-        variantsByRf.set(rf, list);
-      });
-
-      const fullArtifactsByFingerprint = new Map();
-      (textLibrarySnapshot?.blocks || []).forEach(block => {
-        getTextStructuredFullAudioArtifacts(block).forEach(artifact => {
-          const fingerprint = String(artifact?.fullArtifactFingerprint || '').toLowerCase();
-          if (!fingerprint) return;
-          const list = fullArtifactsByFingerprint.get(fingerprint) || [];
-          list.push({ block, artifact });
-          fullArtifactsByFingerprint.set(fingerprint, list);
-        });
-      });
-
-      setStructuredTextAudioRuntimeUrls(prev => {
-        const next = { ...prev };
-        active.forEach(record => {
-          const physical = resolveTextAudioStagingPhysicalIdentity(record);
-          if (physical.representation !== 'split') return;
-          const recordRf = physical.identity;
-          const rfVariants = recordRf?.startsWith('rf-sha256-') ? (variantsByRf.get(recordRf) || []) : [];
-          const legacyVariantId = String(record?.metadata?.audioVariantId || record?.mapKey || '').toUpperCase();
-          const candidates = rfVariants.length ? rfVariants : [variantsById.get(legacyVariantId)].filter(Boolean);
-          candidates.forEach(variant => {
-            const variantId = String(variant?.id || '').toUpperCase();
-            if (!variantId) return;
-            if (rfVariants.length) {
-              if (String(variant?.metadata?.audioRenderFingerprintV1 || '').toLowerCase() !== recordRf) return;
-            } else {
-              const recordFingerprint = String(record?.metadata?.contentFingerprint || '');
-              const variantFingerprint = String(variant?.metadata?.contentFingerprint || '');
-              if (!recordFingerprint || !variantFingerprint || recordFingerprint !== variantFingerprint) return;
-              if (String(record?.voiceId || '').toLowerCase() !== String(variant?.voiceId || '').toLowerCase()) return;
-              if (String(record?.engine || '').toLowerCase() !== String(variant?.engine || '').toLowerCase()) return;
-              if (String(record?.part || '').toLowerCase() !== String(variant?.channel || '').toLowerCase()) return;
-            }
-            const current = next[variantId];
-            if (current?.url) return;
-            next[variantId] = {
-              ...(current?.zipBacked ? { zipFallback: current } : current?.zipFallback ? { zipFallback: current.zipFallback } : {}),
-              stagingBacked: true,
-              stagingId: record.id,
-              renderFingerprint: recordRf?.startsWith('rf-sha256-') ? recordRf : null,
-              filename: record.filename || current?.filename || null,
-              mimeType: record.mimeType || current?.mimeType || null,
-              representation: 'split'
-            };
-          });
-        });
-        return next;
-      });
-
-      setStructuredTextFullAudioRuntimeUrls(prev => {
-        const next = { ...prev };
-        active.forEach(record => {
-          const physical = resolveTextAudioStagingPhysicalIdentity(record);
-          if (physical.representation !== 'full') return;
-          const consumers = fullArtifactsByFingerprint.get(physical.identity) || [];
-          if (!consumers.length) return;
-          next[physical.identity] = {
-            stagingBacked: true,
-            stagingId: record.id,
-            fullArtifactFingerprint: physical.identity,
-            filename: record.filename || consumers[0]?.artifact?.filename || null,
-            mimeType: record.mimeType || consumers[0]?.artifact?.mimeType || null,
-            representation: 'full',
-            consumerBlockIds: consumers.map(item => item.block?.id).filter(Boolean)
-          };
-        });
-        return next;
-      });
-    }).catch(error => {
-      structuredTextAudioStagingHydratedRef.current = false;
-      addLog('Warn', `Text Staging restore failed: ${error?.message || error}`);
-    });
-    return () => { cancelled = true; };
-  }, [textDatabaseStatus, textLibrarySnapshot?.audioVariants, textLibrarySnapshot?.blocks, addLog]);
+    rehydrateStructuredTextAudioStagingRuntime(textLibrarySnapshot, { resetExisting: false, markHydrated: true });
+  }, [bookQaMode, textDatabaseStatus, textLibrarySnapshot, rehydrateStructuredTextAudioStagingRuntime]);
 
 
   const refreshTableAudioStaging = useCallback(async () => {
+    if (bookQaMode) return null;
     try {
       const rows = await listAudioStagingMetadata({ mode: 'table', includeReleased: true });
       setTableAudioStagingRecords(rows);
@@ -728,7 +848,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       addLog('Warn', `Audio Staging metadata refresh failed: ${error?.message || error}`);
       return [];
     }
-  }, [addLog]);
+  }, [addLog, bookQaMode]);
 
   const refreshTableAudioBatchSessions = useCallback(async () => {
     try {
@@ -742,6 +862,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   }, [addLog]);
 
   useEffect(() => {
+    if (isolatedBook) return undefined;
     let cancelled = false;
     Promise.all([
       listAudioStagingMetadata({ mode: 'table', includeReleased: true }),
@@ -755,13 +876,13 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       if (!cancelled) addLog('Warn', `R2 Audio Staging restore: ${error?.message || error}`);
     });
     return () => { cancelled = true; };
-  }, [addLog]);
+  }, [addLog, isolatedBook]);
 
   // E: Gemini access is resolved by server-side OWNER/BYOK sessions.
   useEffect(() => {
-    executeGeminiOwnerStatusService({ setGeminiOwnerState, addLog });
+    if (!isolatedBook) executeGeminiOwnerStatusService({ setGeminiOwnerState, addLog });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [isolatedBook]);
 
   const handleUserApiKeyChange = (eventOrValue) => {
     const nextValue = typeof eventOrValue === 'string' ? eventOrValue : eventOrValue?.target?.value || '';
@@ -769,6 +890,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const handleGeminiByokRegister = async () => {
+    if (bookQaMode) return null;
     const cleanKey = String(userApiKey || '').trim();
     if (!cleanKey) return;
     try {
@@ -781,6 +903,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const handleGeminiOwnerLock = async () => {
+    if (bookQaMode) return null;
     try {
       await executeGeminiOwnerLockService({ setGeminiOwnerState, addLog });
     } catch (error) {
@@ -790,6 +913,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const handleGeminiByokClear = async () => {
+    if (bookQaMode) return null;
     try {
       await executeGeminiByokClearService({ setGeminiOwnerState, addLog });
       setUserApiKey('');
@@ -800,6 +924,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const handleGeminiOwnerUnlock = async () => {
+    if (bookQaMode) return null;
     const accessCode = window.prompt('Owner Access Code');
     if (!accessCode) return;
     try {
@@ -812,29 +937,96 @@ const MainApp = ({ goHome, theme, setTheme }) => {
 
   // P4-A2: bootstrap from isolated migration input. Visible Text state starts empty
   // until IndexedDB hydration completes, preventing stale/default line flash.
-  useEffect(() => executeTextLibraryBootstrapEffect({
+  useEffect(() => {
+    if (skipLegacyText) return undefined;
+    return executeTextLibraryBootstrapEffect({
     legacyState: legacyTextBootstrapState,
     setTextIdentityState, setTextContent, setActiveTextDocumentId, setTextLibrarySnapshot,
     setTextDatabaseStatus, setTextDatabaseError, addLog
-  }), [legacyTextBootstrapState, addLog, setTextIdentityState, setTextContent, setActiveTextDocumentId, setTextLibrarySnapshot, setTextDatabaseStatus, setTextDatabaseError]);
+    });
+  }, [skipLegacyText, legacyTextBootstrapState, addLog, setTextIdentityState, setTextContent, setActiveTextDocumentId, setTextLibrarySnapshot, setTextDatabaseStatus, setTextDatabaseError]);
 
   useEffect(() => {
+    if (skipLegacyText) return undefined;
     if (textDatabaseStatus !== 'hydrated' && textDatabaseStatus !== 'ready') return undefined;
     let cancelled = false;
     readTextSourceAttachments()
       .then(attachments => { if (!cancelled) setTextSourceAttachments(attachments); })
       .catch(error => { if (!cancelled) addLog('Error', `Text source registry load failed: ${error?.message || error}`); });
     return () => { cancelled = true; };
-  }, [textDatabaseStatus, addLog]);
+  }, [skipLegacyText, textDatabaseStatus, addLog]);
 
   useEffect(() => {
     setTextIdentityState(prev => reconcileTextIdentityState(prev, textContent));
   }, [textContent, setTextIdentityState]);
 
   const activeTextEditorModel = textLibrarySnapshot?.documents?.find(document => document.id === activeTextDocumentId)?.editorModel || null;
-  const textLibraryCatalog = useMemo(() => textLibrarySnapshot ? resolveTextLibraryCatalog(textLibrarySnapshot) : { rootDocuments: [], collections: [] }, [textLibrarySnapshot]);
+  const [textMainReaderPreference, setTextMainReaderPreference] = useState(() => skipLegacyText ? normalizeTextMainReaderPreference(null) : loadTextMainReaderPreference());
+  const [textWorkspaceStyleScope, setTextWorkspaceStyleScope] = useState(TEXT_WORKSPACE_STYLE_SCOPES.SHARED);
+  const textMainReader = useMemo(
+    () => selectTextMainReaderPresentation(textLibrarySnapshot, activeTextDocumentId),
+    [textLibrarySnapshot, activeTextDocumentId]
+  );
+  const sharedTextReaderActive = Boolean(textDatabaseStatus === 'ready' && textMainReader.presentation
+    && (productionBook || textMainReaderPreference.reader === 'shared'));
+  const applyReaderPreference = skipLegacyText ? normalizeTextMainReaderPreference : saveTextMainReaderPreference;
+  const updateTextMainReaderPreference = patch => setTextMainReaderPreference(previous => (
+    applyReaderPreference({ ...previous, ...patch })
+  ));
+  const textLibraryCatalog = useMemo(() => {
+    if (!textLibrarySnapshot) return { rootDocuments: [], collections: [] };
+    const catalog = resolveTextLibraryCatalog(textLibrarySnapshot);
+    if (!bookQaMode) return catalog;
+    return {
+      rootDocuments: catalog.rootDocuments.filter(isBookQaWorkspace),
+      collections: catalog.collections.map(collection => ({ ...collection, documents: collection.documents.filter(isBookQaWorkspace) }))
+    };
+  }, [textLibrarySnapshot, bookQaMode]);
   const activeTextDocumentTree = useMemo(() => textLibrarySnapshot && activeTextDocumentId ? resolveTextLibraryDocumentTree(textLibrarySnapshot, activeTextDocumentId) : null, [textLibrarySnapshot, activeTextDocumentId]);
+  const bookHeadingVisibility = bookQaMode && activeTextDocumentTree?.uid
+    ? { ...BOOK_HEADING_DEFAULTS, ...textMainReaderPreference.workspaceHeadingVisibility?.[activeTextDocumentTree.uid] } : undefined;
+  const setBookHeadingVisibility = (uid, key, visible) => setTextMainReaderPreference(previous => normalizeTextMainReaderPreference({
+    ...previous, workspaceHeadingVisibility: {
+      ...previous.workspaceHeadingVisibility, [uid]: { ...previous.workspaceHeadingVisibility?.[uid], [key]: visible }
+    }
+  }));
   const activeTextDocument = activeTextDocumentTree ? { ...activeTextDocumentTree, blocks: undefined } : null;
+  const activeTextWorkspacePreferenceKey = useMemo(
+    () => normalizeTextWorkspacePreferenceKey(textMainReader.presentation?.workspace || activeTextDocument || null),
+    [textMainReader.presentation?.workspace, activeTextDocument]
+  );
+  const effectiveTextWorkspaceStyleScope = textWorkspaceStyleScope === TEXT_WORKSPACE_STYLE_SCOPES.WORKSPACE && activeTextWorkspacePreferenceKey
+    ? TEXT_WORKSPACE_STYLE_SCOPES.WORKSPACE
+    : TEXT_WORKSPACE_STYLE_SCOPES.SHARED;
+  const activeTextWorkspaceStyleResolution = useMemo(
+    () => resolveTextMainReaderWorkspaceStyle(
+      textMainReaderPreference,
+      activeTextWorkspacePreferenceKey
+        ? { scope: TEXT_WORKSPACE_STYLE_SCOPES.WORKSPACE, workspaceKey: activeTextWorkspacePreferenceKey }
+        : { scope: TEXT_WORKSPACE_STYLE_SCOPES.SHARED }
+    ),
+    [textMainReaderPreference, activeTextWorkspacePreferenceKey]
+  );
+  const sharedTextWorkspaceStyleResolution = useMemo(
+    () => resolveTextMainReaderWorkspaceStyle(textMainReaderPreference, { scope: TEXT_WORKSPACE_STYLE_SCOPES.SHARED }),
+    [textMainReaderPreference]
+  );
+  const updateTextMainReaderWorkspaceStylePreference = patch => {
+    const target = effectiveTextWorkspaceStyleScope === TEXT_WORKSPACE_STYLE_SCOPES.WORKSPACE
+      ? { scope: TEXT_WORKSPACE_STYLE_SCOPES.WORKSPACE, workspaceKey: activeTextWorkspacePreferenceKey }
+      : { scope: TEXT_WORKSPACE_STYLE_SCOPES.SHARED };
+    setTextMainReaderPreference(previous => applyReaderPreference(
+      updateTextMainReaderWorkspaceStyle(previous, patch, target)
+    ));
+  };
+  const resetTextMainReaderWorkspaceStylePreference = () => {
+    const target = effectiveTextWorkspaceStyleScope === TEXT_WORKSPACE_STYLE_SCOPES.WORKSPACE
+      ? { scope: TEXT_WORKSPACE_STYLE_SCOPES.WORKSPACE, workspaceKey: activeTextWorkspacePreferenceKey }
+      : { scope: TEXT_WORKSPACE_STYLE_SCOPES.SHARED };
+    setTextMainReaderPreference(previous => applyReaderPreference(
+      resetTextMainReaderWorkspaceStyle(previous, target)
+    ));
+  };
   const textLibrarySearchResults = useMemo(
     () => resolveTextLibrarySearchResults(textLibrarySnapshot, textLibrarySearchQuery),
     [textLibrarySnapshot, textLibrarySearchQuery]
@@ -852,8 +1044,58 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   const selectedTextBrowserVoice = structuredTextVoiceState.textVoice;
   const selectedTextIndonesianVoice = structuredTextVoiceState.meaningVoice;
   const structuredTextModeActive = mode === 'text' && activeTextEditorModel === 'structured-v1';
+  const legacyTextModeActive = isLegacyTextMode(mode, activeTextEditorModel);
+  const legacyTextAudioCount = legacyTextModeActive ? Object.keys(localAudioMapText || {}).length : 0;
+  const batchScopeKey = getBatchScopeKey({ mode, activeTextEditorModel, activeTextDocumentId });
+  const [openBatchScopeKey, setOpenBatchScopeKey] = useState(null);
+  const previousBatchScopeKeyRef = useRef(batchScopeKey);
+  const canOpenBatchPopup = isBatchPopupAllowed({ mode, activeTextEditorModel });
+  const effectiveIsBatchOpen = Boolean(isBatchOpen && canOpenBatchPopup && openBatchScopeKey === batchScopeKey);
+  const latestAudioFolderScopeRef = useRef({
+    mode,
+    activeTextEditorModel,
+    activeTextDocumentId,
+    batchScopeKey,
+    effectiveIsBatchOpen
+  });
+  useLayoutEffect(() => {
+    latestAudioFolderScopeRef.current = {
+      mode,
+      activeTextEditorModel,
+      activeTextDocumentId,
+      batchScopeKey,
+      effectiveIsBatchOpen
+    };
+  });
   useEffect(() => { if (!structuredTextModeActive) setTextPlayerWorkspaceOpen(false); }, [structuredTextModeActive]);
-  useEffect(() => { setStructuredTextPlaybackSourceStatus(null); }, [activeTextDocumentTree?.id]);
+  useEffect(() => {
+    if (previousBatchScopeKeyRef.current !== batchScopeKey) {
+      previousBatchScopeKeyRef.current = batchScopeKey;
+      setIsBatchOpen(false);
+      setOpenBatchScopeKey(null);
+    }
+  }, [batchScopeKey, setIsBatchOpen]);
+  const setBatchOpenGuarded = useCallback((nextValue) => {
+    if (bookQaMode) return;
+    const currentScope = latestAudioFolderScopeRef.current;
+    const resolved = resolveGuardedBatchOpenValue({
+      nextValue,
+      prevOpen: currentScope.effectiveIsBatchOpen,
+      mode: currentScope.mode,
+      activeTextEditorModel: currentScope.activeTextEditorModel
+    });
+    currentScope.effectiveIsBatchOpen = resolved;
+    setOpenBatchScopeKey(resolved ? currentScope.batchScopeKey : null);
+    setIsBatchOpen(resolved);
+  }, [setIsBatchOpen, bookQaMode]);
+  useEffect(() => {
+    setStructuredTextPlaybackSourceStatus(null);
+  }, [activeTextDocumentTree?.id, mode, activeTextEditorModel]);
+  useEffect(() => {
+    if (mode !== 'text' || activeTextEditorModel !== 'structured-v1') {
+      structuredTextZipImportCoordinatorRef.current?.cancelActive('Left structured Text mode during Portable ZIP import.');
+    }
+  }, [mode, activeTextEditorModel]);
   // P4-A11: speaker profiles are document metadata, not audio identity. The requested
   // voice can differ per conversation speaker while SEGMENT_ID/TXTAUDIO identity stays stable.
   const structuredTextSpeakerVoiceMap = useMemo(
@@ -878,134 +1120,265 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   );
   const defaultStructuredTextVoiceId = textStructuredPreferences.browserTextVoiceName || selectedTextBrowserVoice?.name || null;
   const defaultStructuredMeaningVoiceId = textStructuredPreferences.browserMeaningVoiceName || selectedTextIndonesianVoice?.name || null;
+  const structuredTextSingleEdgePreferences = useMemo(() => ({
+    defaultsVersion: structuredTextAudioGenerationPreferences.defaultsVersion,
+    engine: structuredTextAudioGenerationPreferences.engine,
+    edgeTextVoiceId: structuredTextAudioGenerationPreferences.edgeTextVoiceId,
+    edgeMeaningVoiceId: structuredTextAudioGenerationPreferences.edgeMeaningVoiceId,
+    geminiVoiceName: structuredTextAudioGenerationPreferences.geminiVoiceName,
+    edgeRate: structuredTextAudioGenerationPreferences.edgeRate,
+    edgePitch: structuredTextAudioGenerationPreferences.edgePitch
+  }), [
+    structuredTextAudioGenerationPreferences.defaultsVersion,
+    structuredTextAudioGenerationPreferences.engine,
+    structuredTextAudioGenerationPreferences.edgeTextVoiceId,
+    structuredTextAudioGenerationPreferences.edgeMeaningVoiceId,
+    structuredTextAudioGenerationPreferences.geminiVoiceName,
+    structuredTextAudioGenerationPreferences.edgeRate,
+    structuredTextAudioGenerationPreferences.edgePitch
+  ]);
+  const activeTreeFollowPlayerUsage = useMemo(
+    () => (structuredTextModeActive && activeTextDocumentTree
+      ? getTextStructuredTreeFollowPlayerUsage(activeTextDocumentTree)
+      : { text: false, meaning: false, any: false }),
+    [structuredTextModeActive, activeTextDocumentTree]
+  );
+  const resolvedStructuredFollowTextVoiceId = activeTreeFollowPlayerUsage.text ? defaultStructuredTextVoiceId : null;
+  const resolvedStructuredFollowMeaningVoiceId = activeTreeFollowPlayerUsage.meaning ? defaultStructuredMeaningVoiceId : null;
+  const resolvedStructuredFollowEdgeVoices = activeTreeFollowPlayerUsage.any ? edgeVoices : null;
   const structuredTextDownloadResolutionPreferences = useMemo(() => ({
-    ...structuredTextAudioGenerationPreferences,
+    ...structuredTextSingleEdgePreferences,
+    playbackTextVoiceName: resolvedStructuredFollowTextVoiceId,
+    playbackMeaningVoiceName: resolvedStructuredFollowMeaningVoiceId,
+    edgeVoices: resolvedStructuredFollowEdgeVoices
+  }), [
+    structuredTextSingleEdgePreferences,
+    resolvedStructuredFollowTextVoiceId,
+    resolvedStructuredFollowMeaningVoiceId,
+    resolvedStructuredFollowEdgeVoices
+  ]);
+  const structuredTextFullDownloadResolutionPreferencesRef = useRef(null);
+  structuredTextFullDownloadResolutionPreferencesRef.current = {
+    ...structuredTextSingleEdgePreferences,
+    generateText: structuredTextAudioGenerationPreferences.generateText,
+    generateMeaning: structuredTextAudioGenerationPreferences.generateMeaning,
     playbackTextVoiceName: defaultStructuredTextVoiceId,
     playbackMeaningVoiceName: defaultStructuredMeaningVoiceId,
-    edgeVoices: initialEdgeVoices
-  }), [structuredTextAudioGenerationPreferences, defaultStructuredTextVoiceId, defaultStructuredMeaningVoiceId]);
+    edgeVoices
+  };
+  const packageApi = bookQaConnection?.packages;
+  const packageWorkspaceUid = activeTextDocumentTree?.uid;
+  const subscribePackagePlayback = useCallback(listener => packageApi?.subscribePlayback(listener) ?? subscribePackageNoop(),
+    [packageApi]);
+  const readPackagePlayback = useCallback(() => packageApi?.getPlayback(packageWorkspaceUid) ?? null, [packageApi, packageWorkspaceUid]);
+  const packagePlaybackState = useSyncExternalStore(subscribePackagePlayback, readPackagePlayback, emptyPackagePlayback);
+  const packagePlayback = packagePlaybackState?.value;
+  const ordinaryBookPlayback = useMemo(() => readBookOrdinaryRuntime(packagePlayback?.ordinary, packagePlaybackState?.fresh),
+    [packagePlayback?.ordinary, packagePlaybackState?.fresh]);
+  const ordinaryBookAuthority = JSON.stringify(ordinaryBookPlayback);
+  const activeAudioPackage = ordinaryBookPlayback || !packageApi ? null
+    : packagePlayback?.source === 'tts-only'
+      ? packageApi.list(packageWorkspaceUid).find(recipe => recipe.packageId === packagePlayback.packageId)
+      : readRememberedBookPreset(activeTextDocumentTree, packagePlayback);
+  useEffect(() => { if (packageWorkspaceUid) packageApi?.reconcilePlayback(packageWorkspaceUid); }, [packageApi, packageWorkspaceUid, activeAudioPackage]);
+  const packageContext = useMemo(() => activeAudioPackage ? {
+    workspaceUid: packageWorkspaceUid, packageId: activeAudioPackage.packageId, revision: activeAudioPackage.revision, playback: packagePlayback
+  } : null, [packageWorkspaceUid, activeAudioPackage, packagePlayback]);
+  const packageAuthorityKey = activeAudioPackage ? JSON.stringify([
+    packageWorkspaceUid, activeAudioPackage.packageId, activeAudioPackage.revision, packagePlaybackState.epoch
+  ]) : null;
+  const readPackageAuthority = workspaceUid => {
+    const current = packageApi?.getPlayback(workspaceUid);
+    if (!current?.value.packageId || current.value.ordinary?.system) return null;
+    const recipe = packageApi.list(workspaceUid).find(value => value.packageId === current.value.packageId);
+    return recipe ? JSON.stringify([workspaceUid, recipe.packageId, recipe.revision, current.epoch]) : null;
+  };
+  const isCurrentBookPlayback = token => {
+    const book = playbackContextRef.current?.book;
+    return !stopSignalRef.current && playbackSessionRef.current === token
+      && (book?.isAuthorityCurrent?.() ?? true);
+  };
+  const bookBodyOptionsForChannel = (channel, forPackage = false) => ({
+    preferences: {
+      ...structuredTextSingleEdgePreferences, playbackTextVoiceName: defaultStructuredTextVoiceId,
+      playbackMeaningVoiceName: defaultStructuredMeaningVoiceId, edgeVoices
+    },
+    globalPlaybackOrder: structuredTextGlobalAudioPlaybackOrder,
+    globalRecordedPins: bookQaMode ? textStructuredPreferences.bookRecordedPins : undefined,
+    audioSourceMode: textStructuredPreferences.audioSourceMode,
+    browserVoices: (channel === 'meaning' ? indonesianVoices : voices) || [],
+    edgeVoices,
+    browserVoiceName: channel === 'meaning' ? textStructuredPreferences.browserMeaningVoiceName : textStructuredPreferences.browserTextVoiceName,
+    globalRate: resolveTextStructuredPlaybackRate(textStructuredPreferences, channel),
+    ...(forPackage && packageContext ? { packageContext: { ...packageContext, playback: bookQaConnection?.presetAudio
+      ? packageContext.playback : readPackagePlayback()?.value ?? packagePlayback } } : {})
+  });
+  const bookRuntimeOptions = (channel, forPackage = false) => ({
+    ...bookBodyOptionsForChannel(channel, forPackage),
+    ...(bookQaConnection?.presetAudio && ordinaryBookPlayback?.system === 'local' ? { ordinaryListening: packagePlayback } : {}),
+    ...(ordinaryBookPlayback ? { ordinaryPlayback: ordinaryBookPlayback,
+      audioSourceMode: ordinaryBookPlayback.system === 'browser' ? 'tts-only' : 'custom-local' } : {})
+  });
+  const bookBodyUsesBrowserOnly = block => ordinaryBookPlayback ? ordinaryBookPlayback.system === 'browser'
+    : resolveTextStructuredEffectiveTtsOnly({
+      documentTree: activeTextDocumentTree, block,
+      globalTtsOnly: textStructuredPreferences.audioSourceMode === TEXT_STRUCTURED_AUDIO_SOURCE_MODES.TTS_ONLY
+    }).enabled;
+  const standardBookAuthority = bookQaMode ? JSON.stringify([
+    structuredTextSingleEdgePreferences, structuredTextGlobalAudioPlaybackOrder, textStructuredPreferences.bookRecordedPins,
+    textStructuredPreferences.audioSourceMode, textStructuredPreferences.browserTextVoiceName, textStructuredPreferences.browserMeaningVoiceName
+  ]) : null;
+  const bookEnvironment = useRef({ connection: bookQaConnection, standardBookAuthority });
+  useLayoutEffect(() => { bookEnvironment.current = { connection: bookQaConnection, standardBookAuthority }; },
+    [bookQaConnection, standardBookAuthority]);
+  const unitPolicy = bookQaMode ? JSON.stringify([
+    standardBookAuthority, ordinaryBookAuthority, textStructuredPreferences.browserTextRate, textStructuredPreferences.browserMeaningRate,
+    defaultStructuredTextVoiceId, defaultStructuredMeaningVoiceId, edgeVoices
+  ]) : null;
+  const unitView = useMemo(() => ({ snapshot: textLibrarySnapshot, policy: unitPolicy }), [textLibrarySnapshot, unitPolicy]);
+  const unitViewRef = useRef(unitView);
+  useLayoutEffect(() => {
+    unitViewRef.current = unitView;
+    const work = playbackContextRef.current?.book?.unitWork;
+    if (work && !work.isCurrent()) work.controller.abort();
+  }, [unitView, playbackContextRef]);
   const resolveStructuredTextChannelVoiceState = useCallback((item, channel, options = {}) => {
     const normalizedChannel = channel === 'meaning' ? 'meaning' : 'text';
     const isMeaning = normalizedChannel === 'meaning';
     const defaultVoice = isMeaning ? selectedTextIndonesianVoice : selectedTextBrowserVoice;
-    const defaultVoiceId = isMeaning ? defaultStructuredMeaningVoiceId : defaultStructuredTextVoiceId;
+    const configuredGlobalVoice = isMeaning
+      ? textStructuredPreferences.browserMeaningVoiceName
+      : textStructuredPreferences.browserTextVoiceName;
+    const globalVoiceName = configuredGlobalVoice || defaultVoice?.name || null;
+    const conversationFallback = bookQaMode && (options?.block?.blockType || item?.blockType) === 'conversation'
+      && options?.ignoreSegmentOverride === false;
     const representationMode = options?.representationMode === TEXT_STRUCTURED_PLAYBACK_REPRESENTATION_MODES.FULL
-      || options?.representationMode === 'full'
-      ? 'full'
-      : 'split';
+      && !conversationFallback ? 'full' : 'split';
     const ignoreSegmentOverride = Boolean(options?.ignoreSegmentOverride) || representationMode === 'full';
     const syncVoice = item?.blockType === 'conversation'
       && structuredTextAudioSyncProfile.voice?.[normalizedChannel] === true
       && structuredTextConversationSpeakers.length > 0;
-    let assignment;
-    if (syncVoice) {
-      const firstSpeaker = structuredTextConversationSpeakers[0];
-      const firstVoice = getTextStructuredSpeakerAssignedVoiceName({
-        documentTree: activeTextDocumentTree,
-        speaker: firstSpeaker.label,
-        speakerId: firstSpeaker.id,
-        channel: normalizedChannel
-      });
-      assignment = { voiceName: firstVoice || defaultVoiceId, source: 'sync-speaker-1' };
-    } else {
-      assignment = resolveTextStructuredEffectiveVoiceForItem({
-        documentTree: activeTextDocumentTree,
-        item,
-        channel: normalizedChannel,
-        defaultVoiceName: defaultVoiceId,
-        ignoreSegmentOverride,
-        representationMode
-      });
-    }
-    const requestedVoiceId = assignment.voiceName || defaultVoice?.name || null;
-    const pool = isMeaning ? indonesianVoices : voices;
-    const exactVoice = requestedVoiceId
-      ? (Array.isArray(pool) ? pool : []).find(voice => String(voice?.name || '').trim() === requestedVoiceId)
-      : null;
-    const requestedSourceLabel = getTextStructuredVoiceSourceDisplayLabel(assignment.source, { channel: normalizedChannel });
-    const fallbackUsed = Boolean(requestedVoiceId && !exactVoice);
-    const effectiveVoice = exactVoice || defaultVoice || null;
-    const effectiveSource = fallbackUsed ? 'global-fallback' : assignment.source;
-    const effectiveSourceLabel = getTextStructuredVoiceSourceDisplayLabel(effectiveSource, { channel: normalizedChannel });
-    const fallbackReason = fallbackUsed
-      ? (effectiveVoice?.name
-          ? `Requested browser voice "${requestedVoiceId}" (${requestedSourceLabel}) is unavailable on this device; using Global Browser TTS "${effectiveVoice.name}".`
-          : `Requested browser voice "${requestedVoiceId}" (${requestedSourceLabel}) is unavailable on this device and no fallback browser voice is ready.`)
+    const pool = Array.isArray(isMeaning ? indonesianVoices : voices)
+      ? (isMeaning ? indonesianVoices : voices)
+      : [];
+    const targetBlock = options?.block
+      || (activeTextDocumentTree?.blocks || []).find(candidate => candidate?.id === (item?.blockId || item?.textId))
+      || null;
+    const targetSegment = (Array.isArray(targetBlock?.segments) ? targetBlock.segments : [])
+      .find(candidate => candidate?.id === (item?.segmentId || item?.id))
+      || null;
+
+    const resolved = resolveTextStructuredBrowserVoiceResolution({
+      documentTree: options.atomic ? null : bookQaMode ? projectBookBodyAudioDocument(activeTextDocumentTree, targetBlock?.blockType) : activeTextDocumentTree,
+      block: targetBlock,
+      segment: targetSegment,
+      channel: normalizedChannel,
+      globalVoiceName,
+      defaultVoiceName: defaultVoice?.name || null,
+      availableBrowserVoices: pool,
+      ignoreSegmentOverride,
+      representationMode,
+      respectConversationSync: syncVoice,
+      conversationSpeakers: structuredTextConversationSpeakers
+    });
+
+    const effectiveVoice = resolved.effectiveVoiceName
+      ? pool.find(voice => String(voice?.name || '').trim() === resolved.effectiveVoiceName) || null
       : null;
     return {
-      requestedVoiceId,
-      requestedSource: assignment.source,
-      requestedSourceLabel,
-      effectiveVoiceName: effectiveVoice?.name || null,
-      effectiveSource,
-      effectiveSourceLabel,
-      fallbackUsed,
-      fallbackReason,
+      requestedVoiceId: resolved.requestedVoiceName,
+      requestedSource: resolved.requestedSource,
+      requestedSourceLabel: resolved.requestedSourceLabel,
+      effectiveVoiceName: effectiveVoice?.name || resolved.effectiveVoiceName || null,
+      effectiveSource: resolved.effectiveSource,
+      effectiveSourceLabel: resolved.effectiveSourceLabel,
+      fallbackUsed: resolved.fallbackUsed,
+      fallbackReason: resolved.fallbackReason,
       ttsVoice: effectiveVoice,
-      mappedVoiceAvailable: Boolean(exactVoice),
-      assignmentSource: assignment.source,
-      syncedToFirstSpeaker: syncVoice,
+      mappedVoiceAvailable: resolved.requestedVoiceAvailable,
+      assignmentSource: resolved.requestedSource,
+      syncedToFirstSpeaker: Boolean(resolved.syncedToFirstSpeaker ?? syncVoice),
       ignoreSegmentOverride,
       representationMode
     };
-  }, [activeTextDocumentTree, structuredTextAudioSyncProfile, structuredTextConversationSpeakers, selectedTextBrowserVoice, selectedTextIndonesianVoice, defaultStructuredTextVoiceId, defaultStructuredMeaningVoiceId, voices, indonesianVoices]);
-  const resolveStructuredTextItemPlaybackRate = useCallback((item, channel = 'text') => {
+  }, [bookQaMode, activeTextDocumentTree, structuredTextAudioSyncProfile, structuredTextConversationSpeakers, selectedTextBrowserVoice, selectedTextIndonesianVoice, textStructuredPreferences.browserTextVoiceName, textStructuredPreferences.browserMeaningVoiceName, voices, indonesianVoices]);
+  const resolveStructuredTextItemPlaybackRate = useCallback((item, channel = 'text', explicitBlock = null) => {
     const normalizedChannel = channel === 'meaning' ? 'meaning' : 'text';
-    const syncRate = item?.blockType === 'conversation'
-      && structuredTextAudioSyncProfile.rate?.[normalizedChannel] === true
+    const syncRate = structuredTextAudioSyncProfile?.rate?.[normalizedChannel] === true
       && structuredTextConversationSpeakers.length > 0;
-    if (syncRate) {
-      const firstSpeaker = structuredTextConversationSpeakers[0];
-      const rateProfile = getTextStructuredPlaybackRateProfile(activeTextDocumentTree);
-      return rateProfile?.speakerIds?.[normalizedChannel]?.[firstSpeaker.id]
-        || rateProfile?.speakers?.[normalizedChannel]?.[String(firstSpeaker.label || '').trim().toLowerCase()]
-        || rateProfile?.channels?.[normalizedChannel]
-        || resolveTextStructuredPlaybackRate(textStructuredPreferences, normalizedChannel);
-    }
     const blockId = item?.blockId || item?.textId;
     const segmentId = item?.segmentId || item?.id;
-    const block = (activeTextDocumentTree?.blocks || []).find(candidate => candidate?.id === blockId) || null;
+    const block = explicitBlock || (activeTextDocumentTree?.blocks || []).find(candidate => candidate?.id === blockId) || null;
     const segment = (block?.segments || []).find(candidate => candidate?.id === segmentId) || item || null;
     return resolveTextStructuredEffectivePlaybackRate({
-      documentTree: activeTextDocumentTree,
+      documentTree: bookQaMode ? projectBookBodyAudioDocument(activeTextDocumentTree, block?.blockType) : activeTextDocumentTree,
       block,
       segment,
       channel: normalizedChannel,
-      globalRate: resolveTextStructuredPlaybackRate(textStructuredPreferences, normalizedChannel)
+      globalRate: resolveTextStructuredPlaybackRate(textStructuredPreferences, normalizedChannel),
+      respectConversationSync: syncRate,
+      conversationSpeakers: structuredTextConversationSpeakers
     });
-  }, [activeTextDocumentTree, structuredTextAudioSyncProfile, structuredTextConversationSpeakers, textStructuredPreferences]);
-  const structuredTextAudioRuntimeStatusMap = useMemo(() => buildTextStructuredRuntimeAudioStatusMap({
-    documentTree: activeTextDocumentTree,
-    audioVariants: textLibrarySnapshot?.audioVariants || [],
-    runtimeAudioUrls: structuredTextAudioRuntimeUrls,
-    textVoiceId: defaultStructuredTextVoiceId,
-    meaningVoiceId: defaultStructuredMeaningVoiceId,
-    speakerVoiceMap: structuredTextSpeakerVoiceMap,
-    preferredGeneratedEngine: 'edge',
-    downloadPreferences: structuredTextDownloadResolutionPreferences,
-    globalPlaybackOrder: structuredTextGlobalAudioPlaybackOrder
-  }), [activeTextDocumentTree, textLibrarySnapshot?.audioVariants, structuredTextAudioRuntimeUrls, defaultStructuredTextVoiceId, defaultStructuredMeaningVoiceId, structuredTextSpeakerVoiceMap, structuredTextDownloadResolutionPreferences, structuredTextGlobalAudioPlaybackOrder]);
-  const structuredTextAudioCoverageMap = useMemo(() => buildTextStructuredAudioCoverageMap({
-    documentTree: activeTextDocumentTree,
-    audioVariants: textLibrarySnapshot?.audioVariants || [],
-    runtimeAudioUrls: structuredTextAudioRuntimeUrls,
-    preferences: structuredTextDownloadResolutionPreferences
-  }), [activeTextDocumentTree, textLibrarySnapshot?.audioVariants, structuredTextAudioRuntimeUrls, structuredTextDownloadResolutionPreferences]);
-  const structuredTextAvailableLocalVoices = useMemo(() => collectTextStructuredAvailableLocalVoices({
-    documentTree: activeTextDocumentTree,
-    audioVariants: textLibrarySnapshot?.audioVariants || [],
-    runtimeAudioUrls: structuredTextAudioRuntimeUrls
-  }), [activeTextDocumentTree, textLibrarySnapshot?.audioVariants, structuredTextAudioRuntimeUrls]);
+  }, [bookQaMode, activeTextDocumentTree, structuredTextAudioSyncProfile, structuredTextConversationSpeakers, textStructuredPreferences]);
+  const getPackageAuditionOptions = useCallback(({ block, segment, channel, heading }) => {
+    const item = segment && { ...segment, blockType: block?.blockType };
+    const requested = resolveStructuredTextChannelVoiceState(heading ? null : item, channel,
+      { block: heading ? null : block, atomic: Boolean(heading) });
+    return { name: requested.requestedVoiceId,
+      rate: heading ? resolveTextStructuredPlaybackRate(textStructuredPreferences, channel)
+        : resolveStructuredTextItemPlaybackRate(segment, channel, block) };
+  }, [resolveStructuredTextChannelVoiceState, resolveStructuredTextItemPlaybackRate, textStructuredPreferences]);
+  const structuredTextAudioRuntimeStatusMap = useMemo(() => (
+    !bookQaMode && structuredTextModeActive && activeTextDocumentTree
+      ? buildTextStructuredRuntimeAudioStatusMap({
+          documentTree: activeTextDocumentTree,
+          audioVariants: textLibrarySnapshot?.audioVariants || [],
+          runtimeAudioUrls: structuredTextAudioRuntimeUrls,
+          textVoiceId: defaultStructuredTextVoiceId,
+          meaningVoiceId: defaultStructuredMeaningVoiceId,
+          speakerVoiceMap: structuredTextSpeakerVoiceMap,
+          preferredGeneratedEngine: 'edge',
+          downloadPreferences: structuredTextDownloadResolutionPreferences,
+          globalPlaybackOrder: structuredTextGlobalAudioPlaybackOrder
+        })
+      : EMPTY_STRUCTURED_MAP
+  ), [bookQaMode, structuredTextModeActive, activeTextDocumentTree, textLibrarySnapshot?.audioVariants, structuredTextAudioRuntimeUrls, defaultStructuredTextVoiceId, defaultStructuredMeaningVoiceId, structuredTextSpeakerVoiceMap, structuredTextDownloadResolutionPreferences, structuredTextGlobalAudioPlaybackOrder]);
+  const localBookCoverage = ordinaryBookPlayback?.system === 'local' ? ordinaryBookPlayback : null;
+  const bookCoverageLabel = activeAudioPackage ? 'Preset Split'
+    : localBookCoverage ? 'Local Split' : 'Download profiles · Split';
+  const bookBodyCoverage = useBookQaBodyCoverage(bookQaConnection?.audio,
+    textLibrarySnapshot, activeTextDocumentTree, structuredTextDownloadResolutionPreferences, packageContext, localBookCoverage);
+  const normalStructuredTextAudioCoverageMap = useMemo(() => (
+    !bookQaMode && structuredTextModeActive && activeTextDocumentTree
+      ? buildTextStructuredAudioCoverageMap({
+          documentTree: activeTextDocumentTree,
+          audioVariants: textLibrarySnapshot?.audioVariants || [],
+          runtimeAudioUrls: structuredTextAudioRuntimeUrls,
+          preferences: structuredTextDownloadResolutionPreferences
+        })
+      : EMPTY_STRUCTURED_MAP
+  ), [bookQaMode, structuredTextModeActive, activeTextDocumentTree, textLibrarySnapshot?.audioVariants, structuredTextAudioRuntimeUrls, structuredTextDownloadResolutionPreferences]);
+  const structuredTextAudioCoverageMap = bookQaMode ? bookBodyCoverage : normalStructuredTextAudioCoverageMap;
+  const structuredTextAvailableLocalVoices = useMemo(() => (
+    structuredTextModeActive && activeTextDocumentTree
+      ? collectTextStructuredAvailableLocalVoices({
+          documentTree: activeTextDocumentTree,
+          audioVariants: textLibrarySnapshot?.audioVariants || [],
+          runtimeAudioUrls: structuredTextAudioRuntimeUrls
+        })
+      : EMPTY_STRUCTURED_LOCAL_VOICES
+  ), [structuredTextModeActive, activeTextDocumentTree, textLibrarySnapshot?.audioVariants, structuredTextAudioRuntimeUrls]);
   const structuredTextDocumentCoverage = useMemo(() => {
+    if (!structuredTextModeActive || !activeTextDocumentTree) return EMPTY_STRUCTURED_DOCUMENT_COVERAGE;
     const channels = [];
     if (structuredTextAudioGenerationPreferences?.generateText !== false) channels.push('text');
     if (structuredTextAudioGenerationPreferences?.generateMeaning !== false) channels.push('meaning');
     return summarizeTextStructuredAudioCoverage({
       documentTree: activeTextDocumentTree,
       coverageMap: structuredTextAudioCoverageMap,
-      channels
+      channels: bookQaMode ? null : channels
     });
-  }, [activeTextDocumentTree, structuredTextAudioCoverageMap, structuredTextAudioGenerationPreferences?.generateText, structuredTextAudioGenerationPreferences?.generateMeaning]);
+  }, [bookQaMode, structuredTextModeActive, activeTextDocumentTree, structuredTextAudioCoverageMap, structuredTextAudioGenerationPreferences?.generateText, structuredTextAudioGenerationPreferences?.generateMeaning]);
   const structuredTextBatchCollectionOptions = useMemo(() => {
     if (!textLibrarySnapshot) return [];
     const structuredCounts = new Map();
@@ -1060,63 +1433,315 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     });
   }, [activeTextDocumentTree?.id, activeTextDocumentTree?.collectionId, activeTextDocumentTree?.blocks, structuredTextBatchDocumentOptions]);
 
-  const structuredTextBatchTargetDocumentIds = useMemo(() => resolveTextStructuredBatchTargetWorkspaceIds({
-    workspaceOptions: structuredTextBatchDocumentOptions,
-    activeWorkspaceId: activeTextDocumentTree?.id || null,
-    activeCollectionId: activeTextDocumentTree?.collectionId || null,
-    scope: structuredTextBatchScope
-  }), [structuredTextBatchScope, structuredTextBatchDocumentOptions, activeTextDocumentTree?.id, activeTextDocumentTree?.collectionId]);
+  const structuredTextBatchActive = Boolean(
+    structuredTextModeActive && (
+      effectiveIsBatchOpen
+      || structuredTextAudioGenerationState.running
+      || structuredTextPendingAutoExport
+    )
+  );
 
-  const structuredTextBatchTargetTrees = useMemo(() => {
-    if (!textLibrarySnapshot) return [];
-    return structuredTextBatchTargetDocumentIds
-      .map(documentId => resolveTextLibraryDocumentTree(textLibrarySnapshot, documentId))
-      .filter(documentTree => documentTree?.editorModel === 'structured-v1');
-  }, [textLibrarySnapshot, structuredTextBatchTargetDocumentIds]);
+  const structuredTextBatchTargetDocumentIds = useMemo(() => (
+    structuredTextModeActive
+      ? resolveTextStructuredBatchTargetWorkspaceIds({
+          workspaceOptions: structuredTextBatchDocumentOptions,
+          activeWorkspaceId: activeTextDocumentTree?.id || null,
+          activeCollectionId: activeTextDocumentTree?.collectionId || null,
+          scope: structuredTextBatchScope
+        })
+      : EMPTY_STRUCTURED_LIST
+  ), [structuredTextModeActive, structuredTextBatchScope, structuredTextBatchDocumentOptions, activeTextDocumentTree?.id, activeTextDocumentTree?.collectionId]);
+
+  const structuredTextBatchTargetTrees = useMemo(() => (
+    structuredTextBatchActive
+      ? resolveStructuredTextBatchTargetTreesList({
+          snapshot: textLibrarySnapshot,
+          targetIds: structuredTextBatchTargetDocumentIds,
+          activeTree: activeTextDocumentTree
+        })
+      : EMPTY_STRUCTURED_LIST
+  ), [structuredTextBatchActive, textLibrarySnapshot, structuredTextBatchTargetDocumentIds, activeTextDocumentTree]);
+
+  const structuredTextBatchTargetTreesFollowUsage = useMemo(() => (
+    structuredTextBatchActive
+      ? getTextStructuredTreesFollowPlayerUsage(structuredTextBatchTargetTrees)
+      : { text: false, meaning: false, any: false }
+  ), [structuredTextBatchActive, structuredTextBatchTargetTrees]);
+
+  const resolvedBatchFollowTextVoiceId = structuredTextBatchTargetTreesFollowUsage.text ? defaultStructuredTextVoiceId : null;
+  const resolvedBatchFollowMeaningVoiceId = structuredTextBatchTargetTreesFollowUsage.meaning ? defaultStructuredMeaningVoiceId : null;
+  const resolvedBatchFollowEdgeVoices = structuredTextBatchTargetTreesFollowUsage.any ? edgeVoices : null;
+
+  const structuredTextBatchResolutionPreferences = useMemo(() => ({
+    ...structuredTextSingleEdgePreferences,
+    playbackTextVoiceName: resolvedBatchFollowTextVoiceId,
+    playbackMeaningVoiceName: resolvedBatchFollowMeaningVoiceId,
+    edgeVoices: resolvedBatchFollowEdgeVoices
+  }), [
+    structuredTextSingleEdgePreferences,
+    resolvedBatchFollowTextVoiceId,
+    resolvedBatchFollowMeaningVoiceId,
+    resolvedBatchFollowEdgeVoices
+  ]);
 
   const structuredTextBatchCoverageMaps = useMemo(() => {
+    if (!structuredTextBatchActive) return EMPTY_STRUCTURED_MAP;
     const maps = {};
+    const audioVariants = textLibrarySnapshot?.audioVariants || [];
     structuredTextBatchTargetTrees.forEach(documentTree => {
-      maps[documentTree.id] = buildTextStructuredAudioCoverageMap({
-        documentTree,
-        audioVariants: textLibrarySnapshot?.audioVariants || [],
-        runtimeAudioUrls: structuredTextAudioRuntimeUrls,
-        preferences: structuredTextDownloadResolutionPreferences
-      });
+      maps[documentTree.id] = documentTree === activeTextDocumentTree
+        ? structuredTextAudioCoverageMap
+        : buildTextStructuredAudioCoverageMap({
+            documentTree,
+            audioVariants,
+            runtimeAudioUrls: structuredTextAudioRuntimeUrls,
+            preferences: structuredTextBatchResolutionPreferences
+          });
     });
     return maps;
-  }, [structuredTextBatchTargetTrees, textLibrarySnapshot?.audioVariants, structuredTextAudioRuntimeUrls, structuredTextDownloadResolutionPreferences]);
+  }, [
+    structuredTextBatchActive,
+    structuredTextBatchTargetTrees,
+    activeTextDocumentTree,
+    structuredTextAudioCoverageMap,
+    textLibrarySnapshot?.audioVariants,
+    structuredTextAudioRuntimeUrls,
+    structuredTextBatchResolutionPreferences
+  ]);
 
-  const structuredTextBatchSelection = useMemo(() => buildTextStructuredBatchWorkspaceSelection({
-    documentTrees: structuredTextBatchTargetTrees,
-    preferences: structuredTextDownloadResolutionPreferences,
-    coverageMapsByDocument: structuredTextBatchCoverageMaps,
-    activeDocumentId: activeTextDocumentTree?.id || null,
-    activeScope: (structuredTextBatchScope?.scopeMode || 'workspace') === 'card' ? { cardId: structuredTextBatchScope?.cardId || null } : null
-  }), [structuredTextBatchTargetTrees, structuredTextDownloadResolutionPreferences, structuredTextBatchCoverageMaps, activeTextDocumentTree?.id, structuredTextBatchScope?.scopeMode, structuredTextBatchScope?.cardId]);
+  const structuredTextBatchSelectionPreferences = useMemo(() => ({
+    ...structuredTextBatchResolutionPreferences,
+    generateText: structuredTextAudioGenerationPreferences.generateText,
+    generateMeaning: structuredTextAudioGenerationPreferences.generateMeaning
+  }), [
+    structuredTextBatchResolutionPreferences,
+    structuredTextAudioGenerationPreferences.generateText,
+    structuredTextAudioGenerationPreferences.generateMeaning
+  ]);
+
+  const structuredTextBatchSelection = useMemo(() => (
+    structuredTextBatchActive
+      ? buildTextStructuredBatchWorkspaceSelection({
+          documentTrees: structuredTextBatchTargetTrees,
+          preferences: structuredTextBatchSelectionPreferences,
+          coverageMapsByDocument: structuredTextBatchCoverageMaps,
+          activeDocumentId: activeTextDocumentTree?.id || null,
+          activeScope: (structuredTextBatchScope?.scopeMode || 'workspace') === 'card' ? { cardId: structuredTextBatchScope?.cardId || null } : null
+        })
+      : null
+  ), [
+    structuredTextBatchActive,
+    structuredTextBatchTargetTrees,
+    structuredTextBatchSelectionPreferences,
+    structuredTextBatchCoverageMaps,
+    activeTextDocumentTree?.id,
+    structuredTextBatchScope?.scopeMode,
+    structuredTextBatchScope?.cardId
+  ]);
+
+  const structuredTextBatchSelectionScope = useMemo(() => (
+    structuredTextBatchActive
+      ? buildStructuredTextBatchScopeSelection({
+          targetTrees: structuredTextBatchTargetTrees,
+          activeDocumentId: activeTextDocumentTree?.id || null,
+          scopeMode: structuredTextBatchScope?.scopeMode,
+          cardId: structuredTextBatchScope?.cardId
+        })
+      : null
+  ), [
+    structuredTextBatchActive,
+    structuredTextBatchTargetTrees,
+    activeTextDocumentTree?.id,
+    structuredTextBatchScope?.scopeMode,
+    structuredTextBatchScope?.cardId
+  ]);
+
+  const structuredTextBulkGenerationPreferences = useMemo(() => ({
+    ...structuredTextSingleEdgePreferences,
+    generateText: structuredTextAudioGenerationPreferences.generateText,
+    generateMeaning: structuredTextAudioGenerationPreferences.generateMeaning,
+    bulkTextVoiceIds: structuredTextAudioGenerationPreferences.bulkTextVoiceIds,
+    bulkMeaningVoiceIds: structuredTextAudioGenerationPreferences.bulkMeaningVoiceIds,
+    bulkGenerateSplit: structuredTextAudioGenerationPreferences.bulkGenerateSplit,
+    bulkGenerateFull: structuredTextAudioGenerationPreferences.bulkGenerateFull,
+    edgeVoices
+  }), [
+    structuredTextSingleEdgePreferences,
+    structuredTextAudioGenerationPreferences.generateText,
+    structuredTextAudioGenerationPreferences.generateMeaning,
+    structuredTextAudioGenerationPreferences.bulkTextVoiceIds,
+    structuredTextAudioGenerationPreferences.bulkMeaningVoiceIds,
+    structuredTextAudioGenerationPreferences.bulkGenerateSplit,
+    structuredTextAudioGenerationPreferences.bulkGenerateFull,
+    edgeVoices
+  ]);
 
   // beta.8/P5: Bulk generation has its own explicit voice + Split/Full selection.
   // It consumes the already-resolved scope but never mutates playback priority.
-  const structuredTextBulkGenerationPlan = useMemo(() => buildTextStructuredBulkGenerationPlan({
-    documentTrees: structuredTextBatchTargetTrees,
-    selection: structuredTextBatchSelection,
-    preferences: structuredTextAudioGenerationPreferences,
-    audioVariants: textLibrarySnapshot?.audioVariants || [],
-    runtimeAudioUrls: structuredTextAudioRuntimeUrls,
-    runtimeFullAudio: structuredTextFullAudioRuntimeUrls,
-    stagingRecords: [...structuredTextAudioStagingRecordsRef.current.values()]
-  }), [structuredTextBatchTargetTrees, structuredTextBatchSelection, structuredTextAudioGenerationPreferences, textLibrarySnapshot?.audioVariants, structuredTextAudioRuntimeUrls, structuredTextFullAudioRuntimeUrls, structuredTextAudioStagingSummary]);
+  const structuredTextBulkGenerationPlan = useMemo(() => (
+    structuredTextBatchActive
+      ? buildTextStructuredBulkGenerationPlan({
+          documentTrees: structuredTextBatchTargetTrees,
+          selection: structuredTextBatchSelectionScope,
+          preferences: structuredTextBulkGenerationPreferences,
+          audioVariants: textLibrarySnapshot?.audioVariants || [],
+          runtimeAudioUrls: structuredTextAudioRuntimeUrls,
+          runtimeFullAudio: structuredTextFullAudioRuntimeUrls,
+          stagingRecords: [...structuredTextAudioStagingRecordsRef.current.values()]
+        })
+      : null
+  ), [
+    structuredTextBatchActive,
+    structuredTextBatchTargetTrees,
+    structuredTextBatchSelectionScope,
+    structuredTextBulkGenerationPreferences,
+    textLibrarySnapshot?.audioVariants,
+    structuredTextAudioRuntimeUrls,
+    structuredTextFullAudioRuntimeUrls,
+    structuredTextAudioStagingSummary
+  ]);
+
+  const structuredTextBulkExportPreferences = useMemo(() => ({
+    ...structuredTextSingleEdgePreferences,
+    generateText: structuredTextAudioGenerationPreferences.generateText,
+    generateMeaning: structuredTextAudioGenerationPreferences.generateMeaning,
+    bulkTextVoiceIds: structuredTextAudioGenerationPreferences.bulkTextVoiceIds,
+    bulkMeaningVoiceIds: structuredTextAudioGenerationPreferences.bulkMeaningVoiceIds,
+    bulkExportVoicePolicy: structuredTextAudioGenerationPreferences.bulkExportVoicePolicy,
+    bulkExportTextVoiceId: structuredTextAudioGenerationPreferences.bulkExportTextVoiceId,
+    bulkExportMeaningVoiceId: structuredTextAudioGenerationPreferences.bulkExportMeaningVoiceId,
+    bulkExportRepresentation: structuredTextAudioGenerationPreferences.bulkExportRepresentation
+  }), [
+    structuredTextSingleEdgePreferences,
+    structuredTextAudioGenerationPreferences.generateText,
+    structuredTextAudioGenerationPreferences.generateMeaning,
+    structuredTextAudioGenerationPreferences.bulkTextVoiceIds,
+    structuredTextAudioGenerationPreferences.bulkMeaningVoiceIds,
+    structuredTextAudioGenerationPreferences.bulkExportVoicePolicy,
+    structuredTextAudioGenerationPreferences.bulkExportTextVoiceId,
+    structuredTextAudioGenerationPreferences.bulkExportMeaningVoiceId,
+    structuredTextAudioGenerationPreferences.bulkExportRepresentation
+  ]);
+
+  const structuredTextBulkExportGlobalPlaybackOrder = structuredTextBulkExportPreferences.bulkExportVoicePolicy === 'preferred'
+    ? structuredTextGlobalAudioPlaybackOrder
+    : null;
 
   // beta.8/P6: export is planned independently from generation order and playback
   // priority, but consumes the same resolved Paragraph scope and canonical Staging.
-  const structuredTextBulkExportPlan = useMemo(() => buildTextStructuredBulkExportPlan({
-    documentTrees: structuredTextBatchTargetTrees,
-    selection: structuredTextBatchSelection,
-    preferences: structuredTextAudioGenerationPreferences,
-    audioVariants: textLibrarySnapshot?.audioVariants || [],
-    stagingRecords: [...structuredTextAudioStagingRecordsRef.current.values()],
-    globalPlaybackOrder: structuredTextGlobalAudioPlaybackOrder
-  }), [structuredTextBatchTargetTrees, structuredTextBatchSelection, structuredTextAudioGenerationPreferences, textLibrarySnapshot?.audioVariants, structuredTextAudioStagingSummary, structuredTextGlobalAudioPlaybackOrder]);
+  const structuredTextBulkExportPlan = useMemo(() => (
+    structuredTextBatchActive
+      ? buildTextStructuredBulkExportPlan({
+          documentTrees: structuredTextBatchTargetTrees,
+          selection: structuredTextBatchSelectionScope,
+          preferences: structuredTextBulkExportPreferences,
+          audioVariants: textLibrarySnapshot?.audioVariants || [],
+          stagingRecords: [...structuredTextAudioStagingRecordsRef.current.values()],
+          globalPlaybackOrder: structuredTextBulkExportGlobalPlaybackOrder
+        })
+      : null
+  ), [
+    structuredTextBatchActive,
+    structuredTextBatchTargetTrees,
+    structuredTextBatchSelectionScope,
+    structuredTextBulkExportPreferences,
+    textLibrarySnapshot?.audioVariants,
+    structuredTextAudioStagingSummary,
+    structuredTextBulkExportGlobalPlaybackOrder
+  ]);
+
+  const resolveLiveStructuredTextBatchContext = useCallback(() => {
+    if (structuredTextBatchActive && structuredTextBatchSelection) {
+      return {
+        targetTrees: structuredTextBatchTargetTrees,
+        selection: structuredTextBatchSelection,
+        getBulkGenerationPlan: () => structuredTextBulkGenerationPlan,
+        getBulkExportPlan: () => structuredTextBulkExportPlan
+      };
+    }
+    const targetTrees = resolveStructuredTextBatchTargetTreesList({
+      snapshot: textLibrarySnapshot,
+      targetIds: structuredTextBatchTargetDocumentIds,
+      activeTree: activeTextDocumentTree
+    });
+    const fullPrefs = structuredTextFullDownloadResolutionPreferencesRef.current;
+    const audioVariants = textLibrarySnapshot?.audioVariants || [];
+    const coverageMaps = {};
+    targetTrees.forEach(documentTree => {
+      coverageMaps[documentTree.id] = (structuredTextModeActive && documentTree === activeTextDocumentTree)
+        ? structuredTextAudioCoverageMap
+        : buildTextStructuredAudioCoverageMap({
+            documentTree,
+            audioVariants,
+            runtimeAudioUrls: structuredTextAudioRuntimeUrls,
+            preferences: fullPrefs
+          });
+    });
+    const scopeSelection = buildStructuredTextBatchScopeSelection({
+      targetTrees,
+      activeDocumentId: activeTextDocumentTree?.id || null,
+      scopeMode: structuredTextBatchScope?.scopeMode,
+      cardId: structuredTextBatchScope?.cardId
+    });
+    const selection = buildTextStructuredBatchWorkspaceSelection({
+      documentTrees: targetTrees,
+      preferences: fullPrefs,
+      coverageMapsByDocument: coverageMaps,
+      activeDocumentId: activeTextDocumentTree?.id || null,
+      activeScope: (structuredTextBatchScope?.scopeMode || 'workspace') === 'card' ? { cardId: structuredTextBatchScope?.cardId || null } : null
+    });
+    let cachedGenPlan = null;
+    let cachedExportPlan = null;
+    return {
+      targetTrees,
+      selection,
+      getBulkGenerationPlan: () => {
+        if (!cachedGenPlan) {
+          cachedGenPlan = buildTextStructuredBulkGenerationPlan({
+            documentTrees: targetTrees,
+            selection: scopeSelection,
+            preferences: structuredTextBulkGenerationPreferences,
+            audioVariants,
+            runtimeAudioUrls: structuredTextAudioRuntimeUrls,
+            runtimeFullAudio: structuredTextFullAudioRuntimeUrls,
+            stagingRecords: [...structuredTextAudioStagingRecordsRef.current.values()]
+          });
+        }
+        return cachedGenPlan;
+      },
+      getBulkExportPlan: () => {
+        if (!cachedExportPlan) {
+          cachedExportPlan = buildTextStructuredBulkExportPlan({
+            documentTrees: targetTrees,
+            selection: scopeSelection,
+            preferences: structuredTextBulkExportPreferences,
+            audioVariants,
+            stagingRecords: [...structuredTextAudioStagingRecordsRef.current.values()],
+            globalPlaybackOrder: structuredTextBulkExportGlobalPlaybackOrder
+          });
+        }
+        return cachedExportPlan;
+      }
+    };
+  }, [
+    structuredTextBatchActive,
+    structuredTextBatchTargetTrees,
+    structuredTextBatchSelection,
+    structuredTextBulkGenerationPlan,
+    structuredTextBulkExportPlan,
+    textLibrarySnapshot,
+    structuredTextBatchTargetDocumentIds,
+    activeTextDocumentTree,
+    structuredTextModeActive,
+    structuredTextAudioCoverageMap,
+    structuredTextAudioRuntimeUrls,
+    structuredTextFullAudioRuntimeUrls,
+    structuredTextBatchScope?.scopeMode,
+    structuredTextBatchScope?.cardId,
+    structuredTextBulkGenerationPreferences,
+    structuredTextBulkExportPreferences,
+    structuredTextBulkExportGlobalPlaybackOrder
+  ]);
   const activeTableAudioStagingRecords = useMemo(
     () => filterTableAudioStagingRecordsForPlaylist(tableAudioStagingRecords, playlist),
     [tableAudioStagingRecords, playlist]
@@ -1164,8 +1789,8 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   ), [tableAudioStagingVariantInventory, tableAudioGeneratedVariantInventory, activeTableAudioFolderVariantInventory, activeTableAudioZipVariantInventory]);
   const tableAudioVoiceOptions = useMemo(() => buildTableAudioVoiceOptions({
     inventory: tableAudioVariantInventory,
-    edgeVoices: initialEdgeVoices
-  }), [tableAudioVariantInventory]);
+    edgeVoices
+  }), [tableAudioVariantInventory, edgeVoices]);
   const activeTableAudioBatchSessions = useMemo(
     () => filterTableAudioBatchSessionsForPlaylist(tableAudioBatchSessions, playlist),
     [tableAudioBatchSessions, playlist]
@@ -1187,8 +1812,9 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     }
   }, [tableAudioVoiceOptions, tableAudioVoicePriority, tableLocalAudioVoiceMode]);
   useEffect(() => {
+    if (bookQaMode) return;
     try { localStorage.setItem(TABLE_LOCAL_AUDIO_PLAYBACK_PREF_KEY, JSON.stringify(tableLocalAudioPlaybackPreference)); } catch { /* best effort */ }
-  }, [tableLocalAudioPlaybackPreference]);
+  }, [tableLocalAudioPlaybackPreference, bookQaMode]);
   const tableAudioInventorySummary = useMemo(() => summarizeTableAudioVariantInventory(tableAudioVariantInventory), [tableAudioVariantInventory]);
   const tableAudioUiMap = useMemo(() => buildTableAudioPresenceMap({
     inventory: tableAudioVariantInventory,
@@ -1234,18 +1860,25 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   const activeBrowserTtsRate = structuredTextModeActive ? textStructuredPreferences.browserTextRate : rate;
   const activeBrowserTtsMeaningRate = structuredTextModeActive ? textStructuredPreferences.browserMeaningRate : rate;
   const activeBrowserTtsRatesLinked = structuredTextModeActive ? textStructuredPreferences.browserRatesLinked !== false : true;
+  const handleStructuredTextGlobalBrowserTtsVoiceChange = useCallback((voiceOrName, channel = 'text') => {
+    const voiceInput = typeof voiceOrName === 'string' ? { name: voiceOrName } : voiceOrName;
+    const patch = resolveTextStructuredVoicePreferencePatch({ channel, voice: voiceInput });
+    setTextStructuredPreferences(prev => normalizeTextStructuredPreferences({ ...prev, ...patch }));
+  }, [setTextStructuredPreferences]);
   const handleActiveBrowserTtsVoiceChange = (voice) => {
     if (structuredTextModeActive) {
-      setTextStructuredPreferences(prev => ({ ...prev, ...resolveTextStructuredVoicePreferencePatch({ channel: 'text', voice }) }));
+      handleStructuredTextGlobalBrowserTtsVoiceChange(voice, 'text');
       return;
     }
+    selectedVoiceExplicitRef.current = true;
     setSelectedVoice(voice);
   };
   const handleActiveBrowserTtsIndonesianVoiceChange = (voice) => {
     if (structuredTextModeActive) {
-      setTextStructuredPreferences(prev => ({ ...prev, ...resolveTextStructuredVoicePreferencePatch({ channel: 'meaning', voice }) }));
+      handleStructuredTextGlobalBrowserTtsVoiceChange(voice, 'meaning');
       return;
     }
+    selectedIndonesianVoiceExplicitRef.current = true;
     setSelectedIndonesianVoice(voice);
   };
   const handleActiveBrowserTtsRateChange = (value, channel = 'text') => {
@@ -1277,12 +1910,22 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     setTextStructuredPreferences(prev => normalizeTextStructuredPreferences({ ...prev, playbackChannelMode }));
   }, []);
   const handleStructuredTextPlaybackRepresentationModeChange = (playbackRepresentationMode) => {
-    forceStopAll();
     setTextStructuredPreferences(prev => normalizeTextStructuredPreferences({ ...prev, playbackRepresentationMode }));
   };
   const handleStructuredTextPlaybackFeelChange = useCallback((patch) => {
+    if (bookQaMode && Object.hasOwn(patch || {}, 'repeatMode')) {
+      setBookInteraction(previous => previous.globalCustom ? { ...previous, globalCustom: false } : previous);
+    }
+    if (patch && Object.prototype.hasOwnProperty.call(patch, 'playbackOrderMode')
+      && patch.playbackOrderMode !== TEXT_STRUCTURED_ORDER_MODES.SHUFFLE
+      && structuredTextResumeCursorRef.current?.orderedList) {
+      structuredTextResumeCursorRef.current = {
+        ...structuredTextResumeCursorRef.current,
+        orderedList: null
+      };
+    }
     setTextStructuredPreferences(prev => normalizeTextStructuredPreferences({ ...prev, ...(patch || {}) }));
-  }, []);
+  }, [bookQaMode, setTextStructuredPreferences]);
   const handleStructuredTextAudioSourceModeChange = (audioSourceMode) => {
     setTextStructuredPreferences(prev => normalizeTextStructuredPreferences({ ...prev, audioSourceMode }));
     setStructuredTextPlaybackSourceStatus(null);
@@ -1290,17 +1933,17 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const handleStructuredTextAudioGenerationPreferenceChange = useCallback((patch) => {
+    if (bookQaMode) return;
     setStructuredTextAudioGenerationPreferences(prev => normalizeTextStructuredAudioGenerationPreferences({ ...prev, ...(patch || {}) }));
-  }, []);
-  const activePlaybackList = mode === 'text' && activeTextEditorModel === 'structured-v1'
-    ? structuredTextActivePlaybackList
-    : legacyActivePlaybackList;
+  }, [bookQaMode]);
 
-
-  useEffect(() => executeTextLibraryCompatibilityPersistenceEffect({
+  useEffect(() => {
+    if (skipLegacyText) return undefined;
+    return executeTextLibraryCompatibilityPersistenceEffect({
     textDatabaseStatus, activeTextDocumentId, activeTextEditorModel, textIdentityState,
     setTextLibrarySnapshot, setTextDatabaseError, addLog
-  }), [textDatabaseStatus, activeTextDocumentId, activeTextEditorModel, textIdentityState, setTextLibrarySnapshot, setTextDatabaseError, addLog]);
+    });
+  }, [skipLegacyText, textDatabaseStatus, activeTextDocumentId, activeTextEditorModel, textIdentityState, setTextLibrarySnapshot, setTextDatabaseError, addLog]);
 
   useEffect(() => executePlaylistContentSyncEffect({
     mode, textIdentityState, textDatabaseStatus, setTextDatabaseStatus, setPlaylist, setBatchConfig, tableContent, sequenceHighWater,
@@ -1375,12 +2018,17 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   const deleteStructuredItem = (item) => executeDeleteStructuredItemPrompt({ item, setPendingDeleteItem });
 
   const confirmDeleteStructuredItem = () => executeConfirmDeleteStructuredItem({
-      pendingDeleteItem, setPendingDeleteItem, pushUndoSnapshot, forceStopAll, tableContent,
-      setTableContent, setStudyQueue, currentIndex, setCurrentIndex, playingIndex,
+      pendingDeleteItem, setPendingDeleteItem, pushUndoSnapshot, tableContent,
+      forceStopAll: () => {
+        if (['master', 'study'].includes(playbackContextRef.current?.context)) forceStopAll();
+      },
+      setTableContent, setStudyQueue, currentIndex, setCurrentIndex,
+      playingIndex: ['master', 'study'].includes(playingContext) ? playingIndex : null,
       setPlayingIndex, expandedAdvancedId, setExpandedAdvancedId, addLog
   });
 
   const exportTableCSV = (scope = 'master') => {
+    if (bookQaMode) return null;
     return executeExportTableCsvService({
       scope,
       playlist,
@@ -1395,6 +2043,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
 
 
   const saveUpdatedCSV = async () => {
+    if (bookQaMode) return null;
     return executeSaveUpdatedCsvService({
       isMultiSourceMode,
       exportMergedDataset,
@@ -1444,8 +2093,77 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   const handleMenuToggle = (rowId) => executeMenuToggle({ rowId, setActiveMenuId });
 
   // --- AUDIO ENGINE v5.8 ---
-  const getLocalAudioUrl = async (item, part) => {
-    if (mode !== 'table') return resolveLocalAudioUrl({ mode, item, part, localAudioMapTable, localAudioMapText });
+  const mediaSessionBindingRef = useRef(null);
+  const [, setNowPlayingRevision] = useState(0);
+  const [bookPlaybackUpdates] = useState(() => ({ revision: 0, listeners: new Set() }));
+  const subscribeBookPlayback = useCallback(listener => {
+    bookPlaybackUpdates.listeners.add(listener);
+    return () => bookPlaybackUpdates.listeners.delete(listener);
+  }, [bookPlaybackUpdates]);
+  const readBookPlaybackRevision = useCallback(() => bookPlaybackUpdates.revision, [bookPlaybackUpdates]);
+  useSyncExternalStore(subscribeBookPlayback, readBookPlaybackRevision);
+  const refreshNowPlaying = useCallback(() => {
+    mediaSessionBindingRef.current?.sync();
+    if (!bookQaMode) setNowPlayingRevision(revision => revision + 1);
+    else {
+      bookPlaybackUpdates.revision++;
+      bookPlaybackUpdates.listeners.forEach(listener => listener());
+    }
+  }, [bookQaMode, bookPlaybackUpdates]);
+  const nowPlayingRefs = { playbackContextRef, playbackSessionRef, stopSignalRef, pauseStateRef, onChange: refreshNowPlaying };
+  const readNowPlaying = () => readOwnedNowPlaying(nowPlayingRefs, 'main', { isPlaying });
+  const readGlobalPlayer = () => {
+    const nowPlaying = readNowPlaying();
+    const owner = readOwnedPlaybackSession(nowPlayingRefs);
+    const transport = resolveGlobalPlayerTransport({
+      session: owner, paused: pauseStateRef.current,
+      audible: nowPlaying.state === 'playing' && nowPlaying.precision !== 'none', structuredView: structuredTextModeActive,
+      savedRepresentation: textStructuredPreferences.playbackRepresentationMode
+    });
+    if (owner?.book && (owner.pending || nowPlaying.waitingForAudio || !nowPlaying.source)) {
+      const { attempt, cursor, navigation, plan } = owner.book;
+      const step = attempt?.step ?? navigation?.step ?? plan.entries[0];
+      transport.target = {
+        identity: readBookTargetIdentity(owner.documentTree, step), channel: step.channel, last: Boolean(attempt && attempt === cursor)
+      };
+    }
+    if (bookQaMode && !owner) {
+      transport.workspace = activeTextDocumentTree;
+      const pending = getExplicitBookTarget();
+      const ready = getBookReady();
+      const item = pending && structuredTextActivePlaybackList.find(row => row.id === pending.segmentId);
+      const step = item ? { item, cardId: item.blockId, channel: pending.channel, kind: 'split' }
+        : ready?.cursor?.step ?? ready?.plan.entries[0];
+      transport.ready = step ? {
+        identity: readBookTargetIdentity(activeTextDocumentTree, step), channel: step.channel,
+        pending: Boolean(item), completed: !item && ready?.completed
+      } : null;
+      transport.canNavigate = false;
+      transport.canPrevious = false;
+      transport.canNext = false;
+    }
+    const media = readOwnedNowPlayingMedia(nowPlayingRefs);
+    const outcomeWorkspaceUid = transport.phase === 'idle' ? activeTextDocumentTree?.uid
+      : transport.workspace?.uid ?? nowPlaying?.workspace?.uid;
+    const bookOutcome = bookQaMode && bookPlaybackOutcome?.connection === bookQaConnection
+      && bookPlaybackOutcome.workspaceUid === outcomeWorkspaceUid ? bookPlaybackOutcome.outcome : null;
+    return { nowPlaying, transport, media, bookMode: bookQaMode, bookControlCenter: Boolean(bookQaConnection?.presetAudio),
+      bookOutcome, bookOutcomeMessage: presentBookPlaybackOutcome(bookOutcome),
+      bookOutcomeWorkspaceUid: outcomeWorkspaceUid,
+      seek: seconds => seekOwnedNowPlayingMedia(nowPlayingRefs, media, seconds) };
+  };
+  const visiblePlaybackView = useRef({ mode, tableViewMode, activeTextDocumentId });
+  useLayoutEffect(() => {
+    visiblePlaybackView.current = { mode, tableViewMode, activeTextDocumentId };
+  }, [mode, tableViewMode, activeTextDocumentId]);
+  const isVisiblePlaybackContext = (context, documentId) => {
+    const view = visiblePlaybackView.current;
+    return context === 'text' || context === TEXT_STRUCTURED_PLAYBACK_CONTEXT
+      ? view.mode === 'text' && documentId === view.activeTextDocumentId
+      : view.mode === 'table' && context === view.tableViewMode;
+  };
+  const getLocalAudioUrl = async (item, part, onResolvedVariant, ownerContext) => {
+    if (ownerContext === 'text') return resolveLocalAudioUrl({ mode: 'text', item, part, localAudioMapTable, localAudioMapText });
     const mapKey = `${getStableAudioIdentity(item)}_${part}`;
     const itemScope = { vocabId: getVocabIdentity(item), bookId: resolveTableAudioBookId(item) };
     const variants = (tableAudioVariantInventory?.[mapKey] || []).filter(variant =>
@@ -1455,6 +2173,11 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       variants,
       voiceMode: tableLocalAudioVoiceMode,
       voicePriority: tableAudioVoicePriority
+    });
+    if (selectedVariant) onResolvedVariant?.({
+      source: selectedVariant.sourceType === 'generated' || selectedVariant.engine === 'edge' ? 'generated' : 'local',
+      provider: selectedVariant.engine || null,
+      voice: selectedVariant.voiceId || null
     });
     if (selectedVariant?.url) return selectedVariant.url;
     if (selectedVariant?.sourceType === 'staging') return getAudioStagingObjectUrl(selectedVariant.stagingId);
@@ -1468,7 +2191,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
 
   const settlePlaybackPromise = () => executeSettlePlaybackPromise({ playbackResolveRef });
 
-  const waitWhilePaused = async () => executeWaitWhilePaused({ pauseStateRef, stopSignalRef });
+  const waitWhilePaused = async () => executeWaitWhilePaused({ pauseStateRef, stopSignalRef, playbackSessionRef });
 
   // Delay that remains responsive to Pause / Stop / playback-session changes.
   // Paused time does not consume the configured learning gap.
@@ -1476,12 +2199,13 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     durationMs, sessionId, playbackSessionRef, waitWhilePaused, stopSignalRef, pauseStateRef
   });
 
-  const playTTS = (textToRead, overrideVoice = null) => {
+  const playTTS = (textToRead, overrideVoice = null, onNowPlaying = null) => {
     return executeBrowserTtsPlaybackService({
       textToRead,
       overrideVoice,
       selectedVoiceRef,
       stopSignalRef,
+      playbackSessionRef,
       pauseStateRef,
       synth,
       currentUtteranceRef,
@@ -1489,18 +2213,22 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       playbackResolveRef,
       rateRef,
       rate,
-      pitch
+      pitch,
+      onNowPlaying
     });
   };
 
-  const playSource = (textToRead, item, part) => {
+  const playSource = (textToRead, item, part, { queueIndex } = {}) => {
+    const ownerContext = playbackContextRef.current?.context;
     return executeAudioSourcePlaybackService({
       textToRead,
       item,
       part,
       stopSignalRef,
+      playbackSessionRef,
       preferLocalAudio,
-      getLocalAudioUrl,
+      waitWhilePaused,
+      getLocalAudioUrl: (item, part, observe) => getLocalAudioUrl(item, part, observe, ownerContext),
       currentAudioObjRef,
       rateRef,
       rate,
@@ -1510,7 +2238,8 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       resolveAudioFallbackVoice,
       selectedIndonesianVoiceRef,
       playTTS,
-      addLog
+      addLog,
+      onNowPlaying: bindNowPlayingRuntime(nowPlayingRefs, { item, part, queueIndex, playedText: textToRead })
     });
   };
 
@@ -1523,23 +2252,129 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     }
   }, [rate, currentAudioObjRef]);
 
+  const publishPauseState = value => {
+    if (value) playbackContextRef.current?.book?.clearSkipNotice();
+    setIsPaused(value);
+    mediaSessionBindingRef.current?.sync();
+  };
   const pausePlayback = (options = {}) => executePausePlayback({
-    isPlaying, isPaused, isMobile, pauseStateRef, currentAudioObjRef, synth, silentAudioRef, setIsPaused, addLog,
+    isPlaying: Boolean(readOwnedPlaybackSession(nowPlayingRefs)), isPaused, isMobile, pauseStateRef, currentAudioObjRef, synth, silentAudioRef, setIsPaused: publishPauseState, addLog,
     ttsReplayRef, pauseSource: options?.source || 'ui'
   });
 
-  const resumePlayback = () => executeResumePlayback({
-    isPlaying, isPaused, pauseStateRef, currentAudioObjRef, synth, silentAudioRef, setIsPaused, addLog, ttsReplayRef
+  const [bookResumeRevision, setBookResumeRevision] = useState(0);
+  const localResumeAttempt = useRef(0);
+  const [bookSampleAuditionState, setBookSampleAuditionState] = useState(INITIAL_SAMPLE_AUDITION_STATE);
+  const bookSampleAuditionBridgeRef = useRef({
+    isReaderPlaying: () => false,
+    isReaderPaused: () => false,
+    isReaderPending: () => false,
+    pauseReaderForSample: () => {},
+    resumeReaderAfterSample: () => {}
+  });
+  const bookSampleAuditionHostRef = useRef(null);
+  const getBookSampleAuditionHost = useCallback(() => {
+    if (!bookSampleAuditionHostRef.current) {
+      bookSampleAuditionHostRef.current = createManagedBookSampleAuditionHost({
+        onStateChange: setBookSampleAuditionState,
+        isReaderPlaying: () => bookSampleAuditionBridgeRef.current.isReaderPlaying(),
+        isReaderPaused: () => bookSampleAuditionBridgeRef.current.isReaderPaused(),
+        isReaderPending: () => bookSampleAuditionBridgeRef.current.isReaderPending(),
+        pauseReaderForSample: () => bookSampleAuditionBridgeRef.current.pauseReaderForSample(),
+        resumeReaderAfterSample: () => bookSampleAuditionBridgeRef.current.resumeReaderAfterSample()
+      });
+    }
+    return bookSampleAuditionHostRef.current;
+  }, []);
+
+  const resumePlayback = () => {
+    bookSampleAuditionHostRef.current?.notifyReaderTransportAction();
+    const owner = readOwnedPlaybackSession(nowPlayingRefs);
+    const wasPaused = pauseStateRef.current;
+    if (!owner || !wasPaused) return;
+    const attempt = ++localResumeAttempt.current;
+    executeResumePlayback({
+      isPlaying: true, pauseStateRef, currentAudioObjRef, synth, silentAudioRef, setIsPaused: publishPauseState, addLog, ttsReplayRef,
+      onLocalResumeRejected: owner.book ? () => {
+        if (attempt !== localResumeAttempt.current || readOwnedPlaybackSession(nowPlayingRefs) !== owner) return;
+        pausePlayback();
+        addLog('Warn', 'Recording could not resume. Playback remains paused.');
+      } : null
+    });
+    if (owner?.book && wasPaused && !pauseStateRef.current) setBookResumeRevision(value => value + 1);
+  };
+
+  useLayoutEffect(() => {
+    bookSampleAuditionBridgeRef.current = {
+      isReaderPlaying: () => Boolean(readOwnedPlaybackSession(nowPlayingRefs)),
+      isReaderPaused: () => Boolean(readOwnedPlaybackSession(nowPlayingRefs)) && Boolean(pauseStateRef.current),
+      isReaderPending: () => Boolean(readOwnedPlaybackSession(nowPlayingRefs)?.pending),
+      pauseReaderForSample: () => pausePlayback({ source: 'sample-audition' }),
+      resumeReaderAfterSample: () => resumePlayback()
+    };
   });
 
-  const safePlayTransition = async (actionCallback) => executeSafePlayTransition({
-    forceStopAll, playbackSessionRef, stopSignalRef, pauseStateRef, actionCallback
-  });
+  useEffect(() => () => {
+    bookSampleAuditionHostRef.current?.dispose();
+    bookSampleAuditionHostRef.current = null;
+  }, []);
 
-  const handleIndependentPlay = (item, part, uiId) => executeIndependentPlaybackInteraction({
+  useLayoutEffect(() => {
+    bookSampleAuditionHostRef.current?.stop({ clearPausedReaderBanner: true });
+  }, [bookQaConnection, activeTextDocumentTree?.uid, bookQaSessionState?.disposed]);
+
+  const bookSampleAuditionApi = useMemo(() => ({
+    state: bookSampleAuditionState,
+    playSample: options => getBookSampleAuditionHost().playSample(options),
+    stopSample: () => bookSampleAuditionHostRef.current?.stop(),
+    resumePausedReader: () => bookSampleAuditionHostRef.current?.resumePausedReader(),
+    dismissPausedReaderBanner: () => bookSampleAuditionHostRef.current?.dismissPausedReaderBanner()
+  }), [bookSampleAuditionState, getBookSampleAuditionHost]);
+
+  const safePlayTransition = async (actionCallback, pendingSession) => {
+    bookSampleAuditionHostRef.current?.notifyReaderTransportAction();
+    return executeSafePlayTransition({
+    forceStopAll, playbackSessionRef, playbackContextRef, stopSignalRef, pauseStateRef, actionCallback, pendingSession,
+    onPending: () => {
+      if (pendingSession?.book) setBookPlaybackOutcome(null);
+      refreshNowPlaying();
+    },
+    onStarted: refreshNowPlaying,
+    onError: error => {
+      if (pendingSession?.book) recordBookOutcome(pendingSession.book.plan, { status: 'failed', issue: { reason: 'read-failed' } });
+      addLog('Playback', error?.message || 'Playback failed.');
+    }
+    });
+  };
+
+  const continueBookPlayback = async (action, next, previous) => {
+    bookSampleAuditionHostRef.current?.notifyReaderTransportAction();
+    if (previous !== readOwnedPlaybackSession(nowPlayingRefs)) return;
+    const token = ++playbackSessionRef.current;
+    playbackContextRef.current = {
+      ...next, sessionId: token, presentationSessionId: previous.presentationSessionId ?? previous.sessionId,
+      lastStarted: previous.lastStarted
+    };
+    stopSignalRef.current = false;
+    try {
+      stopPlaybackStep({ currentAudioObjRef, currentUtteranceRef, synth, settlePlaybackPromise });
+      const execution = action();
+      refreshNowPlaying();
+      await execution;
+    } catch (error) {
+      if (token !== playbackSessionRef.current) return;
+      finishBookPlayback(next.book.plan, { status: 'failed', issue: { reason: 'read-failed' } });
+      addLog('Playback', error?.message || 'Playback failed.');
+    }
+  };
+
+  const handleIndependentPlay = (item, part, uiId) => getBasePlaybackListForContext(mode === 'table' ? tableViewMode : 'text')
+    .some(candidate => candidate.id === item?.id) && executeIndependentPlaybackInteraction({
     item, part, uiId, setActiveMenuId, independentPlayingId, forceStopAll, safePlayTransition,
     playbackSessionRef, playbackContextRef, setIndependentPlayingId, setPlayingContext, mode, tableViewMode,
-    setPlayingIndex, setCurrentIndex, setSpeakingPart, playSource, onStudyVocab: recordStudyActivity
+    setPlayingIndex, setCurrentIndex, setSpeakingPart, playSource, onStudyVocab: recordStudyActivity,
+    sourceData: mode === 'table' ? tableContent : textContent,
+    documentId: mode === 'text' ? activeTextDocumentId : null, isVisibleContext: isVisiblePlaybackContext
   });
 
   // --- HELPER FOR SCROLL PERSISTENCE ---
@@ -1558,11 +2393,14 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     setCurrentIndex, addLog
   });
 
-  const handleMobileTabSwitch = (targetMobileTab) => executeMobileTabSwitch({
-    targetMobileTab, mobileTab, mode, viewScrollPosRef, tableViewMode, isPlaying,
-    currentIndex, currentPlayerList, rowHeights, setShowAppBar, setScrollTop,
-    pendingScrollRestoration, isAutoScrolling, setMobileTab
-  });
+  const handleMobileTabSwitch = targetMobileTab => {
+    if (targetMobileTab === 'tools' && mobileTab !== 'tools') announcePresentationOverlayOpen(OVERLAY_SOURCES.MOBILE_TOOLS);
+    executeMobileTabSwitch({
+      targetMobileTab, mobileTab, mode, viewScrollPosRef, tableViewMode, isPlaying,
+      currentIndex, currentPlayerList, rowHeights, setShowAppBar, setScrollTop,
+      pendingScrollRestoration, isAutoScrolling, setMobileTab
+    });
+  };
 
   const getBasePlaybackListForContext = (context) => {
     if (context === 'study') return playlist.filter(item => studyQueueSet.has(item.id));
@@ -1587,15 +2425,16 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     return resolved.list;
   };
 
+  const compatibleItemPlaybackContext = (mode === 'table' ? ['master', 'study'].includes(playingContext) : playingContext === 'text')
+    ? playingContext : null;
   const handleGlobalPlay = () => executeGlobalPlayInteraction({
     setActiveMenuId, isPlaying, isPaused, resumePlayback, pausePlayback, justSwitchedTab,
-    playingIndex, playingContext, getBasePlaybackListForContext, startGlobalPlayback,
+    playingIndex, playingContext: compatibleItemPlaybackContext, getBasePlaybackListForContext, startGlobalPlayback,
     mode, tableViewMode, currentIndex
   });
 
   const handleManualRowClick = (item) => executeManualRowPlaybackInteraction({
-    item, setActiveMenuId, setIndependentPlayingId, mode, tableViewMode, setCurrentIndex,
-    setPlayingIndex, setPlayingContext, startGlobalPlayback, vocabularyPlayOrderRef
+    item, setActiveMenuId, mode, tableViewMode, startGlobalPlayback, vocabularyPlayOrderRef
   });
 
   const startGlobalPlayback = (startItemId = null, forcedContext = null, options = {}) => {
@@ -1603,6 +2442,9 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       startItemId,
       forcedContext,
       options,
+      sourceData: (forcedContext ?? (mode === 'table' ? tableViewMode : 'text')) === 'text' ? textContent : tableContent,
+      documentId: activeTextDocumentId,
+      isVisibleContext: isVisiblePlaybackContext,
       playingContext,
       playingIndex,
       isPlaying,
@@ -1639,11 +2481,82 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     });
   };
 
-  const forceStopAll = () => executeForceStopPlaybackService({
-    playbackSessionRef, stopSignalRef, pauseStateRef, currentAudioObjRef, synth,
-    settlePlaybackPromise, currentUtteranceRef, silentAudioRef, setIsPlaying,
-    setIsPaused, setSpeakingPart, setIndependentPlayingId, playbackContextRef
+  const forceStopAll = () => {
+    bookSampleAuditionHostRef.current?.notifyReaderTransportAction();
+    const hadOwner = Boolean(playbackContextRef.current);
+    const book = playbackContextRef.current?.book;
+    book?.unitWork?.controller.abort();
+    book?.cancel.abort();
+    book?.preset?.expireUsedOverrides();
+    if (book) setBookPlaybackOutcome(null);
+    if (book && book.stamp === readBookContentStamp(book.plan.workspaceId)) {
+      bookReadyRef.current = {
+        connection: book.connection, plan: book.plan, stamp: book.stamp, completed: book.completed === true,
+        cursor: book.completed ? null : book.cursor
+      };
+    }
+    executeForceStopPlaybackService({
+      playbackSessionRef, stopSignalRef, pauseStateRef, currentAudioObjRef, synth,
+      settlePlaybackPromise, currentUtteranceRef, silentAudioRef, setIsPlaying,
+      setIsPaused, setSpeakingPart, setIndependentPlayingId, playbackContextRef
+    });
+    setStructuredTextPlaybackSourceStatus(null);
+    if (hadOwner) refreshNowPlaying();
+  };
+
+  const recordBookOutcome = (plan, outcome) => setBookPlaybackOutcome({
+    connection: bookQaConnection, workspaceUid: plan.workspaceUid, outcome
   });
+  const finishBookPlayback = (plan, outcome) => {
+    forceStopAll();
+    recordBookOutcome(plan, outcome);
+  };
+  const noteBookPlaybackIssue = (token, channel, reason, failure = false) => {
+    const book = playbackContextRef.current?.book;
+    if (!book?.attempt || token !== playbackSessionRef.current || stopSignalRef.current) return;
+    if (book.attemptIssue && !failure
+      && (book.attemptIssue.failure || ['corrupt', 'metadata-only', 'reconciliation-required', 'busy', 'read-failed'].includes(book.attemptIssue.reason))) return;
+    book.attemptIssue = { reason, channel, failure };
+  };
+
+  const stopOnPlaybackUnmount = useRef(forceStopAll);
+  useLayoutEffect(() => { stopOnPlaybackUnmount.current = forceStopAll; });
+  const finishBookPlaybackRef = useRef(finishBookPlayback);
+  useLayoutEffect(() => { finishBookPlaybackRef.current = finishBookPlayback; });
+  const stopInvalidBookAuthority = useCallback(() => {
+    const book = playbackContextRef.current?.book;
+    if (book?.isAuthorityCurrent && !book.isAuthorityCurrent()) finishBookPlaybackRef.current(book.plan, { status: 'stale' });
+  }, [playbackContextRef]);
+  useLayoutEffect(() => {
+    stopInvalidBookAuthority();
+  }, [stopInvalidBookAuthority, bookQaConnection, bookQaSessionState?.disposed, standardBookAuthority, textLibrarySnapshot]);
+  useLayoutEffect(() => packageApi?.subscribePlayback(stopInvalidBookAuthority), [packageApi, stopInvalidBookAuthority]);
+  useEffect(() => () => stopOnPlaybackUnmount.current(), [bookQaConnection]);
+  useEffect(() => {
+    if (!bookQaMode && !uatTable) return undefined;
+    const exit = () => stopOnPlaybackUnmount.current();
+    window.addEventListener('pagehide', exit);
+    return () => window.removeEventListener('pagehide', exit);
+  }, [bookQaMode, uatTable]);
+  useLayoutEffect(() => {
+    const owner = playbackContextRef.current;
+    if (!owner) return;
+    let replaced = false;
+    if (owner.book) {
+      replaced = owner.book.stamp !== readBookContentStamp(owner.book.plan.workspaceId);
+    } else if (owner.context === TEXT_STRUCTURED_PLAYBACK_CONTEXT) {
+      const current = textLibrarySnapshot && resolveTextLibraryDocumentTree(textLibrarySnapshot, owner.documentId);
+      replaced = !current || current.uid !== owner.documentTree.uid
+        || JSON.stringify(current.blocks) !== JSON.stringify(owner.documentTree.blocks);
+    } else if (owner.context === 'text') {
+      replaced = (owner.documentId === activeTextDocumentId && owner.sourceData !== textContent)
+        || (owner.documentId && textLibrarySnapshot && !textLibrarySnapshot.documents.some(document => document.id === owner.documentId));
+    } else if (owner.sourceData) {
+      replaced = owner.sourceData !== tableContent;
+    }
+    if (replaced && owner.book) finishBookPlaybackRef.current(owner.book.plan, { status: 'stale' });
+    else if (replaced) stopOnPlaybackUnmount.current();
+  }, [activeTextDocumentId, playbackContextRef, readBookContentStamp, tableContent, textContent, textLibrarySnapshot]);
 
   const rememberStructuredTextStagingRecord = useCallback((record, { deferUi = false } = {}) => {
     if (!record?.id) return;
@@ -1692,6 +2605,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   }, []);
 
   const runStructuredTextAudioStagingGc = useCallback(async (snapshot, reason = 'text-rf-gc') => {
+    if (bookQaMode) throw new Error('Audio Staging garbage collection is unavailable in A1a Book QA.');
     if (!snapshot) return null;
     const result = await executeTextAudioStagingGarbageCollection(snapshot, { reason });
     if (result?.released) {
@@ -1700,7 +2614,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       addLog('Text Audio', `Text Staging GC: released ${result.released} unreferenced Split/Full physical file${result.released === 1 ? '' : 's'} (${result.orphanBytes || 0} bytes). Legacy staging kept.`);
     }
     return result;
-  }, [forgetStructuredTextStagingRecord, addLog]);
+  }, [bookQaMode, forgetStructuredTextStagingRecord, addLog]);
 
   const flushStructuredTextStagingSummary = useCallback(() => {
     setStructuredTextAudioStagingSummary({ ...(structuredTextAudioStagingSummaryRef.current || { count: 0, bytes: 0, voices: {} }) });
@@ -1817,7 +2731,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     if (!rf || !textLibrarySnapshot || !runtimeEntry) return { materialized: 0 };
     const requirements = buildTextStructuredAudioRequirementsForSnapshot({
       snapshot: textLibrarySnapshot,
-      preferences: structuredTextDownloadResolutionPreferences
+      preferences: structuredTextFullDownloadResolutionPreferencesRef.current
     }).filter(requirement => String(requirement?.renderFingerprint || '').toLowerCase() === rf)
       .filter(requirement => !(String(requirement.segmentId).toUpperCase() === String(sourceSegmentId || '').toUpperCase() && String(requirement.channel).toLowerCase() === String(sourceChannel || '').toLowerCase()));
     if (!requirements.length) return { materialized: 0 };
@@ -1851,13 +2765,13 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       addLog('Text Audio', `Shared RF auto-linked ${runtimeUpdates.length} additional logical slot${runtimeUpdates.length === 1 ? '' : 's'} from one physical render${deferRuntimeState ? ' (deferred batch sync)' : ''}.`);
     }
     return { materialized: runtimeUpdates.length, variants: runtimeUpdates.map(item => item.variant) };
-  }, [textLibrarySnapshot, structuredTextDownloadResolutionPreferences, materializeStructuredTextExternalRfRequirementsBulk, queueStructuredTextRuntimeEntry, addLog]);
+  }, [textLibrarySnapshot, materializeStructuredTextExternalRfRequirementsBulk, queueStructuredTextRuntimeEntry, addLog]);
 
   const applyStructuredTextAudioFolderFiles = useCallback(async (files, folderName = null, snapshotOverride = null) => {
     const sourceSnapshot = snapshotOverride || textLibrarySnapshot;
     const requirements = buildTextStructuredAudioRequirementsForSnapshot({
       snapshot: sourceSnapshot,
-      preferences: structuredTextDownloadResolutionPreferences
+      preferences: structuredTextFullDownloadResolutionPreferencesRef.current
     });
     const scan = await scanTextStructuredAudioFolderFiles({
       files,
@@ -1920,230 +2834,202 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     }));
     addLog('Text Audio', `Structured audio folder scan: ${scan.physicalRfCount || 0} physical RF file${Number(scan.physicalRfCount || 0) === 1 ? '' : 's'} → ${boundMatches.length} logical slot${boundMatches.length === 1 ? '' : 's'}, ${scan.orphans.length} orphan, ${scan.legacy?.length || 0} legacy unresolved${scan.manifestError ? ` • manifest warning: ${scan.manifestError}` : ''}.`);
     return { ...scan, matches: boundMatches };
-  }, [textLibrarySnapshot, structuredTextDownloadResolutionPreferences, materializeStructuredTextExternalRfRequirementsBulk, addLog]);
+  }, [textLibrarySnapshot, materializeStructuredTextExternalRfRequirementsBulk, addLog]);
 
   const handleStructuredTextAddAudioZipFiles = useCallback(async (files, snapshotOverride = null) => {
-    const sourceSnapshot = snapshotOverride || textLibrarySnapshot;
-    const selected = Array.from(files || []).filter(file => /\.zip$/i.test(file?.name || '') || String(file?.type || '').includes('zip'));
-    if (!selected.length) return { status: 'no-files' };
-    const requirements = buildTextStructuredAudioRequirementsForSnapshot({
-      snapshot: sourceSnapshot,
-      preferences: structuredTextDownloadResolutionPreferences
-    });
-    const scan = await scanTextStructuredAudioZipFiles({
-      files: selected,
-      audioVariants: sourceSnapshot?.audioVariants || [],
-      segments: sourceSnapshot?.segments || [],
-      requirements,
-      blocks: sourceSnapshot?.blocks || [],
-      documents: sourceSnapshot?.documents || []
-    });
+    if (bookQaMode) throw new Error('Portable audio ZIP import is unavailable in A1a Book QA.');
+    const coordinator = structuredTextZipImportCoordinatorRef.current;
+    const expectedMode = latestAudioFolderScopeRef.current?.mode || mode;
+    const expectedEditorModel = latestAudioFolderScopeRef.current?.activeTextEditorModel || activeTextEditorModel;
+    const expectedDocumentId = snapshotOverride
+      ? (snapshotOverride.activeDocumentId || null)
+      : (latestAudioFolderScopeRef.current?.activeTextDocumentId || activeTextDocumentId || null);
 
-    // Split matches may refer to logical slots that do not have an AudioVariant
-    // yet. Materialize those identities first, then import the ZIP Blob into the
-    // canonical Text Staging store. ZIP becomes a portable source, not a runtime
-    // dependency after import.
-    const missingEntries = scan.matches.filter(match => !match.variant && match.requirement).map(match => ({
-      requirement: match.requirement,
-      filename: match.filename || null,
-      mimeType: match.mimeType || null
-    }));
-    const materializedByRequirement = await materializeStructuredTextExternalRfRequirementsBulk(missingEntries, 'zip-imported-staging-ready');
-    const boundMatches = [];
-    const seenLogicalSlots = new Set();
-    for (const match of scan.matches) {
-      const requirementKey = match.requirement
-        ? `${String(match.requirement.segmentId).toUpperCase()}|${String(match.requirement.channel).toLowerCase()}|${String(match.requirement.renderFingerprint).toLowerCase()}`
-        : null;
-      const variant = match.variant || (requirementKey ? materializedByRequirement.get(requirementKey) : null);
-      if (!variant) continue;
-      const logicalKey = `${variant.id}|${String(match.renderFingerprint || '').toLowerCase()}`;
-      if (seenLogicalSlots.has(logicalKey)) continue;
-      seenLogicalSlots.add(logicalKey);
-      boundMatches.push({ ...match, variant });
-    }
-
-    const stagedSplitByRf = new Map();
-    const splitGroups = new Map();
-    boundMatches.forEach(match => {
-      const rf = String(match.renderFingerprint || match.variant?.metadata?.audioRenderFingerprintV1 || '').toLowerCase();
-      if (!rf) return;
-      const list = splitGroups.get(rf) || [];
-      list.push(match);
-      splitGroups.set(rf, list);
-    });
-    for (const [rf, group] of splitGroups.entries()) {
-      const first = group[0];
-      const variant = first.variant;
-      const segment = (sourceSnapshot?.segments || []).find(item => String(item?.id || '').toUpperCase() === String(variant?.segmentId || '').toUpperCase()) || null;
-      const blob = await readTextStructuredAudioZipRuntimeBlob({
-        archiveFile: first.archiveFile,
-        entry: first.entry,
-        filename: first.filename,
-        mimeType: first.mimeType
-      });
-      const stagingRecord = await putTextAudioStagingBlob({
-        audioVariantId: variant.id,
-        renderFingerprint: rf,
-        documentId: segment?.documentId || null,
-        segmentId: variant.segmentId,
-        channel: variant.channel,
-        engine: variant.engine,
-        voiceId: variant.voiceId,
-        filename: first.filename || variant.filename || null,
-        mimeType: blob.type || first.mimeType || variant.mimeType || null,
-        blob,
-        metadata: {
-          ...(variant.metadata || {}),
-          deliveryStatus: 'zip-imported-staging-ready',
-          importedFromPortableZip: true,
-          sourceArchiveName: first.archiveName || null,
-          sourceArchiveId: first.archiveId || null
+    structuredTextZipImportPendingCountRef.current += 1;
+    setStructuredTextZipImportBusy(true);
+    try {
+      return await coordinator.runExclusive({
+      getContextVersion: () => {
+        if (snapshotOverride) return `override:${snapshotOverride.activeDocumentId || ''}`;
+        const scope = latestAudioFolderScopeRef.current;
+        return `${scope?.mode || 'table'}:${scope?.activeTextEditorModel || 'legacy'}:${scope?.activeTextDocumentId || ''}`;
+      },
+      run: async ({ signal, isStaleContext }) => {
+        const liveSnapshot = snapshotOverride ? null : await readTextLibrarySnapshot().catch(() => null);
+        const sourceSnapshot = snapshotOverride || liveSnapshot || textLibrarySnapshotRef.current || textLibrarySnapshot;
+        let imported;
+        try {
+          imported = await executeTextStructuredAudioZipImport({
+            files,
+            snapshot: sourceSnapshot,
+            preferences: structuredTextFullDownloadResolutionPreferencesRef.current,
+            signal
+          });
+        } catch (error) {
+          const recovery = error?.zipImportRecovery || null;
+          if (recovery?.cleanRollback === false) {
+            const failures = [
+              recovery.metadataRollback === 'failed' ? `Text Library metadata rollback failed (${recovery.metadataRollbackError || 'unknown'})` : null,
+              recovery.stagingRollback === 'failed' ? `Audio Staging rollback failed (${recovery.stagingRollbackError || 'unknown'})` : null
+            ].filter(Boolean).join('; ');
+            addLog('Error', `Portable ZIP import failed with incomplete rollback (${failures || 'check storage'}): ${error?.message || error}`);
+          } else if (error?.name === 'AbortError' || recovery?.aborted) {
+            addLog('Warn', `Portable ZIP import cancelled and rolled back cleanly: ${error?.message || 'aborted'}`);
+          } else {
+            addLog('Warn', `Portable ZIP import failed and rolled back cleanly: ${error?.message || error}`);
+          }
+          throw error;
         }
-      });
-      rememberStructuredTextStagingRecord(stagingRecord, { deferUi: true });
-      stagedSplitByRf.set(rf, stagingRecord);
-    }
-    if (stagedSplitByRf.size) {
-      setStructuredTextAudioRuntimeUrls(prev => {
-        const next = { ...prev };
-        boundMatches.forEach(match => {
-          const rf = String(match.renderFingerprint || match.variant?.metadata?.audioRenderFingerprintV1 || '').toLowerCase();
-          const stagingRecord = stagedSplitByRf.get(rf);
-          if (!stagingRecord) return;
-          next[match.variant.id] = {
-            stagingBacked: true,
-            stagingId: stagingRecord.id,
-            filename: stagingRecord.filename || match.filename || match.variant.filename || null,
-            mimeType: stagingRecord.mimeType || match.mimeType || match.variant.mimeType || null,
-            variantId: match.variant.id,
-            renderFingerprint: rf,
-            representation: 'split',
-            importedFromPortableZip: true,
-            sourceArchiveName: match.archiveName || null
+        if (imported?.status === 'no-files') return { status: 'no-files' };
+
+        const scope = latestAudioFolderScopeRef.current;
+        const contextChangedAfterReturn = !snapshotOverride && (
+          scope?.mode !== expectedMode
+          || scope?.activeTextEditorModel !== expectedEditorModel
+          || (scope?.activeTextDocumentId || null) !== (expectedDocumentId || null)
+        );
+        if (isStaleContext() || contextChangedAfterReturn) {
+          const recovery = await rollbackCompletedTextStructuredAudioZipImport(imported);
+          const cancelError = new Error('Portable ZIP import cancelled due to workspace or mode change.');
+          cancelError.name = 'AbortError';
+          cancelError.zipImportRecovery = recovery;
+          if (recovery.cleanRollback === false) {
+            addLog('Error', 'Portable ZIP import interrupted by workspace switch with incomplete rollback; retry or reload recommended.');
+          } else {
+            addLog('Warn', 'Portable ZIP import cancelled on workspace switch and rolled back cleanly.');
+          }
+          throw cancelError;
+        }
+
+        const {
+          scan,
+          boundMatches,
+          fullLogical,
+          splitGroups,
+          fullGroups,
+          stagedSplitByRf,
+          stagedFullByFingerprint,
+          stagedSplitRecords,
+          stagedFullRecords,
+          metadataCommit
+        } = imported;
+
+        if (metadataCommit?.audioVariants?.length || metadataCommit?.blocks?.length) {
+          if (!snapshotOverride && (textLibrarySnapshotRef.current || sourceSnapshot)) {
+            textLibrarySnapshotRef.current = mergeTextLibraryZipMetadataCommitIntoSnapshot(
+              textLibrarySnapshotRef.current || sourceSnapshot,
+              metadataCommit
+            );
+          }
+          setTextLibrarySnapshot(previous => {
+            const updatedSnapshot = mergeTextLibraryZipMetadataCommitIntoSnapshot(previous, metadataCommit);
+            if (!snapshotOverride && updatedSnapshot) textLibrarySnapshotRef.current = updatedSnapshot;
+            return updatedSnapshot;
+          });
+        }
+
+        stagedSplitRecords.forEach(record => rememberStructuredTextStagingRecord(record, { deferUi: true }));
+        stagedFullRecords.forEach(record => rememberStructuredTextStagingRecord(record, { deferUi: true }));
+
+        if (stagedSplitByRf.size) {
+          const staleUrls = [];
+          Object.entries(structuredTextAudioRuntimeUrlsRef.current || {}).forEach(([id, entry]) => {
+            if (!entry?.url) return;
+            const matched = boundMatches.find(m => m.variant.id === id);
+            if (!matched) return;
+            const rf = String(matched.renderFingerprint || matched.variant?.metadata?.audioRenderFingerprintV1 || '').toLowerCase();
+            if (stagedSplitByRf.has(rf)) staleUrls.push(entry.url);
+          });
+          setStructuredTextAudioRuntimeUrls(prev => {
+            const next = { ...prev };
+            boundMatches.forEach(match => {
+              const rf = String(match.renderFingerprint || match.variant?.metadata?.audioRenderFingerprintV1 || '').toLowerCase();
+              const stagingRecord = stagedSplitByRf.get(rf);
+              if (!stagingRecord) return;
+              next[match.variant.id] = {
+                stagingBacked: true,
+                stagingId: stagingRecord.id,
+                filename: stagingRecord.filename || match.filename || match.variant.filename || null,
+                mimeType: stagingRecord.mimeType || match.mimeType || match.variant.mimeType || null,
+                variantId: match.variant.id,
+                renderFingerprint: rf,
+                representation: 'split',
+                importedFromPortableZip: true,
+                sourceArchiveName: match.archiveName || null
+              };
+            });
+            return next;
+          });
+          staleUrls.forEach(url => { try { URL.revokeObjectURL(url); } catch { /* noop */ } });
+        }
+
+        if (stagedFullByFingerprint.size) {
+          const staleFullUrls = [];
+          Object.entries(structuredTextFullAudioRuntimeUrlsRef.current || {}).forEach(([fp, entry]) => {
+            if (entry?.url && stagedFullByFingerprint.has(fp)) staleFullUrls.push(entry.url);
+          });
+          setStructuredTextFullAudioRuntimeUrls(prev => {
+            const next = { ...prev };
+            fullGroups.forEach((group, fingerprint) => {
+              const stagingRecord = stagedFullByFingerprint.get(fingerprint);
+              if (!stagingRecord) return;
+              next[fingerprint] = {
+                stagingBacked: true,
+                stagingId: stagingRecord.id,
+                fullArtifactFingerprint: fingerprint,
+                filename: stagingRecord.filename || group[0]?.filename || null,
+                mimeType: stagingRecord.mimeType || group[0]?.mimeType || null,
+                representation: 'full',
+                importedFromPortableZip: true,
+                sourceArchiveName: group[0]?.archiveName || null,
+                consumerBlockIds: group.map(item => item.block?.id).filter(Boolean)
+              };
+            });
+            return next;
+          });
+          staleFullUrls.forEach(url => { try { URL.revokeObjectURL(url); } catch { /* noop */ } });
+        }
+
+        flushStructuredTextStagingSummary();
+
+        setStructuredTextAudioZipState(prev => {
+          const archiveMap = new Map();
+          [...(prev.archives || []), ...(scan.archives || [])].forEach(archive => {
+            if (!archive?.id || archiveMap.has(archive.id)) return;
+            archiveMap.set(archive.id, archive);
+          });
+          const archives = [...archiveMap.values()];
+          return {
+            archives,
+            matchedCount: archives.reduce((sum, archive) => sum + Number(archive.matchedCount || 0), 0),
+            splitMatchedCount: archives.reduce((sum, archive) => sum + Number(archive.splitMatchedCount || 0), 0),
+            fullMatchedCount: archives.reduce((sum, archive) => sum + Number(archive.fullMatchedCount || 0), 0),
+            orphanCount: archives.reduce((sum, archive) => sum + Number(archive.orphanCount || 0), 0),
+            legacyCount: archives.reduce((sum, archive) => sum + Number(archive.legacyCount || 0), 0),
+            aliasMatchedCount: archives.reduce((sum, archive) => sum + Number(archive.aliasMatchedCount || 0), 0),
+            unsupportedCount: archives.reduce((sum, archive) => sum + Number(archive.unsupportedCount || 0), 0),
+            physicalImportedCount: stagedSplitByRf.size + stagedFullByFingerprint.size
           };
         });
-        return next;
+        addLog('Text Audio', `Portable ZIP import: ${scan.archiveCount} archive(s) • Split ${boundMatches.length} logical / ${splitGroups.size} physical • Full ${fullLogical.length} logical / ${stagedFullByFingerprint.size} physical • ${scan.orphanCount} orphan. Imported audio now lives in Text Staging.`);
+        return {
+          status: 'added',
+          ...scan,
+          matches: boundMatches,
+          fullMatches: fullLogical,
+          matchedCount: boundMatches.length + fullLogical.length,
+          stagedSplitPhysical: stagedSplitByRf.size,
+          stagedFullPhysical: stagedFullByFingerprint.size
+        };
+      }
       });
-    }
-
-    // Full entries use block-level artifact metadata and the same Staging DB.
-    // One physical Full fingerprint may be referenced by multiple Cards with
-    // identical current content/profile, so persist all logical consumers in one
-    // Text DB transaction while storing the Blob only once.
-    const uniqueFullLogical = new Map();
-    (scan.fullMatches || []).forEach(match => {
-      const key = `${String(match.block?.id || '').toUpperCase()}|${String(match.fullArtifactFingerprint || '').toLowerCase()}`;
-      if (!uniqueFullLogical.has(key)) uniqueFullLogical.set(key, match);
-    });
-    const fullLogical = [...uniqueFullLogical.values()];
-    let persistedFull = { artifacts: [], blocks: [], updated: 0 };
-    if (fullLogical.length) {
-      persistedFull = await executeTextFullAudioArtifactBulkUpsert(fullLogical.map(match => ({
-        blockId: match.block.id,
-        artifact: match.artifact
-      })));
-      if (persistedFull.blocks.length) {
-        setTextLibrarySnapshot(previous => {
-          if (!previous) return previous;
-          const updates = new Map(persistedFull.blocks.map(block => [block.id, block]));
-          return { ...previous, blocks: (previous.blocks || []).map(block => updates.get(block.id) || block) };
-        });
+    } finally {
+      structuredTextZipImportPendingCountRef.current = Math.max(0, structuredTextZipImportPendingCountRef.current - 1);
+      if (structuredTextZipImportPendingCountRef.current === 0 && !coordinator.isActive()) {
+        setStructuredTextZipImportBusy(false);
       }
     }
-
-    const fullGroups = new Map();
-    fullLogical.forEach(match => {
-      const fingerprint = String(match.fullArtifactFingerprint || '').toLowerCase();
-      const list = fullGroups.get(fingerprint) || [];
-      list.push(match);
-      fullGroups.set(fingerprint, list);
-    });
-    const stagedFullByFingerprint = new Map();
-    for (const [fingerprint, group] of fullGroups.entries()) {
-      const first = group[0];
-      const blob = await readTextStructuredAudioZipRuntimeBlob({
-        archiveFile: first.archiveFile,
-        entry: first.entry,
-        filename: first.filename,
-        mimeType: first.mimeType
-      });
-      const descriptor = first.artifact?.descriptor || null;
-      const stagingRecord = await putTextFullAudioStagingBlob({
-        fullArtifactFingerprint: fingerprint,
-        documentId: first.block?.documentId || first.document?.id || null,
-        blockId: first.block?.id,
-        channel: descriptor?.channel || 'text',
-        engine: descriptor?.engine || 'edge',
-        voiceId: descriptor?.voiceId,
-        filename: first.filename || first.artifact?.filename || null,
-        mimeType: blob.type || first.mimeType || first.artifact?.mimeType || null,
-        blob,
-        descriptor,
-        metadata: {
-          deliveryStatus: 'zip-imported-staging-ready',
-          importedFromPortableZip: true,
-          sourceArchiveName: first.archiveName || null,
-          sourceArchiveId: first.archiveId || null,
-          consumerBlockIds: group.map(item => item.block?.id).filter(Boolean)
-        }
-      });
-      rememberStructuredTextStagingRecord(stagingRecord, { deferUi: true });
-      stagedFullByFingerprint.set(fingerprint, stagingRecord);
-    }
-    if (stagedFullByFingerprint.size) {
-      setStructuredTextFullAudioRuntimeUrls(prev => {
-        const next = { ...prev };
-        fullGroups.forEach((group, fingerprint) => {
-          const stagingRecord = stagedFullByFingerprint.get(fingerprint);
-          if (!stagingRecord) return;
-          next[fingerprint] = {
-            stagingBacked: true,
-            stagingId: stagingRecord.id,
-            fullArtifactFingerprint: fingerprint,
-            filename: stagingRecord.filename || group[0]?.filename || null,
-            mimeType: stagingRecord.mimeType || group[0]?.mimeType || null,
-            representation: 'full',
-            importedFromPortableZip: true,
-            sourceArchiveName: group[0]?.archiveName || null,
-            consumerBlockIds: group.map(item => item.block?.id).filter(Boolean)
-          };
-        });
-        return next;
-      });
-    }
-    flushStructuredTextStagingSummary();
-
-    setStructuredTextAudioZipState(prev => {
-      const archiveMap = new Map();
-      [...(prev.archives || []), ...(scan.archives || [])].forEach(archive => {
-        if (!archive?.id || archiveMap.has(archive.id)) return;
-        archiveMap.set(archive.id, archive);
-      });
-      const archives = [...archiveMap.values()];
-      return {
-        archives,
-        matchedCount: archives.reduce((sum, archive) => sum + Number(archive.matchedCount || 0), 0),
-        splitMatchedCount: archives.reduce((sum, archive) => sum + Number(archive.splitMatchedCount || 0), 0),
-        fullMatchedCount: archives.reduce((sum, archive) => sum + Number(archive.fullMatchedCount || 0), 0),
-        orphanCount: archives.reduce((sum, archive) => sum + Number(archive.orphanCount || 0), 0),
-        legacyCount: archives.reduce((sum, archive) => sum + Number(archive.legacyCount || 0), 0),
-        aliasMatchedCount: archives.reduce((sum, archive) => sum + Number(archive.aliasMatchedCount || 0), 0),
-        unsupportedCount: archives.reduce((sum, archive) => sum + Number(archive.unsupportedCount || 0), 0),
-        physicalImportedCount: stagedSplitByRf.size + stagedFullByFingerprint.size
-      };
-    });
-    addLog('Text Audio', `Portable ZIP import: ${scan.archiveCount} archive(s) • Split ${boundMatches.length} logical / ${stagedSplitByRf.size} physical • Full ${fullLogical.length} logical / ${stagedFullByFingerprint.size} physical • ${scan.orphanCount} orphan. Imported audio now lives in Text Staging.`);
-    return {
-      status: 'added',
-      ...scan,
-      matches: boundMatches,
-      fullMatches: fullLogical,
-      matchedCount: boundMatches.length + fullLogical.length,
-      stagedSplitPhysical: stagedSplitByRf.size,
-      stagedFullPhysical: stagedFullByFingerprint.size
-    };
-  }, [textLibrarySnapshot, structuredTextDownloadResolutionPreferences, materializeStructuredTextExternalRfRequirementsBulk, rememberStructuredTextStagingRecord, flushStructuredTextStagingSummary, setTextLibrarySnapshot, addLog]);
+  }, [bookQaMode, mode, activeTextEditorModel, activeTextDocumentId, textLibrarySnapshot, rememberStructuredTextStagingRecord, flushStructuredTextStagingSummary, setTextLibrarySnapshot, addLog]);
 
   const reconcileStructuredTextExternalAudioSources = useCallback(async (snapshot) => {
     if (!snapshot) return { folder: null, zip: null };
@@ -2161,6 +3047,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   }, [handleStructuredTextAddAudioZipFiles, structuredTextAudioZipState.archives, addLog]);
 
   const handleStructuredTextClearAudioZipFiles = useCallback(() => {
+    if (bookQaMode) throw new Error('Portable audio source changes are unavailable in A1a Book QA.');
     clearTextStructuredAudioZipRuntimeCache();
     setStructuredTextAudioRuntimeUrls(prev => {
       const next = {};
@@ -2182,9 +3069,10 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     });
     setStructuredTextAudioZipState({ archives: [], matchedCount: 0, splitMatchedCount: 0, fullMatchedCount: 0, orphanCount: 0, legacyCount: 0, aliasMatchedCount: 0, unsupportedCount: 0, physicalImportedCount: 0 });
     addLog('Text Audio', 'Portable ZIP source list cleared. Audio already imported into Text Staging remains available.');
-  }, [addLog]);
+  }, [bookQaMode, addLog]);
 
   const handleStructuredTextClearStaging = useCallback(async () => {
+    if (bookQaMode) throw new Error('Audio Staging deletion is unavailable in A1a Book QA.');
     forceStopAll();
     const result = await releaseTextAudioStaging({ clearHistory: false });
     clearTextAudioStagingRuntimeCache();
@@ -2212,9 +3100,10 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     });
     addLog('Text Audio', `Text Staging released (${result?.released || 0} physical binary file${Number(result?.released || 0) === 1 ? '' : 's'}). Split/Full metadata history remains.`);
     return result;
-  }, [forceStopAll, addLog]);
+  }, [bookQaMode, forceStopAll, addLog]);
 
   const handleStructuredTextClearRuntimeCache = useCallback(() => {
+    if (bookQaMode) throw new Error('Audio runtime cache operations are unavailable in A1a Book QA.');
     forceStopAll();
     clearTextStructuredAudioZipRuntimeCache();
     clearTextStructuredAudioFolderRuntimeCache();
@@ -2240,7 +3129,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       return next;
     });
     addLog('Text Audio', 'Text runtime URL cache cleared. IndexedDB Staging and portable ZIP import metadata remain attached; Folder is deprecated/locked.');
-  }, [forceStopAll, addLog]);
+  }, [bookQaMode, forceStopAll, addLog]);
 
   const handleStructuredTextChooseAudioFolder = useCallback(async () => {
     setStructuredTextAudioFolderState(prev => ({ ...prev, status: 'deprecated-locked', deprecated: true, locked: true, matchedCount: 0 }));
@@ -2255,7 +3144,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   }, [addLog]);
 
   useEffect(() => {
-    if (textDatabaseStatus !== 'ready' || structuredTextAudioFolderRestoreAttemptedRef.current) return;
+    if (skipLegacyText || textDatabaseStatus !== 'ready' || structuredTextAudioFolderRestoreAttemptedRef.current) return;
     structuredTextAudioFolderRestoreAttemptedRef.current = true;
     structuredTextAudioDirectoryHandleRef.current = null;
     structuredTextAudioRememberedHandleRef.current = null;
@@ -2268,7 +3157,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       physicalAudioCount: 0,
       physicalRfCount: 0
     }));
-  }, [textDatabaseStatus]);
+  }, [skipLegacyText, textDatabaseStatus]);
 
   const registerStructuredTextGeneratedBlob = useCallback(async ({
     item,
@@ -2508,16 +3397,32 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     const segment = (block?.segments || []).find(candidate => candidate.id === segmentId) || item;
     const resolvedDownloadVoice = downloadVoiceId
       ? { voiceId: downloadVoiceId, source: downloadVoiceSource || 'job-download' }
-      : resolveTextStructuredEffectiveDownloadVoice({ documentTree: jobDocumentTree, block, segment, channel, preferences: structuredTextDownloadResolutionPreferences });
+      : resolveTextStructuredEffectiveDownloadVoice({ documentTree: jobDocumentTree, block, segment, channel, preferences: structuredTextFullDownloadResolutionPreferencesRef.current });
     const generationVoiceStateBase = {
       ...resolveTextStructuredGenerationVoiceState({
         channel,
         requestedDownloadVoiceId: resolvedDownloadVoice.voiceId,
         preferences: structuredTextAudioGenerationPreferences,
-        edgeVoices: initialEdgeVoices
+        edgeVoices
       }),
       assignmentSource: resolvedDownloadVoice.source
     };
+    if (generationVoiceStateBase.engine === 'edge' && generationVoiceStateBase.unavailable) {
+      const diagnostic = generationVoiceStateBase.diagnostic
+        || getEdgeVoiceDiagnostic(generationVoiceStateBase.engineVoiceId, edgeVoices)
+        || `Voice "${generationVoiceStateBase.engineVoiceId}" is unavailable in Edge TTS.`;
+      if (!options.batch) addLog('Error', `Text Generate ${segmentId}/${channel}: ${diagnostic}`);
+      return {
+        status: 'error',
+        unavailable: true,
+        blocked: true,
+        documentId: item.documentId,
+        segmentId,
+        channel,
+        voiceId: generationVoiceStateBase.engineVoiceId,
+        error: diagnostic
+      };
+    }
     const render = buildTextStructuredAudioRenderFingerprint({
       channel,
       content,
@@ -2786,6 +3691,13 @@ const MainApp = ({ goHome, theme, setTheme }) => {
           ? ({ nextAttempt, maxAttempts, error }) => addLog('Text Generate', `Retry ${nextAttempt}/${maxAttempts}: ${segmentId}/${channel} • ${error.message}`)
           : null
       });
+      if (generationVoiceState.engine === 'edge' && generationVoiceState.engineVoiceId) {
+        setEdgeVoices(prev => (
+          isEdgeVoiceUnavailable(generationVoiceState.engineVoiceId, prev)
+            ? applyEdgeVoiceCompatibilityResult(prev, generationVoiceState.engineVoiceId, { available: true })
+            : prev
+        ));
+      }
       const registered = await registerStructuredTextGeneratedBlob({
         item,
         channel,
@@ -2801,12 +3713,30 @@ const MainApp = ({ goHome, theme, setTheme }) => {
         if (!options.batch) addLog('Text Generate', `${segmentId}/${channel} cancelled.`);
         return { status: 'cancelled', documentId: item.documentId, segmentId, channel };
       }
+      if (
+        generationVoiceState.engine === 'edge'
+        && generationVoiceState.engineVoiceId
+        && (error?.status === 422 || error?.code === 'EDGE_VOICE_UNSUPPORTED')
+      ) {
+        setEdgeVoices(prev => applyEdgeVoiceCompatibilityResult(prev, generationVoiceState.engineVoiceId, {
+          available: false,
+          diagnostic: error?.message || null
+        }));
+      }
       if (!options.batch) addLog('Error', `Text Generate ${segmentId}/${channel}: ${error?.message || error}`);
-      return { status: 'error', documentId: item.documentId, segmentId, channel, error: error?.message || String(error) };
+      return {
+        status: 'error',
+        documentId: item.documentId,
+        segmentId,
+        channel,
+        httpStatus: error?.status ?? null,
+        code: error?.code || null,
+        error: error?.message || String(error)
+      };
     } finally {
       if (structuredTextAudioGenerationAbortRef.current === controller) structuredTextAudioGenerationAbortRef.current = null;
     }
-  }, [textLibrarySnapshot, activeTextDocumentTree, structuredTextAudioGenerationPreferences, structuredTextDownloadResolutionPreferences, registerStructuredTextGeneratedBlob, queueStructuredTextRuntimeEntry, fanOutStructuredTextSharedRfLogicalSlots, setTextLibrarySnapshot, addLog]);
+  }, [textLibrarySnapshot, activeTextDocumentTree, structuredTextAudioGenerationPreferences, edgeVoices, setEdgeVoices, registerStructuredTextGeneratedBlob, queueStructuredTextRuntimeEntry, fanOutStructuredTextSharedRfLogicalSlots, setTextLibrarySnapshot, addLog]);
 
   const generateStructuredTextFullAudioJob = useCallback(async (job, options = {}) => {
     const documentId = job?.documentId || null;
@@ -2825,10 +3755,27 @@ const MainApp = ({ goHome, theme, setTheme }) => {
         channel,
         requestedDownloadVoiceId: job?.voiceId || job?.downloadVoiceId,
         preferences: structuredTextAudioGenerationPreferences,
-        edgeVoices: initialEdgeVoices
+        edgeVoices
       }),
       assignmentSource: job?.downloadVoiceSource || 'bulk-selection'
     };
+    if (generationVoiceStateBase.engine === 'edge' && generationVoiceStateBase.unavailable) {
+      const diagnostic = generationVoiceStateBase.diagnostic
+        || getEdgeVoiceDiagnostic(generationVoiceStateBase.engineVoiceId, edgeVoices)
+        || `Voice "${generationVoiceStateBase.engineVoiceId}" is unavailable in Edge TTS.`;
+      if (!options.batch) addLog('Error', `Text Full Generate ${blockId}/${channel}: ${diagnostic}`);
+      return {
+        status: 'error',
+        representation: 'full',
+        unavailable: true,
+        blocked: true,
+        documentId: jobDocumentTree?.id || documentId,
+        blockId,
+        channel,
+        voiceId: generationVoiceStateBase.engineVoiceId,
+        error: diagnostic
+      };
+    }
     const artifact = buildTextStructuredFullArtifactRecord({
       block,
       channel,
@@ -2946,6 +3893,13 @@ const MainApp = ({ goHome, theme, setTheme }) => {
           ? ({ nextAttempt, maxAttempts, error }) => addLog('Text Generate', `Retry ${nextAttempt}/${maxAttempts}: FULL ${blockId}/${channel} • ${error.message}`)
           : null
       });
+      if (generationVoiceStateBase.engine === 'edge' && generationVoiceStateBase.engineVoiceId) {
+        setEdgeVoices(prev => (
+          isEdgeVoiceUnavailable(generationVoiceStateBase.engineVoiceId, prev)
+            ? applyEdgeVoiceCompatibilityResult(prev, generationVoiceStateBase.engineVoiceId, { available: true })
+            : prev
+        ));
+      }
       const filename = buildCanonicalTextFullArtifactFilename({
         fullArtifactFingerprint: fingerprint,
         engine: generationVoiceStateBase.engine,
@@ -2981,13 +3935,34 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       };
     } catch (error) {
       if (error?.name === 'AbortError') return { status: 'cancelled', representation: 'full', documentId, blockId, channel };
-      return { status: 'error', representation: 'full', documentId, blockId, channel, voiceId: generationVoiceStateBase.engineVoiceId, error: error?.message || String(error) };
+      if (
+        generationVoiceStateBase.engine === 'edge'
+        && generationVoiceStateBase.engineVoiceId
+        && (error?.status === 422 || error?.code === 'EDGE_VOICE_UNSUPPORTED')
+      ) {
+        setEdgeVoices(prev => applyEdgeVoiceCompatibilityResult(prev, generationVoiceStateBase.engineVoiceId, {
+          available: false,
+          diagnostic: error?.message || null
+        }));
+      }
+      return {
+        status: 'error',
+        representation: 'full',
+        documentId,
+        blockId,
+        channel,
+        voiceId: generationVoiceStateBase.engineVoiceId,
+        httpStatus: error?.status ?? null,
+        code: error?.code || null,
+        error: error?.message || String(error)
+      };
     } finally {
       if (structuredTextAudioGenerationAbortRef.current === controller) structuredTextAudioGenerationAbortRef.current = null;
     }
-  }, [textLibrarySnapshot, activeTextDocumentTree, structuredTextAudioGenerationPreferences, setTextLibrarySnapshot, rememberStructuredTextStagingRecord, addLog]);
+  }, [textLibrarySnapshot, activeTextDocumentTree, structuredTextAudioGenerationPreferences, edgeVoices, setEdgeVoices, setTextLibrarySnapshot, rememberStructuredTextStagingRecord, addLog]);
 
   const handleStructuredTextGenerateAudio = useCallback(async (segmentId, channel) => {
+    if (bookQaMode) return null;
     if (structuredTextAudioGenerationState.running) return null;
     forceStopAll();
     setStructuredTextAudioGenerationState({ running: true, completed: 0, total: 1, current: { segmentId, channel }, failedJobs: [], lastStatus: null });
@@ -3001,15 +3976,18 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       lastStatus: result?.status || 'unknown'
     });
     return result;
-  }, [structuredTextAudioGenerationState.running, forceStopAll, generateStructuredTextAudioJob]);
+  }, [bookQaMode, structuredTextAudioGenerationState.running, forceStopAll, generateStructuredTextAudioJob]);
 
   const runStructuredTextAudioGenerationBatch = useCallback(async (requirementsCandidate = null, options = {}) => {
-    if (structuredTextAudioGenerationState.running || !(structuredTextBatchSelection?.documentCount > 0)) return null;
+    if (bookQaMode) throw new Error('Audio generation is unavailable in A1a Book QA.');
+    const batchContext = resolveLiveStructuredTextBatchContext();
+    if (structuredTextAudioGenerationState.running || !(batchContext.selection?.documentCount > 0)) return null;
     forceStopAll();
     const suppliedRequirements = Array.isArray(requirementsCandidate);
+    const bulkGenerationPlan = suppliedRequirements ? null : batchContext.getBulkGenerationPlan();
     const allRequirements = suppliedRequirements
       ? requirementsCandidate
-      : (structuredTextBulkGenerationPlan?.requirements || []);
+      : (bulkGenerationPlan?.requirements || []);
     const suppliedP5Requirements = suppliedRequirements && allRequirements.some(item =>
       Boolean(item?.physicalKey || item?.representation === TEXT_STRUCTURED_BULK_REPRESENTATIONS.FULL || item?.status)
     );
@@ -3022,18 +4000,55 @@ const MainApp = ({ goHome, theme, setTheme }) => {
         ? (selectionMode === 'all'
             ? allRequirements
             : allRequirements.filter(job => shouldDownloadTextStructuredCoverageSlot(job?.coverage || { status: job?.coverageStatus || 'missing' })))
-        : selectTextStructuredBulkGenerationRequirements(structuredTextBulkGenerationPlan, { mode: selectionMode });
+        : selectTextStructuredBulkGenerationRequirements(bulkGenerationPlan, { mode: selectionMode });
 
-    const readRequirementStatus = item => suppliedRequirements && !suppliedP5Requirements
-      ? (item?.coverage?.status || item?.coverageStatus || TEXT_STRUCTURED_BULK_REQUIREMENT_STATUS.MISSING)
-      : item?.status;
+    const blockedBulkVoiceIds = [...new Set(
+      requirements
+        .map(req => {
+          const targetVoiceId = req?.voiceId || req?.downloadVoiceId || resolveTextStructuredGenerationVoiceState({
+            channel: req?.channel === 'meaning' ? 'meaning' : 'text',
+            requestedDownloadVoiceId: req?.voiceId || req?.downloadVoiceId,
+            preferences: structuredTextAudioGenerationPreferences,
+            edgeVoices
+          }).engineVoiceId;
+          return isEdgeVoiceUnavailable(targetVoiceId, edgeVoices) ? targetVoiceId : null;
+        })
+        .filter(Boolean)
+    )];
+    if (blockedBulkVoiceIds.length > 0) {
+      const diagnostic = blockedBulkVoiceIds
+        .map(voiceId => `${voiceId} (${getEdgeVoiceDiagnostic(voiceId, edgeVoices) || 'Unavailable'})`)
+        .join('; ');
+      const message = `Bulk Audio blocked: unavailable Edge voice selected — ${diagnostic}. Remove or switch voice before generating.`;
+      const blockedSessionId = `TEXT_BULK_P5_${Date.now()}`;
+      addLog('Error', message);
+      setStructuredTextAudioGenerationState({
+        running: false, completed: 0, total: allRequirements.length, current: null, failedJobs: [], lastStatus: 'unavailable-voice',
+        processed: 0, generated: 0, generatedPhysical: 0, reusedPhysical: 0, skippedReady: 0, skippedStale: 0, failed: 0, remaining: 0,
+        readyEstimate: 0, missingEstimate: 0, staleEstimate: 0, sessionId: blockedSessionId,
+        logicalRequirements: allRequirements.length, uniquePhysicalRequirements: 0,
+        selectedLogicalRequirements: 0, selectedUniquePhysicalRequirements: 0, selectionMode
+      });
+      resetTextStructuredBatchTelemetry({
+        sessionId: blockedSessionId, status: 'unavailable-voice', total: allRequirements.length, processed: 0, generated: 0, generatedPhysical: 0, reusedPhysical: 0,
+        skippedReady: 0, skippedStale: 0, failed: 0, remaining: 0, readyEstimate: 0, missingEstimate: 0, staleEstimate: 0,
+        logicalRequirements: allRequirements.length, uniquePhysicalRequirements: 0, selectedLogicalRequirements: 0,
+        selectedUniquePhysicalRequirements: 0, selectionMode, reconciled: true
+      });
+      return { status: 'unavailable-voice', completed: 0, total: allRequirements.length, failedJobs: [], blockedVoices: blockedBulkVoiceIds, error: diagnostic };
+    }
+
+    const readRequirementStatus = item => item?.representation
+      ? (item?.status || TEXT_STRUCTURED_BULK_REQUIREMENT_STATUS.MISSING)
+      : (item?.coverage?.status || item?.coverageStatus || item?.status || TEXT_STRUCTURED_BULK_REQUIREMENT_STATUS.MISSING);
     const countStatus = status => allRequirements.filter(item => readRequirementStatus(item) === status).length;
     const readyBefore = countStatus(TEXT_STRUCTURED_BULK_REQUIREMENT_STATUS.READY);
     const reusableBefore = countStatus(TEXT_STRUCTURED_BULK_REQUIREMENT_STATUS.REUSABLE);
     const staleBefore = countStatus(TEXT_STRUCTURED_BULK_REQUIREMENT_STATUS.STALE);
     const missingBefore = suppliedRequirements && !suppliedP5Requirements
       ? Math.max(0, allRequirements.length - readyBefore - staleBefore)
-      : countStatus(TEXT_STRUCTURED_BULK_REQUIREMENT_STATUS.MISSING);
+      : (countStatus(TEXT_STRUCTURED_BULK_REQUIREMENT_STATUS.MISSING)
+        + allRequirements.filter(item => !item?.representation && readRequirementStatus(item) === 'other-voice').length);
     const excludedCount = Math.max(0, allRequirements.length - requirements.length);
     const skippedReady = selectionMode === 'all' || selectionMode === 'retry' ? 0 : readyBefore;
     const skippedStale = selectionMode === 'missing' ? staleBefore : 0;
@@ -3179,7 +4194,14 @@ const MainApp = ({ goHome, theme, setTheme }) => {
           currentRepresentation: requirement.representation || 'split',
           reconciled: false
         };
-        if ((requirementIndex + 1) % TEXT_BATCH_STATUS_RENDER_INTERVAL === 0 || requirementIndex + 1 === requirements.length || structuredTextAudioBatchStopRef.current) {
+        const isCheckpoint = (requirementIndex + 1) % TEXT_BATCH_STATUS_RENDER_INTERVAL === 0
+          || requirementIndex + 1 === requirements.length
+          || Boolean(structuredTextAudioBatchStopRef.current);
+        publishTextStructuredBatchTelemetryThrottled(telemetryPatch, {
+          minIntervalMs: 80,
+          force: requirementIndex === 0 || isCheckpoint
+        });
+        if (isCheckpoint) {
           flushStructuredTextStagingSummary();
           setStructuredTextAudioGenerationState(prev => ({
             ...prev,
@@ -3187,7 +4209,6 @@ const MainApp = ({ goHome, theme, setTheme }) => {
             reusedPhysical: reusedPhysicalKeys.size, skippedReady, skippedStale, failed: failedJobs.length, remaining: telemetryPatch.remaining,
             readyEstimate, missingEstimate: telemetryPatch.missingEstimate, staleEstimate: telemetryPatch.staleEstimate, failedJobs: [...failedJobs]
           }));
-          publishTextStructuredBatchTelemetry(telemetryPatch);
         }
         if (!structuredTextAudioBatchStopRef.current) await new Promise(resolve => setTimeout(resolve, 250));
       }
@@ -3241,7 +4262,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       structuredTextAudioBatchStopRef.current = false;
       structuredTextAudioGenerationAbortRef.current = null;
     }
-  }, [structuredTextAudioGenerationState.running, structuredTextBatchSelection, structuredTextBulkGenerationPlan, structuredTextAudioGenerationPreferences.bulkAutoExport, forceStopAll, generateStructuredTextAudioJob, generateStructuredTextFullAudioJob, flushStructuredTextPendingRuntimeEntries, flushStructuredTextPendingAudioVariants, flushStructuredTextStagingSummary, addLog]);
+  }, [bookQaMode, structuredTextAudioGenerationState.running, resolveLiveStructuredTextBatchContext, structuredTextAudioGenerationPreferences, edgeVoices, forceStopAll, generateStructuredTextAudioJob, generateStructuredTextFullAudioJob, flushStructuredTextPendingRuntimeEntries, flushStructuredTextPendingAudioVariants, flushStructuredTextStagingSummary, addLog]);
 
   const handleStructuredTextCancelGeneration = useCallback(() => {
     structuredTextAudioBatchStopRef.current = true;
@@ -3256,69 +4277,480 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     return runStructuredTextAudioGenerationBatch(jobs);
   }, [structuredTextAudioGenerationState.failedJobs, runStructuredTextAudioGenerationBatch]);
 
-  const resolveStructuredTextBlockChannelPlaybackPlan = ({ block, channel, allowFullArtifact = true } = {}) => {
+  const resolveStructuredTextBlockChannelPlaybackPlan = ({ block, fullBlock = null, channel, allowFullArtifact = true, segmentIds = null,
+    representationMode = textStructuredPreferences.playbackRepresentationMode } = {}) => {
+    const targetBlock = fullBlock || block;
     const normalizedChannel = channel === 'meaning' ? 'meaning' : 'text';
     const firstSegment = (block?.segments || []).find(segment => String(normalizedChannel === 'meaning' ? segment?.meaning : segment?.text || '').trim()) || block?.segments?.[0] || null;
+    const profileSegment = representationMode === 'full' && targetBlock?.blockType === 'paragraph' ? null : firstSegment;
+    const owner = bookQaMode ? projectBookBodyAudioDocument(activeTextDocumentTree, targetBlock?.blockType) : activeTextDocumentTree;
     const generatedVoice = resolveTextStructuredEffectiveDownloadVoice({
-      documentTree: activeTextDocumentTree,
-      block,
-      segment: firstSegment,
+      documentTree: owner,
+      block: targetBlock,
+      segment: profileSegment,
       channel: normalizedChannel,
       preferences: structuredTextDownloadResolutionPreferences
     });
-    return buildTextStructuredBlockRuntimePlaybackPlan({
-      documentTree: activeTextDocumentTree,
-      block,
+    const customLocalVoiceId = textStructuredPreferences.audioSourceMode === TEXT_STRUCTURED_AUDIO_SOURCE_MODES.CUSTOM_LOCAL
+      ? resolveTextStructuredEffectiveCustomLocalVoice({
+          documentTree: owner,
+          block: targetBlock,
+          segment: profileSegment,
+          channel: normalizedChannel,
+          conversationSpeakers: structuredTextConversationSpeakers
+        })
+      : null;
+    const plan = buildTextStructuredBlockRuntimePlaybackPlan({
+      documentTree: owner,
+      block: targetBlock,
       channel: normalizedChannel,
-      representationMode: textStructuredPreferences.playbackRepresentationMode,
-      audioVariants: textLibrarySnapshot?.audioVariants || [],
-      runtimeAudioUrls: structuredTextAudioRuntimeUrls,
-      runtimeFullAudio: structuredTextFullAudioRuntimeUrls,
+      segmentIds,
+      representationMode,
+      audioVariants: bookQaMode ? [] : textLibrarySnapshot?.audioVariants || [],
+      runtimeAudioUrls: bookQaMode ? {} : structuredTextAudioRuntimeUrls,
+      runtimeFullAudio: bookQaMode ? {} : structuredTextFullAudioRuntimeUrls,
       fallbackVoiceId: generatedVoice.voiceId,
       fallbackEngine: 'edge',
       fallbackRate: structuredTextAudioGenerationPreferences.edgeRate,
       fallbackPitch: structuredTextAudioGenerationPreferences.edgePitch,
       language: normalizedChannel === 'meaning' ? activeTextDocumentTree?.meaningLanguage : activeTextDocumentTree?.textLanguage,
       globalPlaybackOrder: structuredTextGlobalAudioPlaybackOrder,
+      audioSourceMode: textStructuredPreferences.audioSourceMode,
+      customLocalVoiceId,
       globalTtsOnly: textStructuredPreferences.audioSourceMode === TEXT_STRUCTURED_AUDIO_SOURCE_MODES.TTS_ONLY,
       allowFullArtifact
     });
+    if (!bookQaConnection?.audio || representationMode !== 'full' || !allowFullArtifact) return plan;
+    const token = playbackSessionRef.current;
+    const preset = playbackContextRef.current?.book?.preset;
+    const bookReadStamp = preset ? preset.snapshot : getBookPlaybackReadStamp();
+    if (!bookReadStamp && !packageContext) return plan;
+    return prepareBookFullPlayback({
+      audio: bookQaConnection.audio, snapshot: bookReadStamp, document: activeTextDocumentTree, block: targetBlock, channel: normalizedChannel,
+      options: bookRuntimeOptions(normalizedChannel, true), fallback: plan,
+      hasExplicitOverride: segment => readBookPresetOverride(preset?.overrides, {
+        block: targetBlock, segment, channel: normalizedChannel, representation: 'split'
+      })?.explicit === true,
+      stillCurrent: () => isCurrentBookPlayback(token)
+    });
   };
 
-  const playStructuredTextFullStep = async (step, block, item) => {
+  const getBookPlaybackReadStamp = onError => {
+    try { return bookQaConnection.audio.getPlaybackReadStamp(); }
+    catch (error) { onError?.(error); return null; }
+  };
+
+  const prepareBookSplitStep = (item, channel, givenBlock, onUnavailable) => {
+    if (packageContext) return null;
+    const block = givenBlock || activeTextDocumentTree.blocks.find(candidate => candidate.id === item?.blockId);
+    const segment = block?.segments.find(candidate => candidate.id === (item?.segmentId || item?.id));
+    const snapshot = getBookPlaybackReadStamp();
+    if (!segment || !snapshot || bookBodyUsesBrowserOnly(block)) return null;
+    return findBookBodyRuntime(bookQaConnection.audio, snapshot,
+      getBookSplitPlaybackRequests(activeTextDocumentTree, block, segment, channel, bookRuntimeOptions(channel)), onUnavailable);
+  };
+
+  const bindStructuredRuntime = (target, token, prepareFollowing, fallbackReason, onStart) => {
+    if (!bookQaMode) return bindNowPlayingRuntime(nowPlayingRefs, target, token);
+    let started = false;
+    const publish = bindNowPlayingRuntime(nowPlayingRefs, target, token, owner => {
+      if (started) return;
+      started = true;
+      onStart?.();
+      owner.acceptStarted?.();
+      prepareFollowing?.();
+    });
+    return publish && (runtime => publish(runtime && fallbackReason ? { ...runtime, fallbackReason } : runtime));
+  };
+
+  const playStructuredRecording = async options => {
+    const token = playbackSessionRef.current;
+    const result = await executeStructuredTextRuntimeAudioPlaybackService({
+      ...options,
+      onInterrupted: bookQaMode ? () => pausePlayback() : null
+    });
+    if (result.status === 'error') noteBookPlaybackIssue(token, playbackContextRef.current?.book?.attempt?.step.channel, 'media-error', true);
+    return result;
+  };
+
+  const playBookFullUnitStep = async (step, { signal, isCurrent, prepareFollowing }) => {
+    const playbackSessionId = playbackSessionRef.current;
+    const preset = playbackContextRef.current?.book?.preset;
+    if (preset && preset.snapshot !== getBookPlaybackReadStamp()) return { status: 'fallback' };
+    if (preset && step.unit.segments.some(segment => segment[step.channel]?.trim() && readBookPresetOverride(preset.overrides, {
+      block: step.block, segment, channel: step.channel, representation: 'split'
+    })?.explicit)) return { status: 'fallback' };
+    const prepared = await bookQaConnection.audio.prepareFullUnit({
+      target: { workspaceId: activeTextDocumentTree.id, workspaceUid: activeTextDocumentTree.uid,
+        cardId: step.block.id, cardUid: step.block.uid, unitId: step.unit.id, unitUid: step.unit.uid },
+      channel: step.channel, options: bookRuntimeOptions(step.channel, true), signal,
+      isCurrent
+    });
+    if (!isCurrent() || prepared.status === 'discarded') return { status: 'discarded' };
+    if (prepared.status !== 'ready') return { status: 'fallback' };
+    await waitWhilePaused();
+    const canStart = () => isCurrent() && prepared.isCurrent();
+    const lease = canStart() && prepared.acquire();
+    if (!lease) return { status: 'discarded' };
+    try {
+      const result = await playStructuredRecording({
+        url: lease.url, currentAudioObjRef, playbackResolveRef, stopSignalRef, playbackSessionRef,
+        waitWhilePaused, playbackRate: prepared.rate, continuous: true, canStart,
+        onNowPlaying: bindStructuredRuntime({ cardId: step.cardId, unitId: step.unitId, channel: step.channel,
+          representation: 'full-unit' }, playbackSessionId, prepareFollowing),
+        sourceEvidence: { source: 'unit-composition', profiles: prepared.profiles,
+          provider: null, voice: prepared.profiles.length === 1 ? prepared.profiles[0].voiceId : null },
+        addLog, label: 'Verified Full Unit'
+      });
+      if (result.status === 'played') return result;
+      return { status: result.status === 'error' && canStart() ? 'fallback' : 'discarded' };
+    } finally { lease.release(); }
+  };
+
+  const speakStructuredTextBrowserTts = async ({
+    textToRead,
+    voiceState,
+    channel,
+    blockId = null,
+    segmentId = null,
+    representation = null,
+    item = null,
+    speaker = null,
+    documentId = null,
+    playbackSessionId = null,
+    heading = null,
+    rateOverride = null,
+    pitchOverride = 1,
+    prepareFollowing = null,
+    canStart = null,
+    resolveVoice = null,
+    allowNativeDefault = false,
+    onSpeechError = null,
+    onSpeechStart = null
+  }) => {
+    const resolvedDocumentId = documentId || activeTextDocumentTree?.id || item?.documentId || null;
+    const resolvedSessionId = playbackSessionId ?? playbackSessionRef.current;
+    if (playbackSessionId !== null && playbackSessionId !== undefined && (stopSignalRef.current || playbackSessionRef.current !== playbackSessionId)) {
+      return Promise.resolve();
+    }
+    const normalizedChannel = channel === 'meaning' ? 'meaning' : 'text';
+    const speechSupported = isBrowserTtsSpeechSupported({ synth });
+    let pitch = pitchOverride;
+    if (ordinaryBookPlayback && speechSupported) {
+      const block = activeTextDocumentTree.blocks.find(value => value.id === blockId);
+      const segment = block?.segments.find(value => value.id === segmentId);
+      const precision = heading ? 'heading' : representation === 'full' ? 'full' : 'split';
+      const readVoice = (inventory, loaded) =>
+        resolveBookOrdinaryLive(ordinaryBookPlayback, activeTextDocumentTree, block, segment, normalizedChannel, precision, inventory, loaded);
+      let choice = readVoice(readBrowserVoices(synth), false);
+      if (choice.status === 'checking') {
+        const book = playbackContextRef.current?.book;
+        if (book) {
+          book.voiceInventoryWait ??= waitForBrowserVoices(synth, { signal: book.cancel.signal });
+          const initial = await book.voiceInventoryWait;
+          const current = readBrowserVoices(synth);
+          choice = readVoice(current.length ? current : initial, true);
+        }
+      }
+      if (!isCurrentBookPlayback(resolvedSessionId) || canStart?.() === false) return;
+      if (!choice.voice) {
+        const reason = choice.status === 'unassigned'
+          ? (ordinaryBookPlayback.system === 'local' ? 'missing' : 'policy-skip')
+          : choice.status === 'ambiguous' ? 'ambiguous' : 'voice-unavailable';
+        noteBookPlaybackIssue(resolvedSessionId, normalizedChannel, reason);
+        return;
+      }
+      voiceState = { ttsVoice: choice.voice, requestedVoiceId: choice.identity.name };
+      resolveVoice = () => readVoice(readBrowserVoices(synth), true).voice;
+      rateOverride = choice.rate ?? packagePlayback?.ordinary?.browser.speed?.[normalizedChannel]
+        ?? resolveTextStructuredPlaybackRate(textStructuredPreferences, normalizedChannel);
+      pitch = choice.pitch ?? 1;
+    }
+    const targetVoice = voiceState?.ttsVoice || null;
+    const targetVoiceId = voiceState?.requestedVoiceId || null;
+    const statusBase = {
+      channel: normalizedChannel,
+      ...(representation ? { representation } : {}),
+      blockId,
+      segmentId,
+      requestedVoice: targetVoiceId || null,
+      requestedSourceLabel: voiceState?.requestedSourceLabel || null,
+      ...(representation !== 'full' ? { syncedToFirstSpeaker: Boolean(voiceState?.syncedToFirstSpeaker) } : {})
+    };
+    if (!speechSupported) {
+      noteBookPlaybackIssue(resolvedSessionId, normalizedChannel, 'speech-unsupported');
+      setStructuredTextPlaybackSourceStatus({
+        documentId: resolvedDocumentId,
+        sessionId: resolvedSessionId,
+        ...statusBase,
+        source: 'unavailable',
+        mode: 'unavailable',
+        origin: 'Browser TTS',
+        voiceId: targetVoiceId || null,
+        effectiveVoice: null,
+        effectiveSourceLabel: 'Browser TTS unavailable',
+        fallbackUsed: Boolean(voiceState?.fallbackUsed),
+        fallbackReason: voiceState?.fallbackReason || 'Browser SpeechSynthesis API is not available on this device.',
+        updatedAt: Date.now()
+      });
+      addLog('Warn', `${representation === 'full' ? 'Full Text' : 'Text Player'}: ${normalizedChannel === 'meaning' ? 'Meaning/ID' : 'Text/EN'} Browser TTS API is unavailable; skipped.`);
+      return Promise.resolve();
+    }
+    const usingNativeDefault = !targetVoice;
+    const fallbackUsed = Boolean(voiceState?.fallbackUsed || (usingNativeDefault && targetVoiceId));
+    const effectiveVoiceName = targetVoice?.name || null;
+    if (targetVoiceId && targetVoice?.name !== targetVoiceId && speaker) {
+      addLog('Warn', `Text Player: speaker ${speaker} requested ${targetVoiceId}, unavailable in Browser TTS; using ${effectiveVoiceName || 'Browser system default'} fallback.`);
+    }
+    const sourceStatus = {
+      documentId: resolvedDocumentId,
+      sessionId: resolvedSessionId,
+      ...statusBase,
+      source: 'tts',
+      mode: 'tts',
+      origin: 'Browser TTS',
+      voiceId: effectiveVoiceName,
+      effectiveVoice: effectiveVoiceName,
+      effectiveSourceLabel: usingNativeDefault ? 'Browser system default' : (voiceState?.effectiveSourceLabel || null),
+      fallbackUsed,
+      fallbackReason: voiceState?.fallbackReason || (usingNativeDefault && targetVoiceId
+        ? `Requested browser voice "${targetVoiceId}" is unavailable on this device; using Browser system default.`
+        : null),
+      updatedAt: Date.now()
+    };
+    if (!resolveVoice) setStructuredTextPlaybackSourceStatus(sourceStatus);
+    const publishRuntime = bindStructuredRuntime({
+      cardId: blockId, segmentId, channel: normalizedChannel,
+      representation: representation ?? (heading ? 'heading' : segmentId ? 'split' : 'full'), ...(heading ? { heading } : {})
+    }, resolvedSessionId, prepareFollowing, voiceState?.fallbackReason, onSpeechStart);
+    return executeBrowserTtsPlaybackService({
+      textToRead: textToRead || '',
+      overrideVoice: targetVoice,
+      selectedVoiceRef: { current: targetVoice },
+      stopSignalRef,
+      playbackSessionRef,
+      pauseStateRef,
+      synth,
+      currentUtteranceRef,
+      ttsReplayRef,
+      playbackResolveRef,
+      rateRef: null,
+      rate: rateOverride ?? resolveStructuredTextItemPlaybackRate(item, normalizedChannel),
+      pitch,
+      continuous: bookQaMode,
+      canStart: bookQaMode ? () => isCurrentBookPlayback(resolvedSessionId) && (canStart?.() ?? true) : canStart,
+      resolveVoice,
+      allowNativeDefault,
+      language: bookQaMode ? (normalizedChannel === 'meaning' ? activeTextDocumentTree?.meaningLanguage : activeTextDocumentTree?.textLanguage) : null,
+      onError: bookQaMode ? error => {
+        const reason = error === 'voice-unavailable' ? error
+          : ['speech-start-timeout', 'speech-terminal-timeout'].includes(error) ? 'speech-timeout' : 'speech-error';
+        noteBookPlaybackIssue(resolvedSessionId, normalizedChannel, reason, reason !== 'voice-unavailable');
+        onSpeechError?.(error);
+        addLog('Warn', `Browser TTS could not play: ${error}. Check available system voices or use verified recordings.`);
+      } : null,
+      onNowPlaying: resolveVoice ? runtime => {
+        if (runtime && canStart?.()) setStructuredTextPlaybackSourceStatus({ ...sourceStatus, voiceId: runtime.voice, effectiveVoice: runtime.voice });
+        publishRuntime?.(runtime);
+      } : publishRuntime
+    });
+  };
+
+  const playPackageSlot = async ({ block, segment, heading, channel, content, playbackSessionId, prepareFollowing, isPlaybackCurrent,
+    representation = heading ? 'heading' : 'split' }) => {
+    const document = activeTextDocumentTree;
+    const options = bookBodyOptionsForChannel(channel, true);
+    const slot = resolveBookPackageSlot(document, block, segment, channel, representation, options);
+    const current = () => isCurrentBookPlayback(playbackSessionId) && (!isPlaybackCurrent || isPlaybackCurrent());
+    if (!current()) return;
+    const note = reason => noteBookPlaybackIssue(playbackSessionId, channel, reason);
+    if (!slot) { note('stale'); return; }
+    const book = playbackContextRef.current?.book;
+    const target = { cardId: block?.id ?? null, segmentId: segment?.id ?? null, channel,
+      representation, ...(heading ? { heading } : {}) };
+    const requests = heading ? planBookAtomicPlayback(document, block, heading.slot, channel, options)
+      : representation === 'full' ? getBookFullPlaybackRequests(document, block, channel, options)
+        : getBookSplitPlaybackRequests(document, block, segment, channel, options);
+    const overrideKey = slot.versioned && bookPresetSlotKey({ block, segment, channel, representation });
+    const override = slot.versioned && readBookPresetOverride(book.preset?.overrides, {
+      block, segment, channel, representation, headingSlot: heading?.slot
+    });
+    if (override && !override.explicit) book.preset.usedOverrides.add(overrideKey);
+    const expireOverride = () => {
+      if (override && !override.explicit) bookQaConnection.presetPlayback.clearOverride(packageContext, overrideKey, override);
+    };
+    const playLocal = async candidates => {
+      for (const request of candidates) {
+        if (!current()) return false;
+        const stamp = slot.versioned ? book.preset?.snapshot
+          : getBookPlaybackReadStamp(error => note(error.code === 'AUDIO_BUSY' ? 'busy' : 'reconciliation-required'));
+        if (!stamp) return false;
+        const recorded = await findBookBodyRuntime(bookQaConnection.audio, stamp, [request], result => {
+          // A different-profile recording is not an eligible alternative.
+          if (!['missing', 'other-profile'].includes(result.status)) note(result.status);
+        });
+        if (!recorded || !current()) continue;
+        const result = await playStructuredRecording({
+          url: recorded.runtime.url, currentAudioObjRef, playbackResolveRef, stopSignalRef, playbackSessionRef, waitWhilePaused,
+          playbackRate: slot.rate, continuous: true,
+          canStart: () => current() && canStartVerifiedBookAudio(getBookPlaybackReadStamp(), request, recorded.runtime),
+          onNowPlaying: bindStructuredRuntime(target, playbackSessionId, prepareFollowing),
+          sourceEvidence: { source: 'generated', provider: request.descriptor.engine, voice: request.descriptor.voiceId,
+            profiles: [getBookRecordedProfileFromDescriptor(request.descriptor)] },
+          addLog, label: 'Book package recording'
+        });
+        if (result.status === 'played') return true;
+      }
+      return false;
+    };
+    const exact = slot.local[0]?.status === 'compatible' ? requests.slice(0, 1) : [];
+    if (!slot.versioned && await playLocal(exact)) return;
+    const steps = slot.versioned ? bookPresetPlaybackOrder(slot, override) : slot.policy;
+    for (const step of steps) {
+      if (!current()) return;
+      if (step === 'skip') {
+        if (steps[0] === 'skip' && !playbackContextRef.current?.book?.attemptIssue) note('policy-skip');
+        break;
+      }
+      if (step === 'recorded') {
+        if (await playLocal(exact)) { expireOverride(); return; }
+        if (!book.attemptIssue) note('missing');
+        continue;
+      }
+      if (step === 'alternative-local') {
+        if (await playLocal(requests.slice(exact.length))) return;
+        continue;
+      }
+      const audition = slot.versioned ? null : getPackageAuditionOptions({ block, segment, channel, heading: Boolean(heading) });
+      const language = channel === 'meaning' ? document.meaningLanguage : document.textLanguage;
+      if (step === 'override-live' && override?.explicit) book.attemptOverrideUnavailable = true;
+      if (!isBrowserTtsSpeechSupported({ synth })) { note('speech-unsupported'); continue; }
+      const resolveTts = (inventory, loaded) => slot.versioned
+        ? resolveBookPresetSpeech(slot, step, { override, ordinary: book.preset?.ordinary, document, block, segment,
+          channel, representation, inventory, loaded })
+        : resolveBookPackageTts(slot, step, inventory, { ...audition, language, loaded });
+      let tts = resolveTts(readBrowserVoices(synth), false);
+      if (tts.status === 'checking') {
+        book.voiceInventoryWait ??= waitForBrowserVoices(synth, { signal: book.cancel.signal });
+        const initial = await book.voiceInventoryWait;
+        await waitWhilePaused();
+        if (!current()) return;
+        const refreshed = readBrowserVoices(synth);
+        const inventory = refreshed.length ? refreshed : initial;
+        tts = resolveTts(inventory, true);
+        if (!inventory.length && tts.status !== 'available') { note('voice-inventory-timeout'); continue; }
+      }
+      if (tts.status !== 'available') {
+        note(tts.status === 'unavailable' ? 'voice-unavailable' : tts.status);
+        continue;
+      }
+      let failed = false;
+      await speakStructuredTextBrowserTts({
+        textToRead: content, voiceState: { ttsVoice: tts.voice, requestedVoiceId: tts.voice?.name,
+        ...(slot.versioned && step !== 'live' ? { fallbackUsed: true, fallbackReason: tts.origin ?? step } : {}) }, channel, representation,
+        blockId: target.cardId, segmentId: target.segmentId, heading, documentId: document.id, playbackSessionId,
+        rateOverride: tts.rate, pitchOverride: tts.pitch, prepareFollowing, canStart: current,
+        resolveVoice: () => resolveTts(readBrowserVoices(synth), true).voice,
+        allowNativeDefault: tts.usesNativeDefault, onSpeechError: () => {
+          failed = true;
+          if (step === 'override-live' && override?.explicit) book.attemptOverrideUnavailable = true;
+        },
+        ...(step === 'override-live' && override?.explicit ? { onSpeechStart: () => { book.attemptOverrideUnavailable = false; } } : {})
+      });
+      if (!failed) { if (step === 'live') expireOverride(); return; }
+    }
+    if (current()) {
+      setStructuredTextPlaybackSourceStatus({
+        documentId: document.id, sessionId: playbackSessionId, channel, blockId: target.cardId, segmentId: target.segmentId,
+        source: 'unavailable', mode: 'unavailable', effectiveSourceLabel: 'No permitted audio available', updatedAt: Date.now()
+      });
+    }
+  };
+
+  const playBookHeadingStep = async (heading, playbackSessionId, prepareFollowing = null) => {
+    const document = activeTextDocumentTree;
+    const block = document.blocks.find(item => item.id === heading.blockId);
+    const { channel, content, slot } = heading;
+    if (packageContext) return playPackageSlot({ block, heading, channel, content, playbackSessionId, prepareFollowing });
+    const current = () => isCurrentBookPlayback(playbackSessionId);
+    const options = bookRuntimeOptions(channel);
+    const recorded = await findBookBodyRuntime(bookQaConnection.audio, textLibrarySnapshot,
+      planBookAtomicPlayback(document, block, slot, channel, options),
+      result => noteBookPlaybackIssue(playbackSessionId, channel, result.status));
+    if (!current()) return;
+    await waitWhilePaused();
+    if (!current()) return;
+    if (recorded) {
+      const { voiceId, engine } = recorded.request.descriptor;
+      const result = await playStructuredRecording({
+        url: recorded.runtime.url, currentAudioObjRef, playbackResolveRef, stopSignalRef, playbackSessionRef, waitWhilePaused,
+        playbackRate: resolveBookOrdinaryListeningRate(document, block, null, channel, 'heading', options),
+        continuous: true,
+        canStart: () => current() && canStartVerifiedBookAudio(getBookPlaybackReadStamp(), recorded.request, recorded.runtime),
+        onNowPlaying: bindStructuredRuntime({ heading, cardId: heading.blockId, channel, representation: 'heading' }, playbackSessionId, prepareFollowing),
+        sourceEvidence: { source: 'generated', provider: engine, voice: voiceId },
+        addLog, label: heading.id
+      });
+      if (result.status === 'played' || !current()) return;
+    }
+    return speakStructuredTextBrowserTts({
+      textToRead: content, voiceState: resolveStructuredTextChannelVoiceState(null, channel, { atomic: true }),
+      channel, blockId: heading.blockId, documentId: document.id, playbackSessionId,
+      representation: 'heading', heading, rateOverride: options.globalRate, prepareFollowing
+    });
+  };
+
+  const playStructuredTextFullStep = async (step, block, item, { onFallbackStep, prepareFollowing, returnFallback } = {}) => {
     const normalizedChannel = step?.channel === 'meaning' ? 'meaning' : 'text';
     const playbackSessionId = playbackSessionRef.current;
-    const playbackStillCurrent = () => !stopSignalRef.current && playbackSessionRef.current === playbackSessionId;
+    const playbackStillCurrent = () => isCurrentBookPlayback(playbackSessionId);
+    const resolvedDocumentId = activeTextDocumentTree?.id || block?.documentId || item?.documentId || null;
     const firstSegmentItem = item || {
+      documentId: resolvedDocumentId,
       blockId: block?.id || null,
       segmentId: block?.segments?.[0]?.id || null,
       id: block?.segments?.[0]?.id || null,
       blockType: block?.blockType,
       speaker: block?.segments?.[0]?.speaker || null
     };
+    if (step?.presetFull && packageContext) {
+      const book = playbackContextRef.current?.book;
+      await playPackageSlot({ block, channel: normalizedChannel, content: step.content, playbackSessionId,
+        representation: 'full', prepareFollowing });
+      // Full and Split use their own preset assignments and source policy. A
+      // missing Full path can try Split without altering either assignment.
+      if (returnFallback && playbackStillCurrent() && book?.cursor !== book?.attempt
+        && ['missing', 'policy-skip'].includes(book?.attemptIssue?.reason)) return step.resolveFallback?.();
+      return;
+    }
 
     if (step?.type === TEXT_STRUCTURED_RUNTIME_PLAYBACK_STEP_TYPES.FULL_LOCAL) {
       const runtimeFull = step?.runtimeFull || null;
       const runtime = runtimeFull?.runtime || null;
+      const bookFullRate = bookQaMode && block ? resolveBookFullCardMediaRate(activeTextDocumentTree, block, normalizedChannel,
+        bookRuntimeOptions(normalizedChannel, true)) : null;
       let runtimeUrl = runtime?.url || null;
-      if (!runtimeUrl && runtime?.stagingBacked && runtime?.stagingId) {
+      if (!bookQaMode && !runtimeUrl && runtime?.stagingBacked && runtime?.stagingId) {
         try { runtimeUrl = await getTextAudioStagingObjectUrl(runtime.stagingId); }
         catch (error) { addLog('Warn', `Full Text staged audio could not be read: ${error?.message || error}. Falling back to Browser TTS.`); }
       }
-      if (!runtimeUrl && runtime?.zipBacked) {
+      if (!bookQaMode && !runtimeUrl && runtime?.zipBacked) {
         try { runtimeUrl = await getTextStructuredAudioZipRuntimeObjectUrl(runtime); }
         catch (error) { addLog('Warn', `Full Text ZIP audio could not be read: ${error?.message || error}. Falling back to Browser TTS.`); }
       }
       // Folder remains compatibility-only until P4 locks it in the normal UI.
-      if (!runtimeUrl && runtime?.folderBacked) {
+      if (!bookQaMode && !runtimeUrl && runtime?.folderBacked) {
         try { runtimeUrl = await getTextStructuredAudioFolderRuntimeObjectUrl(runtime); }
         catch (error) { addLog('Warn', `Full Text legacy Folder audio could not be read: ${error?.message || error}. Falling back to Browser TTS.`); }
       }
       if (!playbackStillCurrent()) return;
-      if (runtimeUrl) {
-        const origin = runtime?.zipBacked ? 'ZIP' : runtime?.stagingBacked ? 'Staging' : runtime?.folderBacked ? 'Folder (legacy)' : 'Local';
+      if (runtimeUrl && !(bookQaMode && block?.blockType === 'conversation' && bookFullRate === null)) {
+        const origin = bookQaMode ? 'Book QA' : runtime?.zipBacked ? 'ZIP' : runtime?.stagingBacked ? 'Staging' : runtime?.folderBacked ? 'Folder (legacy)' : 'Local';
         const localVoiceId = runtimeFull?.profile?.voiceId || runtimeFull?.artifact?.descriptor?.voiceId || null;
+        const composed = Array.isArray(runtimeFull?.artifact?.descriptor?.composition);
         setStructuredTextPlaybackSourceStatus({
+          documentId: resolvedDocumentId,
+          sessionId: playbackSessionId,
           source: 'local',
           mode: 'local',
           origin,
@@ -3328,16 +4760,30 @@ const MainApp = ({ goHome, theme, setTheme }) => {
           segmentId: null,
           voiceId: localVoiceId,
           effectiveVoice: localVoiceId,
-          effectiveSourceLabel: `Local MP3 (${origin})`,
+          effectiveSourceLabel: `Local ${bookQaMode && composed ? 'WAV' : 'MP3'} (${origin})`,
           filename: runtime?.filename || runtimeFull?.artifact?.filename || null,
           updatedAt: Date.now()
         });
-        const result = await executeStructuredTextRuntimeAudioPlaybackService({
+        const result = await playStructuredRecording({
           url: runtimeUrl,
           currentAudioObjRef,
           playbackResolveRef,
           stopSignalRef,
-          playbackRate: resolveStructuredTextItemPlaybackRate(firstSegmentItem, normalizedChannel),
+          playbackSessionRef,
+          waitWhilePaused,
+          playbackRate: bookFullRate ?? runtimeFull?.rate ?? resolveStructuredTextItemPlaybackRate(firstSegmentItem, normalizedChannel),
+          continuous: bookQaMode,
+          canStart: bookQaMode ? () => isCurrentBookPlayback(playbackSessionId)
+            && canStartVerifiedBookAudio(getBookPlaybackReadStamp(), runtimeFull.request, runtime) : null,
+          onNowPlaying: bindStructuredRuntime({
+            cardId: block?.id, channel: normalizedChannel, representation: 'full'
+          }, playbackSessionId, prepareFollowing),
+          sourceEvidence: {
+            source: 'full-artifact',
+            provider: composed ? null : runtimeFull?.profile?.engine || null,
+            voice: composed ? null : localVoiceId,
+            ...(runtimeFull?.profiles ? { profiles: runtimeFull.profiles } : {})
+          },
           addLog,
           label: `Full Text ${block?.id || 'card'}/${normalizedChannel}`
         });
@@ -3346,82 +4792,67 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     }
 
     if (!playbackStillCurrent()) return;
+    if (bookQaMode && step.resolveFallback) {
+      const fallbacks = await step.resolveFallback();
+      if (returnFallback) return fallbacks;
+      for (const fallback of fallbacks) {
+        if (!playbackStillCurrent()) return;
+        if (!fallback.segmentId) {
+          await playStructuredTextFullStep(fallback, block, item, { prepareFollowing });
+          continue;
+        }
+        const segment = block.segments.find(row => row.id === fallback.segmentId);
+        if (!segment) continue;
+        onFallbackStep?.(segment.id);
+        await playStructuredTextChannel(fallback.content, { ...segment, blockType: block.blockType }, normalizedChannel, {
+          block, representationMode: 'full', ignoreSegmentOverride: fallback.ignoreSegmentVoiceOverride !== false, step: fallback, prepareFollowing
+        });
+      }
+      return;
+    }
+    if (packageContext && block) {
+      const fallbacks = block.segments.filter(segment => segment[normalizedChannel]?.trim()).map(segment => ({
+        type: 'split-tts', segmentId: segment.id, content: segment[normalizedChannel], channel: normalizedChannel
+      }));
+      if (returnFallback) return fallbacks;
+      for (const fallback of fallbacks) {
+        if (!playbackStillCurrent()) return;
+        const segment = block.segments.find(item => item.id === fallback.segmentId);
+        await playPackageSlot({ block, segment, channel: normalizedChannel, content: fallback.content, playbackSessionId, prepareFollowing });
+      }
+      return;
+    }
     const voiceState = resolveStructuredTextChannelVoiceState(firstSegmentItem, normalizedChannel, {
       representationMode: TEXT_STRUCTURED_PLAYBACK_REPRESENTATION_MODES.FULL,
       ignoreSegmentOverride: true,
       block
     });
-    const targetVoice = voiceState.ttsVoice;
-    const targetVoiceId = voiceState.requestedVoiceId;
-    if (!targetVoice) {
-      setStructuredTextPlaybackSourceStatus({
-        source: 'unavailable',
-        mode: 'unavailable',
-        origin: 'Browser TTS',
-        representation: 'full',
-        channel: normalizedChannel,
-        blockId: block?.id || null,
-        segmentId: null,
-        voiceId: targetVoiceId || null,
-        requestedVoice: targetVoiceId || null,
-        requestedSourceLabel: voiceState.requestedSourceLabel,
-        effectiveVoice: null,
-        effectiveSourceLabel: voiceState.effectiveSourceLabel,
-        fallbackUsed: Boolean(voiceState.fallbackUsed),
-        fallbackReason: voiceState.fallbackReason || null,
-        updatedAt: Date.now()
-      });
-      addLog('Warn', `Full Text ${normalizedChannel === 'meaning' ? 'Meaning/ID' : 'Text/EN'} Browser TTS voice is not ready; full channel skipped.`);
-      return;
-    }
-    setStructuredTextPlaybackSourceStatus({
-      source: 'tts',
-      mode: 'tts',
-      origin: 'Browser TTS',
-      representation: 'full',
+    return speakStructuredTextBrowserTts({
+      textToRead: step?.content || '',
+      voiceState,
       channel: normalizedChannel,
       blockId: block?.id || null,
       segmentId: null,
-      voiceId: targetVoice?.name || targetVoiceId || null,
-      requestedVoice: targetVoiceId || null,
-      requestedSourceLabel: voiceState.requestedSourceLabel,
-      effectiveVoice: targetVoice?.name || targetVoiceId || null,
-      effectiveSourceLabel: voiceState.effectiveSourceLabel,
-      fallbackUsed: Boolean(voiceState.fallbackUsed),
-      fallbackReason: voiceState.fallbackReason || null,
-      updatedAt: Date.now()
-    });
-    return executeBrowserTtsPlaybackService({
-      textToRead: step?.content || '',
-      overrideVoice: targetVoice,
-      selectedVoiceRef: { current: targetVoice },
-      stopSignalRef,
-      pauseStateRef,
-      synth,
-      currentUtteranceRef,
-      ttsReplayRef,
-      playbackResolveRef,
-      rateRef: null,
-      rate: resolveStructuredTextItemPlaybackRate(firstSegmentItem, normalizedChannel),
-      pitch: 1
+      representation: 'full',
+      item: firstSegmentItem,
+      documentId: resolvedDocumentId,
+      playbackSessionId,
+      prepareFollowing
     });
   };
 
   const playStructuredTextChannel = async (textToRead, item, channel, options = {}) => {
     const voiceState = resolveStructuredTextChannelVoiceState(item, channel, options);
-    const targetVoice = voiceState.ttsVoice;
     const targetVoiceId = voiceState.requestedVoiceId;
     const playbackSessionId = playbackSessionRef.current;
-    const playbackStillCurrent = () => !stopSignalRef.current && playbackSessionRef.current === playbackSessionId;
+    const playbackStillCurrent = () => isCurrentBookPlayback(playbackSessionId) && (!options.isPlaybackCurrent || options.isPlaybackCurrent());
+    if (!playbackStillCurrent()) return;
     const block = options?.block || (activeTextDocumentTree?.blocks || []).find(candidate => candidate.id === item?.blockId) || null;
+    const resolvedDocumentId = activeTextDocumentTree?.id || block?.documentId || item?.documentId || null;
     const segment = (block?.segments || []).find(candidate => candidate.id === (item?.segmentId || item?.id)) || item;
-    const effectiveTtsOnly = resolveTextStructuredEffectiveTtsOnly({
-      documentTree: activeTextDocumentTree,
-      block,
-      globalTtsOnly: textStructuredPreferences.audioSourceMode === TEXT_STRUCTURED_AUDIO_SOURCE_MODES.TTS_ONLY
-    });
-
-    if (!effectiveTtsOnly.enabled) {
+    if (packageContext && block) return playPackageSlot({ block, segment, channel, content: textToRead, playbackSessionId,
+      prepareFollowing: options.prepareFollowing, isPlaybackCurrent: options.isPlaybackCurrent });
+    if (!bookBodyUsesBrowserOnly(block)) {
       const generatedVoice = resolveTextStructuredEffectiveDownloadVoice({
         documentTree: activeTextDocumentTree,
         block,
@@ -3442,22 +4873,28 @@ const MainApp = ({ goHome, theme, setTheme }) => {
         }]
       });
       const normalizedChannel = channel === 'meaning' ? 'meaning' : 'text';
-      const syncLocalToFirstSpeaker = activeTextDocumentTree?.documentType === 'conversation'
-        && structuredTextAudioSyncProfile.voice?.[normalizedChannel] === true
-        && structuredTextConversationSpeakers.length > 0;
       const customLocalVoiceId = textStructuredPreferences.audioSourceMode === TEXT_STRUCTURED_AUDIO_SOURCE_MODES.CUSTOM_LOCAL
-        ? (() => {
-            if (!syncLocalToFirstSpeaker) return resolveTextStructuredCustomLocalAudioVoice({ documentTree: activeTextDocumentTree, block, segment, channel: normalizedChannel });
-            const firstSpeaker = structuredTextConversationSpeakers[0];
-            const localProfile = getTextStructuredLocalAudioProfile(activeTextDocumentTree);
-            return localProfile?.speakerIds?.[normalizedChannel]?.[firstSpeaker.id]
-              || localProfile?.speakers?.[normalizedChannel]?.[String(firstSpeaker.label || '').trim().toLowerCase()]
-              || localProfile?.channels?.[normalizedChannel]
-              || null;
-          })()
+        ? resolveTextStructuredEffectiveCustomLocalVoice({
+            documentTree: activeTextDocumentTree,
+            block,
+            segment,
+            channel: normalizedChannel,
+            conversationSpeakers: structuredTextConversationSpeakers
+          })
         : null;
       const localAllowed = textStructuredPreferences.audioSourceMode !== TEXT_STRUCTURED_AUDIO_SOURCE_MODES.CUSTOM_LOCAL || Boolean(customLocalVoiceId);
-      const runtimeAudio = localAllowed ? resolveTextStructuredRuntimeAudio({
+      let bookRuntime = null;
+      if (bookQaConnection?.audio && block) {
+        const step = options.step;
+        bookRuntime = options.preparedRuntime !== undefined ? options.preparedRuntime
+          : step?.bookReadStamp && step.bookReadStamp === getBookPlaybackReadStamp() ? step.bookRuntime
+            : await prepareBookSplitStep(item, normalizedChannel, block,
+              result => noteBookPlaybackIssue(playbackSessionId, normalizedChannel, result.status));
+      }
+      const runtimeAudio = bookQaMode ? (bookRuntime ? {
+        url: bookRuntime.runtime.url, runtime: bookRuntime.runtime,
+        variant: { id: bookRuntime.runtime.variantId, source: 'generated', ...bookRuntime.request.descriptor }
+      } : null) : localAllowed ? resolveTextStructuredRuntimeAudio({
         audioVariants: textLibrarySnapshot?.audioVariants || [],
         runtimeAudioUrls: structuredTextAudioRuntimeUrls,
         segmentId: item?.segmentId || item?.id,
@@ -3472,33 +4909,33 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       }) : null;
       if (runtimeAudio) {
         let runtimeUrl = runtimeAudio.url;
-        if (!runtimeUrl && runtimeAudio.runtime?.stagingBacked) {
+        if (!bookQaMode && !runtimeUrl && runtimeAudio.runtime?.stagingBacked) {
           try {
             runtimeUrl = await getTextAudioStagingObjectUrl(runtimeAudio.runtime.stagingId);
           } catch (error) {
             addLog('Warn', `Text Staging audio ${runtimeAudio.filename || runtimeAudio.variant.id} could not be read: ${error?.message || error}. Falling back to Browser TTS.`);
           }
         }
-        if (!runtimeUrl && runtimeAudio.runtime?.folderBacked) {
+        if (!bookQaMode && !runtimeUrl && runtimeAudio.runtime?.folderBacked) {
           try {
             runtimeUrl = await getTextStructuredAudioFolderRuntimeObjectUrl(runtimeAudio.runtime);
           } catch (error) {
             addLog('Warn', `Text Folder audio ${runtimeAudio.filename || runtimeAudio.variant.id} could not be read: ${error?.message || error}. Falling back to Browser TTS.`);
           }
         }
-        if (!runtimeUrl && runtimeAudio.runtime?.zipBacked) {
+        if (!bookQaMode && !runtimeUrl && runtimeAudio.runtime?.zipBacked) {
           try {
             runtimeUrl = await getTextStructuredAudioZipRuntimeObjectUrl(runtimeAudio.runtime);
           } catch (error) {
             addLog('Warn', `Text ZIP audio ${runtimeAudio.filename || runtimeAudio.variant.id} could not be read: ${error?.message || error}. Falling back to Browser TTS.`);
           }
         }
-        if (!runtimeUrl && runtimeAudio.runtime?.stagingFallbackId) {
+        if (!bookQaMode && !runtimeUrl && runtimeAudio.runtime?.stagingFallbackId) {
           try {
             runtimeUrl = await getTextAudioStagingObjectUrl(runtimeAudio.runtime.stagingFallbackId);
           } catch { /* try the next durable source */ }
         }
-        if (!runtimeUrl && runtimeAudio.runtime?.zipFallback?.zipBacked) {
+        if (!bookQaMode && !runtimeUrl && runtimeAudio.runtime?.zipFallback?.zipBacked) {
           try {
             runtimeUrl = await getTextStructuredAudioZipRuntimeObjectUrl(runtimeAudio.runtime.zipFallback);
           } catch { /* Browser TTS remains the final fallback */ }
@@ -3508,7 +4945,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
         // Never allow the older session to start audio afterwards.
         if (!playbackStillCurrent()) return;
         if (runtimeUrl) {
-          const localOrigin = runtimeAudio.runtime?.folderBacked
+          const localOrigin = bookQaMode ? 'Book QA' : runtimeAudio.runtime?.folderBacked
             ? 'Folder'
             : runtimeAudio.runtime?.zipBacked
               ? 'ZIP'
@@ -3519,6 +4956,8 @@ const MainApp = ({ goHome, theme, setTheme }) => {
                   : 'Local';
           const localVoiceId = runtimeAudio.variant?.voiceId || customLocalVoiceId || targetVoiceId || null;
           setStructuredTextPlaybackSourceStatus({
+            documentId: resolvedDocumentId,
+            sessionId: playbackSessionId,
             source: 'local',
             mode: 'local',
             origin: localOrigin,
@@ -3532,12 +4971,30 @@ const MainApp = ({ goHome, theme, setTheme }) => {
             syncedToFirstSpeaker: Boolean(voiceState.syncedToFirstSpeaker),
             updatedAt: Date.now()
           });
-          const result = await executeStructuredTextRuntimeAudioPlaybackService({
+          const result = await playStructuredRecording({
             url: runtimeUrl,
             currentAudioObjRef,
             playbackResolveRef,
             stopSignalRef,
-            playbackRate: resolveStructuredTextItemPlaybackRate(item, channel),
+            playbackSessionRef,
+            waitWhilePaused,
+            playbackRate: block && bookQaConnection?.presetAudio && ordinaryBookPlayback?.system === 'local'
+              ? resolveBookOrdinaryListeningRate(activeTextDocumentTree, block, block.segments.find(row => row.id === item.segmentId || row.id === item.id),
+                normalizedChannel, 'split', { ...bookRuntimeOptions(normalizedChannel), respectConversationSync: Boolean(structuredTextAudioSyncProfile?.rate?.[normalizedChannel]) })
+              : resolveStructuredTextItemPlaybackRate(item, channel),
+            continuous: bookQaMode,
+            canStart: bookRuntime ? () => playbackStillCurrent()
+              && canStartVerifiedBookAudio(getBookPlaybackReadStamp(), bookRuntime.request, bookRuntime.runtime) : null,
+            onNowPlaying: bindStructuredRuntime({
+              cardId: block?.id || item?.blockId,
+              segmentId: item?.segmentId || item?.id,
+              channel: normalizedChannel, representation: 'split'
+            }, playbackSessionId, options.prepareFollowing),
+            sourceEvidence: {
+              source: runtimeAudio.variant?.source === 'generated' ? 'generated' : 'local-rf',
+              provider: runtimeAudio.variant?.engine || null,
+              voice: runtimeAudio.variant?.voiceId || null
+            },
             addLog,
             label: `Text Player ${runtimeAudio.variant.id}/${channel}`
           });
@@ -3548,93 +5005,141 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     }
 
     if (!playbackStillCurrent()) return;
-    if (!targetVoice) {
-      setStructuredTextPlaybackSourceStatus({
-        source: 'unavailable',
-        mode: 'unavailable',
-        origin: 'Browser TTS',
-        channel: channel === 'meaning' ? 'meaning' : 'text',
-        blockId: block?.id || item?.blockId || null,
-        segmentId: item?.segmentId || item?.id || null,
-        voiceId: targetVoiceId || null,
-        requestedVoice: targetVoiceId || null,
-        requestedSourceLabel: voiceState.requestedSourceLabel,
-        effectiveVoice: null,
-        effectiveSourceLabel: voiceState.effectiveSourceLabel,
-        fallbackUsed: Boolean(voiceState.fallbackUsed),
-        fallbackReason: voiceState.fallbackReason || null,
-        syncedToFirstSpeaker: Boolean(voiceState.syncedToFirstSpeaker),
-        updatedAt: Date.now()
-      });
-      addLog('Warn', `Text Player: ${channel === 'meaning' ? 'Meaning/ID' : 'Text/EN'} Browser TTS voice is not ready; channel skipped for ${item?.segmentId || item?.id || 'segment'}.`);
-      return;
-    }
-    if (targetVoiceId && targetVoice?.name !== targetVoiceId && item?.speaker) {
-      addLog('Warn', `Text Player: speaker ${item.speaker} requested ${targetVoiceId}, unavailable in Browser TTS; using ${targetVoice.name} fallback.`);
-    }
-    setStructuredTextPlaybackSourceStatus({
-      source: 'tts',
-      mode: 'tts',
-      origin: 'Browser TTS',
-      channel: channel === 'meaning' ? 'meaning' : 'text',
+    return speakStructuredTextBrowserTts({
+      textToRead,
+      voiceState,
+      channel,
       blockId: block?.id || item?.blockId || null,
       segmentId: item?.segmentId || item?.id || null,
-      voiceId: targetVoice?.name || targetVoiceId || null,
-      requestedVoice: targetVoiceId || null,
-      requestedSourceLabel: voiceState.requestedSourceLabel,
-      effectiveVoice: targetVoice?.name || targetVoiceId || null,
-      effectiveSourceLabel: voiceState.effectiveSourceLabel,
-      fallbackUsed: Boolean(voiceState.fallbackUsed),
-      fallbackReason: voiceState.fallbackReason || null,
-      syncedToFirstSpeaker: Boolean(voiceState.syncedToFirstSpeaker),
-      updatedAt: Date.now()
+      item,
+      speaker: item?.speaker || null,
+      documentId: resolvedDocumentId,
+      playbackSessionId,
+      prepareFollowing: options.prepareFollowing,
+      canStart: options.isPlaybackCurrent
     });
-    return executeBrowserTtsPlaybackService({
-      textToRead,
-      overrideVoice: targetVoice,
-      selectedVoiceRef: { current: targetVoice },
-      stopSignalRef,
-      pauseStateRef,
-      synth,
-      currentUtteranceRef,
-      ttsReplayRef,
-      playbackResolveRef,
-      rateRef: null,
-      rate: resolveStructuredTextItemPlaybackRate(item, channel),
-      pitch: 1
-    });
+  };
+
+  const readStudyBoxFullOwner = (playing = readNowPlaying()) => {
+    const owner = readOwnedPlaybackSession(nowPlayingRefs);
+    return bookQaMode && sharedTextReaderActive && textMainReaderPreference.readerMode === 'segment'
+      && owner?.book && playing.workspace?.uid === activeTextDocumentTree?.uid && playing.precision === 'card'
+      ? `${owner.sessionId}:${playing.card.id}` : null;
   };
 
   const startStructuredTextPlayback = ({
     startSegmentId = null,
     cursorSegmentId = null,
     blockId = null,
+    unitId,
+    virtualUnit,
+    workspaceId,
+    workspaceUid,
+    channel,
+    cardChannel = null,
+    documentChannel = null,
+    toggle = false,
+    boundary,
     scope = TEXT_STRUCTURED_PLAYBACK_SCOPES.FROM_HERE,
     playbackChannelMode = textStructuredPreferences.playbackChannelMode,
     playbackOrderMode = textStructuredPreferences.playbackOrderMode,
     playbackRepresentationMode = textStructuredPreferences.playbackRepresentationMode,
     repeatMode = textStructuredPreferences.repeatMode,
     repeatCount = null,
-    orderedListOverride = null
+    orderedListOverride = null,
+    atomicOnly = false,
+    retained = null
   } = {}) => {
     if (mode !== 'text' || activeTextEditorModel !== 'structured-v1' || !activeTextDocumentTree) return false;
-    // Remember an explicit manual Card/Segment target before the 120ms async
-    // transition. An immediate Stop must still resume at the chosen Card.
-    const requestedSegmentId = cursorSegmentId || startSegmentId
-      || (blockId ? activeTextDocumentTree.blocks?.find(block => block.id === blockId)?.segments?.[0]?.id : null);
-    if (requestedSegmentId) {
-      structuredTextResumeCursorRef.current = {
-        documentId: activeTextDocumentTree.id,
-        segmentId: requestedSegmentId,
-        orderedList: Array.isArray(orderedListOverride) ? [...orderedListOverride] : null
-      };
+    const owned = readNowPlaying();
+    const fullOwner = readStudyBoxFullOwner(owned);
+    const reject = () => {
+      if (bookQaMode) recordBookOutcome({ workspaceUid: activeTextDocumentTree.uid }, { status: 'rejected' });
+      return false;
+    };
+    if (fullOwner && fullOwner !== bookReplacementGrant
+      && [TEXT_STRUCTURED_PLAYBACK_SCOPES.SEGMENT, TEXT_STRUCTURED_PLAYBACK_SCOPES.FROM_HERE].includes(scope)) return reject();
+    if (toggle && owned.workspace?.id === activeTextDocumentTree.id && owned.workspace.uid === activeTextDocumentTree.uid
+      && (workspaceId === undefined || workspaceId === owned.workspace.id)
+      && (workspaceUid === undefined || workspaceUid === owned.workspace.uid)
+      && matchesStructuredPlaybackControl(owned, { scope, boundary, blockId, unitId, virtualUnit, segmentId: startSegmentId, channel, cardChannel, documentChannel })) {
+      forceStopAll();
+      return true;
     }
+    const selectionAtLaunch = bookSelection;
+    const bookPreferences = { ...textStructuredPreferences, ...bookTimingExtras };
+    const bookPlan = bookQaMode ? retained?.plan ?? resolveBookPlaybackIntent({
+      documentTree: activeTextDocumentTree, preferences: bookPreferences, interaction: bookInteraction,
+      command: { workspaceId, workspaceUid, startSegmentId, blockId, unitId, virtualUnit,
+        scope, boundary, channel, cardChannel, documentChannel, playbackChannelMode, atomicOnly }
+    }) : null;
+    if (bookQaMode && !bookPlan) return reject();
+    const standardSettings = bookPlan && !packageContext ? readBookUnitSettingsStamp(bookPlan.workspaceId, false) : null;
+    const bookPreset = activeAudioPackage?.recipeVersion === 2 ? (() => {
+      const api = bookQaConnection.presetPlayback;
+      const explicitAtPlay = api.captureOverrides(packageContext).get(BOOK_EXPLICIT_OVERRIDE);
+      let overrides = new Map();
+      const usedOverrides = new Set();
+      return { snapshot: getBookPlaybackReadStamp(), ordinary: packagePlayback.ordinary, usedOverrides,
+        get overrides() { return overrides; },
+        async assertStart() {
+          await api.assertStart(packageContext);
+          if (explicitAtPlay) overrides = new Map([[BOOK_EXPLICIT_OVERRIDE, explicitAtPlay]]);
+          else {
+            overrides = api.captureOverrides(packageContext);
+            overrides.delete(BOOK_EXPLICIT_OVERRIDE);
+          }
+        },
+        expireUsedOverrides() {
+          for (const key of usedOverrides) api.clearOverride(packageContext, key, overrides.get(key));
+        }
+      };
+    })() : null;
+    // Playback callbacks retain the launching Book. Subscription callbacks
+    // recheck that Book's authority even while another Workspace is visible.
+    const isBookAuthorityCurrent = bookPlan ? () => {
+      const environment = bookEnvironment.current;
+      if (environment.connection !== bookQaConnection || bookQaSession.getState().disposed) return false;
+      const owner = playbackContextRef.current;
+      if (bookQaConnection?.presetAudio && owner?.book?.isAuthorityCurrent === isBookAuthorityCurrent && !owner.pending) {
+        return !packageContext || packageApi.list(bookPlan.workspaceUid).some(recipe => recipe.packageId === packageContext.packageId
+          && recipe.revision === packageContext.revision);
+      }
+      return readPackageAuthority(bookPlan.workspaceUid) === packageAuthorityKey
+        && (() => {
+          const prefs = packageApi?.getPlayback(bookPlan.workspaceUid);
+          return JSON.stringify(readBookOrdinaryRuntime(prefs?.value.ordinary, prefs?.fresh)) === ordinaryBookAuthority;
+        })()
+        && (Boolean(packageContext) || (environment.standardBookAuthority === standardBookAuthority
+          && readBookUnitSettingsStamp(bookPlan.workspaceId, false) === standardSettings));
+    } : null;
+    const unitLaunchView = unitViewRef.current;
+    const readCapturedUnitView = () => bookQaConnection?.presetAudio && unitViewRef.current.snapshot === unitLaunchView.snapshot
+      ? unitLaunchView : unitViewRef.current;
+    const isManualUnitScope = [TEXT_STRUCTURED_PLAYBACK_SCOPES.SEGMENT, TEXT_STRUCTURED_PLAYBACK_SCOPES.UNIT, TEXT_STRUCTURED_PLAYBACK_SCOPES.CARD].includes(scope)
+      || (scope === TEXT_STRUCTURED_PLAYBACK_SCOPES.FROM_HERE && [TEXT_STRUCTURED_PLAYBACK_SCOPES.UNIT, TEXT_STRUCTURED_PLAYBACK_SCOPES.CARD].includes(boundary));
+    const globalShuffleActive = textStructuredPreferences.playbackOrderMode === TEXT_STRUCTURED_ORDER_MODES.SHUFFLE;
+    const preservedManualShuffleList = isManualUnitScope
+      && globalShuffleActive
+      && structuredTextResumeCursorRef.current.documentId === activeTextDocumentTree.id
+      && structuredTextResumeCursorRef.current.workspaceUid === activeTextDocumentTree.uid
+      && Array.isArray(structuredTextResumeCursorRef.current.orderedList)
+      ? structuredTextResumeCursorRef.current.orderedList
+      : null;
     return executeStructuredTextPlaybackSessionService({
       documentTree: activeTextDocumentTree,
       startSegmentId,
       cursorSegmentId,
       blockId,
+      unitId,
+      virtualUnit,
+      workspaceId,
+      workspaceUid,
+      channel,
+      cardChannel,
+      documentChannel,
       scope,
+      boundary,
       safePlayTransition,
       playbackSessionRef,
       playbackContextRef,
@@ -3646,51 +5151,101 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       waitWhilePaused,
       setPlayingContext,
       setPlayingIndex,
-      setCurrentIndex,
+      setCurrentIndex: segmentId => {
+        if (isVisiblePlaybackContext(TEXT_STRUCTURED_PLAYBACK_CONTEXT, activeTextDocumentTree.id)) setCurrentIndex(segmentId);
+      },
       setSpeakingPart,
       playbackChannelMode,
       playbackOrderMode,
       playbackRepresentationMode,
+      savedPlaybackRepresentationMode: textStructuredPreferences.playbackRepresentationMode,
       repeatMode,
       repeatCount,
       orderedListOverride,
+      onPlaybackAccepted: ({ segmentId, orderedList, continuing }) => {
+        if (!continuing) setStructuredTextPlaybackSourceStatus(null);
+        // Remember the validated target before the async transition, including
+        // when the user presses Stop before the first audio step.
+        structuredTextResumeCursorRef.current = {
+          documentId: activeTextDocumentTree.id, workspaceUid: activeTextDocumentTree.uid,
+          segmentId, orderedList: orderedList ?? preservedManualShuffleList
+        };
+      },
       onPlaybackCursor: ({ documentId, segmentId, orderedList }) => {
         if (documentId !== activeTextDocumentTree?.id || !segmentId) return;
+        const retainedManualShuffleList = isManualUnitScope
+          && globalShuffleActive
+          && structuredTextResumeCursorRef.current.documentId === documentId
+          && structuredTextResumeCursorRef.current.workspaceUid === activeTextDocumentTree.uid
+          && Array.isArray(structuredTextResumeCursorRef.current.orderedList)
+          ? structuredTextResumeCursorRef.current.orderedList
+          : null;
         structuredTextResumeCursorRef.current = {
-          documentId, segmentId,
-          orderedList: Array.isArray(orderedList) ? [...orderedList] : null
+          documentId, workspaceUid: activeTextDocumentTree.uid, segmentId,
+          orderedList: playbackOrderMode === TEXT_STRUCTURED_ORDER_MODES.SHUFFLE && Array.isArray(orderedList)
+            ? [...orderedList]
+            : retainedManualShuffleList
         };
       },
       onPlaybackCompleted: ({ documentId, segmentId }) => {
         if (documentId !== activeTextDocumentTree?.id) return;
-        structuredTextResumeCursorRef.current = { documentId, segmentId, orderedList: null };
+        structuredTextResumeCursorRef.current = { documentId, workspaceUid: activeTextDocumentTree.uid, segmentId, orderedList: null };
       },
       channelDelayMs: textStructuredPreferences.channelDelayMs,
       segmentDelayMs: textStructuredPreferences.segmentDelayMs,
       playStructuredChannel: playStructuredTextChannel,
       resolveBlockChannelPlaybackPlan: resolveStructuredTextBlockChannelPlaybackPlan,
       playStructuredFullStep: playStructuredTextFullStep,
+      playHeadingStep: bookQaConnection?.audio ? playBookHeadingStep : null,
+      trackFullFallback: Boolean(bookQaConnection?.audio),
+      prepareSplitStep: bookQaConnection?.audio ? prepareBookSplitStep : null,
+      getPreparationStamp: bookQaConnection?.audio ? getBookPlaybackReadStamp : null,
+      playFullUnit: bookQaConnection?.audio?.prepareFullUnit ? playBookFullUnitStep : null,
+      readUnitView: readCapturedUnitView,
+      unitLaunchView,
+      readUnitSettingsStamp: bookQaMode ? () => readBookUnitSettingsStamp(activeTextDocumentTree.id) : null,
+      unitLaunchSettings: bookQaMode ? readBookUnitSettingsStamp(activeTextDocumentTree.id) : null,
+      continuePlayback: bookQaConnection?.audio ? continueBookPlayback : null,
+      bookPlan,
+      bookStart: retained?.cursor ?? null,
+      bookContentStamp: retained?.stamp ?? readBookContentStamp(activeTextDocumentTree.id),
+      readBookContentStamp: () => readBookContentStamp(activeTextDocumentTree.id),
+      isBookAuthorityCurrent,
+      bookConnection: bookQaConnection,
+      bookPreset,
+      onBookTargetChange: refreshNowPlaying,
+      onBookOutcome: recordBookOutcome,
+      finishBookPlayback,
+      onBookLaunch: continuing => {
+        if (!continuing) {
+          setBookReplacementGrant(null);
+          bookReadyRef.current = null;
+          setBookSelection(previous => previous === selectionAtLaunch && previous?.pending ? { ...previous, pending: false } : previous);
+          setStructuredTextPlaybackSourceStatus(null);
+        }
+      },
+      onBookCompleted: book => {
+        if (isVisiblePlaybackContext(TEXT_STRUCTURED_PLAYBACK_CONTEXT, book.plan.workspaceId)) setCurrentIndex(book.plan.ordered[0]?.id ?? null);
+      },
+      atomicOnly,
       forceStopAll,
       addLog
     });
   };
 
-  const handleStructuredTextPlaySegment = (segmentId) => {
-    const currentScope = playbackContextRef.current?.context === TEXT_STRUCTURED_PLAYBACK_CONTEXT
-      ? playbackContextRef.current?.scope
-      : null;
-    if ((isPlaying || isPaused) && playingContext === TEXT_STRUCTURED_PLAYBACK_CONTEXT && currentScope === TEXT_STRUCTURED_PLAYBACK_SCOPES.SEGMENT && playingIndex === segmentId) {
-      forceStopAll();
-      return true;
-    }
+  const handleStructuredTextPlaySegment = (segmentId, channel) => {
+    if (channel !== undefined) return startStructuredTextPlayback({
+      startSegmentId: segmentId, scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.SEGMENT, channel,
+      playbackOrderMode: TEXT_STRUCTURED_ORDER_MODES.SEQUENTIAL, toggle: true
+    });
     const manual = resolveTextStructuredManualPlaybackProfile(textStructuredPreferences, 'segment');
     return startStructuredTextPlayback({
       startSegmentId: segmentId,
       scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.SEGMENT,
       playbackChannelMode: manual.playbackChannelMode,
       playbackOrderMode: TEXT_STRUCTURED_ORDER_MODES.SEQUENTIAL,
-      playbackRepresentationMode: TEXT_STRUCTURED_PLAYBACK_REPRESENTATION_MODES.SPLIT,
       repeatMode: manual.repeatMode,
+      toggle: true,
       repeatCount: manual.repeatMode === 'custom' ? manual.repeatCount : null
     });
   };
@@ -3706,37 +5261,118 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       blockId,
       scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.CARD,
       playbackChannelMode: oneShotChannel,
+      cardChannel: requestedChannel ?? null,
+      toggle: true,
       playbackOrderMode: TEXT_STRUCTURED_ORDER_MODES.SEQUENTIAL,
       repeatMode: manual.repeatMode,
       repeatCount: manual.repeatMode === 'custom' ? manual.repeatCount : null
     });
   };
 
-  const handleStructuredTextStartFromSegment = (segmentId) => startStructuredTextPlayback({
+  const playStructuredFromHere = (segmentId, {
+    boundary = bookQaMode ? bookInteraction.boundary : TEXT_STRUCTURED_PLAYBACK_SCOPES.DOCUMENT,
+    toggle = false, repeatMode
+  } = {}) => startStructuredTextPlayback({
     startSegmentId: segmentId,
-    scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.FROM_HERE
+    scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.FROM_HERE,
+    boundary, toggle, repeatMode
+  });
+  const handleStructuredTextStartFromSegment = segmentId => playStructuredFromHere(segmentId, { toggle: true });
+
+  const handleStructuredTextPlayUnit = (target) => startStructuredTextPlayback({
+    ...target, scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.UNIT, repeatMode: 'once', toggle: true
   });
 
-  const handleStructuredTextPlayDocument = () => startStructuredTextPlayback({
-    scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.DOCUMENT
+  const handleStructuredTextPlayContinue = (segmentId, { scope: boundary } = {}) => boundary
+    ? playStructuredFromHere(segmentId, { boundary, repeatMode: 'once', toggle: true }) : false;
+
+  const handleStructuredTextPlayDocument = (options = null) => {
+    const requested = options?.playbackChannelMode;
+    const documentChannel = ['text-only', 'meaning-only'].includes(requested) ? requested : null;
+    return startStructuredTextPlayback({
+      scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.DOCUMENT,
+      documentChannel,
+      playbackChannelMode: documentChannel ?? undefined,
+      toggle: true
+    });
+  };
+
+  const playBookHeading = (blockId, playbackChannelMode) => startStructuredTextPlayback({
+    blockId, playbackChannelMode, atomicOnly: true, repeatMode: 'once',
+    scope: blockId ? TEXT_STRUCTURED_PLAYBACK_SCOPES.CARD : TEXT_STRUCTURED_PLAYBACK_SCOPES.DOCUMENT
   });
+
+  const getSelectedBookTarget = () => bookSelection?.workspaceUid === activeTextDocumentTree?.uid
+    && bookSelection?.stamp === readBookContentStamp(activeTextDocumentId) ? bookSelection : null;
+  const getExplicitBookTarget = () => {
+    const selection = getSelectedBookTarget();
+    return selection?.pending ? selection : null;
+  };
+  const getBookReady = () => {
+    const ready = bookReadyRef.current;
+    if (!ready || ready.connection !== bookQaConnection || ready.plan.workspaceUid !== activeTextDocumentTree?.uid
+      || ready.stamp !== readBookContentStamp(activeTextDocumentId)) return null;
+    return textStructuredPreferences.resumeMode === TEXT_STRUCTURED_RESUME_MODES.RESTART ? { ...ready, cursor: null } : ready;
+  };
+  const activateBookText = (segmentId, channel, { selectOnly = false } = {}) => {
+    const item = structuredTextActivePlaybackList.find(row => row.id === segmentId);
+    const stamp = readBookContentStamp(activeTextDocumentId);
+    if (!item || !stamp || !['text', 'meaning'].includes(channel) || !item[channel]?.trim()) return;
+    const selection = { workspaceUid: activeTextDocumentTree.uid, stamp, segmentId, channel, blockId: item.blockId };
+    const fullOwner = readStudyBoxFullOwner();
+    const action = selectOnly || (fullOwner && fullOwner !== bookReplacementGrant) ? 'select' : resolveBookTextClick(bookInteraction);
+    setBookSelection({ ...selection, pending: action === 'select' });
+    if (action === 'select') return;
+    if (action === 'channel') handleStructuredTextPlaySegment(segmentId, channel);
+    else playStructuredFromHere(segmentId);
+  };
+  const playBookFromHeader = ({ blockId, unitId, virtualUnit, workspaceId, workspaceUid }) => {
+    if (workspaceId !== activeTextDocumentTree?.id || workspaceUid !== activeTextDocumentTree?.uid) return false;
+    const sequence = bookInteraction.from.sequence === 'inherit-global' ? textStructuredPreferences.playbackChannelMode : bookInteraction.from.sequence;
+    const channels = resolveStructuredTextPlaybackChannelOrder(sequence);
+    const first = structuredTextActivePlaybackList.find(item => item.blockId === blockId && (!unitId || item.unitId === unitId || virtualUnit && !item.unitId)
+      && channels.some(channel => String(item[channel] ?? '').trim()));
+    if (first) return playStructuredFromHere(first.id);
+    return false;
+  };
+  const bookTiming = normalizeBookTiming({ ...textStructuredPreferences, ...bookTimingExtras });
+  const updateBookTiming = patch => {
+    const { channelDelayMs, segmentDelayMs, ...rest } = normalizeBookTiming({ ...bookTiming, ...patch });
+    setBookTimingExtras(rest);
+    handleStructuredTextPlaybackFeelChange({ channelDelayMs, segmentDelayMs });
+  };
 
   const handlePlayerGlobalPlay = () => {
+    const owned = readOwnedPlaybackSession(nowPlayingRefs);
+    if (owned) {
+      if (owned.pending) return;
+      if (pauseStateRef.current) resumePlayback();
+      else pausePlayback();
+      return;
+    }
     if (mode !== 'text' || activeTextEditorModel !== 'structured-v1') {
       handleGlobalPlay();
       return;
     }
-    if (isPlaying && playingContext === TEXT_STRUCTURED_PLAYBACK_CONTEXT) {
-      if (isPaused) resumePlayback();
-      else pausePlayback();
+    if (bookQaMode) {
+      const explicit = getExplicitBookTarget();
+      if (explicit) {
+        if (bookInteraction.continueFromHere) playStructuredFromHere(explicit.segmentId);
+        else handleStructuredTextPlaySegment(explicit.segmentId);
+        return;
+      }
+      const retained = getBookReady();
+      startStructuredTextPlayback({ scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.DOCUMENT, retained });
       return;
     }
     const saved = structuredTextResumeCursorRef.current;
     const allowResumeCursor = textStructuredPreferences.resumeMode !== TEXT_STRUCTURED_RESUME_MODES.RESTART;
-    const cursorId = allowResumeCursor && saved.documentId === activeTextDocumentId
+    const cursorId = allowResumeCursor && saved.documentId === activeTextDocumentId && saved.workspaceUid === activeTextDocumentTree?.uid
       && structuredTextActivePlaybackList.some(item => item.id === saved.segmentId)
       ? saved.segmentId : null;
-    const savedOrderedList = cursorId && Array.isArray(saved.orderedList)
+    const savedOrderedList = cursorId
+      && textStructuredPreferences.playbackOrderMode === TEXT_STRUCTURED_ORDER_MODES.SHUFFLE
+      && Array.isArray(saved.orderedList)
       ? saved.orderedList : null;
     // DOCUMENT (rather than FROM_HERE) includes the complete current card in
     // Full mode and keeps the user free to navigate Prev back to earlier cards.
@@ -3748,62 +5384,63 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const handlePlayerSmartNav = (direction) => {
+    const owned = readOwnedPlaybackSession(nowPlayingRefs);
+    if (owned) {
+      navigateOwnedPlayback(owned, direction);
+      return;
+    }
     if (mode !== 'text' || activeTextEditorModel !== 'structured-v1') {
       handleSmartNav(direction);
       return;
     }
+    if (bookQaMode) return;
     if (!structuredTextActivePlaybackList.length) return;
-    const session = playbackContextRef.current?.context === TEXT_STRUCTURED_PLAYBACK_CONTEXT
-      && playbackContextRef.current?.documentId === activeTextDocumentId
-      ? playbackContextRef.current : null;
-    const saved = structuredTextResumeCursorRef.current;
-    const cursorId = (saved.documentId === activeTextDocumentId ? saved.segmentId : null)
-      || session?.cursorSegmentId || null;
-    const representationMode = session?.playbackRepresentationMode
-      || textStructuredPreferences.playbackRepresentationMode;
-    const playbackOrderMode = session?.playbackOrderMode || textStructuredPreferences.playbackOrderMode;
-    const completeList = structuredTextActivePlaybackList;
-    const matchesFullList = list => Array.isArray(list)
-      && list.length === completeList.length
-      && new Set(list.map(item => item.id)).size === completeList.length
-      && list.every(item => completeList.some(candidate => candidate.id === item.id));
-    // Freeze one Shuffle order for the whole navigation session. Never reshuffle
-    // on every Next / Prev click, and never shuffle sentences within a card.
-    const snapshot = matchesFullList(session?.orderedList) ? session.orderedList
-      : matchesFullList(saved.documentId === activeTextDocumentId ? saved.orderedList : null)
-        ? saved.orderedList : null;
-    const ordered = snapshot || resolveStructuredTextPlaybackOrder({
-      list: completeList,
-      orderMode: playbackOrderMode,
-      anchorId: cursorId
+    // Freeze one Shuffle order for the whole navigation session when Shuffle is
+    // active, and never inherit manual Segment/Card overrides or stale Shuffle
+    // lists after switching back to Sequential.
+    const nav = resolveStructuredTextSmartNavigationContext({
+      completeList: structuredTextActivePlaybackList,
+      activeDocumentId: activeTextDocumentId,
+      savedResume: structuredTextResumeCursorRef.current.workspaceUid === activeTextDocumentTree?.uid
+        ? structuredTextResumeCursorRef.current : null,
+      preferences: textStructuredPreferences
     });
+    if (!nav) return;
     const target = resolveStructuredTextNavigationTarget({
-      list: ordered,
-      currentId: cursorId,
+      list: nav.ordered,
+      currentId: nav.cursorId,
       direction,
-      representationMode
+      representationMode: nav.representationMode
     });
     if (!target) return;
     // Synchronous cursor update avoids two quick Next taps targeting the same
     // old card before React/async audio start has committed its state.
     structuredTextResumeCursorRef.current = {
-      documentId: activeTextDocumentId, segmentId: target.id, orderedList: [...ordered]
+      documentId: activeTextDocumentId,
+      workspaceUid: activeTextDocumentTree.uid,
+      segmentId: target.id,
+      orderedList: nav.persistedOrderedList ? [...nav.persistedOrderedList] : null
     };
-    // Force an exact new cursor, so Full navigates by Card and Split by sentence.
-    // A manual Card/Sentence play can also escape its previous restricted scope.
+    // With no owner, start a new Workspace session using current preferences.
     startStructuredTextPlayback({
       cursorSegmentId: target.id,
       scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.DOCUMENT,
-      orderedListOverride: ordered,
-      playbackRepresentationMode: representationMode,
-      playbackOrderMode,
-      playbackChannelMode: session?.playbackChannelMode || textStructuredPreferences.playbackChannelMode,
-      repeatMode: session?.repeatMode || textStructuredPreferences.repeatMode,
-      repeatCount: session?.repeatCount ?? null
+      orderedListOverride: nav.orderedListOverride ? [...nav.orderedListOverride] : null,
+      playbackRepresentationMode: nav.representationMode,
+      playbackOrderMode: nav.playbackOrderMode,
+      playbackChannelMode: nav.playbackChannelMode,
+      repeatMode: nav.repeatMode,
+      repeatCount: nav.repeatCount
     });
   };
 
-  const runTextLibraryUiCommand = useCallback(async (operation) => {
+  const runTextLibraryUiCommand = useCallback(async (operation, { bookQaCapability = null } = {}) => {
+    if ((productionBook || bookQaMode) && !['native-command', 'session-navigation'].includes(bookQaCapability)) {
+      const message = 'This operation is unavailable in Book.';
+      setTextLibraryCommandError(message);
+      addLog('Warn', message);
+      return null;
+    }
     if (textLibraryCommandBusy || isSystemBusy || structuredTextAudioGenerationState.running) return null;
     setTextLibraryCommandBusy(true);
     setTextLibraryCommandError(null);
@@ -3817,19 +5454,57 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     } finally {
       setTextLibraryCommandBusy(false);
     }
-  }, [textLibraryCommandBusy, isSystemBusy, structuredTextAudioGenerationState.running, addLog]);
+  }, [productionBook, bookQaMode, textLibraryCommandBusy, isSystemBusy, structuredTextAudioGenerationState.running, addLog]);
+
+  const dispatchBookQaNativeCommand = useCallback(async (command, { selection = null, selectResultWorkspace = false } = {}) => {
+    if (!bookQaMode || !bookQaSession) throw new Error('Book QA persistence session is not connected.');
+    if (!isBookQaNativeCommand(command)) throw new Error(`Book QA command is not enabled: ${command?.type || 'unknown'}`);
+    const previousSelection = bookQaSession.getState()?.view?.selection || {};
+    if (selection && !bookQaSession.navigate(selection)) throw new Error('Book QA command scope is stale; refresh the isolated library.');
+    const outcome = await bookQaSession.dispatch(command);
+    if (!outcome?.ok) {
+      const code = outcome?.error?.code || 'COMMAND_REJECTED';
+      const recovery = outcome?.error?.reloadRequired ? ' Refresh the connected library before retrying; this command was not replayed.' : '';
+      const error = new Error(`${code}: ${outcome?.error?.message || 'Book QA command failed.'}${recovery}`);
+      error.code = code;
+      error.reloadRequired = Boolean(outcome?.error?.reloadRequired);
+      setTextLibraryCommandError(error.message);
+      throw error;
+    }
+    const result = outcome.result;
+    if (selectResultWorkspace && typeof result?.id === 'string') {
+      if (!bookQaSession.navigate({ workspaceId: result.id })) throw new Error('Committed Workspace could not be selected. Refresh the connected library.');
+    } else if (previousSelection.workspaceId && bookQaSession.getSnapshot()?.documents?.some(document => document.id === previousSelection.workspaceId)) {
+      bookQaSession.navigate({ workspaceId: previousSelection.workspaceId });
+    } else if (previousSelection.collectionId && bookQaSession.getSnapshot()?.collections?.some(collection => collection.id === previousSelection.collectionId)) {
+      bookQaSession.navigate({ collectionId: previousSelection.collectionId });
+    }
+    return result;
+  }, [bookQaMode, bookQaSession]);
 
   const handleTextLibrarySelectDocument = useCallback((documentId) => runTextLibraryUiCommand(async () => {
-    forceStopAll();
+    const owner = playbackContextRef.current;
+    structuredTextZipImportCoordinatorRef.current?.cancelActive('Workspace switched during Portable ZIP import.');
     setCurrentIndex(null);
-    setPlayingIndex(null);
-    setPlayingContext(null);
+    if (!owner) {
+      setStructuredTextPlaybackSourceStatus(null);
+      setPlayingIndex(null);
+      setPlayingContext(null);
+    }
     setSavedIndices(prev => ({ ...prev, text: null }));
+    if (bookQaMode) {
+      const document = bookQaSession.getSnapshot()?.documents?.find(item => item.id === documentId);
+      if (!isBookQaWorkspace(document)) {
+        throw new Error('Legacy or unsupported Workspaces are unavailable in A1a Book QA.');
+      }
+      if (!bookQaSession.navigate({ workspaceId: documentId })) throw new Error('Workspace is not in the connected QA snapshot.');
+      return { id: documentId };
+    }
     return executeTextLibrarySelectDocument({
       documentId, activeTextDocumentId, activeTextEditorModel, textIdentityState,
       setTextLibrarySnapshot, setActiveTextDocumentId, setTextIdentityState, setTextContent, addLog
     });
-  }), [runTextLibraryUiCommand, forceStopAll, activeTextDocumentId, activeTextEditorModel, textIdentityState, setTextLibrarySnapshot, setActiveTextDocumentId, setTextIdentityState, setTextContent, setCurrentIndex, setPlayingIndex, setPlayingContext, setSavedIndices, addLog]);
+  }, bookQaMode ? { bookQaCapability: 'session-navigation' } : undefined), [runTextLibraryUiCommand, bookQaMode, bookQaSession, playbackContextRef, activeTextDocumentId, activeTextEditorModel, textIdentityState, setTextLibrarySnapshot, setActiveTextDocumentId, setTextIdentityState, setTextContent, setCurrentIndex, setPlayingIndex, setPlayingContext, setSavedIndices, addLog]);
 
 
   const handleTextLibrarySearchAction = useCallback(async (result, requestedAction = TEXT_LIBRARY_SEARCH_ACTIONS.OPEN) => {
@@ -3880,7 +5555,10 @@ const MainApp = ({ goHome, theme, setTheme }) => {
           startStructuredTextPlayback({ scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.DOCUMENT });
         }
       } else if (request.action === TEXT_LIBRARY_SEARCH_ACTIONS.START_HERE && segment?.id) {
-        startStructuredTextPlayback({ startSegmentId: segment.id, scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.FROM_HERE });
+        startStructuredTextPlayback({
+          startSegmentId: segment.id, scope: TEXT_STRUCTURED_PLAYBACK_SCOPES.FROM_HERE,
+          boundary: TEXT_STRUCTURED_PLAYBACK_SCOPES.DOCUMENT
+        });
       }
     }
 
@@ -3892,33 +5570,72 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   }, []);
 
   const handleTextLibraryCreateDocument = useCallback((payload) => runTextLibraryUiCommand(async () => {
-    forceStopAll();
+    if (bookQaMode) {
+      if (payload?.editorModel === 'legacy-line-v1') {
+        throw new Error('A1a supports only structured v2 Paragraph, Conversation, and Mixed Workspaces.');
+      }
+      const result = await dispatchBookQaNativeCommand({
+        type: 'document.create',
+        payload: {
+          title: payload.title,
+          documentType: payload.documentType,
+          collectionId: payload.collectionId || null,
+          textLanguage: payload.textLanguage,
+          meaningLanguage: payload.meaningLanguage,
+          metadata: payload.metadata,
+          ...(payload.mainTitle === undefined ? {} : { mainTitle: payload.mainTitle })
+        }
+      }, { selection: payload.collectionId ? { collectionId: payload.collectionId } : {}, selectResultWorkspace: true });
+      return result;
+    }
     setCurrentIndex(null);
-    setPlayingIndex(null);
-    setPlayingContext(null);
+    if (!playbackContextRef.current) {
+      setPlayingIndex(null);
+      setPlayingContext(null);
+    }
     setSavedIndices(prev => ({ ...prev, text: null }));
     return executeTextLibraryCreateDocument({
       payload, activeTextDocumentId, activeTextEditorModel, textIdentityState,
       setTextLibrarySnapshot, setActiveTextDocumentId, setTextIdentityState, setTextContent, addLog
     });
-  }), [runTextLibraryUiCommand, forceStopAll, activeTextDocumentId, activeTextEditorModel, textIdentityState, setTextLibrarySnapshot, setActiveTextDocumentId, setTextIdentityState, setTextContent, setCurrentIndex, setPlayingIndex, setPlayingContext, setSavedIndices, addLog]);
+  }, bookQaMode ? { bookQaCapability: 'native-command' } : undefined), [runTextLibraryUiCommand, bookQaMode, dispatchBookQaNativeCommand, playbackContextRef, activeTextDocumentId, activeTextEditorModel, textIdentityState, setTextLibrarySnapshot, setActiveTextDocumentId, setTextIdentityState, setTextContent, setCurrentIndex, setPlayingIndex, setPlayingContext, setSavedIndices, addLog]);
 
-  const handleTextLibraryCreateCollection = useCallback((title) => runTextLibraryUiCommand(() => executeTextLibraryCreateCollection({ title, setTextLibrarySnapshot, addLog })), [runTextLibraryUiCommand, setTextLibrarySnapshot, addLog]);
-  const handleTextLibraryRenameDocument = useCallback((id, title) => runTextLibraryUiCommand(() => executeTextLibraryRenameDocument({ id, title, setTextLibrarySnapshot, addLog })), [runTextLibraryUiCommand, setTextLibrarySnapshot, addLog]);
-  const handleTextLibraryMoveDocument = useCallback((id, collectionId) => runTextLibraryUiCommand(() => executeTextLibraryMoveDocument({ id, collectionId, setTextLibrarySnapshot, addLog })), [runTextLibraryUiCommand, setTextLibrarySnapshot, addLog]);
+  const handleCreateBookQaSample = useCallback(type => runTextLibraryUiCommand(async () => {
+    if (!bookQaMode) return null;
+    let workspaceId = null;
+    return createBookQaSample(type, async payload => {
+      const workspace = await dispatchBookQaNativeCommand({ type: 'document.create', payload }, {
+        selection: {}, selectResultWorkspace: true
+      });
+      workspaceId = workspace?.id;
+      return workspace;
+    }, command => dispatchBookQaNativeCommand(command, { selection: { workspaceId } }));
+  }, { bookQaCapability: 'native-command' }), [bookQaMode, dispatchBookQaNativeCommand, runTextLibraryUiCommand]);
+  const requestBookQaSample = type => {
+    if (bookQaMode && !textLibraryCommandBusy) setBookSampleRequest({ type, connection: bookQaConnection });
+  };
+
+  const handleTextLibraryCreateCollection = useCallback((title) => runTextLibraryUiCommand(() => bookQaMode
+    ? dispatchBookQaNativeCommand({ type: 'collection.create', payload: { title } }, { selection: {} })
+    : executeTextLibraryCreateCollection({ title, setTextLibrarySnapshot, addLog }), bookQaMode ? { bookQaCapability: 'native-command' } : undefined), [runTextLibraryUiCommand, bookQaMode, dispatchBookQaNativeCommand, setTextLibrarySnapshot, addLog]);
+  const handleTextLibraryRenameDocument = useCallback((id, title, mainTitle) => runTextLibraryUiCommand(() => bookQaMode
+    ? dispatchBookQaNativeCommand({ type: 'document.update', payload: { id, title, ...(mainTitle === undefined ? {} : { mainTitle }) } }, { selection: { workspaceId: id } })
+    : executeTextLibraryRenameDocument({ id, title, setTextLibrarySnapshot, addLog }), bookQaMode ? { bookQaCapability: 'native-command' } : undefined), [runTextLibraryUiCommand, bookQaMode, dispatchBookQaNativeCommand, setTextLibrarySnapshot, addLog]);
+  const handleTextLibraryMoveDocument = useCallback((id, collectionId) => runTextLibraryUiCommand(() => bookQaMode
+    ? dispatchBookQaNativeCommand({ type: 'document.update', payload: { id, collectionId: collectionId || null } }, { selection: { workspaceId: id } })
+    : executeTextLibraryMoveDocument({ id, collectionId, setTextLibrarySnapshot, addLog }), bookQaMode ? { bookQaCapability: 'native-command' } : undefined), [runTextLibraryUiCommand, bookQaMode, dispatchBookQaNativeCommand, setTextLibrarySnapshot, addLog]);
   const handleTextLibraryDeleteDocument = useCallback((id) => runTextLibraryUiCommand(async () => {
-    forceStopAll();
-    setCurrentIndex(null);
-    setPlayingIndex(null);
-    setPlayingContext(null);
     const result = await executeTextLibraryDeleteDocument({
       id, activeTextDocumentId, activeTextEditorModel, textIdentityState,
       setTextLibrarySnapshot, setActiveTextDocumentId, setTextIdentityState, setTextContent, addLog
     });
+    if (id === activeTextDocumentId) setCurrentIndex(null);
     if (result?.librarySnapshot) await runStructuredTextAudioStagingGc(result.librarySnapshot, 'document-delete');
     return result;
-  }), [runTextLibraryUiCommand, forceStopAll, activeTextDocumentId, activeTextEditorModel, textIdentityState, setTextLibrarySnapshot, setActiveTextDocumentId, setTextIdentityState, setTextContent, runStructuredTextAudioStagingGc, addLog]);
-  const handleTextLibraryRenameCollection = useCallback((id, title) => runTextLibraryUiCommand(() => executeTextLibraryRenameCollection({ id, title, setTextLibrarySnapshot, addLog })), [runTextLibraryUiCommand, setTextLibrarySnapshot, addLog]);
+  }), [runTextLibraryUiCommand, activeTextDocumentId, activeTextEditorModel, textIdentityState, setTextLibrarySnapshot, setActiveTextDocumentId, setTextIdentityState, setTextContent, setCurrentIndex, runStructuredTextAudioStagingGc, addLog]);
+  const handleTextLibraryRenameCollection = useCallback((id, title) => runTextLibraryUiCommand(() => bookQaMode
+    ? dispatchBookQaNativeCommand({ type: 'collection.update', payload: { id, title } }, { selection: { collectionId: id } })
+    : executeTextLibraryRenameCollection({ id, title, setTextLibrarySnapshot, addLog }), bookQaMode ? { bookQaCapability: 'native-command' } : undefined), [runTextLibraryUiCommand, bookQaMode, dispatchBookQaNativeCommand, setTextLibrarySnapshot, addLog]);
   const handleTextLibraryDeleteCollection = useCallback((id) => runTextLibraryUiCommand(() => executeTextLibraryDeleteCollection({ id, setTextLibrarySnapshot, addLog })), [runTextLibraryUiCommand, setTextLibrarySnapshot, addLog]);
   const handleTextLibraryStructuredCommand = useCallback((command) => runTextLibraryUiCommand(async () => {
     const result = await executeTextLibraryStructuredCommand({ command, setTextLibrarySnapshot, addLog });
@@ -3995,24 +5712,32 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       ? `Attached ${result.packageId}: ${result.counts?.documents || 0} Document, ${result.counts?.blocks || 0} Card, ${result.counts?.segments || 0} Segment.`
       : `Synced ${result.packageId}: +${stats.created || 0} ~${stats.updated || 0} -${stats.deleted || 0}; local-preserved ${stats.preservedLocal || 0}.`);
     if (result?.snapshot) {
+      structuredTextAudioStagingHydratedRef.current = false;
       await runStructuredTextAudioStagingGc(result.snapshot, 'text-pack-sync');
+      await rehydrateStructuredTextAudioStagingRuntime(result.snapshot, { resetExisting: false });
       await reconcileStructuredTextExternalAudioSources(result.snapshot);
     }
     return result;
-  }), [runTextLibraryUiCommand, applyTextSourceSnapshot, runStructuredTextAudioStagingGc, reconcileStructuredTextExternalAudioSources, addLog]);
+  }), [runTextLibraryUiCommand, applyTextSourceSnapshot, runStructuredTextAudioStagingGc, rehydrateStructuredTextAudioStagingRuntime, reconcileStructuredTextExternalAudioSources, addLog]);
 
   const handleTextPackImportCopy = useCallback((file) => runTextLibraryUiCommand(async () => {
     const merged = await executeProLingoTextPackFileImportCopy({ file });
     setTextLibrarySnapshot(merged.snapshot);
+    if (merged?.snapshot) {
+      structuredTextAudioStagingHydratedRef.current = false;
+      await rehydrateStructuredTextAudioStagingRuntime(merged.snapshot, { resetExisting: false });
+    }
     addLog('Text Pack', `Imported independent copy ${merged.packageId}: +${merged.counts.documents} Document, +${merged.counts.blocks} Card, +${merged.counts.segments} Segment.`);
     return merged;
-  }), [runTextLibraryUiCommand, setTextLibrarySnapshot, addLog]);
+  }), [runTextLibraryUiCommand, setTextLibrarySnapshot, rehydrateStructuredTextAudioStagingRuntime, addLog]);
 
   const handleTextExternalInitialImport = useCallback((file) => runTextLibraryUiCommand(async () => {
     const inspection = await inspectProLingoTextExternalJsonFile(file);
     if (inspection.status === 'new-source') {
       const result = await executeProLingoTextExternalJsonFileInitialImport({ file });
       applyTextSourceSnapshot(result.snapshot);
+      structuredTextAudioStagingHydratedRef.current = false;
+      await rehydrateStructuredTextAudioStagingRuntime(result.snapshot, { resetExisting: false });
       await reconcileStructuredTextExternalAudioSources(result.snapshot);
       addLog('External Text', `Imported ${result.externalSourceKey}: ${result.counts.documents} Workspace, ${result.counts.blocks} Card, ${result.counts.segments} Segment, ${result.counts.speakers} speaker(s).`);
       return { ...result, inspectionStatus: 'new-source' };
@@ -4023,19 +5748,21 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     }
     addLog('External Text', `${inspection.externalSourceKey} changed: import decision required (${inspection.summary?.conflicts || 0} conflict(s)).`);
     return { mode: 'external-decision-required', inspectionStatus: inspection.status, ...inspection };
-  }), [runTextLibraryUiCommand, applyTextSourceSnapshot, reconcileStructuredTextExternalAudioSources, addLog]);
+  }), [runTextLibraryUiCommand, applyTextSourceSnapshot, rehydrateStructuredTextAudioStagingRuntime, reconcileStructuredTextExternalAudioSources, addLog]);
 
   const handleTextExternalImportDecision = useCallback((file, decision) => runTextLibraryUiCommand(async () => {
     const result = await executeProLingoTextExternalJsonFileDecision({ file, decision });
     if (result?.snapshot) {
+      structuredTextAudioStagingHydratedRef.current = false;
       applyTextSourceSnapshot(result.snapshot);
       await runStructuredTextAudioStagingGc(result.snapshot, 'external-reconcile');
+      await rehydrateStructuredTextAudioStagingRuntime(result.snapshot, { resetExisting: false });
       await reconcileStructuredTextExternalAudioSources(result.snapshot);
     }
     const stats = result?.stats || {};
     addLog('External Text', `${result.externalSourceKey || file?.name || 'External source'} → ${decision}; +${stats.created || 0} ~${stats.updated || 0} -${stats.deleted || 0}, local ${stats.preservedLocal || 0}.`);
     return result;
-  }), [runTextLibraryUiCommand, applyTextSourceSnapshot, runStructuredTextAudioStagingGc, reconcileStructuredTextExternalAudioSources, addLog]);
+  }), [runTextLibraryUiCommand, applyTextSourceSnapshot, runStructuredTextAudioStagingGc, rehydrateStructuredTextAudioStagingRuntime, reconcileStructuredTextExternalAudioSources, addLog]);
 
   const handleTextSourceDetach = useCallback((attachmentId, removeData = false) => runTextLibraryUiCommand(async () => {
     if (removeData) forceStopAll();
@@ -4045,9 +5772,13 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     addLog('Text Source', removeData
       ? `Removed source-owned local data for ${result.attachment?.packageId || attachmentId} (${result.counts?.removed || 0} records).`
       : `Detached ${result.attachment?.packageId || attachmentId}; local data kept as independent Text data.`);
-    if (removeData && result?.snapshot) await runStructuredTextAudioStagingGc(result.snapshot, 'source-data-remove');
+    if (removeData && result?.snapshot) {
+      structuredTextAudioStagingHydratedRef.current = false;
+      await runStructuredTextAudioStagingGc(result.snapshot, 'source-data-remove');
+      await rehydrateStructuredTextAudioStagingRuntime(result.snapshot, { resetExisting: false });
+    }
     return result;
-  }), [runTextLibraryUiCommand, forceStopAll, applyTextSourceSnapshot, runStructuredTextAudioStagingGc, addLog]);
+  }), [runTextLibraryUiCommand, forceStopAll, applyTextSourceSnapshot, runStructuredTextAudioStagingGc, rehydrateStructuredTextAudioStagingRuntime, addLog]);
 
   const textDatabaseBackupSourceMetadata = useMemo(() => ({
     appVersion: APP_VERSION,
@@ -4089,11 +5820,13 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     setTextContent(projection.textContent);
     setTextSourceAttachments(await readTextSourceAttachments());
     const counts = result.diagnostics?.counts || {};
+    structuredTextAudioStagingHydratedRef.current = false;
     await runStructuredTextAudioStagingGc(result.snapshot, 'database-replace-restore');
+    await rehydrateStructuredTextAudioStagingRuntime(result.snapshot, { resetExisting: true });
     await reconcileStructuredTextExternalAudioSources(result.snapshot);
     addLog('Text DB', `REPLACE restore complete: ${counts.documents || 0} Document, ${counts.blocks || 0} Card, ${counts.segments || 0} Segment, ${counts.audioVariants || 0} audio metadata.`);
     return result;
-  }), [runTextLibraryUiCommand, forceStopAll, setCurrentIndex, setPlayingIndex, setPlayingContext, setSavedIndices, setTextLibrarySnapshot, setActiveTextDocumentId, setTextIdentityState, setTextContent, runStructuredTextAudioStagingGc, reconcileStructuredTextExternalAudioSources, addLog]);
+  }), [runTextLibraryUiCommand, forceStopAll, setCurrentIndex, setPlayingIndex, setPlayingContext, setSavedIndices, setTextLibrarySnapshot, setActiveTextDocumentId, setTextIdentityState, setTextContent, runStructuredTextAudioStagingGc, rehydrateStructuredTextAudioStagingRuntime, reconcileStructuredTextExternalAudioSources, addLog]);
 
 
   const handleStructuredTextRuntimeHardeningAudit = useCallback(() => runTextLibraryUiCommand(async () => {
@@ -4129,7 +5862,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   const textLibraryShellDocumentTree = useMemo(() => ({
     ...(activeTextDocumentTree || {}),
     blocks: activeTextDocumentTree?.blocks || [],
-    __packActions: {
+    __packActions: bookQaMode ? null : {
       exportDocument: handleTextPackExportDocument,
       exportCollection: activeTextDocument?.collectionId ? handleTextPackExportCollection : null,
       attachOrSync: handleTextPackAttachOrSync,
@@ -4139,18 +5872,18 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       detachSource: handleTextSourceDetach,
       sourceAttachments: textSourceAttachments
     },
-    __databaseBackupActions: {
+    __databaseBackupActions: bookQaMode ? null : {
       exportDatabase: handleTextDatabaseBackupExport,
       inspectBackup: handleTextDatabaseBackupInspect,
       restoreDatabase: handleTextDatabaseBackupRestore
     },
-    __search: {
+    __search: bookQaMode ? null : {
       query: textLibrarySearchQuery,
       results: textLibrarySearchResults,
       onQueryChange: setTextLibrarySearchQuery,
       onAction: handleTextLibrarySearchAction
     },
-    __runtimeHardening: {
+    __runtimeHardening: bookQaMode ? null : {
       database: {
         collections: textLibrarySnapshot?.collections?.length || 0,
         workspaces: textLibrarySnapshot?.documents?.length || 0,
@@ -4164,9 +5897,10 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       zip: structuredTextAudioZipState,
       onAuditAndGc: handleStructuredTextRuntimeHardeningAudit
     }
-  }), [activeTextDocumentTree, activeTextDocument?.collectionId, handleTextPackExportDocument, handleTextPackExportCollection, handleTextPackAttachOrSync, handleTextPackImportCopy, handleTextExternalInitialImport, handleTextExternalImportDecision, handleTextSourceDetach, textSourceAttachments, handleTextDatabaseBackupExport, handleTextDatabaseBackupInspect, handleTextDatabaseBackupRestore, textLibrarySearchQuery, textLibrarySearchResults, handleTextLibrarySearchAction, textLibrarySnapshot, structuredTextDocumentCoverage, structuredTextAudioStagingSummary, structuredTextAudioFolderState, structuredTextAudioZipState, handleStructuredTextRuntimeHardeningAudit]);
+  }), [bookQaMode, activeTextDocumentTree, activeTextDocument?.collectionId, handleTextPackExportDocument, handleTextPackExportCollection, handleTextPackAttachOrSync, handleTextPackImportCopy, handleTextExternalInitialImport, handleTextExternalImportDecision, handleTextSourceDetach, textSourceAttachments, handleTextDatabaseBackupExport, handleTextDatabaseBackupInspect, handleTextDatabaseBackupRestore, textLibrarySearchQuery, textLibrarySearchResults, handleTextLibrarySearchAction, textLibrarySnapshot, structuredTextDocumentCoverage, structuredTextAudioStagingSummary, structuredTextAudioFolderState, structuredTextAudioZipState, handleStructuredTextRuntimeHardeningAudit]);
 
   const handleStructuredTextAttachAudioFile = useCallback(async (segmentId, channel, file) => {
+    if (bookQaMode) throw new Error('Recorded audio attachment is unavailable in A1a Book QA.');
     if (!file || !segmentId || !['text', 'meaning'].includes(channel)) return null;
     const item = structuredTextPlaybackList.find(candidate => (candidate?.segmentId || candidate?.id) === segmentId) || { id: segmentId, segmentId };
     const voiceState = resolveStructuredTextChannelVoiceState(item, channel);
@@ -4207,37 +5941,36 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     });
     addLog('Text Audio', `${result.id} attached to ${segmentId}/${channel} • ${voiceId}.`);
     return result;
-  }, [handleTextLibraryStructuredCommand, structuredTextPlaybackList, resolveStructuredTextChannelVoiceState, addLog]);
+  }, [bookQaMode, handleTextLibraryStructuredCommand, structuredTextPlaybackList, resolveStructuredTextChannelVoiceState, addLog]);
 
   const ensureStructuredTextSpeakerIdentity = useCallback(async (speakerLike) => {
     if (!activeTextDocumentTree?.id || activeTextDocumentTree.editorModel !== 'structured-v1') return null;
     const candidates = collectTextStructuredConversationSpeakerIdentities(activeTextDocumentTree);
-    const requestedId = typeof speakerLike === 'object' ? String(speakerLike?.id || '').trim() : '';
-    const requestedLabel = typeof speakerLike === 'object' ? String(speakerLike?.label || '').trim() : String(speakerLike || '').trim();
+    const rawSpeakerText = typeof speakerLike === 'object' ? '' : String(speakerLike || '').trim();
+    const requestedId = typeof speakerLike === 'object' ? String(speakerLike?.id || '').trim() : rawSpeakerText;
+    const requestedLabel = typeof speakerLike === 'object' ? String(speakerLike?.label || '').trim() : rawSpeakerText;
     const normalizedLabel = requestedLabel.toLowerCase().replace(/\s+/g, ' ');
     const identity = candidates.find(item => requestedId && item.id === requestedId)
       || candidates.find(item => String(item.label || '').trim().toLowerCase().replace(/\s+/g, ' ') === normalizedLabel)
       || null;
     if (!identity?.id) return null;
-    for (const segmentId of identity.segmentIds || []) {
-      const segment = (activeTextDocumentTree.blocks || []).flatMap(block => block.segments || []).find(item => item.id === segmentId);
-      if (!segment || getTextStructuredSegmentSpeakerId(segment) === identity.id) continue;
-      await handleTextLibraryStructuredCommand({
-        type: TEXT_LIBRARY_COMMAND_TYPES.UPDATE_SEGMENT,
-        payload: { id: segment.id, metadata: buildTextStructuredSegmentSpeakerIdentityMetadata(segment.metadata, identity.id) }
-      });
-    }
-    const registryMetadata = buildTextStructuredUpsertSpeakerRegistryMetadata({
-      metadata: activeTextDocumentTree.metadata,
-      documentId: activeTextDocumentTree.id,
-      speakerId: identity.id,
-      label: identity.label
+    const ensureResult = await handleTextLibraryStructuredCommand({
+      type: TEXT_LIBRARY_COMMAND_TYPES.REGISTER_SPEAKER,
+      payload: {
+        documentId: activeTextDocumentTree.id,
+        speakerId: identity.id,
+        label: identity.label,
+        segmentIds: identity.segmentIds || []
+      }
     });
-    await handleTextLibraryStructuredCommand({
-      type: TEXT_LIBRARY_COMMAND_TYPES.UPDATE_DOCUMENT,
-      payload: { id: activeTextDocumentTree.id, metadata: registryMetadata }
-    });
-    return identity;
+    if (!ensureResult) return null;
+    const latestDoc = ensureResult?.librarySnapshot?.documents?.find(item => item.id === activeTextDocumentTree.id)
+      || ensureResult?.snapshot?.documents?.find(item => item.id === activeTextDocumentTree.id)
+      || null;
+    return {
+      ...identity,
+      documentMetadata: latestDoc?.metadata ?? activeTextDocumentTree.metadata
+    };
   }, [activeTextDocumentTree, handleTextLibraryStructuredCommand]);
 
   const handleStructuredTextDocumentVoiceChange = useCallback(async (voiceName, channel = 'text') => {
@@ -4259,18 +5992,32 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   const handleStructuredTextDocumentRateChange = useCallback(async (rateValue, channel = 'text') => {
     if (!activeTextDocumentTree?.id || activeTextDocumentTree.editorModel !== 'structured-v1') return null;
     forceStopAll();
+    const globalChannelRate = Number(
+      channel === 'meaning'
+        ? (textStructuredPreferences?.browserMeaningRate || textStructuredPreferences?.browserTtsRate || 1)
+        : (textStructuredPreferences?.browserTextRate || textStructuredPreferences?.browserTtsRate || 1)
+    ) || 1;
+    const numericRate = rateValue === null || rateValue === undefined || rateValue === '' ? null : Number(rateValue);
+    const rateOverride = numericRate === null || !Number.isFinite(numericRate) || Math.abs(numericRate - globalChannelRate) < 1e-6
+      ? null
+      : numericRate;
     const metadata = buildTextStructuredPlaybackRateProfileMetadata({
       metadata: activeTextDocumentTree.metadata,
       channel,
-      rate: rateValue
+      rate: rateOverride
     });
     const result = await handleTextLibraryStructuredCommand({
       type: TEXT_LIBRARY_COMMAND_TYPES.UPDATE_DOCUMENT,
       payload: { id: activeTextDocumentTree.id, metadata }
     });
-    if (result) addLog('Text Audio', `${activeTextDocumentTree.documentType === 'paragraph' ? 'Paragraph narrator' : 'Document fallback'} • ${channel} speed → ${Number(rateValue || 1).toFixed(1)}×.`);
+    if (result) {
+      const rateLabel = rateOverride === null
+        ? `Inherit Global (${globalChannelRate.toFixed(1)}×)`
+        : `${Number(rateOverride).toFixed(1)}×`;
+      addLog('Text Audio', `${activeTextDocumentTree.documentType === 'paragraph' ? 'Paragraph narrator' : 'Document fallback'} • ${channel} speed → ${rateLabel}.`);
+    }
     return result;
-  }, [activeTextDocumentTree, forceStopAll, handleTextLibraryStructuredCommand, addLog]);
+  }, [activeTextDocumentTree, textStructuredPreferences, forceStopAll, handleTextLibraryStructuredCommand, addLog]);
 
   const handleStructuredTextDocumentDownloadVoiceChange = useCallback(async (voiceId, channel = 'text') => {
     if (!activeTextDocumentTree?.id || activeTextDocumentTree.editorModel !== 'structured-v1') return null;
@@ -4322,6 +6069,210 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     return true;
   }, [forceStopAll, addLog]);
 
+  const structuredTextResetGuard = canExecuteTextStructuredReset({
+    zipImportActive: structuredTextZipImportBusy || Boolean(structuredTextZipImportCoordinatorRef.current?.isActive?.()),
+    textLibraryCommandBusy,
+    isSystemBusy
+  });
+
+  const clearStructuredTextResetRuntimePlaybackState = useCallback(() => {
+    forceStopAll();
+    setStructuredTextPlaybackSourceStatus(null);
+    const docId = activeTextDocumentTree?.id || activeTextDocumentId || null;
+    structuredTextResumeCursorRef.current = { documentId: docId, workspaceUid: activeTextDocumentTree?.uid, segmentId: null, orderedList: null };
+    if (playbackContextRef.current?.context === TEXT_STRUCTURED_PLAYBACK_CONTEXT) {
+      playbackContextRef.current = { ...playbackContextRef.current, orderedListOverride: null };
+    }
+  }, [forceStopAll, activeTextDocumentTree?.id, activeTextDocumentTree?.uid, activeTextDocumentId]);
+
+  const handleStructuredTextResetGlobalPlaybackPreferences = useCallback((target = 'playback') => {
+    const guard = canExecuteTextStructuredReset({
+      zipImportActive: structuredTextZipImportBusy || Boolean(structuredTextZipImportCoordinatorRef.current?.isActive?.()),
+      textLibraryCommandBusy,
+      isSystemBusy
+    });
+    if (!guard.allowed) {
+      addLog('Warn', guard.reason);
+      return null;
+    }
+    clearStructuredTextResetRuntimePlaybackState();
+    if (structuredTextAudioGenerationState.running) handleStructuredTextCancelGeneration();
+    const mappedScope = target === 'browser-tts'
+      ? TEXT_STRUCTURED_RESET_SCOPES.GLOBAL_BROWSER_TTS
+      : target === 'all'
+        ? TEXT_STRUCTURED_RESET_SCOPES.GLOBAL_BROWSER_TTS_AND_PLAYBACK
+        : TEXT_STRUCTURED_RESET_SCOPES.GLOBAL_PLAYBACK;
+    const nextPrefs = resetTextStructuredPreferences(textStructuredPreferences, { scope: mappedScope, persist: !bookQaMode });
+    setTextStructuredPreferences(nextPrefs);
+    addLog('Text Audio Reset', `Reset ${target === 'browser-tts' ? 'Global Browser TTS voices & speeds' : target === 'all' ? 'Global Browser TTS & Playback defaults' : 'Text Player Playback defaults'} without deleting Staging audio.`);
+    return nextPrefs;
+  }, [structuredTextZipImportBusy, textLibraryCommandBusy, isSystemBusy, structuredTextAudioGenerationState.running, clearStructuredTextResetRuntimePlaybackState, handleStructuredTextCancelGeneration, textStructuredPreferences, addLog, bookQaMode]);
+
+  const handleStructuredTextResetGlobalGenerationPreferences = useCallback((target = 'edge') => {
+    if (bookQaMode) return null;
+    const guard = canExecuteTextStructuredReset({
+      zipImportActive: structuredTextZipImportBusy || Boolean(structuredTextZipImportCoordinatorRef.current?.isActive?.()),
+      textLibraryCommandBusy,
+      isSystemBusy
+    });
+    if (!guard.allowed) {
+      addLog('Warn', guard.reason);
+      return null;
+    }
+    clearStructuredTextResetRuntimePlaybackState();
+    if (structuredTextAudioGenerationState.running) handleStructuredTextCancelGeneration();
+    const mappedScope = target === 'bulk'
+      ? TEXT_STRUCTURED_RESET_SCOPES.GLOBAL_BULK
+      : target === 'all'
+        ? TEXT_STRUCTURED_RESET_SCOPES.GLOBAL_EDGE_AND_BULK
+        : TEXT_STRUCTURED_RESET_SCOPES.GLOBAL_EDGE;
+    const nextPrefs = resetTextStructuredAudioGenerationPreferences(structuredTextAudioGenerationPreferences, { scope: mappedScope });
+    setStructuredTextAudioGenerationPreferences(nextPrefs);
+    addLog('Text Audio Reset', `Reset ${target === 'bulk' ? 'Bulk Audio defaults (Sonia EN / Gadis ID, Split)' : target === 'all' ? 'Global Edge & Bulk defaults' : 'Global Edge Generation defaults (Sonia EN / Gadis ID, 0% rate, 0Hz pitch)'}.`);
+    return nextPrefs;
+  }, [structuredTextZipImportBusy, textLibraryCommandBusy, isSystemBusy, structuredTextAudioGenerationState.running, clearStructuredTextResetRuntimePlaybackState, handleStructuredTextCancelGeneration, structuredTextAudioGenerationPreferences, addLog, bookQaMode]);
+
+  const handleStructuredTextResetWorkspaceAudioPreferences = useCallback(async ({ includeSpeakers = false, includeCardsAndSegments = false, scope = TEXT_STRUCTURED_RESET_SCOPES.WORKSPACE } = {}) => {
+    if (!activeTextDocumentTree?.id || activeTextDocumentTree.editorModel !== 'structured-v1') return null;
+    const guard = canExecuteTextStructuredReset({
+      zipImportActive: structuredTextZipImportBusy || Boolean(structuredTextZipImportCoordinatorRef.current?.isActive?.()),
+      textLibraryCommandBusy,
+      isSystemBusy,
+      generationRunning: structuredTextAudioGenerationState.running,
+      requireGenerationIdle: true
+    });
+    if (!guard.allowed) {
+      if (structuredTextAudioGenerationState.running) handleStructuredTextCancelGeneration();
+      addLog('Warn', guard.reason);
+      return null;
+    }
+    // Match normal per-setting behaviour: narrator changes stop live playback,
+    // but Edge Download preset changes do not reset transport or resume cursor.
+    if (scope === TEXT_STRUCTURED_RESET_SCOPES.WORKSPACE_BROWSER_TTS) forceStopAll();
+    else if (scope === TEXT_STRUCTURED_RESET_SCOPES.WORKSPACE) clearStructuredTextResetRuntimePlaybackState();
+    const result = await handleTextLibraryStructuredCommand({
+      type: TEXT_LIBRARY_COMMAND_TYPES.RESET_AUDIO_PREFERENCES,
+      payload: {
+        scope,
+        documentId: activeTextDocumentTree.id,
+        includeSpeakers: Boolean(includeSpeakers),
+        includeCardsAndSegments: Boolean(includeCardsAndSegments)
+      }
+    });
+    if (result) addLog('Text Audio Reset', `Workspace "${activeTextDocumentTree.title || activeTextDocumentTree.id}" ${scope === TEXT_STRUCTURED_RESET_SCOPES.WORKSPACE_EDGE_PRESET ? 'Edge MP3 presets' : scope === TEXT_STRUCTURED_RESET_SCOPES.WORKSPACE_BROWSER_TTS ? 'Browser TTS narrator and speed' : 'audio preferences'} reset to Global inheritance.`);
+    return result;
+  }, [activeTextDocumentTree, structuredTextZipImportBusy, textLibraryCommandBusy, isSystemBusy, structuredTextAudioGenerationState.running, clearStructuredTextResetRuntimePlaybackState, forceStopAll, handleStructuredTextCancelGeneration, handleTextLibraryStructuredCommand, addLog]);
+
+  const handleStructuredTextResetSpeakerAudioPreferences = useCallback(async ({ speakerId = null, speaker = null, includeSync = true } = {}) => {
+    if (!activeTextDocumentTree?.id || activeTextDocumentTree.editorModel !== 'structured-v1') return null;
+    const guard = canExecuteTextStructuredReset({
+      zipImportActive: structuredTextZipImportBusy || Boolean(structuredTextZipImportCoordinatorRef.current?.isActive?.()),
+      textLibraryCommandBusy,
+      isSystemBusy,
+      generationRunning: structuredTextAudioGenerationState.running,
+      requireGenerationIdle: true
+    });
+    if (!guard.allowed) {
+      if (structuredTextAudioGenerationState.running) handleStructuredTextCancelGeneration();
+      addLog('Warn', guard.reason);
+      return null;
+    }
+    clearStructuredTextResetRuntimePlaybackState();
+    const result = await handleTextLibraryStructuredCommand({
+      type: TEXT_LIBRARY_COMMAND_TYPES.RESET_AUDIO_PREFERENCES,
+      payload: {
+        scope: TEXT_STRUCTURED_RESET_SCOPES.SPEAKERS,
+        documentId: activeTextDocumentTree.id,
+        speakerId: speakerId || null,
+        speaker: speaker || null,
+        includeSync: includeSync !== false
+      }
+    });
+    if (result) addLog('Text Audio Reset', `${speaker || speakerId ? `Speaker "${speaker || speakerId}"` : 'All Conversation Speakers'} audio preferences reset.`);
+    return result;
+  }, [activeTextDocumentTree, structuredTextZipImportBusy, textLibraryCommandBusy, isSystemBusy, structuredTextAudioGenerationState.running, clearStructuredTextResetRuntimePlaybackState, handleStructuredTextCancelGeneration, handleTextLibraryStructuredCommand, addLog]);
+
+  const handleStructuredTextResetCardAudioPreferences = useCallback(async (blockId, { includeSpeakers = true, includeSegments = true } = {}) => {
+    if (!activeTextDocumentTree?.id || activeTextDocumentTree.editorModel !== 'structured-v1' || !blockId) return null;
+    const guard = canExecuteTextStructuredReset({
+      zipImportActive: structuredTextZipImportBusy || Boolean(structuredTextZipImportCoordinatorRef.current?.isActive?.()),
+      textLibraryCommandBusy,
+      isSystemBusy,
+      generationRunning: structuredTextAudioGenerationState.running,
+      requireGenerationIdle: true
+    });
+    if (!guard.allowed) {
+      if (structuredTextAudioGenerationState.running) handleStructuredTextCancelGeneration();
+      addLog('Warn', guard.reason);
+      return null;
+    }
+    clearStructuredTextResetRuntimePlaybackState();
+    const result = await handleTextLibraryStructuredCommand({
+      type: TEXT_LIBRARY_COMMAND_TYPES.RESET_AUDIO_PREFERENCES,
+      payload: {
+        scope: TEXT_STRUCTURED_RESET_SCOPES.CARD,
+        documentId: activeTextDocumentTree.id,
+        blockId,
+        includeSpeakers: includeSpeakers !== false,
+        includeSegments: includeSegments !== false
+      }
+    });
+    if (result) addLog('Text Audio Reset', `Card ${blockId} & its Segment audio overrides reset to Workspace/Global inheritance.`);
+    return result;
+  }, [activeTextDocumentTree, structuredTextZipImportBusy, textLibraryCommandBusy, isSystemBusy, structuredTextAudioGenerationState.running, clearStructuredTextResetRuntimePlaybackState, handleStructuredTextCancelGeneration, handleTextLibraryStructuredCommand, addLog]);
+
+  const handleStructuredTextResetSegmentAudioPreferences = useCallback(async (segmentId) => {
+    if (!activeTextDocumentTree?.id || activeTextDocumentTree.editorModel !== 'structured-v1' || !segmentId) return null;
+    const guard = canExecuteTextStructuredReset({
+      zipImportActive: structuredTextZipImportBusy || Boolean(structuredTextZipImportCoordinatorRef.current?.isActive?.()),
+      textLibraryCommandBusy,
+      isSystemBusy,
+      generationRunning: structuredTextAudioGenerationState.running,
+      requireGenerationIdle: true
+    });
+    if (!guard.allowed) {
+      if (structuredTextAudioGenerationState.running) handleStructuredTextCancelGeneration();
+      addLog('Warn', guard.reason);
+      return null;
+    }
+    clearStructuredTextResetRuntimePlaybackState();
+    const result = await handleTextLibraryStructuredCommand({
+      type: TEXT_LIBRARY_COMMAND_TYPES.RESET_AUDIO_PREFERENCES,
+      payload: {
+        scope: TEXT_STRUCTURED_RESET_SCOPES.SEGMENT,
+        documentId: activeTextDocumentTree.id,
+        segmentId
+      }
+    });
+    if (result) addLog('Text Audio Reset', `Segment ${segmentId} audio overrides reset to Card/Workspace inheritance.`);
+    return result;
+  }, [activeTextDocumentTree, structuredTextZipImportBusy, textLibraryCommandBusy, isSystemBusy, structuredTextAudioGenerationState.running, clearStructuredTextResetRuntimePlaybackState, handleStructuredTextCancelGeneration, handleTextLibraryStructuredCommand, addLog]);
+
+  const handleStructuredTextResetGlobalBrowserTts = useCallback(
+    () => handleStructuredTextResetGlobalPlaybackPreferences('browser-tts'),
+    [handleStructuredTextResetGlobalPlaybackPreferences]
+  );
+  const handleStructuredTextResetGlobalPlaybackOnly = useCallback(
+    () => handleStructuredTextResetGlobalPlaybackPreferences('playback'),
+    [handleStructuredTextResetGlobalPlaybackPreferences]
+  );
+  const handleStructuredTextResetGlobalEdgeOnly = useCallback(
+    () => handleStructuredTextResetGlobalGenerationPreferences('edge'),
+    [handleStructuredTextResetGlobalGenerationPreferences]
+  );
+  const handleStructuredTextResetBulkOnly = useCallback(
+    () => handleStructuredTextResetGlobalGenerationPreferences('bulk'),
+    [handleStructuredTextResetGlobalGenerationPreferences]
+  );
+  const handleStructuredTextResetWorkspaceDefault = useCallback(
+    () => handleStructuredTextResetWorkspaceAudioPreferences({ scope: TEXT_STRUCTURED_RESET_SCOPES.WORKSPACE_BROWSER_TTS }),
+    [handleStructuredTextResetWorkspaceAudioPreferences]
+  );
+  const handleStructuredTextResetWorkspaceEdgePreset = useCallback(
+    () => handleStructuredTextResetWorkspaceAudioPreferences({ scope: TEXT_STRUCTURED_RESET_SCOPES.WORKSPACE_EDGE_PRESET }),
+    [handleStructuredTextResetWorkspaceAudioPreferences]
+  );
+
   const handleStructuredTextCardPlaybackOrderChange = useCallback(async (blockId, profiles, channel = 'text') => {
     if (!activeTextDocumentTree?.id || activeTextDocumentTree.editorModel !== 'structured-v1' || !blockId) return null;
     const block = (activeTextDocumentTree.blocks || []).find(item => item.id === blockId);
@@ -4342,7 +6293,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     const identity = await ensureStructuredTextSpeakerIdentity(speakerLike);
     if (!identity) return null;
     const metadata = buildTextStructuredSpeakerVoiceProfileV2Metadata({
-      metadata: activeTextDocumentTree.metadata,
+      metadata: identity.documentMetadata ?? activeTextDocumentTree.metadata,
       speakerId: identity.id,
       channel,
       voiceName
@@ -4360,19 +6311,35 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     forceStopAll();
     const identity = await ensureStructuredTextSpeakerIdentity(speakerLike);
     if (!identity) return null;
+    const globalChannelRate = Number(
+      channel === 'meaning'
+        ? (textStructuredPreferences?.browserMeaningRate || textStructuredPreferences?.browserTtsRate || 1)
+        : (textStructuredPreferences?.browserTextRate || textStructuredPreferences?.browserTtsRate || 1)
+    ) || 1;
+    const docRateProfile = getTextStructuredPlaybackRateProfile(activeTextDocumentTree);
+    const inheritedRate = Number(docRateProfile?.channels?.[channel] || globalChannelRate) || 1;
+    const numericRate = rateValue === null || rateValue === undefined || rateValue === '' ? null : Number(rateValue);
+    const rateOverride = numericRate === null || !Number.isFinite(numericRate) || Math.abs(numericRate - inheritedRate) < 1e-6
+      ? null
+      : numericRate;
     const metadata = buildTextStructuredPlaybackRateProfileMetadata({
-      metadata: activeTextDocumentTree.metadata,
+      metadata: identity.documentMetadata ?? activeTextDocumentTree.metadata,
       speakerId: identity.id,
       channel,
-      rate: rateValue
+      rate: rateOverride
     });
     const result = await handleTextLibraryStructuredCommand({
       type: TEXT_LIBRARY_COMMAND_TYPES.UPDATE_DOCUMENT,
       payload: { id: activeTextDocumentTree.id, metadata }
     });
-    if (result) addLog('Text Audio', `${identity.label} • ${channel} speed → ${Number(rateValue || 1).toFixed(1)}× • ${identity.id}.`);
+    if (result) {
+      const rateLabel = rateOverride === null
+        ? `Inherit Default (${inheritedRate.toFixed(1)}×)`
+        : `${Number(rateOverride).toFixed(1)}×`;
+      addLog('Text Audio', `${identity.label} • ${channel} speed → ${rateLabel} • ${identity.id}.`);
+    }
     return result;
-  }, [activeTextDocumentTree, forceStopAll, ensureStructuredTextSpeakerIdentity, handleTextLibraryStructuredCommand, addLog]);
+  }, [activeTextDocumentTree, textStructuredPreferences, forceStopAll, ensureStructuredTextSpeakerIdentity, handleTextLibraryStructuredCommand, addLog]);
 
   const handleStructuredTextSyncSpeakerVoice = useCallback(async (channel = 'text', enabled = null) => {
     if (!activeTextDocumentTree?.id || activeTextDocumentTree.editorModel !== 'structured-v1') return null;
@@ -4434,7 +6401,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     forceStopAll();
     const identity = await ensureStructuredTextSpeakerIdentity(speakerLike);
     if (!identity) return null;
-    const metadata = buildTextStructuredLocalAudioProfileMetadata({ metadata: activeTextDocumentTree.metadata, channel, voiceId, speakerId: identity.id });
+    const metadata = buildTextStructuredLocalAudioProfileMetadata({ metadata: identity.documentMetadata ?? activeTextDocumentTree.metadata, channel, voiceId, speakerId: identity.id });
     const result = await handleTextLibraryStructuredCommand({ type: TEXT_LIBRARY_COMMAND_TYPES.UPDATE_DOCUMENT, payload: { id: activeTextDocumentTree.id, metadata } });
     if (result) addLog('Text Audio', `${identity.label} custom local ${channel} → ${voiceId || 'Global TTS'}.`);
     return result;
@@ -4445,7 +6412,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     const identity = await ensureStructuredTextSpeakerIdentity(speakerLike);
     if (!identity) return null;
     const metadata = buildTextStructuredAudioDownloadProfileMetadata({
-      metadata: activeTextDocumentTree.metadata,
+      metadata: identity.documentMetadata ?? activeTextDocumentTree.metadata,
       channel,
       voiceId,
       speakerId: identity.id
@@ -4667,17 +6634,18 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     const content = channel === 'meaning' ? item.meaning : item.text;
     if (!String(content || '').trim()) return null;
     const voiceState = resolveStructuredTextChannelVoiceState(item, channel);
-    if (!voiceState.ttsVoice) {
-      addLog('Warn', `Text TTS Preview: ${channel} voice unavailable for ${segmentId}.`);
+    if (!isBrowserTtsSpeechSupported({ synth })) {
+      addLog('Warn', `Text TTS Preview: Browser TTS API is unavailable for ${segmentId}/${channel}.`);
       return null;
     }
     return safePlayTransition(async () => {
-      addLog('Text TTS', `${segmentId}/${channel} • ${voiceState.assignmentSource || 'global'} • ${voiceState.requestedVoiceId || voiceState.ttsVoice.name}.`);
+      addLog('Text TTS', `${segmentId}/${channel} • ${voiceState.assignmentSource || 'global'} • ${voiceState.requestedVoiceId || voiceState.ttsVoice?.name || 'Browser system default'}.`);
       return executeBrowserTtsPlaybackService({
         textToRead: content,
-        overrideVoice: voiceState.ttsVoice,
-        selectedVoiceRef: { current: voiceState.ttsVoice },
+        overrideVoice: voiceState.ttsVoice || null,
+        selectedVoiceRef: { current: voiceState.ttsVoice || null },
         stopSignalRef,
+        playbackSessionRef,
         pauseStateRef,
         synth,
         currentUtteranceRef,
@@ -4688,31 +6656,50 @@ const MainApp = ({ goHome, theme, setTheme }) => {
         pitch: 1
       });
     });
-  }, [structuredTextAudioGenerationState.running, structuredTextPlaybackList, resolveStructuredTextChannelVoiceState, resolveStructuredTextItemPlaybackRate, safePlayTransition, addLog, stopSignalRef, pauseStateRef, synth, currentUtteranceRef, ttsReplayRef, playbackResolveRef]);
+  }, [structuredTextAudioGenerationState.running, structuredTextPlaybackList, resolveStructuredTextChannelVoiceState, resolveStructuredTextItemPlaybackRate, safePlayTransition, addLog, stopSignalRef, playbackSessionRef, pauseStateRef, synth, currentUtteranceRef, ttsReplayRef, playbackResolveRef]);
 
   const handleStructuredTextGenerateCardAudio = useCallback((blockId, channels = null, options = {}) => {
     if (!activeTextDocumentTree) return null;
-    const jobs = buildTextStructuredGenerationJobs({
+    const missingOnly = options.missingOnly !== false;
+    const resolutionPreferences = structuredTextFullDownloadResolutionPreferencesRef.current;
+    const splitJobs = buildTextStructuredGenerationJobs({
       documentTree: activeTextDocumentTree,
-      preferences: structuredTextDownloadResolutionPreferences,
+      preferences: resolutionPreferences,
       blockId,
       channels,
       segmentIds: options.segmentIds || null
     });
-    return runStructuredTextAudioGenerationBatch(jobs, { missingOnly: options.missingOnly !== false });
-  }, [activeTextDocumentTree, structuredTextDownloadResolutionPreferences, runStructuredTextAudioGenerationBatch]);
+    const targetBlock = (activeTextDocumentTree.blocks || []).find(item => item.id === blockId) || null;
+    const missingFullJobs = (options.includeMissingFull === true && missingOnly && targetBlock)
+      ? buildTextStructuredCardMissingFullRequirements({
+          documentTree: activeTextDocumentTree,
+          block: targetBlock,
+          channels,
+          preferences: resolutionPreferences,
+          runtimeFullAudio: structuredTextFullAudioRuntimeUrlsRef.current,
+          stagingRecords: structuredTextAudioStagingRecordsRef.current
+        })
+      : [];
+    if (!missingFullJobs.length) {
+      return runStructuredTextAudioGenerationBatch(splitJobs, { missingOnly });
+    }
+    const selectedSplitJobs = splitJobs.filter(job =>
+      shouldDownloadTextStructuredCoverageSlot(job?.coverage || { status: job?.coverageStatus || 'missing' })
+    );
+    return runStructuredTextAudioGenerationBatch([...selectedSplitJobs, ...missingFullJobs], { missingOnly: true });
+  }, [activeTextDocumentTree, runStructuredTextAudioGenerationBatch]);
 
   const handleStructuredTextGenerateSpeakerAudio = useCallback((blockId, speaker, channels = null, options = {}) => {
     if (!activeTextDocumentTree) return null;
     const jobs = buildTextStructuredGenerationJobs({
       documentTree: activeTextDocumentTree,
-      preferences: structuredTextDownloadResolutionPreferences,
+      preferences: structuredTextFullDownloadResolutionPreferencesRef.current,
       blockId,
       speaker,
       channels
     });
     return runStructuredTextAudioGenerationBatch(jobs, { missingOnly: options.missingOnly !== false });
-  }, [activeTextDocumentTree, structuredTextDownloadResolutionPreferences, runStructuredTextAudioGenerationBatch]);
+  }, [activeTextDocumentTree, runStructuredTextAudioGenerationBatch]);
 
   const resolveStructuredTextManualReadySlot = useCallback((segmentId, channel = 'text') => {
     const key = buildTextStructuredRuntimeAudioKey(segmentId, channel);
@@ -4750,6 +6737,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   }, []);
 
   const handleStructuredTextExportAudioMp3 = useCallback(async (segmentId, channel = 'text') => {
+    if (bookQaMode) throw new Error('Recorded audio export is unavailable in A1a Book QA.');
     const resolved = resolveStructuredTextManualReadySlot(segmentId, channel);
     if (!resolved) {
       addLog('Warn', `Text MP3 export: ${segmentId}/${channel} is not Ready on the resolved download voice.`);
@@ -4771,295 +6759,69 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       addLog('Error', `Text MP3 export failed: ${error?.message || error}`);
       return { status: 'error', error };
     }
-  }, [resolveStructuredTextManualReadySlot, readStructuredTextManualReadyBlob, addLog]);
+  }, [bookQaMode, resolveStructuredTextManualReadySlot, readStructuredTextManualReadyBlob, addLog]);
 
-  const handleStructuredTextExportCardZip = useCallback(async (blockId, options = {}) => {
-    const block = (activeTextDocumentTree?.blocks || []).find(item => item.id === blockId) || null;
-    if (!block) return { status: 'missing-card' };
-    const selectedIds = Array.isArray(options?.segmentIds) && options.segmentIds.length ? new Set(options.segmentIds) : null;
-    const selectedSegments = (block.segments || []).filter(segment => !selectedIds || selectedIds.has(segment.id));
-    const slots = [];
-    for (const segment of selectedSegments) {
-      for (const channel of ['text', 'meaning']) {
-        const content = String(channel === 'meaning' ? segment?.meaning || '' : segment?.text || '').trim();
-        if (!content) continue;
-        const resolved = resolveStructuredTextManualReadySlot(segment.id, channel);
-        slots.push({ segment, channel, resolved });
-      }
-    }
-    const missing = slots.filter(item => !item.resolved);
-    if (missing.length) {
-      addLog('Warn', `Split ZIP blocked: ${slots.length - missing.length}/${slots.length} Ready • ${missing.length} Missing.`);
-      return { status: 'incomplete', ready: slots.length - missing.length, total: slots.length, missing: missing.length };
-    }
-    try {
-      const physicalByRf = new Map();
-      const stagedIds = new Set();
-      const voiceIds = [];
-      for (const item of slots) {
-        const rf = String(item.resolved.variant?.metadata?.audioRenderFingerprintV1 || '').toLowerCase();
-        if (!rf) throw new Error(`Split ZIP requires RF-verified audio: ${item.segment.id}/${item.channel}.`);
-        let physical = physicalByRf.get(rf);
-        if (!physical) {
-          const blob = await readStructuredTextManualReadyBlob(item.resolved.runtime);
-          if (!blob) throw new Error(`Ready binary unavailable for ${item.segment.id}/${item.channel}.`);
-          const filename = item.resolved.runtime.filename || item.resolved.coverage.filename || item.resolved.variant.filename;
-          if (!filename) throw new Error(`RF ${rf} has no canonical filename.`);
-          physical = { rf, filename, blob, mimeType: blob.type || item.resolved.variant.mimeType || null, render: item.resolved.variant?.metadata?.audioRenderDescriptorV1 || null, references: [] };
-          physicalByRf.set(rf, physical);
-        }
-        physical.references.push({
-          documentId: activeTextDocumentTree?.id || null,
-          documentUid: activeTextDocumentTree?.uid || null,
-          cardId: block.id,
-          cardUid: block.uid || null,
-          segmentId: item.segment.id,
-          segmentUid: item.segment.uid || null,
-          channel: item.channel,
-          audioVariantId: item.resolved.variant.id,
-          audioVariantUid: item.resolved.variant.uid || null,
-          voiceId: item.resolved.coverage.requiredVoiceId || item.resolved.variant.voiceId || null
-        });
-        if (item.resolved.coverage.requiredVoiceId) voiceIds.push(item.resolved.coverage.requiredVoiceId);
-        if (item.resolved.runtime.stagingBacked && item.resolved.runtime.stagingId) stagedIds.add(item.resolved.runtime.stagingId);
-      }
-      const manifest = buildProLingoTextAudioManifest({
-        entries: [...physicalByRf.values()].map(item => ({ rf: item.rf, filename: item.filename, mimeType: item.mimeType, size: item.blob.size, render: item.render, references: item.references })),
-        source: { kind: selectedIds ? 'selected-card-split' : 'card-split', documentId: activeTextDocumentTree?.id || null, cardId: block.id }
-      });
-      const entries = [...physicalByRf.values()].map(item => ({ filename: item.filename, blob: item.blob }));
-      entries.push({ filename: TEXT_AUDIO_MANIFEST_FILENAME, blob: new Blob([JSON.stringify(manifest, null, 2)], { type: 'application/json' }) });
-      entries.push({ filename: TEXT_AUDIO_INDEX_FILENAME, blob: new Blob([buildTextAudioIndexCsv(manifest)], { type: 'text/csv;charset=utf-8' }) });
-      const zipFilename = buildCanonicalTextCardZipFilename({ documentTitle: activeTextDocumentTree?.title || 'Text', blockId, voiceIds });
-      const result = await triggerBrowserZipDownload({ entries, filename: zipFilename });
-      if (stagedIds.size) await markAudioStagingExported([...stagedIds], { kind: 'zip', filename: zipFilename });
-      addLog('Text Audio', `Split ZIP: ${slots.length} logical audio slot(s) → ${physicalByRf.size} unique RF binary file(s) + manifest → ${zipFilename}.`);
-      return { status: 'completed', result, filename: zipFilename, logical: slots.length, physical: physicalByRf.size, total: slots.length };
-    } catch (error) {
-      addLog('Error', `Split ZIP export failed: ${error?.message || error}`);
-      return { status: 'error', error };
-    }
-  }, [activeTextDocumentTree, resolveStructuredTextManualReadySlot, readStructuredTextManualReadyBlob, addLog]);
+  const handleStructuredTextExportCardZip = useCallback((blockId, options = {}) => {
+    if (bookQaMode) throw new Error('Recorded audio export is unavailable in A1a Book QA.');
+    return executeStructuredTextCardZipExport({
+    documentTree: activeTextDocumentTree,
+    blockId,
+    options,
+    preferences: structuredTextDownloadResolutionPreferences,
+    runtimeFullAudio: structuredTextFullAudioRuntimeUrlsRef.current,
+    resolveManualReadySlot: resolveStructuredTextManualReadySlot,
+    readBlob: readStructuredTextManualReadyBlob,
+    addLog
+  });
+  }, [bookQaMode, activeTextDocumentTree, structuredTextDownloadResolutionPreferences, resolveStructuredTextManualReadySlot, readStructuredTextManualReadyBlob, addLog]);
 
-  const handleStructuredTextExportFullCardAudio = useCallback(async (blockId, channel = 'text') => {
-    const block = (activeTextDocumentTree?.blocks || []).find(item => item.id === blockId) || null;
-    if (!block) return { status: 'missing-card' };
-    const normalizedChannel = channel === 'meaning' ? 'meaning' : 'text';
-    const segments = (block.segments || []).filter(segment => String(normalizedChannel === 'meaning' ? segment?.meaning || '' : segment?.text || '').trim());
-    if (!segments.length) return { status: 'empty' };
-    const resolved = segments.map(segment => ({ segment, slot: resolveStructuredTextManualReadySlot(segment.id, normalizedChannel) }));
-    const missing = resolved.filter(item => !item.slot);
-    if (missing.length) {
-      addLog('Warn', `Full ${normalizedChannel === 'meaning' ? 'ID' : 'EN'} blocked: ${segments.length - missing.length}/${segments.length} Sentence audio Ready.`);
-      return { status: 'incomplete', ready: segments.length - missing.length, total: segments.length };
-    }
-    try {
-      const blobs = [];
-      for (const item of resolved) {
-        const blob = await readStructuredTextManualReadyBlob(item.slot.runtime);
-        if (!blob) throw new Error(`Binary unavailable for ${item.segment.id}/${normalizedChannel}.`);
-        blobs.push(blob);
-      }
-      const derived = await buildDerivedTextFullAudioWav({ blobs });
-      const filename = buildDerivedTextFullAudioFilename({ documentTitle: activeTextDocumentTree?.title || 'Text', blockId, channel: normalizedChannel });
-      const url = URL.createObjectURL(derived.blob);
-      triggerBrowserDownload(url, filename);
-      window.setTimeout(() => URL.revokeObjectURL(url), 5000);
-      addLog('Text Audio', `Full derived ${normalizedChannel === 'meaning' ? 'ID' : 'EN'}: ${derived.segmentCount} Segment audio → ${filename}; no new AudioVariant.`);
-      return { status: 'download-triggered', filename, ...derived };
-    } catch (error) {
-      addLog('Error', `Full derived audio failed: ${error?.message || error}`);
-      return { status: 'error', error };
-    }
-  }, [activeTextDocumentTree, resolveStructuredTextManualReadySlot, readStructuredTextManualReadyBlob, addLog]);
+  const handleStructuredTextExportFullCardAudio = useCallback((blockId, channel = 'text') => {
+    if (bookQaMode) throw new Error('Recorded audio export is unavailable in A1a Book QA.');
+    return executeStructuredTextFullCardAudioExport({
+    documentTree: activeTextDocumentTree,
+    blockId,
+    channel,
+    preferences: structuredTextDownloadResolutionPreferences,
+    runtimeFullAudio: structuredTextFullAudioRuntimeUrlsRef.current,
+    resolveManualReadySlot: resolveStructuredTextManualReadySlot,
+    readBlob: readStructuredTextManualReadyBlob,
+    addLog
+  });
+  }, [bookQaMode, activeTextDocumentTree, structuredTextDownloadResolutionPreferences, resolveStructuredTextManualReadySlot, readStructuredTextManualReadyBlob, addLog]);
 
-  const handleStructuredTextBatchExportReadyMp3 = useCallback(async () => {
-    const slots = structuredTextBatchSelection?.slots || [];
-    const readyLogical = slots.map(slot => ({ slot, resolved: resolveStructuredTextBatchReadySlot(slot) })).filter(item => item.resolved);
-    if (!readyLogical.length) {
-      addLog('Warn', 'Text Batch MP3 export: no Ready binary in the selected scope/current exact voices.');
-      return { status: 'empty', exported: 0, total: slots.length };
-    }
-
-    // B1: physical export is RF-centric. Several logical Segment slots may use the
-    // exact same render; export that physical binary once instead of triggering
-    // duplicate downloads with the same canonical RF filename.
-    const physicalMap = new Map();
-    readyLogical.forEach(item => {
-      const rf = String(item.resolved.variant?.metadata?.audioRenderFingerprintV1 || '').toLowerCase();
-      const physicalKey = rf || `legacy:${item.resolved.variant.id}`;
-      const current = physicalMap.get(physicalKey);
-      if (current) {
-        current.references.push(item);
-      } else {
-        physicalMap.set(physicalKey, { physicalKey, rf: rf || null, item, references: [item] });
-      }
+  const handleStructuredTextBatchExportReadyMp3 = useCallback(() => {
+    if (bookQaMode) throw new Error('Recorded audio export is unavailable in A1a Book QA.');
+    const batchContext = resolveLiveStructuredTextBatchContext();
+    return executeStructuredTextBatchReadyMp3Export({
+      batchSelection: batchContext.selection,
+      targetTrees: batchContext.targetTrees,
+      preferences: structuredTextFullDownloadResolutionPreferencesRef.current,
+      runtimeFullAudio: structuredTextFullAudioRuntimeUrlsRef.current,
+      resolveBatchReadySlot: resolveStructuredTextBatchReadySlot,
+      readBlob: readStructuredTextManualReadyBlob,
+      addLog
     });
-    const physicalReady = [...physicalMap.values()];
-    let exported = 0;
-    let failed = 0;
-    for (let offset = 0; offset < physicalReady.length; offset += DIRECT_MP3_BATCH_LIMIT) {
-      const wave = physicalReady.slice(offset, offset + DIRECT_MP3_BATCH_LIMIT);
-      for (const physical of wave) {
-        const item = physical.item;
-        try {
-          const blob = await readStructuredTextManualReadyBlob(item.resolved.runtime);
-          if (!blob) throw new Error('binary unavailable');
-          const filename = item.resolved.runtime.filename || item.resolved.coverage.filename || item.resolved.variant.filename || `${item.slot.segmentId}__${item.slot.channel}.mp3`;
-          const url = URL.createObjectURL(blob);
-          triggerBrowserDownload(url, filename);
-          window.setTimeout(() => URL.revokeObjectURL(url), 5000);
-          if (item.resolved.runtime.stagingBacked && item.resolved.runtime.stagingId) {
-            await markAudioStagingExported(item.resolved.runtime.stagingId, { kind: 'mp3', filename });
-          }
-          exported += 1;
-        } catch (error) {
-          failed += 1;
-          addLog('Warn', `Text Batch MP3 skipped ${item.slot.segmentId}/${item.slot.channel}: ${error?.message || error}`);
-        }
-      }
-      if (offset + DIRECT_MP3_BATCH_LIMIT < physicalReady.length) await new Promise(resolve => setTimeout(resolve, 300));
-    }
-    addLog('Text Audio', `Text Batch direct MP3: ${readyLogical.length} Ready logical slot(s) → ${physicalReady.length} unique physical RF file(s); exported ${exported}${failed ? ` • failed ${failed}` : ''}.`);
-    return { status: failed ? 'completed-with-errors' : 'completed', exported, failed, logicalReady: readyLogical.length, physicalReady: physicalReady.length, total: slots.length };
-  }, [structuredTextBatchSelection, resolveStructuredTextBatchReadySlot, readStructuredTextManualReadyBlob, addLog]);
+  }, [bookQaMode, resolveLiveStructuredTextBatchContext, resolveStructuredTextBatchReadySlot, readStructuredTextManualReadyBlob, addLog]);
 
-  const handleStructuredTextBatchExportConsolidatedZip = useCallback(async ({ partial = false } = {}) => {
-    const slots = structuredTextBatchSelection?.slots || [];
-    const ready = slots.map(slot => ({ slot, resolved: resolveStructuredTextBatchReadySlot(slot) })).filter(item => item.resolved);
-    if (!slots.length) return { status: 'empty', ready: 0, total: 0 };
-    if (!partial && ready.length !== slots.length) {
-      addLog('Warn', `Text Full ZIP blocked: ${ready.length}/${slots.length} Ready • ${slots.length - ready.length} Missing/other/stale.`);
-      return { status: 'incomplete', ready: ready.length, total: slots.length };
-    }
-    if (partial && !ready.length) return { status: 'empty', ready: 0, total: slots.length };
-
-    const readyByDocument = new Map();
-    ready.forEach(item => {
-      const documentId = item.slot?.documentId || 'TEXT_DOCUMENT';
-      const list = readyByDocument.get(documentId) || [];
-      list.push(item);
-      readyByDocument.set(documentId, list);
+  const handleStructuredTextBatchExportConsolidatedZip = useCallback(({ partial = false } = {}) => {
+    if (bookQaMode) throw new Error('Recorded audio export is unavailable in A1a Book QA.');
+    const batchContext = resolveLiveStructuredTextBatchContext();
+    return executeStructuredTextBatchConsolidatedZipExport({
+      partial,
+      batchSelection: batchContext.selection,
+      targetTrees: batchContext.targetTrees,
+      preferences: structuredTextFullDownloadResolutionPreferencesRef.current,
+      runtimeFullAudio: structuredTextFullAudioRuntimeUrlsRef.current,
+      resolveBatchReadySlot: resolveStructuredTextBatchReadySlot,
+      readBlob: readStructuredTextManualReadyBlob,
+      addLog
     });
-    const exportedChunks = [];
-    try {
-      for (const [documentId, documentReady] of readyByDocument.entries()) {
-        const documentDescriptor = structuredTextBatchSelection?.documents?.find(document => document.id === documentId);
-        const documentSlots = slots.filter(slot => (slot.documentId || 'TEXT_DOCUMENT') === documentId);
-        const documentComplete = documentReady.length === documentSlots.length;
-        if (!partial && !documentComplete) throw new Error(`Workspace ${documentDescriptor?.title || documentId} is incomplete.`);
-        const voiceIds = [...new Set(documentReady.map(item => item.resolved.coverage.requiredVoiceId).filter(Boolean))];
-
-        // RF-deduplicate the physical package while keeping every logical usage in
-        // the manifest. This lets one render serve repeated text across Cards,
-        // speakers or Segments without duplicating the Blob in the ZIP.
-        const physicalByRf = new Map();
-        for (const item of documentReady) {
-          const rf = String(item.resolved.variant?.metadata?.audioRenderFingerprintV1 || '').toLowerCase();
-          if (!rf) throw new Error(`Batch ZIP requires RF-verified audio: ${item.slot.segmentId}/${item.slot.channel}.`);
-          let physical = physicalByRf.get(rf);
-          if (!physical) {
-            const blob = await readStructuredTextManualReadyBlob(item.resolved.runtime);
-            if (!blob) throw new Error(`Ready binary unavailable for ${item.slot.segmentId}/${item.slot.channel}.`);
-            const filename = item.resolved.runtime.filename || item.resolved.coverage.filename || item.resolved.variant.filename;
-            if (!filename) throw new Error(`RF ${rf} has no canonical filename.`);
-            physical = {
-              rf,
-              filename,
-              blob,
-              mimeType: blob.type || item.resolved.variant.mimeType || null,
-              render: item.resolved.variant?.metadata?.audioRenderDescriptorV1 || null,
-              stagingIds: new Set(),
-              references: []
-            };
-            physicalByRf.set(rf, physical);
-          }
-          if (item.resolved.runtime.stagingBacked && item.resolved.runtime.stagingId) physical.stagingIds.add(item.resolved.runtime.stagingId);
-          physical.references.push({
-            documentId,
-            documentUid: documentDescriptor?.uid || null,
-            cardId: item.slot?.blockId || null,
-            segmentId: item.slot?.segmentId || null,
-            segmentUid: item.slot?.segmentUid || null,
-            channel: item.slot?.channel || null,
-            audioVariantId: item.resolved.variant.id,
-            audioVariantUid: item.resolved.variant.uid || null,
-            voiceId: item.resolved.coverage.requiredVoiceId || item.resolved.variant.voiceId || null
-          });
-        }
-
-        const physicalList = [...physicalByRf.values()];
-        const chunks = [];
-        let chunk = [];
-        let chunkBytes = 0;
-        for (const physical of physicalList) {
-          const bytes = Number(physical.blob?.size || 0);
-          if (chunk.length && chunkBytes + bytes > TEXT_AUDIO_STAGING_ZIP_MAX_BYTES) {
-            chunks.push({ physical: chunk, bytes: chunkBytes });
-            chunk = [];
-            chunkBytes = 0;
-          }
-          chunk.push(physical);
-          chunkBytes += bytes;
-        }
-        if (chunk.length) chunks.push({ physical: chunk, bytes: chunkBytes });
-
-        for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
-          const current = chunks[chunkIndex];
-          const entries = current.physical.map(item => ({ filename: item.filename, blob: item.blob }));
-          const manifest = buildProLingoTextAudioManifest({
-            entries: current.physical.map(item => ({
-              rf: item.rf,
-              filename: item.filename,
-              mimeType: item.mimeType,
-              size: Number(item.blob?.size || 0),
-              render: item.render,
-              references: item.references
-            })),
-            source: {
-              kind: partial || !documentComplete ? 'batch-partial-rf-package' : 'batch-full-rf-package',
-              documentId,
-              documentUid: documentDescriptor?.uid || null,
-              documentTitle: documentDescriptor?.title || null,
-              logicalSlots: documentReady.length,
-              physicalRenders: physicalList.length
-            }
-          });
-          entries.push({ filename: TEXT_AUDIO_MANIFEST_FILENAME, blob: new Blob([JSON.stringify(manifest, null, 2)], { type: 'application/json' }) });
-          entries.push({ filename: TEXT_AUDIO_INDEX_FILENAME, blob: new Blob([buildTextAudioIndexCsv(manifest)], { type: 'text/csv;charset=utf-8' }) });
-          const filename = buildCanonicalTextConsolidatedZipFilename({
-            documentTitle: documentDescriptor?.title || documentReady[0]?.slot?.documentTitle || 'Text',
-            voiceIds,
-            partial: partial || !documentComplete,
-            partNo: chunks.length > 1 ? chunkIndex + 1 : null
-          });
-          const result = await triggerBrowserZipDownload({ entries, filename });
-          const stagingIds = [...new Set(current.physical.flatMap(item => [...item.stagingIds]))];
-          if (stagingIds.length) await markAudioStagingExported(stagingIds, { kind: 'zip', filename });
-          exportedChunks.push({
-            ...result,
-            documentId,
-            documentTitle: documentDescriptor?.title || documentId,
-            filename,
-            fileCount: current.physical.length,
-            manifestEntries: manifest.entries.length,
-            logicalSlots: current.physical.reduce((sum, item) => sum + item.references.length, 0),
-            physicalRenders: current.physical.length,
-            bytes: current.bytes
-          });
-        }
-      }
-      const physicalTotal = exportedChunks.reduce((sum, chunkItem) => sum + Number(chunkItem.physicalRenders || 0), 0);
-      addLog('Text Audio', `${partial ? 'Partial' : 'Full'} Text ZIP: ${ready.length}/${slots.length} Ready logical slot(s) → ${physicalTotal} packaged RF render(s) across ${readyByDocument.size} Workspace(s), with manifest; no TTS.`);
-      return { status: 'completed', ready: ready.length, total: slots.length, physical: physicalTotal, chunks: exportedChunks, documents: readyByDocument.size };
-    } catch (error) {
-      addLog('Error', `Text consolidated ZIP failed: ${error?.message || error}`);
-      return { status: 'error', error, ready: ready.length, total: slots.length, chunks: exportedChunks };
-    }
-  }, [structuredTextBatchSelection, resolveStructuredTextBatchReadySlot, readStructuredTextManualReadyBlob, addLog]);
+  }, [bookQaMode, resolveLiveStructuredTextBatchContext, resolveStructuredTextBatchReadySlot, readStructuredTextManualReadyBlob, addLog]);
 
   const handleStructuredTextBulkExport = useCallback(async ({ format = null, auto = false } = {}) => {
-    const exportPlan = structuredTextBulkExportPlan || { physical: [], coverage: {} };
+    if (bookQaMode) throw new Error('Recorded audio export is unavailable in A1a Book QA.');
+    const batchContext = resolveLiveStructuredTextBatchContext();
+    const exportPlan = batchContext.getBulkExportPlan() || { physical: [], coverage: {} };
     const physical = Array.isArray(exportPlan.physical) ? exportPlan.physical : [];
     const targetFormat = format || structuredTextAudioGenerationPreferences.bulkExportFormat || TEXT_STRUCTURED_BULK_EXPORT_FORMATS.PORTABLE_ZIP;
     if (!physical.length) {
@@ -5067,9 +6829,10 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       return { status: 'empty', format: targetFormat, exported: 0 };
     }
 
-    const scopeLabel = structuredTextBatchSelection?.documents?.length === 1
-      ? (structuredTextBatchSelection.documents[0]?.title || activeTextDocumentTree?.title || 'Text')
-      : `${structuredTextBatchSelection?.documents?.length || 0}_Workspaces`;
+    const batchSelection = batchContext.selection;
+    const scopeLabel = batchSelection?.documents?.length === 1
+      ? (batchSelection.documents[0]?.title || activeTextDocumentTree?.title || 'Text')
+      : `${batchSelection?.documents?.length || 0}_Workspaces`;
     const readPhysical = async (entry, index) => {
       const blob = await getTextAudioStagingBlob(entry?.stagingRecord?.id);
       if (!blob) throw new Error(`Staging binary unavailable for ${entry?.physicalKey || `entry ${index + 1}`}.`);
@@ -5121,6 +6884,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
 
       const results = [];
       for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
+        if (chunkIndex > 0) await new Promise(resolve => setTimeout(resolve, TEXT_MULTI_PART_ZIP_WAVE_DELAY_MS));
         const chunk = chunks[chunkIndex];
         const loaded = [];
         for (const entry of chunk) loaded.push(await readPhysical(entry, physical.indexOf(entry)));
@@ -5181,7 +6945,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       addLog('Error', `Bulk Export failed: ${error?.message || error}`);
       return { status: 'error', format: targetFormat, error };
     }
-  }, [structuredTextBulkExportPlan, structuredTextAudioGenerationPreferences, structuredTextBatchSelection, structuredTextBatchScope?.scopeMode, activeTextDocumentTree?.title, addLog]);
+  }, [bookQaMode, resolveLiveStructuredTextBatchContext, structuredTextAudioGenerationPreferences, structuredTextBatchScope?.scopeMode, activeTextDocumentTree?.title, addLog]);
 
   useEffect(() => {
     if (!structuredTextPendingAutoExport || structuredTextAudioGenerationState.running) return;
@@ -5196,29 +6960,41 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   }, [structuredTextPendingAutoExport, structuredTextAudioGenerationState.running, structuredTextBulkExportPlan, handleStructuredTextBulkExport, structuredTextAudioGenerationPreferences.bulkExportFormat]);
 
   const handleStructuredTextEdgeHealthCheck = useCallback(async () => {
+    if (bookQaMode) return null;
     if (structuredTextAudioGenerationState.running || structuredTextEdgeHealth.status === 'testing') return null;
     const generationVoiceState = resolveTextStructuredGenerationVoiceState({
       channel: 'text',
       requestedDownloadVoiceId: structuredTextAudioGenerationPreferences.edgeTextVoiceId,
       preferences: structuredTextAudioGenerationPreferences,
-      edgeVoices: initialEdgeVoices
+      edgeVoices
     });
     setStructuredTextEdgeHealth({ status: 'testing', message: `Testing ${generationVoiceState.engineVoiceId}...` });
     try {
       const result = await executeTextStructuredEdgeHealthCheck({ voiceId: generationVoiceState.engineVoiceId });
-      const message = `${result.voiceId} • ${Math.max(1, Math.round(result.size / 1024))} KB`;
+      const testedVoiceId = result?.voiceId || generationVoiceState.engineVoiceId;
+      if (testedVoiceId && isEdgeVoiceUnavailable(testedVoiceId, edgeVoices)) {
+        setEdgeVoices(prev => applyEdgeVoiceCompatibilityResult(prev, testedVoiceId, { available: true }));
+      }
+      const message = `${testedVoiceId} • ${Math.max(1, Math.round(result.size / 1024))} KB`;
       setStructuredTextEdgeHealth({ status: 'online', message });
       addLog('Text Edge', `Online • ${message}`);
       return result;
     } catch (error) {
       const message = error?.message || String(error);
+      if (generationVoiceState.engineVoiceId && (error?.status === 422 || error?.code === 'EDGE_VOICE_UNSUPPORTED')) {
+        setEdgeVoices(prev => applyEdgeVoiceCompatibilityResult(prev, generationVoiceState.engineVoiceId, {
+          available: false,
+          diagnostic: message
+        }));
+      }
       setStructuredTextEdgeHealth({ status: 'error', message });
       addLog('Error', `Text Edge health: ${message}`);
-      return { status: 'error', error: message };
+      return { status: 'error', error: message, httpStatus: error?.status ?? null, code: error?.code || null };
     }
-  }, [structuredTextAudioGenerationState.running, structuredTextEdgeHealth.status, defaultStructuredTextVoiceId, structuredTextAudioGenerationPreferences, addLog]);
+  }, [structuredTextAudioGenerationState.running, structuredTextEdgeHealth.status, defaultStructuredTextVoiceId, structuredTextAudioGenerationPreferences, edgeVoices, setEdgeVoices, addLog, bookQaMode]);
 
   const handleStructuredTextRemoveAudioVariant = useCallback(async (variantId) => {
+    if (bookQaMode) throw new Error('Audio metadata and staging deletion are unavailable in A1a Book QA.');
     const id = String(variantId || '').toUpperCase();
     if (!id) return null;
     const runtime = structuredTextAudioRuntimeUrlsRef.current?.[id] || null;
@@ -5292,57 +7068,55 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     });
     addLog('Text Audio', `Removed local manual audio variant ${id}.`);
     return result;
-  }, [textLibrarySnapshot?.audioVariants, handleTextLibraryStructuredCommand, forgetStructuredTextStagingRecord, addLog]);
+  }, [bookQaMode, textLibrarySnapshot?.audioVariants, handleTextLibraryStructuredCommand, forgetStructuredTextStagingRecord, addLog]);
 
 
   const handleSmartNav = (direction) => executeSmartPlaybackNavigation({
-    direction, setActiveMenuId, justSwitchedTab, playingIndex, playingContext, mode,
+    direction, setActiveMenuId, justSwitchedTab, playingIndex, playingContext: compatibleItemPlaybackContext, mode,
     tableViewMode, currentIndex, getBasePlaybackListForContext, vocabularyPlayOrderRef,
     resolveVocabularyPlaybackList, activeVocabularyOrderRef, playbackContextRef, setCurrentIndex,
     setPlayingContext, startGlobalPlayback
   });
   
-    // --- NEW: MEDIA SESSION API INTEGRATION (ANDROID WIDGET) ---// --- MEDIA SESSION API (STABLE, NO WIDGET FLICKER) ---
-    const playRef = useRef(handlePlayerGlobalPlay);
-    const pausePlaybackRef = useRef(pausePlayback);
-    const resumePlaybackRef = useRef(resumePlayback);
-    const navRef = useRef(handlePlayerSmartNav);
-    const stopRef = useRef(forceStopAll);
-    const mediaIntervalRef = useRef(null); // --- ADD: Ref untuk Teks Berjalan ---
-
-    // Always update ref values to latest functions
-    playRef.current = handlePlayerGlobalPlay;
-    pausePlaybackRef.current = pausePlayback;
-    resumePlaybackRef.current = resumePlayback;
-    navRef.current = handlePlayerSmartNav;
-    stopRef.current = forceStopAll;
-
-    useEffect(() => {
-        return executeMediaSessionLifecycleService({
-            currentPlayerList, playbackContextRef, playingIndex, speakingPart, currentDeckName, isPlaying, isPaused,
-            currentAudioObjRef, mediaIntervalRef, resumePlaybackRef, playRef, pausePlaybackRef, navRef, stopRef, pauseStateRef
-        });
-    }, [
-        playingIndex,
-        speakingPart,
-        currentPlayerList,
-        currentDeckName,
-        isPlaying,
-        isPaused
-    ]);
+  const mediaActionsRef = useRef(null);
+  useLayoutEffect(() => {
+    mediaActionsRef.current = { pause: pausePlayback, resume: resumePlayback, stop: forceStopAll };
+  });
+  useEffect(() => {
+    const binding = executeMediaSessionLifecycleService({
+      refs: { playbackContextRef, playbackSessionRef, stopSignalRef, pauseStateRef },
+      actionsRef: mediaActionsRef,
+      readCollectionTitle: id => textLibrarySnapshotRef.current?.collections?.find(collection => collection.id === id)?.title
+    });
+    mediaSessionBindingRef.current = binding;
+    return () => {
+      mediaSessionBindingRef.current = null;
+      binding?.dispose();
+    };
+  }, [playbackContextRef, playbackSessionRef, stopSignalRef, pauseStateRef]);
+  useEffect(() => { mediaSessionBindingRef.current?.sync(); }, [textLibrarySnapshot]);
 
   const cyclePlaybackMode = () => {
       setPlaybackMode(resolveNextPlaybackMode(playbackMode));
   };
 
-  const handleModeSwitch = (targetMode) => executeModeSwitch({
-    targetMode, mode, isSystemBusy, forceStopAll, setPlayingIndex, setPlayingContext,
-    setIndependentPlayingId, viewScrollPosRef, tableViewMode, getScrollPos, currentIndex,
+  const handleModeSwitch = (targetMode) => {
+    if ((isolatedBook && targetMode !== 'text') || (uatTable && targetMode !== 'table')) return;
+    if (productionBook && targetMode !== mode && !isSystemBusy) {
+      forceStopAll();
+      setMobileTab('player');
+      setBookQaQuickAudioOpen(false);
+      setBookQaAudioStudioRequest(null);
+    }
+    return executeModeSwitch({
+    targetMode, mode, isSystemBusy, viewScrollPosRef, tableViewMode, getScrollPos, currentIndex,
     setSavedIndices, setScrollTop, pendingScrollRestoration, isAutoScrolling, setMode,
     savedIndices, setCurrentIndex, addLog
-  });
+    });
+  };
 
   const openFullPackPicker = () => {
+    if (bookQaMode) return null;
       if (isSystemBusy) return;
       if (isCsvDirty) {
           alert('Simpan atau Revert perubahan working copy dulu sebelum Load Full Pack.');
@@ -5352,6 +7126,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const handleFullPackUpload = async (e) => {
+    if (bookQaMode) return null;
     return executeFullPackImportService({
       e,
       isCsvDirty,
@@ -5375,6 +7150,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const openSourcePicker = (key) => {
+    if (bookQaMode) return null;
       if (isSystemBusy) return;
       if (isCsvDirty) {
           alert('Simpan atau Revert perubahan working copy dulu sebelum mengganti source file. Ini mencegah perubahan tercampur dengan baseline baru.');
@@ -5390,6 +7166,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const handleSourceUpload = (e) => {
+    if (bookQaMode) return null;
     return executeSourceLayerImportService({
       e,
       sourceUploadKeyRef,
@@ -5416,6 +7193,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const removeSourceLayer = (key) => {
+    if (bookQaMode) return null;
     return executeRemoveSourceLayerService({
       key,
       isCsvDirty,
@@ -5434,6 +7212,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const saveUpdatedSource = async (key) => {
+    if (bookQaMode) return null;
     return executeSaveUpdatedSourceService({
       key,
       sourcePack,
@@ -5451,6 +7230,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const exportMergedDataset = () => {
+    if (bookQaMode) return null;
     return executeExportMergedDatasetService({
       tableContent,
       currentDeckName,
@@ -5464,6 +7244,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const handleSaveDeck = () => {
+    if (bookQaMode) return null;
     return executeSaveDeckCacheService({
       currentDeckName,
       tableContent,
@@ -5481,6 +7262,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const handleLoadDeck = (e) => {
+    if (bookQaMode) return null;
     return executeLoadDeckCacheService({
       e,
       savedDecks,
@@ -5514,6 +7296,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const confirmDeleteDeck = () => {
+    if (bookQaMode) return null;
     return executeDeleteDeckCacheService({
       selectedDeckId,
       savedDecks,
@@ -5533,13 +7316,31 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const testEdgeBackend = async () => {
-    return executeEdgeBackendHealthService({
+    if (bookQaMode) return null;
+    const result = await executeEdgeBackendHealthService({
       edgeHealth,
       edgeTestAbortControllerRef,
       setEdgeHealth,
       edgeVoice,
       addLog
     });
+    if (result?.status === 'online' && result?.voiceId) {
+      setEdgeVoices(prev => (
+        isEdgeVoiceUnavailable(result.voiceId, prev)
+          ? applyEdgeVoiceCompatibilityResult(prev, result.voiceId, { available: true })
+          : prev
+      ));
+    } else if (
+      result?.status === 'error'
+      && result?.voiceId
+      && (result?.httpStatus === 422 || result?.code === 'EDGE_VOICE_UNSUPPORTED')
+    ) {
+      setEdgeVoices(prev => applyEdgeVoiceCompatibilityResult(prev, result.voiceId, {
+        available: false,
+        diagnostic: result?.message || null
+      }));
+    }
+    return result;
   };
 
   const generateAIAudio = async (item, part = 'full', options = {}) => {
@@ -5557,6 +7358,14 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     const requestedDownloadVoice = generatorEngine === 'edge'
       ? (isIndonesianAudioPart(part) ? edgeIndonesianVoice : edgeVoice)
       : aiVoiceName;
+    if (generatorEngine === 'edge' && requestedDownloadVoice && isEdgeVoiceUnavailable(requestedDownloadVoice, edgeVoices)) {
+      const diagnostic = getEdgeVoiceDiagnostic(requestedDownloadVoice, edgeVoices) || `Voice "${requestedDownloadVoice}" is unavailable in Edge TTS.`;
+      addLog('Error', `Edge blocked (${part}): ${diagnostic}`);
+      if (!options.suppressFailureAlert) {
+        alert(`Edge voice "${requestedDownloadVoice}" sedang tidak tersedia (${diagnostic}). Pilih voice Edge lain atau uji ulang di Health Check.`);
+      }
+      return { status: 'error', unavailable: true, blocked: true, part, voice: requestedDownloadVoice, error: diagnostic };
+    }
     const selectedExistingVariant = mode === 'table'
       ? resolveTableAudioPlaybackVariant({
           variants: (tableAudioVariantInventory?.[mapKey] || []).filter(variant =>
@@ -5658,6 +7467,25 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       deferBrowserDownload: Boolean(options.deferBrowserDownload),
       suppressFailureAlert: Boolean(options.suppressFailureAlert)
     });
+    if (generatorEngine === 'edge') {
+      const targetVoiceId = result?.voice || requestedDownloadVoice;
+      if (result?.status === 'success' && targetVoiceId) {
+        setEdgeVoices(prev => (
+          isEdgeVoiceUnavailable(targetVoiceId, prev)
+            ? applyEdgeVoiceCompatibilityResult(prev, targetVoiceId, { available: true })
+            : prev
+        ));
+      } else if (
+        result?.status === 'error'
+        && targetVoiceId
+        && (result?.httpStatus === 422 || result?.code === 'EDGE_VOICE_UNSUPPORTED')
+      ) {
+        setEdgeVoices(prev => applyEdgeVoiceCompatibilityResult(prev, targetVoiceId, {
+          available: false,
+          diagnostic: result?.error || null
+        }));
+      }
+    }
     if (result?.status === 'success' && result?.deliveryStatus === 'browser-direct-triggered') {
       recordAudioDownloadHistoryDurably({
         mode,
@@ -5680,9 +7508,33 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   }, []);
 
   const runBatchDownload = async (options = {}) => {
+    if (bookQaMode) return null;
+    if (mode !== 'table') {
+      addLog?.('Info', 'Blocked Table Batch download outside Table mode.');
+      return { status: 'table-only-r2' };
+    }
     if (generatorEngine === 'gemini' && !geminiOwnerState.unlocked && !geminiOwnerState.byokRegistered) {
       alert('Gemini terkunci. Daftarkan API key Anda atau unlock Owner Access.');
       return;
+    }
+    if (generatorEngine === 'edge') {
+      const blockedVoices = resolveTableBatchUnavailableVoices({
+        batchConfig,
+        generatorEngine,
+        edgeVoice,
+        edgeIndonesianVoice,
+        edgeVoices,
+        slots: Array.isArray(tableAudioBatchCoverage?.slots) ? tableAudioBatchCoverage.slots : null,
+        missingOnly: options.missingOnly !== false
+      });
+      if (blockedVoices.length) {
+        const diagnostic = blockedVoices
+          .map(voiceId => `${voiceId} (${getEdgeVoiceDiagnostic(voiceId, edgeVoices) || 'Unavailable'})`)
+          .join('; ');
+        addLog('Error', `Table Batch blocked: ${diagnostic}`);
+        alert(`Edge voice tidak tersedia untuk Batch (${blockedVoices.join(', ')}). Pilih voice Edge lain yang aktif sebelum menjalankan Batch.`);
+        return { status: 'unavailable-voice', blockedVoices, error: diagnostic };
+      }
     }
     return executeAudioBatchDownloadService({
       isBatchDownloading,
@@ -5751,6 +7603,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   }, []);
 
   const exportTableAudioMp3 = useCallback(async (item, part) => {
+    if (bookQaMode) return null;
     const mapKey = `${getStableAudioIdentity(item)}_${part}`;
     const variant = resolveSelectedTableAudioVariant(item, part);
     if (!variant) {
@@ -5780,7 +7633,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       alert(`MP3 export gagal: ${error?.message || error}`);
       return { status: 'error', error };
     }
-  }, [resolveSelectedTableAudioVariant, readTableAudioVariantBlob, refreshTableAudioStaging, addLog, recordAudioDownloadHistoryDurably]);
+  }, [resolveSelectedTableAudioVariant, readTableAudioVariantBlob, refreshTableAudioStaging, addLog, recordAudioDownloadHistoryDurably, bookQaMode]);
 
   const getTableCardExportParts = useCallback((item) => {
     if (!item) return [];
@@ -5792,6 +7645,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   }, []);
 
   const exportTableCardMp3 = useCallback(async (item) => {
+    if (bookQaMode) return null;
     const parts = getTableCardExportParts(item);
     const ready = parts.filter(part => Boolean(resolveSelectedTableAudioVariant(item, part)));
     if (!ready.length) return { status: 'empty', ready: 0, missing: parts.length };
@@ -5807,9 +7661,10 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     }
     addLog('Audio', `Card direct MP3 export: ${ready.length} Ready audio • ${totalWaves} wave(s) of max ${DIRECT_MP3_BATCH_LIMIT}.`);
     return { status: 'completed', results, ready: ready.length, missing: Math.max(0, parts.length - ready.length), waves: totalWaves };
-  }, [getTableCardExportParts, resolveSelectedTableAudioVariant, exportTableAudioMp3, addLog]);
+  }, [getTableCardExportParts, resolveSelectedTableAudioVariant, exportTableAudioMp3, addLog, bookQaMode]);
 
   const exportTableCardZip = useCallback(async (item) => {
+    if (bookQaMode) return null;
     const parts = getTableCardExportParts(item);
     const resolved = parts.map(part => ({ part, variant: resolveSelectedTableAudioVariant(item, part) })).filter(entry => entry.variant);
     if (!resolved.length) return { status: 'empty', ready: 0, missing: parts.length };
@@ -5846,9 +7701,10 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     if (historyRecords.length) recordAudioDownloadHistoryDurably(historyRecords.map(record => ({ ...record, filename: zipFilename })));
     addLog('Audio', `Card ZIP export: ${entries.length} Ready audio → ${zipFilename}.`);
     return { status: 'completed', result, filename: zipFilename, ready: entries.length, missing: Math.max(0, parts.length - entries.length) };
-  }, [getTableCardExportParts, resolveSelectedTableAudioVariant, readTableAudioVariantBlob, refreshTableAudioStaging, recordAudioDownloadHistoryDurably, addLog]);
+  }, [getTableCardExportParts, resolveSelectedTableAudioVariant, readTableAudioVariantBlob, refreshTableAudioStaging, recordAudioDownloadHistoryDurably, addLog, bookQaMode]);
 
   const removeTableStagedAudio = useCallback(async (item, part) => {
+    if (bookQaMode) return null;
     const mapKey = `${getStableAudioIdentity(item)}_${part}`;
     const wanted = { vocabId: getVocabIdentity(item), bookId: resolveTableAudioBookId(item) };
     const requiredVoiceId = generatorEngine === 'edge'
@@ -5865,7 +7721,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     await refreshTableAudioStaging();
     addLog('Audio', `Staged audio released: ${mapKey}.`);
     return { status: 'released', id: selected.stagingId };
-  }, [tableAudioVariantInventory, generatorEngine, edgeVoice, edgeIndonesianVoice, aiVoiceName, tableAudioVoicePriority, refreshTableAudioStaging, addLog]);
+  }, [tableAudioVariantInventory, generatorEngine, edgeVoice, edgeIndonesianVoice, aiVoiceName, tableAudioVoicePriority, refreshTableAudioStaging, addLog, bookQaMode]);
 
   const resolveTableAudioVariantForSpec = useCallback((spec) => {
     if (!spec?.mapKey) return null;
@@ -5901,6 +7757,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   }, []);
 
   const exportCurrentSelectionMp3 = useCallback(async () => {
+    if (bookQaMode) return null;
     const slots = tableAudioBatchCoverage?.slots || [];
     const logicalSeen = new Set();
     const selected = [];
@@ -5964,9 +7821,10 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     await refreshTableAudioStaging();
     addLog('Batch', `Direct MP3 export: ${results.length}/${selected.length} Ready file • dispatched in ${totalWaves} wave(s) of max ${DIRECT_MP3_BATCH_LIMIT}.`);
     return { status: 'completed', results, availableCount: selected.length, waves: totalWaves };
-  }, [tableAudioBatchCoverage, resolveTableAudioVariantForSpec, readTableAudioVariantBlob, refreshTableAudioStaging, addLog, setBatchStatusText, recordAudioDownloadHistoryDurably]);
+  }, [tableAudioBatchCoverage, resolveTableAudioVariantForSpec, readTableAudioVariantBlob, refreshTableAudioStaging, addLog, setBatchStatusText, recordAudioDownloadHistoryDurably, bookQaMode]);
 
   const exportCurrentSelectionZip = useCallback(async () => {
+    if (bookQaMode) return null;
     const slots = tableAudioBatchCoverage?.slots || [];
     if (!slots.length) return { status: 'empty-selection' };
     const exportRecords = [];
@@ -6015,9 +7873,10 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     await refreshTableAudioStaging();
     addLog('Batch', `Consolidated ZIP: ${exportRecords.length}/${slots.length} Ready audio from Staging/Folder/ZIP → ${results.length} ZIP group(s).`);
     return { status: 'completed', results, exportedCount: exportRecords.length, total: slots.length };
-  }, [tableAudioBatchCoverage, resolveTableAudioVariantForSpec, buildExportRecordFromSpec, readTableAudioVariantBlob, refreshTableAudioStaging, addLog, setBatchStatusText, recordAudioDownloadHistoryDurably]);
+  }, [tableAudioBatchCoverage, resolveTableAudioVariantForSpec, buildExportRecordFromSpec, readTableAudioVariantBlob, refreshTableAudioStaging, addLog, setBatchStatusText, recordAudioDownloadHistoryDurably, bookQaMode]);
 
   const exportBatchSessions = useCallback(async (sessionIds) => {
+    if (bookQaMode) return null;
     const ids = [...new Set((Array.isArray(sessionIds) ? sessionIds : [sessionIds]).filter(Boolean))];
     if (!ids.length) return { status: 'empty-selection' };
     const sessions = (await listAudioBatchSessions({ mode: 'table' })).filter(session => ids.includes(session.id));
@@ -6081,9 +7940,10 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     await refreshTableAudioBatchSessions();
     addLog('Batch', `Batch Library export: ${exportRecords.length} Ready audio → ${results.length} ZIP${unavailable.length ? ` • ${unavailable.length} unavailable skipped` : ''}.`);
     return { status: 'completed', results, exportedCount: exportRecords.length, unavailableCount: unavailable.length };
-  }, [resolveTableAudioVariantForSpec, buildExportRecordFromSpec, readTableAudioVariantBlob, refreshTableAudioStaging, refreshTableAudioBatchSessions, addLog, setBatchStatusText, recordAudioDownloadHistoryDurably]);
+  }, [resolveTableAudioVariantForSpec, buildExportRecordFromSpec, readTableAudioVariantBlob, refreshTableAudioStaging, refreshTableAudioBatchSessions, addLog, setBatchStatusText, recordAudioDownloadHistoryDurably, bookQaMode]);
 
   const clearBatchSessionStaging = useCallback(async sessionId => {
+    if (bookQaMode) return null;
     const session = (await listAudioBatchSessions({ mode: 'table' })).find(row => row.id === sessionId);
     if (!session) return { status: 'missing-session' };
     const released = await releaseAudioStagingBlobs(session.audioIds || [], { reason: `batch-session-release:${sessionId}` });
@@ -6092,15 +7952,17 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     await refreshTableAudioBatchSessions();
     addLog('Batch', `Batch ${sessionId}: released ${released} staged binary.`);
     return { status: 'released', released };
-  }, [refreshTableAudioStaging, refreshTableAudioBatchSessions, addLog]);
+  }, [refreshTableAudioStaging, refreshTableAudioBatchSessions, addLog, bookQaMode]);
 
   const deleteBatchSessionHistory = useCallback(async sessionId => {
+    if (bookQaMode) return null;
     await deleteAudioBatchSession(sessionId);
     await refreshTableAudioBatchSessions();
     addLog('Batch', `Batch history deleted: ${sessionId}. Staged binary is unchanged.`);
-  }, [refreshTableAudioBatchSessions, addLog]);
+  }, [refreshTableAudioBatchSessions, addLog, bookQaMode]);
 
   const handleCSVUpload = (e) => {
+    if (bookQaMode) return null;
     return executeCsvImportFileService({
       e,
       savedDecks,
@@ -6161,11 +8023,25 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   }, [refreshTableAudioStaging, addLog]);
 
   const loadAudioFolderFiles = async (files, _folderName = '', options = {}) => {
+    const liveScope = latestAudioFolderScopeRef.current;
+    if (
+      !isLegacyAudioFolderSupported({ mode, activeTextEditorModel })
+      || !isLegacyAudioFolderSupported(liveScope)
+      || liveScope.mode !== mode
+      || (mode === 'text' && (
+        liveScope.activeTextEditorModel !== activeTextEditorModel
+        || (activeTextDocumentId && liveScope.activeTextDocumentId !== activeTextDocumentId)
+      ))
+    ) {
+      addLog?.('Info', 'Skipped Legacy Audio Folder load: workspace scope changed before scan completed.');
+      return { count: 0, orphanCount: 0, blocked: true, stale: true, reason: 'legacy-audio-folder-unsupported' };
+    }
     clearGeneratedAudioMetaForMode(mode);
     if (mode === 'table') revokeTableFolderVariantUrls();
     const result = executeAudioFolderSelectService({
       e: { target: { files, value: '' } },
       mode,
+      activeTextEditorModel: liveScope.activeTextEditorModel,
       localAudioMapTable,
       localAudioMapText,
       playlist,
@@ -6178,7 +8054,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
       setAudioStatusText,
       silent: !!options.automatic,
       onMatchedAudio: handleMatchedAudioInventory,
-      edgeVoices: initialEdgeVoices
+      edgeVoices
     });
     if (mode === 'table') {
       setTableAudioFolderVariantInventory(tableAudioVariantsFromRecords(result?.variants || []));
@@ -6188,6 +8064,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const handleAudioZipSelect = async (event) => {
+    if (bookQaMode) return null;
     const selectedFiles = [...(event?.target?.files || [])];
     if (event?.target) event.target.value = '';
     if (!selectedFiles.length) return;
@@ -6202,7 +8079,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
         getRecordAudioNo,
         getVocabIdentity,
         getStableAudioIdentity,
-        edgeVoices: initialEdgeVoices
+        edgeVoices
       });
       setTableAudioZipVariantInventory(prev => mergeTableAudioVariantInventories(prev, scan.inventory));
       setTableAudioZipSources(prev => {
@@ -6224,6 +8101,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const clearTableAudioCoverageHistory = () => {
+    if (bookQaMode) return null;
     // Persist synchronously as well as updating React state. This prevents stale
     // Downloaded* records from resurrecting after an immediate browser refresh.
     const persisted = clearPersistedAudioDownloadHistoryForMode('table');
@@ -6246,7 +8124,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
 
   const clearTableGeneratedAudioRam = () => {
     const releasedCount = tableGeneratedSessionAudioCount;
-    clearAudioStagingRuntimeCache();
+    clearAudioStagingRuntimeCacheForMode('table');
     clearTableAudioFolderRuntimeCache();
     clearTableAudioZipRuntimeCache();
     resetTableAudioTransientCoverageStatePreservingFolder();
@@ -6254,6 +8132,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const clearTableAudioStaging = async () => {
+    if (bookQaMode) return null;
     const result = await clearAudioStagingForMode('table', { clearHistory: false });
     await refreshTableAudioStaging();
     await refreshTableAudioBatchSessions();
@@ -6262,6 +8141,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const resetTableAudioTransientCoverageStatePreservingFolder = () => {
+    if (bookQaMode) return null;
     // Folder availability lives in tableAudioFolderVariantInventory and no
     // longer requires one ObjectURL per slot in localAudioMapTable.
     Object.values(localAudioMapTable || {}).forEach(url => {
@@ -6273,6 +8153,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const clearTableAudioZipSources = () => {
+    if (bookQaMode) return null;
     clearTableAudioZipRuntimeCache();
     setTableAudioZipVariantInventory({});
     setTableAudioZipSources([]);
@@ -6286,6 +8167,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const detachTableAudioFolderSource = async () => {
+    if (bookQaMode) return null;
     revokeTableFolderVariantUrls();
     setTableAudioFolderVariantInventory({});
     // Legacy Table folder scan still owns the one-URL-per-slot map. Clear it so
@@ -6310,15 +8192,23 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   // folder alone. Re-scan when dataset identity changes (import/add/delete), but
   // not for search/filter/sort because those do not change `playlist` identity.
   const audioDatasetIdentitySignature = useMemo(() => {
-    if (!playlist.length) return '';
+    if (!isLegacyAudioFolderSupported({ mode, activeTextEditorModel })) return '';
     if (mode === 'table') {
+      if (!playlist.length) return '';
       return playlist
         .filter(item => item?.isStructured)
         .map(item => `${getVocabIdentity(item)}:${getRecordAudioNo(item) || ''}`)
         .join('|');
     }
-    return playlist.map(item => String(item?.id || '')).join('|');
-  }, [mode, playlist]);
+    return buildLegacyTextAudioDatasetSignature({
+      mode,
+      activeTextEditorModel,
+      activeTextDocumentId,
+      textDatabaseStatus,
+      textIdentityState,
+      playlist
+    });
+  }, [mode, activeTextEditorModel, activeTextDocumentId, textDatabaseStatus, textIdentityState, playlist]);
 
   const getAudioAutoRestoreState = () => {
     if (!folderInputRef.audioAutoRestoreState) {
@@ -6327,7 +8217,36 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     return folderInputRef.audioAutoRestoreState;
   };
 
+  const localAudioMapTableRef = useRef(localAudioMapTable);
+  const localAudioMapTextRef = useRef(localAudioMapText);
+  const previousLegacyAudioDocumentIdRef = useRef(activeTextDocumentId);
+  useLayoutEffect(() => {
+    localAudioMapTableRef.current = localAudioMapTable;
+    localAudioMapTextRef.current = localAudioMapText;
+  });
+
+  useEffect(() => () => {
+    Object.values(localAudioMapTableRef.current || {}).forEach(url => {
+      if (url) { try { URL.revokeObjectURL(url); } catch { /* noop */ } }
+    });
+    Object.values(localAudioMapTextRef.current || {}).forEach(url => {
+      if (url) { try { URL.revokeObjectURL(url); } catch { /* noop */ } }
+    });
+    clearTableAudioFolderRuntimeCache();
+    clearTableAudioZipRuntimeCache();
+    clearAudioStagingRuntimeCacheForMode('table');
+  }, []);
+
   const handleFolderSelect = (e) => {
+    const liveScope = latestAudioFolderScopeRef.current;
+    if (
+      !isLegacyAudioFolderSupported({ mode, activeTextEditorModel })
+      || !isLegacyAudioFolderSupported(liveScope)
+    ) {
+      if (e?.target) e.target.value = '';
+      addLog?.('Info', 'Legacy Audio Folder is only available in Table or Legacy Text mode.');
+      return { count: 0, orphanCount: 0, blocked: true, reason: 'legacy-audio-folder-unsupported' };
+    }
     const files = e?.target?.files;
     if (!files) return;
     const result = loadAudioFolderFiles(files, '', { automatic: false });
@@ -6336,34 +8255,79 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   };
 
   const handleRememberedAudioFolderOpen = ({ forcePicker = false } = {}) => {
+    if (bookQaMode) return null;
+    const liveScope = latestAudioFolderScopeRef.current;
+    if (
+      !isLegacyAudioFolderSupported({ mode, activeTextEditorModel })
+      || !isLegacyAudioFolderSupported(liveScope)
+    ) {
+      addLog?.('Info', 'Legacy Audio Folder is disabled for Structured Text; use Audio Library / Portable ZIP in the Audio tab.');
+      return { status: 'blocked', reason: 'legacy-audio-folder-unsupported' };
+    }
     // Manual reconnect/change always supersedes any slower automatic scan.
     const restoreState = getAudioAutoRestoreState();
-    restoreState.generations[mode] = (restoreState.generations[mode] || 0) + 1;
+    const generation = (restoreState.generations[mode] || 0) + 1;
+    restoreState.generations[mode] = generation;
+    const expectedMode = mode;
+    const expectedEditorModel = liveScope.activeTextEditorModel;
+    const expectedDocumentId = expectedMode === 'text' ? liveScope.activeTextDocumentId : null;
+    const shouldContinue = () => (
+      getAudioAutoRestoreState().generations[expectedMode] === generation
+      && isMatchingAudioFolderScope(latestAudioFolderScopeRef.current, expectedMode, expectedEditorModel, expectedDocumentId)
+    );
     return executeRememberedAudioFolderOpenService({
       mode,
+      activeTextEditorModel: expectedEditorModel,
       forcePicker,
-      onFiles: loadAudioFolderFiles,
-      fallbackOpen: () => folderInputRef.current?.click(),
+      shouldContinue,
+      onFiles: (files, folderName, options = {}) => {
+        if (!shouldContinue()) return { stale: true };
+        return loadAudioFolderFiles(files, folderName, options);
+      },
+      fallbackOpen: () => {
+        if (!shouldContinue()) return;
+        folderInputRef.current?.click();
+      },
       addLog
     });
   };
 
   const handleRememberedAudioFolderRefresh = () => {
+    if (bookQaMode) return null;
+    const liveScope = latestAudioFolderScopeRef.current;
+    if (
+      !isLegacyAudioFolderSupported({ mode, activeTextEditorModel })
+      || !isLegacyAudioFolderSupported(liveScope)
+    ) {
+      addLog?.('Info', 'Legacy Audio Folder is disabled for Structured Text; use Audio Library / Portable ZIP in the Audio tab.');
+      return { status: 'blocked', reason: 'legacy-audio-folder-unsupported' };
+    }
     // Re-scan the remembered folder against the current dataset without forcing
     // the user to pick the folder again. This also supersedes slower auto scans.
     const restoreState = getAudioAutoRestoreState();
     const generation = (restoreState.generations[mode] || 0) + 1;
     restoreState.generations[mode] = generation;
+    const expectedMode = mode;
+    const expectedEditorModel = liveScope.activeTextEditorModel;
+    const expectedDocumentId = expectedMode === 'text' ? liveScope.activeTextDocumentId : null;
+    const shouldContinue = () => (
+      getAudioAutoRestoreState().generations[expectedMode] === generation
+      && isMatchingAudioFolderScope(latestAudioFolderScopeRef.current, expectedMode, expectedEditorModel, expectedDocumentId)
+    );
 
     return executeRememberedAudioFolderOpenService({
       mode,
+      activeTextEditorModel: expectedEditorModel,
       forcePicker: false,
+      shouldContinue,
       onFiles: (files, folderName, options = {}) => {
-        const latestState = getAudioAutoRestoreState();
-        if (latestState.generations[mode] !== generation) return { stale: true };
+        if (!shouldContinue()) return { stale: true };
         return loadAudioFolderFiles(files, folderName, { ...options, automatic: true });
       },
-      fallbackOpen: () => folderInputRef.current?.click(),
+      fallbackOpen: () => {
+        if (!shouldContinue()) return;
+        folderInputRef.current?.click();
+      },
       addLog
     });
   };
@@ -6385,6 +8349,43 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   folderInputRef.tableAudioZipSummary = tableAudioZipSummary;
 
   useEffect(() => {
+    const previousDocumentId = previousLegacyAudioDocumentIdRef.current;
+    previousLegacyAudioDocumentIdRef.current = activeTextDocumentId;
+
+    const { shouldClear, reason } = shouldClearLegacyTextAudioOnDocumentState({
+      previousDocumentId,
+      activeTextDocumentId,
+      mode,
+      activeTextEditorModel,
+      textDatabaseStatus,
+      textIdentityState
+    });
+    if (!shouldClear) return;
+
+    const currentMap = localAudioMapTextRef.current || {};
+    const urls = Object.values(currentMap);
+    const restoreState = getAudioAutoRestoreState();
+    const hasLegacyMeta = Object.keys(generatedAudioMetaRef.current || {}).some(key => key.startsWith('text:'));
+    const hasStaleLegacyRuntime = urls.length > 0 || Boolean(restoreState.signatures.text) || hasLegacyMeta;
+    if (reason === 'empty-legacy-workspace' && !hasStaleLegacyRuntime) return;
+
+    urls.forEach(url => {
+      try { URL.revokeObjectURL(url); } catch (err) { console.warn('Failed to revoke URL:', err); }
+    });
+    localAudioMapTextRef.current = {};
+    restoreState.signatures.text = '';
+    restoreState.generations.text = (restoreState.generations.text || 0) + 1;
+    if (urls.length > 0) setLocalAudioMapText({});
+    setAudioStatusText(prev => (prev === 'idle' ? prev : 'idle'));
+    if (hasLegacyMeta) clearGeneratedAudioMetaForMode('text');
+  // Clears stale Legacy Text local-audio state on document switch or empty-line
+  // state while leaving remembered IndexedDB handles, original files, Table, and
+  // Structured Text audio untouched.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, activeTextEditorModel, activeTextDocumentId, textDatabaseStatus, textIdentityState]);
+
+  useEffect(() => {
+    if (!isLegacyAudioFolderSupported({ mode, activeTextEditorModel })) return;
     if (!playlist.length || !audioDatasetIdentitySignature) return;
 
     const restoreState = getAudioAutoRestoreState();
@@ -6393,12 +8394,20 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     restoreState.signatures[mode] = audioDatasetIdentitySignature;
     const generation = (restoreState.generations[mode] || 0) + 1;
     restoreState.generations[mode] = generation;
+    const expectedMode = mode;
+    const expectedEditorModel = activeTextEditorModel;
+    const expectedDocumentId = expectedMode === 'text' ? activeTextDocumentId : null;
+    const shouldContinue = () => (
+      getAudioAutoRestoreState().generations[expectedMode] === generation
+      && isMatchingAudioFolderScope(latestAudioFolderScopeRef.current, expectedMode, expectedEditorModel, expectedDocumentId)
+    );
 
     executeRememberedAudioFolderRestoreService({
       mode,
+      activeTextEditorModel: expectedEditorModel,
+      shouldContinue,
       onFiles: (files, folderName, options = {}) => {
-        const latestState = getAudioAutoRestoreState();
-        if (latestState.generations[mode] !== generation) {
+        if (!shouldContinue()) {
           return { stale: true };
         }
         return loadAudioFolderFiles(files, folderName, options);
@@ -6408,7 +8417,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   // Auto-rescan only when the dataset's audio identities change. Search/filter/sort
   // do not change this signature, while CSV import/add/delete do.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, audioDatasetIdentitySignature]);
+  }, [mode, activeTextEditorModel, audioDatasetIdentitySignature]);
 
   const structuredTextAudioInventorySummary = useMemo(() => summarizeTextStructuredAudioRuntimeInventory({
     documentTree: activeTextDocumentTree,
@@ -6475,11 +8484,12 @@ const MainApp = ({ goHome, theme, setTheme }) => {
 
   const structuredTextBatchControls = structuredTextModeActive ? {
     preferences: structuredTextAudioGenerationPreferences,
-    voices: initialEdgeVoices,
+    voices: edgeVoices,
     // Existing Split export coverage stays separate until P6. P5 generation uses the
     // explicit multi-voice Split/Full plan below.
     coverage: structuredTextBatchSelection?.coverage || structuredTextDocumentCoverage,
     generationCoverage: structuredTextBulkGenerationPlan?.coverage || {},
+    operationVoiceValidation: structuredTextBulkGenerationPlan?.operationVoiceValidation || null,
     exportCoverage: structuredTextBulkExportPlan?.coverage || {},
     exportPlan: structuredTextBulkExportPlan,
     bulkTextVoicesResolved: structuredTextBulkGenerationPlan?.selectedVoices?.text || [],
@@ -6519,17 +8529,20 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     exportPartialZip: () => handleStructuredTextBatchExportConsolidatedZip({ partial: true }),
     directMp3Limit: DIRECT_MP3_BATCH_LIMIT,
     cancel: handleStructuredTextCancelGeneration,
-    retryFailed: handleStructuredTextRetryFailedGeneration
+    retryFailed: handleStructuredTextRetryFailedGeneration,
+    resetDisabled: !structuredTextResetGuard.allowed || Boolean(structuredTextAudioGenerationState.running),
+    resetPreferences: handleStructuredTextResetBulkOnly
   } : null;
 
-  const renderBatchPopup = (options = {}) => renderBatchPopupView({
-    batchPanelRef, mode, setIsBatchOpen, isBatchDownloading, batchConfig, setBatchConfig,
+  const renderBatchPopup = (options = {}) => bookQaMode ? null : renderBatchPopupView({
+    batchPanelRef, mode, activeTextEditorModel, setIsBatchOpen: setBatchOpenGuarded, isBatchDownloading, batchConfig, setBatchConfig,
     generatorEngine, edgeVoice, edgeIndonesianVoice, aiVoiceName, advancedDatasetStats, handleBatchRangeBlur, runBatchDownload,
     isBatchStopping, batchStatusText,
     tableCoverage: tableAudioBatchCoverage, structuredTextBatch: structuredTextBatchControls,
     batchSessions: activeTableAudioBatchSessions, stagingRecords: activeTableAudioStagingRecords, stagingSummary: activeTableAudioStagingSummary, allStagingSummary: tableAudioStagingSummary, batchAvailabilityById: tableAudioBatchAvailabilityById,
     onExportCurrentMp3: exportCurrentSelectionMp3, onExportCurrentZip: exportCurrentSelectionZip, onExportBatchSessions: exportBatchSessions,
     onClearBatchStaging: clearBatchSessionStaging, onClearAllStaging: clearTableAudioStaging, onDeleteBatchHistory: deleteBatchSessionHistory, directMp3Limit: DIRECT_MP3_BATCH_LIMIT,
+    edgeVoices,
     inline: Boolean(options.inline),
     showClose: options.showClose !== false
   });
@@ -6594,12 +8607,145 @@ const MainApp = ({ goHome, theme, setTheme }) => {
   });
 
   useEffect(() => {
+    if (productionBook) return;
     if (mode === 'text' && (sidebarSection === 'player' || sidebarSection === 'learn')) setSidebarSection('audio');
     if (mode === 'table' && sidebarSection === 'audio') setSidebarSection('player');
-  }, [mode, sidebarSection, setSidebarSection]);
+  }, [productionBook, mode, sidebarSection, setSidebarSection]);
+
+  useEffect(() => {
+    if (!isolatedBook) return;
+    setSidebarSection('data');
+    if (isMobile) setMobileTab('player');
+  }, [isolatedBook, isMobile, setSidebarSection, setMobileTab]);
+
+  // A4-UI Package A (Book QA only): session-only Global Audio mutations, Quick Audio popover,
+  // single Audio Control Center overlay section, and explicit on-demand Edge Health check.
+  const [bookQaQuickAudioOpen, setBookQaQuickAudioOpen] = useState(false);
+  const [bookQaAudioStudioRequest, setBookQaAudioStudioRequest] = useState(null);
+  const [bookAudioLibraryFilters, setBookAudioLibraryFilters] = useState({});
+  const [bookQaEdgeHealth, setBookQaEdgeHealth] = useState({ status: 'idle', message: 'Not checked' });
+  const bookGlobalPrefsRef = useRef({
+    playback: textStructuredPreferences,
+    generation: structuredTextAudioGenerationPreferences
+  });
+  bookGlobalPrefsRef.current = {
+    playback: textStructuredPreferences,
+    generation: structuredTextAudioGenerationPreferences
+  };
+
+  const handleApplyBookGlobalAudio = useCallback(change => {
+    if (!bookQaMode) return null;
+    const next = applyBookGlobalAudioChange(bookGlobalPrefsRef.current, change);
+    bookGlobalPrefsRef.current = next;
+    setTextStructuredPreferences(next.playback);
+    setStructuredTextAudioGenerationPreferences(next.generation);
+    return next;
+  }, [bookQaMode, setTextStructuredPreferences, setStructuredTextAudioGenerationPreferences]);
+
+  const handleToggleBookQaQuickAudio = useCallback(() => {
+    setBookQaQuickAudioOpen(prev => {
+      const next = !prev;
+      if (next) announcePresentationOverlayOpen(OVERLAY_SOURCES.QUICK_AUDIO);
+      return next;
+    });
+  }, []);
+
+  const handleOpenBookQaAudioStudio = useCallback((section = 'workspace', cardTarget = null, generateRequest = null) => {
+    setBookQaQuickAudioOpen(false);
+    announcePresentationOverlayOpen(OVERLAY_SOURCES.AUDIO_STUDIO);
+    setBookQaAudioStudioRequest({ section, cardTarget, ...(generateRequest ? { generateRequest } : {}) });
+  }, []);
+
+  const handleCloseBookQaAudioStudio = useCallback(() => {
+    bookSampleAuditionHostRef.current?.stop();
+    setBookQaAudioStudioRequest(previous => previous && { ...previous, closed: true });
+  }, []);
+
+  const handleBookQaEdgeHealthCheck = useCallback(async () => {
+    if (!bookQaMode || bookQaEdgeHealth.status === 'testing') return null;
+    const generationVoiceState = resolveTextStructuredGenerationVoiceState({
+      channel: 'text',
+      requestedDownloadVoiceId: structuredTextAudioGenerationPreferences.edgeTextVoiceId,
+      fallbackVoiceId: defaultStructuredTextVoiceId,
+      edgeVoices
+    });
+    setBookQaEdgeHealth({ status: 'testing', message: `Checking ${generationVoiceState.engineVoiceId}…` });
+    try {
+      const result = await executeTextStructuredEdgeHealthCheck({ voiceId: generationVoiceState.engineVoiceId });
+      const testedVoiceId = result?.voiceId || generationVoiceState.engineVoiceId;
+      const message = `${testedVoiceId} · ${Math.max(1, Math.round((result?.size || 0) / 1024))} KB`;
+      setBookQaEdgeHealth({ status: 'online', message });
+      addLog('Book QA Edge', `Online · ${message}`);
+      return result;
+    } catch (error) {
+      const message = error?.message || 'Edge backend unreachable';
+      setBookQaEdgeHealth({ status: 'error', message });
+      addLog('Error', `Book QA Edge health: ${message}`);
+      return { status: 'error', error: message };
+    }
+  }, [bookQaMode, bookQaEdgeHealth.status, structuredTextAudioGenerationPreferences.edgeTextVoiceId, defaultStructuredTextVoiceId, edgeVoices, addLog]);
+
+  const bookQaQuickAudioSpeedLabel = useMemo(() => {
+    const system = packagePlayback?.ordinary?.system;
+    if (bookQaConnection?.presetAudio && !system && packagePlayback?.source === 'tts-only') return 'Choose audio';
+    if (bookQaConnection?.presetAudio && activeAudioPackage && getBookPresetSourceType(activeAudioPackage) === 'live') return 'Preset';
+    if (bookQaConnection?.presetAudio && !system && !activeAudioPackage) return 'Choose audio';
+    const speeds = ['text', 'meaning'].map(channel => {
+      const inherited = resolveTextStructuredPlaybackRate(textStructuredPreferences, channel);
+      if (bookQaConnection?.presetAudio && (system === 'local' || activeAudioPackage)) {
+        return readBookScopedLocalRate(packagePlayback, null, null, channel, 'global', null) ?? (activeAudioPackage ? 1 : inherited);
+      }
+      return packagePlayback?.ordinary?.browser.speed?.[channel] ?? inherited;
+    });
+    const [en, id] = speeds.map(speed => Number(speed.toFixed(2)));
+    return en === id ? `${en}×` : `${en}/${id}×`;
+  }, [bookQaConnection, packagePlayback, activeAudioPackage, textStructuredPreferences]);
+
+  const bookPlaybackReadiness = useBookQaPlaybackReadiness({ connection: bookQaConnection, workspace: activeTextDocumentTree,
+    snapshot: textLibrarySnapshot, sessionState: bookQaSessionState, playbackState: packagePlaybackState,
+    studioOpen: Boolean(bookQaAudioStudioRequest && !bookQaAudioStudioRequest.closed), synth });
+  const bookQaNavProps = bookQaMode ? {
+    bookQaConnection,
+    packagePlaybackState,
+    readiness: bookPlaybackReadiness,
+    onUpdatePlaybackBehaviour: handleStructuredTextPlaybackFeelChange,
+    representationLocked: structuredTextAudioGenerationState.running,
+    activeAudioPackage,
+    textLibraryCatalog,
+    textLibrarySnapshot,
+    activeTextDocumentId,
+    activeTextDocumentTree: textLibraryShellDocumentTree,
+    textLibraryCommandBusy: (textLibraryCommandBusy || structuredTextAudioGenerationState.running),
+    onSelectWorkspace: handleTextLibrarySelectDocument,
+    bookBodyCoverage: structuredTextAudioCoverageMap,
+    bookCoverageLabel,
+    playbackPreferences: textStructuredPreferences,
+    generationPreferences: structuredTextAudioGenerationPreferences,
+    onApplyGlobalAudio: handleApplyBookGlobalAudio,
+    onOpenAudioStudio: handleOpenBookQaAudioStudio,
+    onOpenBookQaData,
+    theme,
+    setTheme,
+    bookQaDatabaseName: productionBook ? '' : bookQaConnection?.dbName || '',
+    bookQaRefreshing,
+    bookQaPending: Boolean(bookQaSessionState?.pending),
+    onBookQaRefresh,
+    edgeHealth: bookQaEdgeHealth,
+    onCheckEdgeHealth: handleBookQaEdgeHealthCheck,
+    systemLogs,
+    onCreateBookQaSample: isolatedBook ? requestBookQaSample : null
+  } : null;
 
   const renderControlSectionTabs = (compact = false) => renderControlSectionTabsView({
     compact, sidebarSection, setSidebarSection, mode
+  });
+
+  const scopedStructuredTextPlaybackSourceStatus = resolveScopedStructuredTextPlaybackSourceStatus({
+    status: structuredTextPlaybackSourceStatus,
+    mode,
+    activeEditorModel: activeTextEditorModel,
+    activeDocumentId: activeTextDocumentTree?.id || activeTextDocumentId || null,
+    activeSessionId: playbackSessionRef.current
   });
 
   const structuredTextAudioSidebarControls = {
@@ -6615,6 +8761,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     disabled: isSystemBusy || structuredTextAudioGenerationState.running,
     onAudioSourceModeChange: handleStructuredTextAudioSourceModeChange,
     onDocumentVoiceChange: handleStructuredTextDocumentVoiceChange,
+    onGlobalBrowserTtsVoiceChange: handleStructuredTextGlobalBrowserTtsVoiceChange,
     onSpeakerVoiceChange: handleStructuredTextSpeakerVoiceChange,
     onDocumentRateChange: handleStructuredTextDocumentRateChange,
     onSpeakerRateChange: handleStructuredTextSpeakerRateChange,
@@ -6623,7 +8770,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     onDocumentLocalAudioVoiceChange: handleStructuredTextDocumentLocalAudioVoiceChange,
     onSpeakerLocalAudioVoiceChange: handleStructuredTextSpeakerLocalAudioVoiceChange,
     generationPreferences: structuredTextDownloadResolutionPreferences,
-    edgeGenerationVoices: initialEdgeVoices,
+    edgeGenerationVoices: edgeVoices,
     onGenerationPreferencesChange: handleStructuredTextAudioGenerationPreferenceChange,
     onDocumentDownloadVoiceChange: handleStructuredTextDocumentDownloadVoiceChange,
     onDocumentDownloadModeChange: handleStructuredTextDocumentDownloadModeChange,
@@ -6635,11 +8782,24 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     edgeHealth: structuredTextEdgeHealth,
     onEdgeHealthCheck: handleStructuredTextEdgeHealthCheck,
     audioLibrary: structuredTextAudioLibraryControls,
-    playbackSourceStatus: structuredTextPlaybackSourceStatus
+    playbackSourceStatus: scopedStructuredTextPlaybackSourceStatus,
+    resetDisabled: !structuredTextResetGuard.allowed || Boolean(structuredTextAudioGenerationState.running),
+    onResetGlobalBrowserTts: handleStructuredTextResetGlobalBrowserTts,
+    onResetGlobalEdge: handleStructuredTextResetGlobalEdgeOnly,
+    onResetWorkspaceAudio: handleStructuredTextResetWorkspaceDefault,
+    onResetWorkspaceEdgePreset: handleStructuredTextResetWorkspaceEdgePreset,
+    onResetSpeakersAudio: handleStructuredTextResetSpeakerAudioPreferences
   };
 
   const renderMobileTools = () => renderMobileToolsView({
-    sidebarSection, renderControlSectionTabs, currentMapCount, mode, renderStatusBadge,
+    bookQaMode, handleCreateBookQaSample: requestBookQaSample,
+    bookQaMobileDrawerSlot: bookQaMode && BookQaMobileDrawerComponent ? (
+      <BookQaMobileDrawerComponent
+        {...bookQaNavProps}
+        onAfterNavigate={() => handleMobileTabSwitch?.('player')}
+      />
+    ) : null,
+    sidebarSection, renderControlSectionTabs, currentMapCount, legacyTextAudioCount, mode, renderStatusBadge,
     tableAudioVoiceOptions, tableLocalAudioVoiceMode, setTableLocalAudioVoiceMode, tableAudioVoicePriority, moveTableLocalAudioVoicePriority,
     preferLocalAudio: activePreferLocalAudio, setPreferLocalAudio: handleActivePreferLocalAudioChange, isSystemBusy, voices, selectedVoice: activeBrowserTtsVoice,
     setSelectedVoice: handleActiveBrowserTtsVoiceChange, indonesianVoices, selectedIndonesianVoice: activeBrowserTtsIndonesianVoice,
@@ -6665,7 +8825,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     batchConfig, setBatchConfig, runBatchDownload, tableCoverage: tableAudioBatchCoverage, structuredTextBatch: structuredTextBatchControls,
     batchSessions: activeTableAudioBatchSessions, stagingRecords: activeTableAudioStagingRecords, stagingSummary: activeTableAudioStagingSummary, batchAvailabilityById: tableAudioBatchAvailabilityById,
     onExportCurrentMp3: exportCurrentSelectionMp3, onExportCurrentZip: exportCurrentSelectionZip, onExportBatchSessions: exportBatchSessions, onClearBatchStaging: clearBatchSessionStaging, onDeleteBatchHistory: deleteBatchSessionHistory, directMp3Limit: DIRECT_MP3_BATCH_LIMIT,
-    isBatchOpen, setIsBatchOpen, showLogs, setShowLogs,
+    isBatchOpen: effectiveIsBatchOpen, setIsBatchOpen: setBatchOpenGuarded, showLogs, setShowLogs,
     systemLogs, logContainerRef, storageRefreshToken,
     onDatasetCacheCleared: handleStorageDatasetCacheCleared, onMasteryReset: handleStorageMasteryReset,
     onStudyTrackingReset: handleStorageStudyTrackingReset, masteryByVocabId, activityByVocabId,
@@ -6689,20 +8849,117 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     rangeInput, setRangeInput, handleRangeAdd
   });
 
-  const renderPlaylist = () => {
+  const sharedTextPlaybackCursor = resolveNowPlayingReaderCursor({ presentation: textMainReader.presentation, nowPlaying: readNowPlaying() });
+  const inlineSharedTextShell = mode === 'text' && activeTextEditorModel === 'structured-v1' && sharedTextReaderActive && textDatabaseStatus === 'ready';
+  const mobileTextWorkspaceDocuments = mode === 'text' ? [
+    ...(textLibraryCatalog?.rootDocuments || []),
+    ...(textLibraryCatalog?.collections || []).flatMap(collection => (collection.documents || []).map(document => ({ ...document, collectionTitle: collection.title })))
+  ] : [];
+
+  const studyBoxFullOwner = bookQaMode ? readStudyBoxFullOwner() : null;
+  const renderPlaylistContent = () => {
     if (mode === 'text' && textDatabaseStatus !== 'ready') {
       return <TextHydrationGate status={textDatabaseStatus} error={textDatabaseError} />;
     }
     if (mode === 'text' && activeTextEditorModel === 'structured-v1') {
       return <TextStructuredPlayer
         documentTree={activeTextDocumentTree}
+        bookQaAudioDisabled={bookQaMode}
+        bookHeadingSession={bookQaMode ? bookQaConnection?.session : null}
+        onBookHeadingVisibilityChange={setBookHeadingVisibility}
+        onPlayBookHeading={bookQaMode && bookQaConnection?.audio ? playBookHeading : null}
+        onOpenBookQaCardAudio={bookQaMode && BookQaAudioStudioComponent && bookQaConnection?.audio && activeTextDocumentTree ? cardId => {
+          const block = activeTextDocumentTree.blocks.find(item => item.id === cardId);
+          if (!block) return;
+          handleOpenBookQaAudioStudio('cards', {
+            workspaceId: activeTextDocumentTree.id, workspaceUid: activeTextDocumentTree.uid,
+            cardId: block.id, cardUid: block.uid
+          });
+        } : null}
+        bookHeadingsEnabled={bookQaMode}
+        bookInteraction={bookQaMode ? { ...bookInteraction, activate: activateBookText,
+          unitFrom: playBookFromHeader,
+          togglePause() {
+            const owner = readOwnedPlaybackSession(nowPlayingRefs);
+            if (owner?.book?.plan.workspaceUid === activeTextDocumentTree?.uid) handlePlayerGlobalPlay();
+          },
+          setBoundary: boundary => setBookInteraction(previous => normalizeBookInteraction({ ...previous, boundary })),
+          pending: getExplicitBookTarget(), selected: getSelectedBookTarget(),
+          fullAudioLocked: Boolean(studyBoxFullOwner && studyBoxFullOwner !== bookReplacementGrant),
+          allowFullReplacement: () => {
+            if (studyBoxFullOwner && studyBoxFullOwner === readStudyBoxFullOwner()) setBookReplacementGrant(studyBoxFullOwner);
+          },
+          fromSelection: (blockId = null) => {
+            const selection = getSelectedBookTarget();
+            if (selection && (blockId === null || selection.blockId === blockId)) playStructuredFromHere(selection.segmentId);
+          } } : null}
+        bookHasActivePackage={Boolean(activeAudioPackage)}
+        bookActiveAudioPackage={activeAudioPackage}
+        bookPackagePlaybackState={packagePlaybackState}
+        bookHasAudioControlCenter={Boolean(bookQaConnection?.presetAudio)}
+        onOpenControlsWorkspace={() => setTextPlayerWorkspaceOpen(true)}
+        bookTiming={bookTiming}
+        bookResumeRevision={bookResumeRevision}
+        onBookInteractionChange={patch => setBookInteraction(previous => normalizeBookInteraction({ ...previous, ...patch }))}
+        onBookTimingChange={updateBookTiming}
+        bookHeadingVisibility={bookHeadingVisibility}
+        bookCanPlayHeadings={Boolean(bookQaConnection?.audio && activeTextDocumentTree
+          && [null, ...activeTextDocumentTree.blocks].some(block => bookHeadingBoundarySteps(activeTextDocumentTree, block,
+            resolveStructuredTextPlaybackChannelOrder(textStructuredPreferences.playbackChannelMode)).length))}
+        readPlayer={readGlobalPlayer}
+        useSharedCardReader={sharedTextReaderActive}
+        mobileWorkspaceMeta={{
+          documents: mobileTextWorkspaceDocuments,
+          activeDocumentId: activeTextDocumentId,
+          onSelectDocument: handleTextLibrarySelectDocument,
+          onOpenData: () => {
+            if (productionBook) return onOpenBookQaData?.();
+            setSidebarSection('data');
+            handleMobileTabSwitch('tools');
+          },
+          busy: textLibraryCommandBusy || structuredTextAudioGenerationState.running || isSystemBusy
+        }}
+        readerSwitchSlot={!productionBook && sharedTextReaderActive ? (
+          <TextMainReaderControl
+            compact
+            reader="shared"
+            eligible={Boolean(textMainReader.presentation) && textDatabaseStatus === 'ready'}
+            reason={null}
+            onChange={reader => updateTextMainReaderPreference({ reader })}
+          />
+        ) : null}
+        sharedPresentation={textMainReader.presentation}
+        sharedPresentationState={textMainReaderPreference.view}
+        onSharedPresentationStateChange={view => updateTextMainReaderPreference({ view })}
+        sharedReaderMode={textMainReaderPreference.readerMode}
+        bookDesktopLayout={bookQaMode && !isMobile ? textMainReaderPreference.bookDesktopLayout ?? 'standard' : null}
+        onBookDesktopLayoutChange={bookQaMode ? bookDesktopLayout => updateTextMainReaderPreference({ bookDesktopLayout }) : null}
+        onSharedReaderModeChange={readerMode => updateTextMainReaderPreference({ readerMode })}
+        sharedWorkspaceStyle={activeTextWorkspaceStyleResolution.effectiveStyle}
+        sharedWorkspaceStyleControlValue={
+          effectiveTextWorkspaceStyleScope === TEXT_WORKSPACE_STYLE_SCOPES.WORKSPACE
+            ? activeTextWorkspaceStyleResolution.effectiveStyle
+            : sharedTextWorkspaceStyleResolution.sharedStyle
+        }
+        sharedWorkspaceStyleDefaults={
+          effectiveTextWorkspaceStyleScope === TEXT_WORKSPACE_STYLE_SCOPES.WORKSPACE
+            ? activeTextWorkspaceStyleResolution.effectiveDefaults
+            : sharedTextWorkspaceStyleResolution.effectiveDefaults
+        }
+        sharedWorkspaceStyleScope={effectiveTextWorkspaceStyleScope}
+        onSharedWorkspaceStyleScopeChange={setTextWorkspaceStyleScope}
+        sharedWorkspaceStyleHasOverride={activeTextWorkspaceStyleResolution.hasWorkspaceOverride}
+        sharedWorkspaceStyleCanOverride={Boolean(activeTextWorkspacePreferenceKey)}
+        onSharedWorkspaceStyleChange={updateTextMainReaderWorkspaceStylePreference}
+        onResetSharedWorkspaceStyle={resetTextMainReaderWorkspaceStylePreference}
+        sharedPlaybackCursor={sharedTextPlaybackCursor}
         isPlaying={isPlaying}
         isPaused={isPaused}
         speakingPart={speakingPart}
         playingContext={playingContext}
         playingScope={playbackContextRef.current?.context === TEXT_STRUCTURED_PLAYBACK_CONTEXT ? playbackContextRef.current?.scope || null : null}
         playingIndex={playingIndex}
-        activeCursorSegmentId={playbackContextRef.current?.context === TEXT_STRUCTURED_PLAYBACK_CONTEXT && playbackContextRef.current?.documentId === activeTextDocumentTree?.id ? currentIndex : null}
+        activeCursorSegmentId={sharedTextPlaybackCursor.precision !== 'heading' && playbackContextRef.current?.context === TEXT_STRUCTURED_PLAYBACK_CONTEXT && playbackContextRef.current?.documentId === activeTextDocumentTree?.id ? currentIndex : null}
         activeSessionRepresentationMode={playbackContextRef.current?.context === TEXT_STRUCTURED_PLAYBACK_CONTEXT && playbackContextRef.current?.documentId === activeTextDocumentTree?.id ? playbackContextRef.current?.playbackRepresentationMode : null}
         displayMode={textStructuredPreferences.displayMode}
         playbackChannelMode={textStructuredPreferences.playbackChannelMode}
@@ -6715,12 +8972,17 @@ const MainApp = ({ goHome, theme, setTheme }) => {
         onPlayDocument={handleStructuredTextPlayDocument}
         onPlayCard={handleStructuredTextPlayCard}
         onPlaySegment={handleStructuredTextPlaySegment}
+        onPlaySegmentChannel={handleStructuredTextPlaySegment}
+        onPlayUnit={handleStructuredTextPlayUnit}
+        onPlayContinueFromSegment={handleStructuredTextPlayContinue}
         onStartFromSegment={handleStructuredTextStartFromSegment}
         audioRuntimeStatusMap={structuredTextAudioRuntimeStatusMap}
         runtimeFullAudio={structuredTextFullAudioRuntimeUrls}
-        playbackSourceStatus={structuredTextPlaybackSourceStatus}
+        playbackSourceStatus={scopedStructuredTextPlaybackSourceStatus}
         audioCoverageMap={structuredTextAudioCoverageMap}
         documentCoverage={structuredTextDocumentCoverage}
+        bookCoverageLabel={bookCoverageLabel}
+        bookBrowserReadiness={bookQaMode ? bookPlaybackReadiness.browser : null}
         onAttachAudioFile={handleStructuredTextAttachAudioFile}
         onRemoveAudioVariant={handleStructuredTextRemoveAudioVariant}
         englishVoices={voices}
@@ -6748,7 +9010,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
         onPreviewTts={handleStructuredTextPreviewTts}
         generationPreferences={structuredTextDownloadResolutionPreferences}
         onGenerationPreferencesChange={handleStructuredTextAudioGenerationPreferenceChange}
-        edgeGenerationVoices={initialEdgeVoices}
+        edgeGenerationVoices={edgeVoices}
         edgeHealth={structuredTextEdgeHealth}
         onEdgeHealthCheck={handleStructuredTextEdgeHealthCheck}
         generationState={structuredTextAudioGenerationState}
@@ -6769,6 +9031,10 @@ const MainApp = ({ goHome, theme, setTheme }) => {
         controlsWorkspaceOpen={textPlayerWorkspaceOpen}
         onCloseControlsWorkspace={() => setTextPlayerWorkspaceOpen(false)}
         onStopPlayback={forceStopAll}
+        resetDisabled={!structuredTextResetGuard.allowed || Boolean(structuredTextAudioGenerationState.running)}
+        onResetPlaybackPreferences={handleStructuredTextResetGlobalPlaybackOnly}
+        onResetCardAudioPreferences={handleStructuredTextResetCardAudioPreferences}
+        onResetSegmentAudioPreferences={handleStructuredTextResetSegmentAudioPreferences}
       />;
     }
     return renderPlaylistViewport({
@@ -6836,14 +9102,52 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     });
   };
 
-  return renderMainAppShellView({
+  const renderPlaylist = () => {
+    if (productionBook && mode === 'legacy') return <section className="p-4" data-legacy-placeholder>
+      <h2 className="text-lg font-semibold">Legacy</h2><p className="text-sm">Coming soon.</p>
+    </section>;
+    if (productionBook && mode === 'text' && !bookQaMode) return <section className="p-4" data-book-startup={bookStartupStatus}>
+      <h2 className="text-lg font-semibold">Book</h2>
+      <p role="status" className="text-sm">{bookStartupStatus === 'migration-required'
+        ? 'Your existing Text library is awaiting an approved migration.'
+        : bookStartupStatus === 'maintenance' ? 'Book storage maintenance is pending.'
+        : bookStartupStatus === 'error' ? 'Book storage could not be opened. Reload to retry.' : 'Opening Book storage…'}</p>
+    </section>;
+    if (productionBook && mode === 'text' && activeTextDocumentId) {
+      return sharedTextReaderActive ? renderPlaylistContent() : <p role="status" className="p-4 text-sm">This Workspace cannot be opened in Book.</p>;
+    }
+    if (bookQaMode && !activeTextDocumentId) return <p className="p-4 text-sm">Select or create a Workspace in Data.</p>;
+    if (mode !== 'text') return renderPlaylistContent();
+    const inlineSharedSwitch = activeTextEditorModel === 'structured-v1' && sharedTextReaderActive && textDatabaseStatus === 'ready';
+    return (
+      <div className="h-full min-h-0 flex flex-col" data-text-main-reader={sharedTextReaderActive ? 'shared' : 'legacy'}>
+        {!inlineSharedSwitch && (
+          <TextMainReaderControl
+            reader={sharedTextReaderActive ? 'shared' : 'legacy'}
+            eligible={Boolean(textMainReader.presentation) && textDatabaseStatus === 'ready'}
+            reason={textDatabaseStatus === 'ready' ? textMainReader.reason : textDatabaseStatus === 'error'
+              ? 'Workspace Text gagal dimuat; Shared Beta tidak tersedia.' : 'Workspace Text sedang dimuat.'}
+            onChange={reader => updateTextMainReaderPreference({ reader })}
+          />
+        )}
+        <div className="flex-1 min-h-0">{renderPlaylistContent()}</div>
+      </div>
+    );
+  };
+
+  return <NowPlayingContext.Provider value={readNowPlaying}>{renderMainAppShellView({
     isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome,
+    bookQaMode, productionBook, handleCreateBookQaSample: requestBookQaSample, bookQaRefreshError, onOpenBookQaData: bookQaMode ? onOpenBookQaData : null, uatTabSlot, uatTable,
+    bookQaDatabaseName: productionBook ? '' : bookQaConnection?.dbName || '',
+    bookQaRefreshing,
+    bookQaPending: Boolean(bookQaSessionState?.pending),
+    onBookQaRefresh,
     isSystemBusy, savedDecks, selectedDeckId, handleLoadDeck, handleDeleteDeckInit,
     currentDeckName, setCurrentDeckName, handleSaveDeck, mode, isCsvDirty,
     csvChangeSummary, saveUpdatedCSV, folderInputRef, audioZipInputRef, sourceInputRef, fullPackInputRef,
     handleFolderSelect, handleAudioZipSelect, handleSourceUpload, handleFullPackUpload, mobileTab, handleMobileTabSwitch,
     renderWorkspaceTabs, theme, setTheme, handleModeSwitch, sidebarSection, setSidebarSection,
-    renderControlSectionTabs, currentMapCount, renderStatusBadge, tableAudioVoiceOptions, tableLocalAudioVoiceMode, setTableLocalAudioVoiceMode, tableAudioVoicePriority, moveTableLocalAudioVoicePriority, preferLocalAudio: activePreferLocalAudio, setPreferLocalAudio: handleActivePreferLocalAudioChange,
+    renderControlSectionTabs, currentMapCount, legacyTextAudioCount, renderStatusBadge, tableAudioVoiceOptions, tableLocalAudioVoiceMode, setTableLocalAudioVoiceMode, tableAudioVoicePriority, moveTableLocalAudioVoicePriority, preferLocalAudio: activePreferLocalAudio, setPreferLocalAudio: handleActivePreferLocalAudioChange,
     generatorEngine, setGeneratorEngine, aiVoiceName, setAiVoiceName, aiVoices,
     edgeVoices, edgeVoice, setEdgeVoice, edgeIndonesianVoice, setEdgeIndonesianVoice,
     edgeRate, setEdgeRate, edgePitch, setEdgePitch, edgeHealth,
@@ -6852,7 +9156,7 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     onGeminiOwnerUnlock: handleGeminiOwnerUnlock, onGeminiOwnerLock: handleGeminiOwnerLock, geminiByokAvailable: geminiOwnerState.byokAvailable,
     geminiByokRegistered: geminiOwnerState.byokRegistered, onGeminiByokRegister: handleGeminiByokRegister,
     onGeminiByokClear: handleGeminiByokClear, batchButtonRef,
-    isBatchDownloading, setIsBatchOpen, isBatchOpen, renderBatchPopup, debugButtonRef,
+    isBatchDownloading, setIsBatchOpen: setBatchOpenGuarded, isBatchOpen: effectiveIsBatchOpen, renderBatchPopup, debugButtonRef,
     setShowLogs, showLogs, logContainerRef, systemLogs, voices,
     selectedVoice: activeBrowserTtsVoice, setSelectedVoice: handleActiveBrowserTtsVoiceChange,
     indonesianVoices, selectedIndonesianVoice: activeBrowserTtsIndonesianVoice,
@@ -6867,16 +9171,13 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     isLocked, textContent, handleInputContentChange, handleInsertTab, setLockedStates,
     dirtySourceKeys, openFullPackPicker, sourceDiagnostics, sourceChangeSummaries, sourcePack,
     openSourcePicker, removeSourceLayer, saveUpdatedSource, exportMergedDataset, lastDraftAutoSaveAt,
-    renderMobileTools, renderPlaylist, isPaused, isPlaying, playingIndex, speakingPart,
-    activePlaybackList, handleSmartNav: handlePlayerSmartNav, handleGlobalPlay: handlePlayerGlobalPlay, forceStopAll, playbackMode,
-    cyclePlaybackMode, setPlaybackMode, setShowAppBar, playingContext, structuredTextModeActive,
+    renderMobileTools, renderPlaylist, readGlobalPlayer,
+    handleSmartNav: handlePlayerSmartNav, handleGlobalPlay: handlePlayerGlobalPlay, forceStopAll, playbackMode,
+    cyclePlaybackMode, setPlaybackMode, setShowAppBar, structuredTextModeActive,
     textPlaybackRepresentationMode: textStructuredPreferences.playbackRepresentationMode,
-    textTtsOnly: textStructuredPreferences.audioSourceMode === TEXT_STRUCTURED_AUDIO_SOURCE_MODES.TTS_ONLY,
     textPlaybackOrder: structuredTextAudioPlaybackOrder,
     textPlaybackChannelMode: textStructuredPreferences.playbackChannelMode,
-    textActiveCursorSegmentId: playingContext === TEXT_STRUCTURED_PLAYBACK_CONTEXT ? currentIndex : null,
     onTextPlaybackRepresentationModeChange: handleStructuredTextPlaybackRepresentationModeChange,
-    onTextTtsOnlyChange: handleStructuredTextGlobalTtsOnlyChange,
     onOpenTextPlayer: () => setTextPlayerWorkspaceOpen(true),
     isChangeReviewOpen,
     applyChangeRevert, setIsRevertAllConfirmOpen, isRevertAllConfirmOpen, revertAllChanges, isManualEditorOpen,
@@ -6892,17 +9193,100 @@ const MainApp = ({ goHome, theme, setTheme }) => {
     textLibraryCatalog, activeTextDocument, activeTextDocumentTree: textLibraryShellDocumentTree, activeTextDocumentId, activeTextEditorModel,
     textLibraryCommandBusy: (textLibraryCommandBusy || structuredTextAudioGenerationState.running), textLibraryCommandError, handleTextLibrarySelectDocument, handleTextLibraryCreateDocument,
     handleTextLibraryCreateCollection, handleTextLibraryRenameDocument, handleTextLibraryMoveDocument, handleTextLibraryDeleteDocument, handleTextLibraryRenameCollection, handleTextLibraryDeleteCollection, handleTextLibraryStructuredCommand,
-    structuredTextAudioSidebarControls, structuredTextAudioLibraryControls, structuredTextAudioCoverageMap
-  });
+    structuredTextAudioSidebarControls, structuredTextAudioLibraryControls, structuredTextAudioCoverageMap,
+    hideMobileTextDocumentStrip: inlineSharedTextShell,
+    bookQaSidebarSlot: bookQaMode && BookQaSidebarComponent ? <BookQaSidebarComponent {...bookQaNavProps} /> : null,
+    bookQaQuickAudioSlot: bookQaMode && BookQaQuickAudioPopoverComponent ? (
+      <BookQaQuickAudioPopoverComponent
+        open={bookQaQuickAudioOpen}
+        isMobile={isMobile}
+        onClose={() => setBookQaQuickAudioOpen(false)}
+        returnFocus={() => document.querySelector(`[data-book-qa-quick-audio-trigger="${isMobile ? 'mobile' : 'desktop'}"]`)}
+        connection={bookQaConnection}
+        packagePlaybackState={packagePlaybackState}
+        readiness={bookPlaybackReadiness}
+        onUpdatePlaybackBehaviour={handleStructuredTextPlaybackFeelChange}
+        representationLocked={structuredTextAudioGenerationState.running}
+        activeAudioPackage={activeAudioPackage}
+        playbackPreferences={textStructuredPreferences}
+        generationPreferences={structuredTextAudioGenerationPreferences}
+        activeDocumentTree={textLibraryShellDocumentTree}
+        onApplyGlobalAudio={handleApplyBookGlobalAudio}
+        onOpenAudioStudio={handleOpenBookQaAudioStudio}
+      />
+    ) : null,
+    bookQaAudioStudioSlot: bookQaMode && BookQaAudioStudioComponent && bookQaAudioStudioRequest ? (
+      <BookQaAudioStudioComponent
+        open={!bookQaAudioStudioRequest.closed}
+        request={bookQaAudioStudioRequest}
+        onClose={handleCloseBookQaAudioStudio}
+        connection={bookQaConnection}
+        workspace={activeTextDocumentTree}
+        sessionState={bookQaSessionState}
+        packagePlaybackState={packagePlaybackState}
+        readiness={bookPlaybackReadiness}
+        activeAudioPackage={activeAudioPackage}
+        playbackPreferences={textStructuredPreferences}
+        onUpdatePlaybackBehaviour={handleStructuredTextPlaybackFeelChange}
+        representationLocked={structuredTextAudioGenerationState.running}
+        libraryFilters={bookAudioLibraryFilters}
+        onLibraryFiltersChange={setBookAudioLibraryFilters}
+        generationPreferences={structuredTextAudioGenerationPreferences}
+        onApplyGlobalAudio={handleApplyBookGlobalAudio}
+        optionsFor={bookBodyOptionsForChannel}
+        getBrowserVoice={resolveStructuredTextChannelVoiceState}
+        getPackageAuditionOptions={getPackageAuditionOptions}
+        englishBrowserVoices={voices}
+        indonesianBrowserVoices={indonesianVoices}
+        edgeVoices={edgeVoices}
+        bookBodyCoverage={structuredTextAudioCoverageMap}
+        onBookQaRefresh={onBookQaRefresh}
+        bookQaRefreshing={bookQaRefreshing}
+        structuredTextDownloadResolutionPreferences={structuredTextDownloadResolutionPreferences}
+        sampleAudition={bookSampleAuditionApi}
+      />
+    ) : null,
+    bookQaQuickAudioOpen,
+    onToggleBookQaQuickAudio: handleToggleBookQaQuickAudio,
+    bookQaQuickAudioSpeedLabel,
+    onOpenBookQaAudioStudio: handleOpenBookQaAudioStudio
+  })}
+    {bookQaMode && bookSampleRequest?.connection === bookQaConnection && (
+      <BookConfirmationDialog title="Create QA Sample Workspace?" confirmLabel="Create sample"
+        onCancel={() => setBookSampleRequest(null)} onConfirm={() => {
+          const { type } = bookSampleRequest;
+          setBookSampleRequest(null);
+          void handleCreateBookQaSample(type);
+        }}>
+        Add a {bookSampleRequest.type} sample to this Book QA Library. Existing Workspaces stay in place.
+      </BookConfirmationDialog>
+    )}
+  </NowPlayingContext.Provider>;
 };
 
 // --- APP WRAPPER (Theme & View Logic) ---
 const APP_VIEW_SESSION_KEY = 'prolingo:view:v1';
 
-const App = () => {
+const App = ({
+  bookQaConnection = null,
+  BookQaSidebarComponent = null,
+  BookQaMobileDrawerComponent = null,
+  BookQaQuickAudioPopoverComponent = null,
+  BookQaAudioStudioComponent = null,
+  onBookQaRefresh = null,
+  onOpenBookQaData = null,
+  bookQaRefreshing = false,
+  bookQaRefreshError = null,
+  uatTabSlot = null,
+  uatTable = false,
+  productionBook = false,
+  bookStartupStatus = null
+}) => {
+    const bookQaMode = !productionBook && Boolean(bookQaConnection?.session);
     // Keep the current root view across same-tab reloads/HMR fallbacks.
     // A new browser session still starts on Landing by default.
     const [view, setView] = useState(() => {
+        if (bookQaMode || uatTable) return 'app';
         if (typeof window === 'undefined') return 'landing';
         try {
             return window.sessionStorage.getItem(APP_VIEW_SESSION_KEY) === 'app' ? 'app' : 'landing';
@@ -6912,18 +9296,20 @@ const App = () => {
     });
 
     const openAppView = () => {
+        if (bookQaMode) return;
         setView('app');
         try { window.sessionStorage.setItem(APP_VIEW_SESSION_KEY, 'app'); } catch {}
     };
 
     const openLandingView = () => {
+        if (bookQaMode) return;
         setView('landing');
         try { window.sessionStorage.removeItem(APP_VIEW_SESSION_KEY); } catch {}
     };
     
     // Theme State: 'light' | 'dark' | 'system'
     const [theme, setTheme] = useState(() => {
-        if (typeof window !== 'undefined') {
+        if (!bookQaMode && typeof window !== 'undefined') {
             return localStorage.getItem('theme') || 'system';
         }
         return 'system';
@@ -6948,7 +9334,7 @@ const App = () => {
         applyTheme(theme);
         
         // 2. Save preference
-        localStorage.setItem('theme', theme);
+        if (!bookQaMode) localStorage.setItem('theme', theme);
 
         // 3. Listen for system changes IF theme is 'system'
         if (theme === 'system') {
@@ -6976,19 +9362,36 @@ const App = () => {
                 }
             };
         }
-    }, [theme]);
+    }, [theme, bookQaMode]);
 
     return (
         <div className="antialiased transition-colors duration-300">
-            {view === 'landing' ? (
+            {view === 'app' || bookQaMode || uatTable ? (
+                <MainApp
+                    goHome={bookQaMode || uatTable ? () => {} : openLandingView}
+                    theme={theme}
+                    setTheme={setTheme}
+                    bookQaConnection={bookQaConnection}
+                    BookQaSidebarComponent={BookQaSidebarComponent}
+                    BookQaMobileDrawerComponent={BookQaMobileDrawerComponent}
+                    BookQaQuickAudioPopoverComponent={BookQaQuickAudioPopoverComponent}
+                    BookQaAudioStudioComponent={BookQaAudioStudioComponent}
+                    onBookQaRefresh={onBookQaRefresh}
+                    onOpenBookQaData={onOpenBookQaData}
+                    bookQaRefreshing={bookQaRefreshing}
+                    bookQaRefreshError={bookQaRefreshError}
+                    uatTabSlot={uatTabSlot}
+                    uatTable={uatTable}
+                    productionBook={productionBook}
+                    bookStartupStatus={bookStartupStatus}
+                />
+            ) : view === 'landing' ? (
                 <LandingPage 
                     onStart={openAppView} 
                     theme={theme}
                     setTheme={setTheme}
                 />
-            ) : (
-                <MainApp goHome={openLandingView} theme={theme} setTheme={setTheme} />
-            )}
+            ) : null}
         </div>
     );
 };
