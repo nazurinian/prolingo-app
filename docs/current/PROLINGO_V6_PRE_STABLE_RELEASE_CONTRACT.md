@@ -1,10 +1,11 @@
 # ProLingo V6 — Pre-Stable Release Contract
 
-**Owner decision:** 2026-12-10  
-**Branch:** `test/text-v2-uat`  
-**Accepted application baseline:** `605264035f16bbdc68136d2fcc86e49709eb0152`  
-**Book feature/UI development:** CLOSED — Owner-approved UI Freeze.  
-**Next authorized stage:** R0 only. Canonical activation and production release remain gated.
+- **Owner decision** 2026-12-10
+- **Integration branch** `v6-beta`
+- **Isolated Book UAT branch** `test/text-v2-uat`
+- **Accepted Book UI baseline** `605264035f16bbdc68136d2fcc86e49709eb0152`
+- **Book feature/UI development** Closed under the Owner-approved UI Freeze.
+- **Authorized stage** R1-B on local `v6-beta`. R1-C, Beta deployment of R1-B, and Production release require separate Owner approval.
 
 This contract supersedes outdated F6 status and pre-release scope in the current master roadmap, handoff and Book data/audio contract. It does not replace their accepted functional and data-safety requirements.
 
@@ -29,26 +30,29 @@ This contract supersedes outdated F6 status and pre-release scope in the current
 | Stage | Owner-approved scope and exit gate |
 | --- | --- |
 | R0 — Production Integration Readiness Audit & Canonical V2 Migration Rehearsal | Codex performs independent dependency, safety and integration assessment; identify obsolete vs shared paths, realistic migration/recovery rehearsal, compatibility and remaining risks. Deliver evidence, prioritized plan and GO/NO-GO. No canonical activation or destructive changes. |
-| R1 — Canonical V2 Activation & Architecture Cleanup | Only after R0 passes and separate owner authorization. Integrate Book into main application, safely retire v1/Classic production paths, remove obsolete QA UI, enable Legacy placeholder and verify Table compatibility. |
-| R1-B — Book Database Management (Full Backup & Restore) | Separate pre-Stable milestone after R0 safety closure and R1 integration acceptance, subject to explicit implementation authorization. Reuse verified recovery primitives for a user-facing, exact Book-only full-library archive and candidate-based restore. See section 3.1. | 
+| R1-A — Production Integration & Controlled Beta Activation | Owner accepted Beta at `99e1962fc55f78318dedca5a0721b2423585e19a`. Integrate Book, retire V1/Classic application paths, remove QA UI from the normal runtime, enable the Legacy placeholder and verify Table compatibility. Production activation stays gated until R3. |
+| R1-B — Book Database Management (Full Backup & Restore) | Separate pre-Stable milestone after R0 safety closure and R1 integration acceptance, subject to explicit implementation authorization. Reuse verified recovery primitives for a user-facing, exact Book-only full-library archive and candidate-based restore. See section 3.1. |
+| R1-C — Migration Closure & Architecture Audit | Separately gated after R1-B Owner acceptance. Reconcile migration and rollback evidence, review active and archived storage and writer ownership across environments, and audit compatibility and remaining architecture risks. Deliver a consolidated closure report and R2 readiness decision. Production cutover and source deletion require separate authorization. |
 | Pre-Stable Application Shell Polish — Neon | Separate scoped design/copy milestone after integration and before final R2 sign-off. See section 4. Owner reviews landing-page direction before implementation. |
 | R2 — Release Hardening & Integrated Verification | Cross-environment regressions, data/recording/preset/ZIP integrity, recovery, production build, realistic library performance, physical Android playback and background-media/lock-screen qualification, live provider smoke checks, responsive and startup behaviour, PWA/manifest where applicable. Reuse valid evidence. Documentation accurate and owner sign-off required. |
 | R3 — Stable Release | Only with R2 acceptance and explicit owner release authorization. Confirm production promotion, live deployment, correct release metadata/tag and documentation. No automatic release. |
 
 
-### 3.1 R0 remaining gate and R1-B — Book Database Management (Owner roadmap addition, 2026-12-11)
+### 3.1 Accepted safety gates and R1-B Book Database Management
 
 **R0 Owner recovery evidence:** [Owner Recovery Verification](../milestones/book/R0/PROLINGO_V6_R0_OWNER_RECOVERY_VERIFICATION.md), commit `cd8ef5dd5cd6927c81cf78bde4108bef9e8b7cf0`. Representative recovery verified 6 V1 and 187 Book V2 recording bindings on a separate origin, including byte-identical recomposition of six Full Conversation recordings and protected preferences. Public import copies the preset under a new ID at revision 1 rather than preserving its original revision 3. Original full-library records and original journal/receipt provenance were not supplied by the portable exports. The Natasha EN Heading preference remains valid but has no matching recording in the supplied archive.
 
-**R0 remains NO-GO for R1.** Complete the production-shaped writer fence, durable routing and restart-safe cutover evidence, plus an authoritative full Book V2 checkpoint capable of restoring original library records, identities, revisions and journal/receipt evidence. These are safety prerequisites, not deferred to R1-B. Obtain separate Owner consent for any scoped capture from the existing Book QA library; keep testing disposable, preserve original data, and reuse successful synthetic/Owner evidence. No automatic canonical activation.
+**R0 Final Safety Gate accepted.** The production-shaped writer fence, durable routing and authoritative original Book V2 checkpoint passed the scoped restart and recovery checks at `fc9de62ed973b885fd86280d64abd33c5f699bb4`. [R0 Final Safety Gate](../milestones/book/R0/PROLINGO_V6_R0_FINAL_SAFETY_GATE.md)
 
-**R1-B (planned, not yet authorized for implementation):** After R0 safety acceptance and R1 integration acceptance, implement user-facing Book-only Full Database Backup & Restore using the verified recovery primitives. Codex owns storage, integrity, recovery and focused verification; Neon may polish the surface during pre-Stable UI work. Keep existing Workspace JSON, Portable, Package + Audio and Listening ZIP workflows intact.
+**R1-A Beta Owner UAT accepted.** PASS 4/4, all 11 checks passed at `99e1962fc55f78318dedca5a0721b2423585e19a`. Controlled activation was Beta-only in the approved profile. Beta began with an empty Book catalog and retained Table, Legacy and the source archives. Production remains gated until R3 approval. [R1-A Beta Candidate](../milestones/book/R1/PROLINGO_V6_R1_A_BETA_CANDIDATE.md)
+
+**R1-B (implementation authorized):** Provide Book-only Full Database Backup & Restore using the verified recovery primitives. Codex owns storage, integrity, recovery and focused verification; Neon may polish the surface during pre-Stable UI work. Keep existing Workspace JSON, Portable, Package + Audio and Listening ZIP workflows intact. [R1-B implementation and Owner UAT](../milestones/book/R1/PROLINGO_V6_R1_B_DATABASE_MANAGEMENT.md)
 
 - Export a versioned, independently recoverable full Book archive containing exact library records, hierarchy, IDs/UIDs, selection, counters, metadata, preset IDs/revisions, recording proofs, bound audio bytes, ordered composition inputs and necessary journal/receipt evidence. Include explicitly scoped persistent Book preferences with an opt-out and device-specific revalidation. Exclude credentials, unrelated browser storage, Table and Legacy feature data.
 - Validate a consistent checkpoint, manifest, integrity digests, available storage, missing/unsupported assets and actual large-library memory/quota behavior. Do not silently publish an incomplete backup.
 - Restore into a separate candidate, verify exact content/audio/recipe/preferences and normal-reader readiness, then publish only after explicit user confirmation and a verified safety checkpoint. Preserve the active library on interruption or failure, and retain safe rollback/recovery that cannot silently discard newer writes.
 - Acceptance includes independent fresh-profile restore of original identities/revisions/journal, replacement/rollback, concurrent writers, interrupted publish/restart, quota/corrupt audio failures and unavailable voices; reuse R0 evidence where applicable. R2 qualifies the completed flow before R3.
-- **UI placement remains open:** evaluate Book Data as the direct entry versus a central Application Settings / Data & Backup Management hub with per-ENV entry points. Owner reviews the design before implementation. A unified management UI does not imply a unified physical database. Table keeps its existing storage and behavior; Table full-backup expansion, all-ENV combined backup and Legacy backup are future scope decisions, not pre-Stable requirements. Legacy remains a placeholder until after Stable.
+- **Owner-approved placement:** Book Data → Backup & Restore. Keep whole-library operations alongside Book data controls and distinct from Workspace JSON and audio transfers. A central management hub can be reconsidered if more environments gain equivalent operations. Table keeps its existing storage and behavior. Table full-backup expansion, combined backup and Legacy backup remain future scope decisions.
 
 
 ## 4. Neon — Application Shell Polish (before Stable)
@@ -61,6 +65,8 @@ This is outside frozen Book feature/UI scope. Neon owns the visual design, produ
 - **Table scrollbar:** move the content scroll ownership to the right edge of the main content area, consistent with the accepted Book behaviour. Preserve current centered compact content width, cards, typography, sidebar, controls and layout. Avoid nested/duplicate scrolling and verify desktop/mobile; do not redesign Table.
 - **Documentation:** update root README and relevant current project docs/release notes before Stable, reflecting actual final environments, supported audio systems, startup options, canonical storage, limitations and the deferred Legacy roadmap. Do not describe QA-only controls, obsolete Classic/v1 paths or disabled capabilities as production features. Align public metadata and basic SEO with the actual released product; no unsupported marketing claims.
 
+
+**Optional Starter Books:** During pre-Stable polish, consider a separate, opt-in selection of validated QA demo learning content with Owner approval for distribution, including approval for bundled audio. Validate the content and any companion audio through existing Book transfer paths in disposable data. Exclude private Owner data and technical QA fixtures. Starter Books remain outside R1-B.
 
 ### 4.1 Environment information and AI-assisted data creation
 

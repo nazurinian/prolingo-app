@@ -6,15 +6,18 @@ import BookQaQuickAudioPopover from '../book/BookQaQuickAudioPopover.jsx';
 import BookQaAudioStudio from '../book/BookQaAudioStudio.jsx';
 import BookQaDataManager from './BookQaDataManager.jsx';
 import { createBookProductionRuntime } from '../../../services/persistence/bookProductionRuntime.js';
+import { BOOK_ROUTE_CHANNEL } from '../../../services/persistence/bookProductionNames.js';
 
 export default function BookProductionHost() {
   const [startup, setStartup] = useState({ status: 'opening' });
   const [dataOpen, setDataOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
+  const [databaseNotice, setDatabaseNotice] = useState('');
   useEffect(() => {
     let epoch = 0;
     let owned;
+    const channel = new BroadcastChannel(BOOK_ROUTE_CHANNEL);
     const close = () => {
       ++epoch;
       owned?.close();
@@ -28,10 +31,15 @@ export default function BookProductionHost() {
           loaded.close?.();
           return;
         }
+        owned?.close?.();
         owned = loaded;
         setStartup(loaded);
       } catch {
-        if (requested === epoch) setStartup({ status: 'error' });
+        if (requested === epoch) {
+          owned?.close?.();
+          owned = null;
+          setStartup({ status: 'error' });
+        }
       }
     };
     const onPageShow = event => {
@@ -40,11 +48,19 @@ export default function BookProductionHost() {
       setDataOpen(false);
       void open();
     };
+    channel.onmessage = () => {
+      close();
+      setStartup({ status: 'opening' });
+      setDataOpen(false);
+      setError(null);
+      void open();
+    };
     window.addEventListener('pagehide', close);
     window.addEventListener('pageshow', onPageShow);
     void open();
     return () => {
       close();
+      channel.close();
       window.removeEventListener('pagehide', close);
       window.removeEventListener('pageshow', onPageShow);
     };
@@ -68,6 +84,11 @@ export default function BookProductionHost() {
       bookQaRefreshing={refreshing} bookQaRefreshError={error}
     />
     {dataOpen && connection && <BookQaDataManager connection={connection} onClose={() => setDataOpen(false)}
-      onRefresh={refresh} refreshing={refreshing} />}
+      onRefresh={refresh} refreshing={refreshing} databaseManagement={startup.databaseManagement}
+      onDatabasePublished={setDatabaseNotice} />}
+    {databaseNotice && <div role="status" className="fixed bottom-24 left-3 right-3 z-[60] mx-auto flex max-w-sm items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-900 shadow-md dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+      {databaseNotice}
+      <button type="button" className="shrink-0 rounded-md border px-2 py-1" onClick={() => setDatabaseNotice('')}>Dismiss</button>
+    </div>}
   </>;
 }

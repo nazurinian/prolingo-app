@@ -28,6 +28,7 @@ import {
 } from '../../domain/text/textDataManagementTransferDomain.js';
 import { validateProLingoTextDatabaseBackup } from '../../domain/text/textDatabaseBackupDomain.js';
 import { canonicalJsonStringify } from '../../domain/text/textCanonicalFingerprintDomain.js';
+import { exactRecoveryJson } from '../../domain/text/bookRecoveryIntegrityDomain.js';
 import { normalizeTextSourceAttachments } from '../../domain/text/textSourceAttachmentDomain.js';
 import { normalizeTextExternalImportRegistry } from '../../domain/text/textExternalJsonDomain.js';
 import { getTextLibraryIdSequence } from '../../domain/text/textLibraryDomain.js';
@@ -348,6 +349,29 @@ const reconstructValidatedStateFromRows = ({
 export const validateArchivedLegacyBookRows = ({ meta, ...rows }) => reconstructValidatedStateFromRows({
   ...rows, metaRecords: meta, hasUnitsStore: false, dbVersion: TEXT_LIBRARY_DB_VERSION, requireCompleteMetadata: true
 });
+
+export const validateBookRecoveryRows = rows => {
+  const names = Object.values(TEXT_LIBRARY_V2_STORES);
+  if (!rows || Object.keys(rows).length !== names.length || !names.every(name => Array.isArray(rows[name]))) {
+    typedFail('INVALID_SNAPSHOT', 'A full Book checkpoint must contain exactly the V2 stores');
+  }
+  const state = reconstructValidatedStateFromRows({ ...rows, metaRecords: rows.meta,
+    hasUnitsStore: true, dbVersion: TEXT_LIBRARY_V2_DB_VERSION });
+  for (const name of names) {
+    const key = name === TEXT_LIBRARY_STORES.META ? 'key' : 'id';
+    const restored = name === TEXT_LIBRARY_STORES.META ? state.metaRecords : state.snapshot[name];
+    const keyed = records => {
+      const map = new Map(records.map(row => [row[key], row]));
+      if (map.size !== records.length) typedFail('INVALID_SNAPSHOT', 'Duplicate Book checkpoint record');
+      return Object.fromEntries(map);
+    };
+    if (exactRecoveryJson(keyed(restored)) !== exactRecoveryJson(keyed(rows[name]))) {
+      typedFail('INVALID_SNAPSHOT', 'Book checkpoint rows require compatibility review');
+    }
+  }
+  if (state.schemaVersion !== TEXT_LIBRARY_V2_SCHEMA_VERSION) typedFail('UNSUPPORTED_SCHEMA', 'A full Book checkpoint requires V2');
+  return state;
+};
 
 const writeRecordDiff = (store, beforeRecords, afterRecords) => {
   const beforeById = new Map((beforeRecords || []).map(record => [record.id, record]));
@@ -1036,6 +1060,28 @@ export const createProductionBookStore = library => {
   const loadState = () => readDisposableTextManagementDatabaseState(scope);
   return {
     loadState,
+    async readRecoveryRows() {
+      const db = await openExistingDisposableDb(library, TEXT_LIBRARY_V2_DB_VERSION);
+      try {
+        const stores = Object.values(TEXT_LIBRARY_V2_STORES);
+        if (db.objectStoreNames.length !== stores.length) typedFail('INVALID_SNAPSHOT', 'Unexpected Book database stores');
+        const tx = db.transaction(stores, 'readonly');
+        return Object.fromEntries(await Promise.all(stores.map(async name => [name, await requestToPromise(tx.objectStore(name).getAll())])));
+      } finally { db.close(); }
+    },
+    async initializeRecoveryRows(rows) {
+      validateBookRecoveryRows(rows);
+      const db = await openFreshDisposableDb(library, TEXT_LIBRARY_V2_DB_VERSION, () => {});
+      try {
+        const stores = Object.values(TEXT_LIBRARY_V2_STORES);
+        const tx = db.transaction(stores, 'readwrite', { durability: 'strict' });
+        await new Promise((resolve, reject) => {
+          tx.oncomplete = resolve;
+          tx.onabort = () => reject(tx.error ?? Error('Book library recovery write aborted'));
+          for (const name of stores) for (const row of rows[name]) tx.objectStore(name).add(row);
+        });
+      } finally { db.close(); }
+    },
     initialize: ({ snapshot, metaRecords }) => seedDisposableTextManagementDatabase({ ...scope, snapshot, metaRecords, createOnly: true }),
     connect(runWrite) {
       if (typeof runWrite !== 'function') typedFail('READ_ONLY', 'Book requires a route-bound writer');

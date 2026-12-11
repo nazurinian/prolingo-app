@@ -2531,7 +2531,12 @@ const MainApp = ({
     stopInvalidBookAuthority();
   }, [stopInvalidBookAuthority, bookQaConnection, bookQaSessionState?.disposed, standardBookAuthority, textLibrarySnapshot]);
   useLayoutEffect(() => packageApi?.subscribePlayback(stopInvalidBookAuthority), [packageApi, stopInvalidBookAuthority]);
-  useEffect(() => () => stopOnPlaybackUnmount.current(), [bookQaConnection]);
+  useEffect(() => () => {
+    if (!productionBook || playbackContextRef.current?.book) stopOnPlaybackUnmount.current();
+  }, [bookQaConnection, playbackContextRef, productionBook]);
+  useEffect(() => () => {
+    if (productionBook) stopOnPlaybackUnmount.current();
+  }, [productionBook]);
   useEffect(() => {
     if (!bookQaMode && !uatTable) return undefined;
     const exit = () => stopOnPlaybackUnmount.current();

@@ -1,6 +1,6 @@
 # ProLingo V6 R0 Final Safety Gate
 
-**2026-12-11 — GO for separately authorized R1 integration. Canonical activation remains gated.** The disposable production-shaped rehearsal passed the writer fence, interrupted cutover, rollback and independent original Book recovery checks required by section 3.1 at `e2f9e9812decfad1e1b17ac748664906a35ef921`. All application startup paths and canonical storage versions remain unchanged. [Pre-Stable Release Contract](../../../current/PROLINGO_V6_PRE_STABLE_RELEASE_CONTRACT.md#31-r0-remaining-gate-and-r1-b--book-database-management-owner-roadmap-addition-2026-12-11)
+**2026-12-11 — GO for separately authorized R1 integration. Canonical activation remains gated.** The disposable production-shaped rehearsal passed the writer fence, interrupted cutover, rollback and independent original Book recovery checks required by section 3.1 at `e2f9e9812decfad1e1b17ac748664906a35ef921`. All application startup paths and canonical storage versions remain unchanged. [Pre-Stable Release Contract](../../../current/PROLINGO_V6_PRE_STABLE_RELEASE_CONTRACT.md#31-accepted-safety-gates-and-r1-b-book-database-management)
 
 ## Verified safety boundaries
 

@@ -1,4 +1,4 @@
-const versions = ['prolingo-book-package-playback-v1:', 'prolingo-book-package-playback-v2:'];
+export const BOOK_PLAYBACK_PREFERENCE_PREFIXES = Object.freeze(['prolingo-book-package-playback-v1:', 'prolingo-book-package-playback-v2:']);
 const keyFor = (library, { prefix, uid }) => prefix + JSON.stringify([library, uid]);
 
 export const createBookProductionPreferences = (library, journal) => {
@@ -19,7 +19,7 @@ export const createBookProductionPreferences = (library, journal) => {
     reload,
     getItem: key => mirror.get(key) ?? null,
     async write(uid, key, raw) {
-      const prefix = versions.find(candidate => keyFor(library, { prefix: candidate, uid }) === key);
+      const prefix = BOOK_PLAYBACK_PREFERENCE_PREFIXES.find(candidate => keyFor(library, { prefix: candidate, uid }) === key);
       if (!prefix) throw Error('Book playback write escaped its scoped key');
       await journal.put(library, { uid, prefix, raw });
       ++revision;

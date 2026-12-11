@@ -5,6 +5,7 @@ import DataManagementLibraryExplorer from './DataManagementLibraryExplorer.jsx';
 import DataManagementWorkspaceInspector from './DataManagementWorkspaceInspector.jsx';
 import DataManagementStructuredEditor from './DataManagementStructuredEditor.jsx';
 import BookConfirmationDialog from '../book/BookConfirmationDialog.jsx';
+import BookDatabaseManagementPanel from './BookDatabaseManagementPanel.jsx';
 import { DM_CONTROL_BTN, DM_INPUT_CLASS, resolveBookEditorPath } from './dataManagementUiUtils.js';
 
 const button = DM_CONTROL_BTN + ' border-slate-300 dark:border-slate-700';
@@ -146,7 +147,7 @@ const isPointerOutsideRect = (event, rect) => (
   || event.clientY > rect.bottom
 );
 
-export default function BookQaDataManager({ connection, onClose, onRefresh, refreshing }) {
+export default function BookQaDataManager({ connection, onClose, onRefresh, refreshing, databaseManagement, onDatabasePublished }) {
   const { session } = connection;
   const dialog = useRef(null);
   const openerRef = useRef(null);
@@ -159,7 +160,9 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
   const [confirm, setConfirm] = useState(null);
   const [closeGuard, setCloseGuard] = useState(false);
   const [jsonImportActive, setJsonImportActive] = useState(false);
-  const blocked = state.pending || refreshing;
+  const [databaseBusy, setDatabaseBusy] = useState(false);
+  const blocked = state.pending || refreshing || databaseBusy;
+  const availableTabs = databaseManagement ? [...tabs, ['backup', 'Backup & Restore']] : tabs;
   const { view } = state;
   const reloadRequired = actionError?.reloadRequired || state.error?.reloadRequired;
 
@@ -297,7 +300,7 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
         </div>
       </div>
       <nav aria-label="Book Data sections" className="flex flex-wrap gap-1">
-        {tabs.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} className={button + (tab === id ? ' bg-indigo-100 dark:bg-indigo-900' : '')}
+        {availableTabs.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} className={button + (tab === id ? ' bg-indigo-100 dark:bg-indigo-900' : '')}
           disabled={blocked || Boolean(confirm)} onClick={() => setTab(id)}>{label}</button>)}
       </nav>
       {view.workspace && <p className="break-words text-xs font-semibold" data-book-data-parent={tab === 'cards' ? '' : undefined}>
@@ -329,6 +332,9 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
         : <p className="text-sm">Select a Workspace in Library to edit its Cards.</p>)}
       {tab === 'json' && <BookJsonTransfer session={session} selection={selection} catalog={catalog}
         dispatch={dispatch} blocked={shared.isPending} onImportStateChange={setJsonImportActive} />}
+      {tab === 'backup' && databaseManagement && <BookDatabaseManagementPanel management={databaseManagement}
+        blocked={Boolean(state.pending || refreshing || confirm)} onBusy={setDatabaseBusy}
+        beforeReplace={() => !hasUnsavedWork()} onPublished={onDatabasePublished} />}
     </div>
     {closeGuard && <BookConfirmationDialog
       title="Unsaved Book Data changes"

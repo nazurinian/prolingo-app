@@ -7,6 +7,9 @@ import { createBookRecoveryCoordinator } from './bookRecoveryCoordinator.js';
 import { createBookRecoveryRouteJournal } from './bookRecoveryRouteJournal.js';
 import { createBookRecoveryPreferences } from './bookRecoveryPreferences.js';
 import { createBookProductionPreferences } from './bookProductionPreferences.js';
+import { createBookDatabaseManagement } from './bookDatabaseManagement.js';
+import { readBookCheckpoint } from './bookRecoveryStorage.js';
+import { verifyAudio } from './bookRecoveryVerification.js';
 import { BOOK_PREFERENCES_DB, BOOK_ROUTE_DB, BOOK_WRITER_LOCK, isProductionBookLibrary, newProductionBookLibrary } from './bookProductionNames.js';
 
 const blank = () => backfillTextContentUnits({ schemaVersion: 1, initialized: true,
@@ -22,7 +25,12 @@ export const createBookProductionRuntime = () => {
   const locks = navigator.locks;
   const journal = createBookRecoveryRouteJournal(BOOK_ROUTE_DB);
   const preferences = createBookRecoveryPreferences(BOOK_PREFERENCES_DB);
-  const authority = createBookRecoveryCoordinator({ locks, name: BOOK_WRITER_LOCK, journal });
+  const capture = async library => {
+    const checkpoint = await readBookCheckpoint(library, preferences);
+    await verifyAudio(library, checkpoint.rows, checkpoint.audio);
+    return checkpoint;
+  };
+  const authority = createBookRecoveryCoordinator({ locks, name: BOOK_WRITER_LOCK, journal, capture });
   const provision = () => locks.request(BOOK_WRITER_LOCK, async () => {
     let state = await journal.readOptional();
     if (state?.active || (state?.pending && state.pending.kind !== 'initial-library')) return state;
@@ -48,7 +56,8 @@ export const createBookProductionRuntime = () => {
   return {
     async open() {
       const existing = await journal.readOptional();
-      const state = existing?.active || existing?.pending?.kind === 'legacy-cutover' ? existing : await provision();
+      const state = existing?.pending?.kind === 'book-database-restore' ? await authority.keepCurrentAfterInterrupt()
+        : existing?.active || existing?.pending?.kind === 'legacy-cutover' ? existing : await provision();
       if (!state) return { status: 'migration-required' };
       if (state.pending) return { status: 'maintenance' };
       const route = state.active;
@@ -64,7 +73,8 @@ export const createBookProductionRuntime = () => {
         if (latest.pending || latest.active?.generation !== route.generation || latest.active?.library !== route.library) {
           throw Error('Book storage changed during startup. Reload to connect to the current library.');
         }
-        return { status: 'ready', connection, close() { connection.session.dispose(); storage.dispose(); } };
+        return { status: 'ready', connection, databaseManagement: createBookDatabaseManagement({ route, authority, capture, preferences }),
+          close() { connection.session.dispose(); storage.dispose(); } };
       } catch (error) {
         connection?.session.dispose();
         storage.dispose();

@@ -1,93 +1,26 @@
-import { bookAudioCommitKey, BOOK_AUDIO_BINARY, readBookAudioReferences, readBookHeadingReferences,
-  resolveBookAudioTarget } from '../../../src/domain/text/bookQaAudioDomain.js';
+import { resolveBookAudioTarget } from '../../../src/domain/text/bookQaAudioDomain.js';
 import { getTextStructuredFullAudioArtifacts } from '../../../src/domain/text/textStructuredSplitFullDomain.js';
 import { bookCheckpointProof as archiveProof } from '../../../src/domain/text/bookRecoveryIntegrityDomain.js';
 import { planTextV2MigrationCopy } from '../../../src/domain/text/textV2MigrationCopyDomain.js';
 import { digestBookAudioBytes } from '../../../src/services/audio/bookQaAudioBytes.js';
 import { initializeAudioStagingV1Stores } from '../../../src/services/persistence/audioStagingIndexedDbService.js';
 import { deriveBookQaAudioStagingName } from '../../../src/services/persistence/bookQaAudioStagingService.js';
-import { createBookQaPackagePlaybackPreferences } from '../../../src/services/persistence/bookQaPackagePlaybackPreferences.js';
+import { preferenceKey, verifyPreferences, verifyAudio, rekeyBookCheckpoint } from '../../../src/services/persistence/bookRecoveryVerification.js';
 import { readDisposableTextManagementDatabaseState, seedDisposableTextManagementDatabase } from '../../../src/services/persistence/textDataManagementPersistenceService.js';
 import { exactJson, openExisting, proofOf, readStores, readText, requestResult, requireLibrary, sealV1, transactionDone } from './r0-closure-storage.js';
 
 const audioStores = ['audioMeta', 'audioBlob', 'batchSessions'];
 const preferenceVersions = ['prolingo-book-package-playback-v1:', 'prolingo-book-package-playback-v2:'];
-const preferenceKey = (prefix, library, uid) => prefix + JSON.stringify([library, uid]);
 const readPreferences = (library, rows) => rows.documents.filter(doc => doc.editorModel === 'structured-v1')
   .flatMap(({ uid }) => preferenceVersions.map(prefix => ({ prefix, uid, raw: localStorage.getItem(preferenceKey(prefix, library, uid)) })));
 const digest = async blob => digestBookAudioBytes(await blob.arrayBuffer());
 const assert = (ok, message) => { if (!ok) throw Error(message); };
-
-const verifyPreferences = (library, rows, preferences) => {
-  const expected = new Set(rows.documents.filter(doc => doc.editorModel === 'structured-v1')
-    .flatMap(({ uid }) => preferenceVersions.map(prefix => preferenceKey(prefix, library, uid))));
-  assert(Array.isArray(preferences) && preferences.length === expected.size && preferences.every(({ prefix, uid, raw }) =>
-    typeof prefix === 'string' && typeof uid === 'string' && (raw === null || typeof raw === 'string')
-    && expected.delete(preferenceKey(prefix, library, uid))), 'Book preference records are incomplete or out of scope');
-  const records = new Map(preferences.map(({ prefix, uid, raw }) => [preferenceKey(prefix, library, uid), raw]));
-  const books = new Map(rows.documents.map(doc => [doc.uid, doc]));
-  const reader = createBookQaPackagePlaybackPreferences({ library, allowBrowserSpeed: true,
-    getWorkspace: uid => books.get(uid), storage: () => ({ getItem: key => records.get(key) ?? null }), storageEvents: null });
-  try {
-    for (const uid of new Set(preferences.map(row => row.uid))) {
-      assert(!reader.get(uid).warning, 'Book device preferences require recovery before cutover');
-    }
-  } finally { reader.dispose(); }
-};
 
 const readAudio = async library => {
   const db = await openExisting(deriveBookQaAudioStagingName(library));
   if (!db) return { audioMeta: [], audioBlob: [], batchSessions: [] };
   try { return await readStores(db, audioStores); }
   finally { db.close(); }
-};
-
-const bindingProofs = rows => [
-  ...rows.audioVariants.flatMap(record => Object.entries(readBookAudioReferences(record))),
-  ...[...rows.documents, ...rows.blocks].flatMap(record => ['text', 'meaning'].flatMap(channel => Object.entries(readBookHeadingReferences(record, channel)))),
-  ...rows.blocks.flatMap(record => getTextStructuredFullAudioArtifacts(record).map(item => [item.id, {
-    binary: item.metadata?.[BOOK_AUDIO_BINARY], descriptor: item.descriptor
-  }]))
-].filter(([, ref]) => ref.binary);
-
-const audioKey = (library, rf) => deriveBookQaAudioStagingName(library).split('__').at(-1) + '|' + rf;
-const commitPrefix = bookAudioCommitKey('');
-const verifyAudio = async (library, rows, audio) => {
-  const blobs = new Map(audio.audioBlob.map(row => [row.id, row.blob]));
-  const assets = new Map(audio.audioMeta.map(row => [row.mapKey, row]));
-  const markers = new Map(rows.meta.filter(row => row.key.startsWith(commitPrefix)).map(row => [row.key, row.value]));
-  const jobs = new Map(audio.batchSessions.map(row => [row.id, row]));
-  for (const job of jobs.values()) {
-    assert(job.library === library && job.mode === 'book-qa' && ['committed', 'precommit-failed'].includes(job.status),
-      'Reconcile the Book audio journal before recovery');
-    if (job.status === 'committed') {
-      assert(exactJson(markers.get(bookAudioCommitKey(job.id)) ?? null) === exactJson({ id: job.id, connectionId: job.connectionId, library }),
-        'Book receipt and Text commit marker disagree');
-    }
-  }
-  for (const [key, marker] of markers) {
-    assert(marker.library === library && bookAudioCommitKey(marker.id) === key && jobs.get(marker.id)?.status === 'committed',
-      'Book commit marker has no committed receipt');
-  }
-  assert(blobs.size === audio.audioMeta.length && assets.size === audio.audioMeta.length, 'Book audio metadata and byte inventory differ');
-  for (const row of audio.audioMeta) {
-    const blob = blobs.get(row.id);
-    assert(row.library === library && row.mode === 'book-qa' && row.id === audioKey(library, row.mapKey) && blob instanceof Blob
-      && blob.size === row.binary?.bytes && await digest(blob) === row.binary.digest, 'Book audio byte proof failed');
-  }
-  const manifest = bindingProofs(rows);
-  for (const [fingerprint, ref] of manifest) {
-    const asset = assets.get(fingerprint);
-    assert(asset && exactJson(asset.binary) === exactJson(ref.binary), 'Committed Book binding has no matching bytes');
-    if (asset.batchSessionId != null) {
-      assert([...jobs.values()].some(job => job.status === 'committed' && job.entries.some(entry => entry.fingerprint === fingerprint
-        && exactJson(entry.binary) === exactJson(ref.binary))), 'Committed Book binding has no matching receipt');
-    }
-    for (const input of ref.descriptor?.composition ?? []) {
-      assert(assets.has(input.renderFingerprint), 'Full recording lost a composition input');
-    }
-  }
-  return manifest.length;
 };
 
 const captureBook = (library, readLibrary, { preferenceJournal } = {}) => navigator.locks.request(deriveBookQaAudioStagingName(library), async () => {
@@ -147,16 +80,7 @@ const restoreAudio = async (library, audio) => {
   assert(fresh, 'R0 recovery audio destination already exists');
 };
 
-export const planV2Restore = (archive, library) => {
-  requireLibrary(library);
-  const rows = { ...archive.rows, meta: archive.rows.meta.map(record => record.key.startsWith(commitPrefix)
-    ? { ...record, value: { ...record.value, library } } : record) };
-  const idMap = new Map(archive.audio.audioMeta.map(row => [row.id, audioKey(library, row.mapKey)]));
-  const audio = { audioMeta: archive.audio.audioMeta.map(row => ({ ...row, library, id: idMap.get(row.id) })),
-    audioBlob: archive.audio.audioBlob.map(row => ({ ...row, id: idMap.get(row.id) })),
-    batchSessions: archive.audio.batchSessions.map(row => ({ ...row, library })) };
-  return { rows, audio, proof: archiveProof(rows, archive.preferences, audio) };
-};
+export const planV2Restore = (archive, library) => rekeyBookCheckpoint(archive, requireLibrary(library));
 
 export const hydrateBookPreferences = (library, preferences) => {
   for (const { prefix, uid, raw } of preferences) {
