@@ -10,6 +10,7 @@ const createWorkspaceSelection = (workspaceKey, generation = 0) => ({
   workspaceKey,
   generation,
   byCardId: {},
+  manualCardId: null,
   manualBrowseSessionId: null,
   activeContextualTarget: null,
   dismissedContextualFocusNonce: null
@@ -133,6 +134,7 @@ export const useSharedReaderSelectionStore = workspaceKey => {
   const {
     generation,
     byCardId,
+    manualCardId,
     manualBrowseSessionId,
     activeContextualTarget,
     dismissedContextualFocusNonce
@@ -167,6 +169,7 @@ export const useSharedReaderSelectionStore = workspaceKey => {
             cardId,
             unitViewKey: nextCardState.manualAnchor.unitViewKey,
             segmentId: nextCardState.manualAnchor.segmentId,
+            channel: payload.channel ?? null,
             pinnedManual: true
           }
         : previous.activeContextualTarget;
@@ -174,6 +177,7 @@ export const useSharedReaderSelectionStore = workspaceKey => {
         previous.activeContextualTarget?.cardId !== nextContextualTarget?.cardId
         || previous.activeContextualTarget?.unitViewKey !== nextContextualTarget?.unitViewKey
         || previous.activeContextualTarget?.segmentId !== nextContextualTarget?.segmentId
+        || previous.activeContextualTarget?.channel !== nextContextualTarget?.channel
       );
       const shouldDismissContextualFocus = Boolean(
         shouldUpdateContextual
@@ -188,6 +192,7 @@ export const useSharedReaderSelectionStore = workspaceKey => {
 
       if (
         nextCardState === currentCardState
+        && previous.manualCardId === cardId
         && !contextualChanged
         && nextDismissedContextualFocusNonce === previous.dismissedContextualFocusNonce
       ) {
@@ -198,6 +203,7 @@ export const useSharedReaderSelectionStore = workspaceKey => {
         byCardId: nextCardState === currentCardState
           ? previous.byCardId
           : { ...previous.byCardId, [cardId]: nextCardState },
+        manualCardId: cardId,
         manualBrowseSessionId: activePlaybackSessionId ?? previous.manualBrowseSessionId,
         activeContextualTarget: nextContextualTarget,
         dismissedContextualFocusNonce: nextDismissedContextualFocusNonce
@@ -224,6 +230,7 @@ export const useSharedReaderSelectionStore = workspaceKey => {
         byCardId: currentCardState?.manualAnchor
           ? { ...previous.byCardId, [cardId]: clearCardManualSelectionState(currentCardState) }
           : previous.byCardId,
+        manualCardId: previous.manualCardId === cardId ? null : previous.manualCardId,
         activeContextualTarget: clearContextual ? null : previous.activeContextualTarget
       };
     });
@@ -247,7 +254,7 @@ export const useSharedReaderSelectionStore = workspaceKey => {
         nextByCardId[cardId] = cleared;
       }
       return changed
-        ? { ...previous, byCardId: nextByCardId, activeContextualTarget: null }
+        ? { ...previous, byCardId: nextByCardId, manualCardId: null, activeContextualTarget: null }
         : previous;
     });
   }, [updateCurrentWorkspace]);
@@ -265,6 +272,7 @@ export const useSharedReaderSelectionStore = workspaceKey => {
   return useMemo(() => ({
     workspaceKey: normalizedKey,
     byCardId,
+    manualCardId,
     manualBrowseSessionId,
     activeContextualTarget,
     dismissedContextualFocusNonce,
@@ -279,6 +287,7 @@ export const useSharedReaderSelectionStore = workspaceKey => {
   }), [
     normalizedKey,
     byCardId,
+    manualCardId,
     manualBrowseSessionId,
     activeContextualTarget,
     dismissedContextualFocusNonce,

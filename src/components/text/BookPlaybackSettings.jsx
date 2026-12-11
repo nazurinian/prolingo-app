@@ -41,7 +41,7 @@ export function BookReaderInteractionControls({ settings, onChange, detailed = f
         <span className="flex items-center gap-1.5">
           <input type="checkbox" checked={Boolean(settings[key])} disabled={settings.reading && (key === 'continueFromHere'
             ? !settings.reading.sentence : key === 'tap' && (!settings.reading.unit
-              || settings.reading.representation === 'full' && settings.reading.style === 'contextual'))}
+              || settings.reading.lookupOnly))}
             className={`shrink-0 accent-indigo-600 dark:accent-indigo-400 [color-scheme:light] dark:[color-scheme:dark] ${SHARED_CONTROL_TOKENS.focusRing}`}
             onChange={event => onChange({ [key]: event.target.checked })} aria-label={label} />
           <span>{label}</span>

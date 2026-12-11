@@ -5,7 +5,8 @@ import { resolveTextLibraryDocumentTree } from '../src/domain/text/textLibraryDo
 import { resolveBookPlaybackIntent } from '../src/domain/text/bookPlaybackDomain.js';
 import { readBookTransportTarget } from '../src/services/playback/textStructuredPlaybackSessionService.js';
 import { BOOK_DISPLAY_LANGUAGES, BOOK_AUDIO_LANGUAGES, normalizeBookReading, resolveBookReading,
-  shouldShowBookTranslation, isBookReading } from '../src/domain/text/bookReadingPreferencesDomain.js';
+  shouldShowBookTranslation, isBookReading, oppositeBookChannel, resolveBookStructuralFocus } from '../src/domain/text/bookReadingPreferencesDomain.js';
+import { resolveTextReaderModeFromState } from '../src/domain/text/textCardPresentationStateDomain.js';
 import { resolveStructuredTextPlaybackChannelOrder } from '../src/domain/text/textStructuredPlaybackPreferenceDomain.js';
 
 const fixture = createJourneyToLondonFixture();
@@ -94,4 +95,39 @@ test('Visibility observes actual scoped cursor and retains scope while paused or
   assert(!shouldShowBookTranslation('card', { state: 'idle', ...target }, target));
   assert(!shouldShowBookTranslation('hidden', { state: 'playing', ...target }, target));
   assert(shouldShowBookTranslation('always', null, target));
+});
+
+test('HF1 locks contextual Sentence visibility temporarily and preserves legacy preference envelopes', () => {
+  const remembered = normalizeBookReading({ display: 'en-id', splitStyle: 'contextual', splitVisibility: 'card' });
+  const sentence = resolveBookReading(remembered);
+  assert.deepEqual(sentence.visibilities, ['sentence']);
+  assert.equal(sentence.visibility, 'sentence');
+  assert(!sentence.lookupOnly);
+  const grouped = resolveBookReading({ ...remembered, splitLevel: 'card' });
+  assert.equal(grouped.visibility, 'card');
+  assert(grouped.lookupOnly);
+  assert(!grouped.visibilities.includes('hidden'));
+  const legacy = { ...remembered, fullUnitVisibility: 'hidden' };
+  assert(isBookReading(legacy));
+  assert.equal(normalizeBookReading(legacy).fullUnitVisibility, 'always');
+  assert.equal(oppositeBookChannel('text'), 'meaning');
+  assert.equal(oppositeBookChannel('meaning'), 'text');
+  assert.equal(oppositeBookChannel(null), null);
+});
+
+test('HF1 structural focus follows the group and remains distinct from actual audio precision', () => {
+  const unit = resolveBookReading(normalizeBookReading({ representation: 'split', splitLevel: 'unit' }));
+  const card = resolveBookReading(normalizeBookReading({ representation: 'full', fullLevel: 'card' }));
+  const cursor = { precision: 'segment', state: 'playing', cardId: 'card', unitId: 'one', channel: 'meaning' };
+  assert.equal(resolveBookStructuralFocus(unit, cursor, 'card', 'one'), 'unit');
+  assert.equal(resolveBookStructuralFocus(unit, cursor, 'card', 'two'), null);
+  assert.equal(resolveBookStructuralFocus(card, cursor, 'card', 'two'), 'card');
+  assert.equal(resolveBookStructuralFocus(card, cursor, 'other', 'two'), null);
+  assert.equal(resolveBookStructuralFocus(card, { ...cursor, precision: 'heading' }, 'card', 'one'), null);
+  const view = { level: 'segment', partLayout: 'horizontal-focus' };
+  assert.equal(resolveTextReaderModeFromState({ readerMode: 'segment', view, segmentAllowed: false }).effectivePartLayout, 'horizontal-focus');
+  assert.equal(resolveTextReaderModeFromState({ readerMode: 'segment', view, segmentAllowed: false }).mode, 'focus');
+  assert.equal(resolveTextReaderModeFromState({ readerMode: 'segment', segmentAllowed: false }).mode, 'focus');
+  assert.equal(resolveTextReaderModeFromState({ readerMode: 'segment', view }).mode, 'segment');
+  assert.equal(resolveTextReaderModeFromState({ readerMode: 'card', segmentAllowed: false }).mode, 'card');
 });

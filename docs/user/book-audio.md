@@ -18,7 +18,9 @@ Open **Audio Control Center → Player Settings → Playback Behaviour**. Choose
 
 Play Card and Play All use the chosen level. Previous and Next follow that level. Play Unit is available at Sentence or Unit level. Direct Sentence playback is available at Split Sentence. Opening a different Book or changing display while a session is active leaves the owned session intact.
 
-For bilingual display, choose a **Reading Style** and **Translation Visibility**. Interlinear is available in Split. Notebook is available in Split and Full Unit. Separated groups Full Unit and Full Card differently. Full Contextual follows the selected Full grouping and lets you inspect a sentence translation during playback, including with Hidden visibility. Active visibility follows the current audible scope, and Pause keeps that scope. Some visibility levels are unavailable when playback only knows the Unit or Card timing.
+For bilingual display, choose a **Reading Style** and **Translation Visibility**. Interlinear is available in Split. Notebook is available in Split and Full Unit. Separated groups Full Unit and Full Card differently. Split Sentence Contextual automatically reveals the current translation and temporarily locks visibility to Active Sentence. Split Unit and Split Card Contextual follow the audible Sentence in both language directions. Full Contextual lets you inspect a translation by tapping text in either visible language. Grouped Contextual lookups leave playback running. Active visibility follows the audible scope, and Pause retains it. Choose a monolingual Display Language when you want to read only one language. Some visibility levels are unavailable when playback only knows the Unit or Card timing.
+
+Segment View is available with Split. Choosing Full from Segment temporarily opens Focus at the same reading position.
 
 ## Recorded and live playback
 

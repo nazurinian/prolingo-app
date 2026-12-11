@@ -671,7 +671,9 @@ export const SharedBilingualLayoutToolbar = ({
     };
   }, [settingsOpen, isCompactViewport, measureOverlayAnchor, closeSettings]);
 
-  const bookReading = useContext(BookReaderInteractionContext)?.reading;
+  const book = useContext(BookReaderInteractionContext);
+  const bookReading = book?.reading;
+  const modeDisabled = mode => mode === 'segment' && book?.segmentAllowed === false;
   const activeState = normalizeTextCardPresentationState(presentationState);
   const terms = getSharedUnitTerms(workspaceType === 'mixed' ? { documentType: 'mixed' } : unitKind);
   const describe = option => adaptDescription(option.description, terms);
@@ -679,13 +681,15 @@ export const SharedBilingualLayoutToolbar = ({
   const modeResolution = resolveTextReaderModeFromState({
     readerMode,
     view: activeState,
-    supportsFourModes
+    supportsFourModes,
+    segmentAllowed: book?.segmentAllowed
   });
   const activeReaderMode = modeResolution.mode;
   const focusOrientation = modeResolution.focusOrientation;
 
   const bilingualResolution = resolveEffectiveBilingualPresentation({
     readerMode: activeReaderMode,
+    allowSegmentContextual: Boolean(bookReading),
     view: activeState
   });
   const appearanceDirty = isTextReaderAppearanceDirty(activeState.appearance);
@@ -706,6 +710,7 @@ export const SharedBilingualLayoutToolbar = ({
   };
 
   const handleSelectReaderMode = nextMode => {
+    if (modeDisabled(nextMode)) return;
     onChangeReaderMode?.(nextMode);
     if (nextMode === 'full' || nextMode === 'card') {
       if (activeState.level !== 'full') {
@@ -848,7 +853,8 @@ export const SharedBilingualLayoutToolbar = ({
                   type="button"
                   aria-pressed={active}
                   onClick={() => handleSelectReaderMode(item.id)}
-                  title={item.description}
+                  disabled={modeDisabled(item.id)}
+                  title={modeDisabled(item.id) ? 'Segment is available with Split audio' : item.description}
                   data-shared-reader-mode-option={item.id}
                   className={`min-h-9 px-1.5 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center transition-colors duration-150 motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
                     active ? SHARED_CONTROL_TOKENS.segmentActivePrimary : SHARED_CONTROL_TOKENS.segmentInactive
@@ -1391,7 +1397,8 @@ export const SharedBilingualLayoutToolbar = ({
                           type="button"
                           aria-pressed={active}
                           onClick={() => handleSelectReaderMode(item.id)}
-                          title={item.description}
+                          disabled={modeDisabled(item.id)}
+                          title={modeDisabled(item.id) ? 'Segment is available with Split audio' : item.description}
                           data-shared-reader-mode-option={item.id}
                           className={`min-h-9 sm:min-h-8 px-1.5 sm:px-2 py-1 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors duration-150 motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
                             active

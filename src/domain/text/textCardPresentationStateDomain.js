@@ -235,7 +235,8 @@ export const resetTextCardAppearanceInPresentationState = current => {
  */
 export const resolveEffectiveBilingualPresentation = ({
   readerMode = null,
-  view = null
+  view = null,
+  allowSegmentContextual = false
 } = {}) => {
   const normalized = normalizeTextCardPresentationState(view);
   const effectiveMode = TEXT_READER_MODES.includes(readerMode)
@@ -251,10 +252,10 @@ export const resolveEffectiveBilingualPresentation = ({
   const secondaryChannel = primaryChannel === 'text' ? 'meaning' : 'text';
 
   const allowedBilingualStyles = isSegmentMode
-    ? Object.freeze(['interlinear', 'notebook'])
+    ? (allowSegmentContextual ? ['interlinear', 'notebook', 'contextual'] : ['interlinear', 'notebook'])
     : TEXT_BILINGUAL_STYLES;
   const unavailableBilingualStyles = isSegmentMode
-    ? Object.freeze(['separated', 'contextual'])
+    ? (allowSegmentContextual ? ['separated'] : ['separated', 'contextual'])
     : Object.freeze([]);
 
   let effectiveRenderMode = 'single';
@@ -317,7 +318,8 @@ export const resolveEffectiveBilingualPresentation = ({
 export const resolveTextReaderModeFromState = ({
   readerMode = null,
   view = null,
-  supportsFourModes = true
+  supportsFourModes = true,
+  segmentAllowed = true
 } = {}) => {
   const normalizedView = normalizeTextCardPresentationState(view);
   const focusOrientation = normalizedView.partLayout === 'horizontal-focus'
@@ -338,11 +340,11 @@ export const resolveTextReaderModeFromState = ({
     });
   }
 
-  if (normalizedView.level === 'segment') {
+  if (normalizedView.level === 'segment' || (readerMode === 'segment' && normalizedView.level !== 'part')) {
     return Object.freeze({
-      mode: 'segment',
-      effectiveLevel: 'segment',
-      effectivePartLayout: normalizedView.partLayout,
+      mode: segmentAllowed ? 'segment' : 'focus',
+      effectiveLevel: segmentAllowed ? 'segment' : 'part',
+      effectivePartLayout: segmentAllowed ? normalizedView.partLayout : focusOrientation,
       focusOrientation,
       mappedFromLegacyPart: false
     });
@@ -372,16 +374,6 @@ export const resolveTextReaderModeFromState = ({
       mode: 'focus',
       effectiveLevel: 'part',
       effectivePartLayout: focusOrientation,
-      focusOrientation,
-      mappedFromLegacyPart: false
-    });
-  }
-
-  if (readerMode === 'segment') {
-    return Object.freeze({
-      mode: 'segment',
-      effectiveLevel: 'segment',
-      effectivePartLayout: normalizedView.partLayout,
       focusOrientation,
       mappedFromLegacyPart: false
     });

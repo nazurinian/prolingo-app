@@ -1319,6 +1319,7 @@ export const resolveWorkspaceContextualTarget = ({
           segment: resolved.segment,
           localSegmentNumber: resolved.localSegmentNumber,
           unitSegmentCount: resolved.unitSegmentCount,
+          channel: source === 'manual' ? activeContextualSelection.channel : source === 'search' ? null : cursor?.channel,
           source
         }
       : null,
@@ -1331,6 +1332,8 @@ export const resolveWorkspaceContextualTarget = ({
           segmentId: audibleLocation.segmentId,
           localSegmentNumber: audibleLocation.localSegmentNumber,
           unitSegmentCount: audibleLocation.unitSegmentCount,
+          segment: audibleLocation.segment,
+          source: cursor?.state === 'paused' ? 'paused-cursor' : 'audible',
           state: cursor?.state || 'playing',
           channel: cursor?.channel || null
         }

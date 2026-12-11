@@ -845,8 +845,9 @@ export const TextStructuredPlayer = ({
   const sharedModeResolution = useMemo(() => resolveTextReaderModeFromState({
     readerMode: sharedReaderMode,
     view: activeSharedView,
-    supportsFourModes: supportsSharedReaderModes
-  }), [sharedReaderMode, activeSharedView, supportsSharedReaderModes]);
+    supportsFourModes: supportsSharedReaderModes,
+    segmentAllowed: bookInteraction?.segmentAllowed
+  }), [sharedReaderMode, activeSharedView, supportsSharedReaderModes, bookInteraction?.segmentAllowed]);
   const effectiveSharedCardView = useMemo(() => (
     supportsSharedReaderModes
       ? normalizeTextCardPresentationState({
@@ -989,7 +990,7 @@ export const TextStructuredPlayer = ({
     workspaceKey: sharedWorkspaceKey,
     activeContextualSelection: sharedSelectionStore.activeContextualTarget,
     dismissedFocusNonce: sharedSelectionStore.dismissedContextualFocusNonce,
-    followPlayback: bookInteraction?.follow !== false
+    followPlayback: bookInteraction?.reading?.contextual || bookInteraction?.follow !== false
   }), [
     sharedPresentation?.cards,
     effectiveBookPlaybackCursor,
@@ -999,7 +1000,8 @@ export const TextStructuredPlayer = ({
     sharedWorkspaceKey,
     sharedSelectionStore.activeContextualTarget,
     sharedSelectionStore.dismissedContextualFocusNonce,
-    bookInteraction?.follow
+    bookInteraction?.follow,
+    bookInteraction?.reading?.contextual
   ]);
 
   const onEnsureCardExpanded = useCallback((blockId) => {
@@ -1010,8 +1012,9 @@ export const TextStructuredPlayer = ({
 
   const sharedContextualModeActive = useMemo(() => resolveEffectiveBilingualPresentation({
     readerMode: sharedModeResolution.mode,
-    view: activeSharedView
-  }).isContextualActive, [sharedModeResolution.mode, activeSharedView]);
+    view: activeSharedView,
+    allowSegmentContextual: Boolean(bookInteraction?.reading)
+  }).isContextualActive, [sharedModeResolution.mode, activeSharedView, bookInteraction?.reading]);
 
   const onToggleSentenceListExpanded = useCallback((blockId) => {
     setExpandedSentenceListCardIds(previous => {
@@ -1062,12 +1065,13 @@ export const TextStructuredPlayer = ({
     onFocusConsumed
   });
 
-  const handleSelectSharedContextualSegment = useCallback((targetCard, segmentId) => {
+  const handleSelectSharedContextualSegment = useCallback((targetCard, segmentId, channel) => {
     if (!targetCard?.id || !segmentId) return;
     sharedSelectionStore.selectCardSegment({
       card: targetCard,
       lookup: buildCardUnitLookup(targetCard),
       segmentId,
+      channel,
       focusTarget,
       workspaceId: sharedPresentation?.workspace?.id || documentTree?.id || null,
       activePlaybackSessionId: effectiveBookPlaybackCursor?.sessionId ?? null
@@ -1083,13 +1087,16 @@ export const TextStructuredPlayer = ({
   ]);
   const readerBookInteraction = bookInteraction && {
     ...bookInteraction,
+    contextualState: sharedWorkspaceContextualState,
+    selectContextual: handleSelectSharedContextualSegment,
+    dismissContextual: sharedSelectionStore.clearContextualSelection,
     activate(segmentId, channel, options) {
       const cardId = sharedPresentation?.locationBySegmentId?.[segmentId]?.cardId;
       const card = sharedPresentation?.cards?.find(row => row.id === cardId);
-      if (card) handleSelectSharedContextualSegment(card, segmentId);
-      if (!(bookInteraction.reading?.representation === 'full' && bookInteraction.reading.style === 'contextual')) {
-        bookInteraction.activate(segmentId, channel, options);
+      if (card && (!bookInteraction.reading || bookInteraction.reading.contextual || options?.selectOnly)) {
+        handleSelectSharedContextualSegment(card, segmentId, channel);
       }
+      if (!bookInteraction.reading?.lookupOnly) bookInteraction.activate(segmentId, channel, options);
     }
   };
 
@@ -1111,12 +1118,12 @@ export const TextStructuredPlayer = ({
   const lastBookFollowStamp = useRef(null);
   useEffect(() => {
     const moved = lastBookFollowStamp.current !== bookFollowStamp;
-    if (effectiveBookPlaybackCursor?.waitingForAudio || bookInteraction?.reading?.representation === 'full' && bookInteraction.reading.style === 'contextual') return;
+    if (effectiveBookPlaybackCursor?.waitingForAudio || bookInteraction?.reading?.lookupOnly) return;
     lastBookFollowStamp.current = bookFollowStamp;
     if (moved && bookFollowStamp && bookInteraction?.follow && effectiveBookPlaybackCursor?.state === 'playing') {
       handleFollowSharedContextualAudible();
     }
-  }, [bookFollowStamp, bookInteraction?.follow, bookInteraction?.reading?.representation, bookInteraction?.reading?.style,
+  }, [bookFollowStamp, bookInteraction?.follow, bookInteraction?.reading?.lookupOnly,
     effectiveBookPlaybackCursor?.state, effectiveBookPlaybackCursor?.waitingForAudio, handleFollowSharedContextualAudible]);
 
   const returnToBookPlayback = () => {
@@ -1139,6 +1146,19 @@ export const TextStructuredPlayer = ({
     if (target) return sharedReaderScroll.reveal({ target, origin: 'unit', block: 'start' });
     return undefined;
   }, [bookReveal, documentTree?.id, sharedReaderScroll]);
+
+  const previousReaderMode = useRef(sharedModeResolution.mode);
+  useEffect(() => {
+    const switchedFromSegment = previousReaderMode.current === 'segment';
+    previousReaderMode.current = sharedModeResolution.mode;
+    if (!switchedFromSegment || sharedModeResolution.mode !== 'focus' || bookInteraction?.segmentAllowed !== false) return undefined;
+    const cardId = sharedSelectionStore.manualCardId ?? bookInteraction.selected?.blockId ?? bookTarget;
+    if (!cardId) return undefined;
+    const id = CSS.escape(cardId);
+    const target = playerRef.current?.querySelector(`[data-shared-card-id="${id}"], [data-text-player-card="${id}"]`);
+    return target ? sharedReaderScroll.reveal({ target, origin: 'unit', block: 'start' }) : undefined;
+  }, [sharedModeResolution.mode, bookInteraction?.segmentAllowed, bookInteraction?.selected?.blockId,
+    sharedSelectionStore.manualCardId, bookTarget, sharedReaderScroll]);
 
   const handleDismissSharedContextualTarget = useCallback(() => {
     sharedSelectionStore.clearContextualSelection();

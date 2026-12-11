@@ -1,4 +1,6 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { BookReaderInteractionContext } from './BookReaderInteractionContext.js';
+import { resolveBookStructuralFocus } from '../../../domain/text/bookReadingPreferencesDomain.js';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import { A11y, Mousewheel } from 'swiper/modules';
 import 'swiper/css';
@@ -93,6 +95,8 @@ export const SharedNestedFocusCarousel = ({
   renderUnitHeader,
   isConsecutiveSpeakerTurn
 }) => {
+  const reading = useContext(BookReaderInteractionContext)?.reading;
+  const groupedPlayback = reading && reading.level !== 'sentence';
   const isVertical = orientation === 'vertical-focus';
   const resolvedStyle = useMemo(
     () => normalizeTextWorkspaceStyleState(workspaceStyle),
@@ -557,10 +561,13 @@ export const SharedNestedFocusCarousel = ({
             ? isConsecutiveSpeakerTurn(units, unitIndex, speakerAppearanceMap)
             : false;
           const excerpt = !isSelected ? buildUnitPreviewExcerpt(unit, presentationState || bilingualLayout, 180) : '';
+          const peekFocus = !isSelected && resolveBookStructuralFocus(reading, playbackCursor, card.id, unit.id);
+          const playbackRail = playbackCursor?.channel === 'meaning' ? SHARED_SEMANTIC_COLORS.id.unitRail : SHARED_SEMANTIC_COLORS.en.unitRail;
           const peekAccentBorder = !isSelected && resolvedStyle.showAccents
-            ? (isTurn
+            ? peekFocus ? `border-l-4 ${playbackRail}`
+              : isTurn
                 ? `border-l-4 ${isAudible ? speakerInfo.palette.rail : speakerInfo.palette.railMuted}`
-                : 'border-l-4 border-l-teal-400/55 dark:border-l-teal-600/55')
+                : 'border-l-4 border-l-teal-400/55 dark:border-l-teal-600/55'
             : '';
 
           return (
@@ -584,7 +591,7 @@ export const SharedNestedFocusCarousel = ({
                 ref={isSelected ? activeSlideContentRef : null}
                 className={`prolingo-focus-slide-inner rounded-2xl border ${peekAccentBorder} ${
                   isSelected
-                    ? (isAudible || selection?.isCardPrecisionPlaying
+                    ? ((isAudible || selection?.isCardPrecisionPlaying) && !groupedPlayback
                         ? `${playbackTone.cardActive} bg-white dark:bg-slate-900 shadow-md p-3.5 sm:p-5`
                         : `${focusSurface} bg-white dark:bg-slate-900 shadow-sm p-3.5 sm:p-5`)
                     : (isAudible

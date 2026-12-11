@@ -1,4 +1,6 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useContext } from 'react';
+import { BookReaderInteractionContext } from './BookReaderInteractionContext.js';
+import { resolveBookStructuralFocus } from '../../../domain/text/bookReadingPreferencesDomain.js';
 import { ChevronLeft, ChevronRight, Radio } from 'lucide-react';
 import {
   DEFAULT_TEXT_CARD_PRESENTATION_STATE,
@@ -36,6 +38,7 @@ const FocusUnitTopHeader = ({
   cursorChannel = null,
   isRepeatedSpeaker = false,
   emphasize = false,
+  activeLabel = false,
   showSpeakerInHeader = false
 }) => {
   const shortCode = getSharedUnitShortCode(unit, unitIndex);
@@ -48,7 +51,7 @@ const FocusUnitTopHeader = ({
       <div className="flex flex-wrap items-center gap-2 text-xs min-w-0 text-left">
         <span
           className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
-            emphasize
+            activeLabel ? `${playbackTone.bgSoft} ${playbackTone.text}` : emphasize
               ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 ring-1 ring-teal-200/80 dark:ring-teal-800/70'
               : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
           }`}
@@ -83,7 +86,7 @@ const FocusUnitTopHeader = ({
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 text-left">
       <span
         className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold shrink-0 ${
-          emphasize
+          activeLabel ? `${playbackTone.bgSoft} ${playbackTone.text}` : emphasize
             ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 ring-1 ring-indigo-200/80 dark:ring-indigo-800/70'
             : 'bg-slate-100/90 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300'
         }`}
@@ -96,7 +99,7 @@ const FocusUnitTopHeader = ({
       {showSpeakerInHeader && (
         <span
           data-shared-focus-preview-speaker={unit.viewKey}
-          className={`text-xs font-semibold leading-snug break-words [overflow-wrap:anywhere] ${speakerInfo.palette.nameText}`}
+          className={`text-xs font-semibold leading-snug break-words [overflow-wrap:anywhere] ${activeLabel ? playbackTone.text : speakerInfo.palette.nameText}`}
         >
           {speakerInfo.displayName}
         </span>
@@ -402,14 +405,16 @@ export const SharedFocusView = ({
   const effectiveOrientation = partLayout === 'horizontal-focus' ? 'horizontal-focus' : 'vertical-focus';
   const cursor = playbackCursor || IDLE_SHARED_CURSOR;
   const playbackTone = resolvePlaybackSemanticTone({ state: cursor.state, channel: cursor.channel });
+  const reading = useContext(BookReaderInteractionContext)?.reading;
   const renderUnitHeader = useCallback(headerProps => (
     <FocusUnitTopHeader
       speakerAppearanceMap={speakerAppearanceMap}
       cursorState={cursor.state}
       cursorChannel={cursor.channel}
+      activeLabel={resolveBookStructuralFocus(reading, cursor, card.id, headerProps.unit.id) === 'unit'}
       {...headerProps}
     />
-  ), [speakerAppearanceMap, cursor]);
+  ), [speakerAppearanceMap, cursor, card.id, reading]);
 
   const singleUnit = units.length === 1 ? units[0] : null;
   const singleUnitIsV1Compat = singleUnit?.identitySource === 'v1-paragraph-compat';

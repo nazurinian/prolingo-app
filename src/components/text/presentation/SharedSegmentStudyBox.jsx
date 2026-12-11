@@ -70,9 +70,8 @@ export const SharedSegmentStudyBox = ({
   const [classicContinueScope, setClassicContinueScope] = useState('card');
   const [localSelectedChannel, setLocalSelectedChannel] = useState(null);
   const [classicReplacementSession, setClassicReplacementSession] = useState(null);
-  const [manualLookup, setManualLookup] = useState(null);
   const book = useContext(BookReaderInteractionContext);
-  const contextSelectOnly = !book || !book.tap || book.fullAudioLocked;
+  const contextSelectOnly = !book || !book.tap || book.fullAudioLocked || book.reading?.lookupOnly || book.reading?.level === 'card';
   const continueScope = book?.boundary ?? classicContinueScope;
   const setContinueScope = book?.setBoundary ?? setClassicContinueScope;
   const unitRailRef = useRef(null);
@@ -110,8 +109,9 @@ export const SharedSegmentStudyBox = ({
   ), [presentationState, bilingualLayout]);
   const bilingualResolution = useMemo(() => resolveEffectiveBilingualPresentation({
     readerMode: 'segment',
-    view: normalizedView
-  }), [normalizedView]);
+    view: normalizedView,
+    allowSegmentContextual: Boolean(book?.reading)
+  }), [normalizedView, book?.reading]);
   const appearancePres = useMemo(
     () => resolveReaderAppearancePresentation(bilingualResolution.appearance),
     [bilingualResolution.appearance]
@@ -324,17 +324,13 @@ export const SharedSegmentStudyBox = ({
     ? 'max-w-[66ch]'
     : 'w-full max-w-none';
 
-  const contextualLookup = book?.reading?.representation === 'full' && book.reading.style === 'contextual' && bilingualResolution.isBilingual;
-  const lookupKey = contextualLookup && segment ? [workspace?.uid, card.id, segment.id].join(':') : null;
-  const inspectTranslation = Boolean(lookupKey && manualLookup === lookupKey);
   const showSecondary = shouldShowBookTranslation(book?.reading?.visibility ?? 'always', cursor,
     { cardId: card.id, unitId: activeUnit?.id, segmentId: segment?.id });
   const renderStudyChannelBlock = (channel, role) => {
     const isMeaningChannel = channel === 'meaning';
     const isPrimaryRole = role === 'primary';
     const reading = book?.reading;
-    const revealed = isPrimaryRole || showSecondary || inspectTranslation;
-    if (!isPrimaryRole && reading && (!bilingualResolution.isBilingual || reading.visibility === 'hidden' && !inspectTranslation)) return null;
+    if (!isPrimaryRole && reading && (!bilingualResolution.isBilingual || !showSecondary || reading.sentenceContextual)) return null;
     const bodyStyle = isPrimaryRole ? studyPrimaryBodyStyle : studySecondaryBodyStyle;
     const sizeToken = isPrimaryRole
       ? appearancePres.appearance.primaryFontSize
@@ -377,14 +373,11 @@ export const SharedSegmentStudyBox = ({
         key={channel}
         onClick={event => {
           if (!hasContent || disabled || fullOwnershipLocked || event.target.closest('[role="button"]')) return;
-          if (lookupKey) setManualLookup(lookupKey);
-          else if (book) book.activate(segment.id, channel);
+          if (book) book.activate(segment.id, channel);
           else setLocalSelectedChannel(channel);
         }}
         className={`${isPrimaryRole ? 'space-y-1' : 'pt-2.5 border-t border-slate-100 dark:border-slate-800/90 space-y-1'} ${activeSurface} ${selectedEdgeClass} transition-colors motion-reduce:transition-none`}
         data-shared-segment-channel-block={channel}
-        aria-hidden={!revealed || undefined}
-        style={{ visibility: revealed ? 'visible' : 'hidden' }}
         data-study-box-channel={channel}
         data-study-box-role={role}
         data-study-box-channel-state={isChannelPaused ? 'paused' : isChannelPlaying ? 'playing' : 'idle'}
@@ -748,11 +741,6 @@ export const SharedSegmentStudyBox = ({
         {segment ? (
           <div className="rounded-xl border border-slate-200/85 dark:border-slate-800 bg-white dark:bg-slate-900/95 p-3.5 sm:p-4 space-y-2.5">
             {renderStudyChannelBlock(primaryChannel, 'primary')}
-            {lookupKey && <button type="button" aria-expanded={inspectTranslation}
-              className="min-h-9 rounded-md border border-slate-200 px-2 text-xs dark:border-slate-700"
-              onClick={() => setManualLookup(inspectTranslation ? null : lookupKey)}>
-              {inspectTranslation ? 'Close translation lookup' : 'Inspect translation'}
-            </button>}
             {renderStudyChannelBlock(secondaryChannel, 'secondary')}
           </div>
         ) : (

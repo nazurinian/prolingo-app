@@ -11,6 +11,7 @@ export function useTextSegmentActivation(onActivate) {
       else onActivate?.(segmentId, channel);
     },
     isSelected: (segmentId, channel) => book?.pending?.segmentId === segmentId && book.pending.channel === channel,
-    label: (channel, fallback) => book?.tap === false ? `Select ${channel === 'meaning' ? 'ID' : 'EN'} sentence` : fallback
+    label: (channel, fallback) => book?.reading?.lookupOnly ? `Look up ${channel === 'meaning' ? 'English' : 'Indonesian'} text`
+      : book?.tap === false ? `Select ${channel === 'meaning' ? 'ID' : 'EN'} sentence` : fallback
   };
 }

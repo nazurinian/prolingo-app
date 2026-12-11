@@ -5081,16 +5081,19 @@ const MainApp = ({
     if (mode !== 'text' || activeTextEditorModel !== 'structured-v1' || !activeTextDocumentTree) return false;
     const owned = readNowPlaying();
     const fullOwner = readStudyBoxFullOwner(owned);
+    const ownedBook = bookQaMode ? readOwnedPlaybackSession(nowPlayingRefs) : null;
+    const toggleTarget = ownedBook?.pending && ownedBook.book?.plan.workspaceUid === activeTextDocumentTree.uid
+      ? { state: 'waiting', workspace: activeTextDocumentTree, commandTarget: ownedBook.commandTarget } : owned;
     const reject = () => {
       if (bookQaMode) recordBookOutcome({ workspaceUid: activeTextDocumentTree.uid }, { status: 'rejected' });
       return false;
     };
     if (fullOwner && fullOwner !== bookReplacementGrant
       && [TEXT_STRUCTURED_PLAYBACK_SCOPES.SEGMENT, TEXT_STRUCTURED_PLAYBACK_SCOPES.FROM_HERE].includes(scope)) return reject();
-    if (toggle && owned.workspace?.id === activeTextDocumentTree.id && owned.workspace.uid === activeTextDocumentTree.uid
-      && (workspaceId === undefined || workspaceId === owned.workspace.id)
-      && (workspaceUid === undefined || workspaceUid === owned.workspace.uid)
-      && matchesStructuredPlaybackControl(owned, { scope, boundary, blockId, unitId, virtualUnit, segmentId: startSegmentId, channel, cardChannel, documentChannel })) {
+    if (toggle && toggleTarget.workspace?.id === activeTextDocumentTree.id && toggleTarget.workspace.uid === activeTextDocumentTree.uid
+      && (workspaceId === undefined || workspaceId === toggleTarget.workspace.id)
+      && (workspaceUid === undefined || workspaceUid === toggleTarget.workspace.uid)
+      && matchesStructuredPlaybackControl(toggleTarget, { scope, boundary, blockId, unitId, virtualUnit, segmentId: startSegmentId, channel, cardChannel, documentChannel })) {
       forceStopAll();
       return true;
     }
@@ -5354,6 +5357,7 @@ const MainApp = ({
     const selection = { workspaceUid: activeTextDocumentTree.uid, stamp, segmentId, channel, blockId: item.blockId };
     const fullOwner = readStudyBoxFullOwner();
     const reading = bookReading && resolveBookReading(bookReading);
+    if (reading?.lookupOnly) return;
     const action = selectOnly || (fullOwner && fullOwner !== bookReplacementGrant) || reading?.level === 'card' ? 'select'
       : reading?.level === 'unit' && bookInteraction.tap ? 'unit' : resolveBookTextClick(bookInteraction);
     setBookSelection({ ...selection, pending: action === 'select' });
@@ -8927,6 +8931,7 @@ const MainApp = ({
         bookHeadingsEnabled={bookQaMode}
         bookInteraction={bookQaMode ? { ...bookInteraction, activate: activateBookText,
           reading: visibleBookReading,
+          segmentAllowed: bookReading?.representation !== 'full',
           unitFrom: playBookFromHeader,
           togglePause() {
             const owner = readOwnedPlaybackSession(nowPlayingRefs);
@@ -8994,7 +8999,10 @@ const MainApp = ({
         sharedReaderMode={textMainReaderPreference.readerMode}
         bookDesktopLayout={bookQaMode && !isMobile ? textMainReaderPreference.bookDesktopLayout ?? 'standard' : null}
         onBookDesktopLayoutChange={bookQaMode ? bookDesktopLayout => updateTextMainReaderPreference({ bookDesktopLayout }) : null}
-        onSharedReaderModeChange={readerMode => updateTextMainReaderPreference({ readerMode })}
+        onSharedReaderModeChange={readerMode => {
+          if (readerMode === 'segment' && bookReading?.representation === 'full') return;
+          updateTextMainReaderPreference({ readerMode });
+        }}
         sharedWorkspaceStyle={activeTextWorkspaceStyleResolution.effectiveStyle}
         sharedWorkspaceStyleControlValue={
           effectiveTextWorkspaceStyleScope === TEXT_WORKSPACE_STYLE_SCOPES.WORKSPACE

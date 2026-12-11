@@ -4,7 +4,7 @@ import { BOOK_AUDIO_LANGUAGES, BOOK_DISPLAY_LANGUAGES, resolveBookReading } from
 const languages = ['EN', 'ID', 'EN → ID', 'ID → EN'];
 const labels = { sentence: 'Sentence', unit: 'Unit (Section or Turn)', card: 'Card', separated: 'Separated',
   contextual: 'Contextual', notebook: 'Notebook', interlinear: 'Interlinear' };
-const visibility = { hidden: 'Hidden', sentence: 'Active Sentence', unit: 'Active Unit', card: 'Active Card', always: 'Always Show' };
+const visibility = { sentence: 'Active Sentence', unit: 'Active Unit', card: 'Active Card', always: 'Always Show' };
 const Select = ({ label, value, options, nameOf, onChange, disabled }) => <label className="min-w-0 space-y-1 text-xs font-semibold">
   <span className="block">{label}</span>
   <select className="min-h-8 w-full rounded-lg border border-slate-200 bg-white p-1.5 dark:border-slate-700 dark:bg-slate-900"
@@ -30,7 +30,7 @@ export default function BookReadingControls({ settings, update, compact = false,
     {!compact && <>
       <Select label="Reading Style" value={reading.style} options={reading.styles} nameOf={key => labels[key]} onChange={set(reading.styleKey)} disabled={mono} />
       <Select label="Translation Visibility" value={reading.visibility} options={reading.visibilities}
-        nameOf={key => visibility[key]} onChange={set(reading.visibilityKey)} disabled={mono} />
+        nameOf={key => visibility[key]} onChange={set(reading.visibilityKey)} disabled={mono || reading.sentenceContextual} />
     </>}
   </div>;
 }

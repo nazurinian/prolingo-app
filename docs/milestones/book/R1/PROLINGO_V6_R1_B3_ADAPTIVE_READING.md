@@ -25,3 +25,19 @@ Use a disposable profile at `http://127.0.0.1:5195/`. Use a multi-Section Paragr
 3. Cross EN-first display with ID-first playback. Try Hidden, Active Sentence, Active Unit, Active Card and Always Show where available. Listen while the audible language is hidden, pause between steps, and switch Books briefly to confirm the scope and owner stay correct.
 4. In Full Contextual, inspect an individual translation during playback. Confirm the session continues and audio stays on the same target. On narrow width, check Quick Audio and the Reader Player Settings remain reachable.
 5. Reopen the Book and confirm the choices persist. Keep existing recording and transfer workflows in place. [Updated Book audio guide](../../../user/book-audio.md)
+
+## R1-B3-HF1
+
+**Technical GO for R1-C after Owner authorization.** Full Owner UAT remains scheduled for R2 after Neon. The original UAT checklist above records the pre-HF1 baseline. Use the current contract for Contextual, visibility and compatible Reader views.
+
+HF1 keeps Split Sentence Contextual in the original stream and reveals the audible Sentence's translation automatically. Its temporary visibility lock preserves the saved choice. Grouped Split follows the actual Sentence in both directions. Grouped Full supports manual lookup from either language. Text lookup in grouped Contextual leaves playback running. Suppressed translation blocks do not render. Older Hidden values keep loading and resolve to Always Show in bilingual display.
+
+Existing blue EN and purple ID treatments show the playback cursor's actual precision. Unit grouping emphasizes the rail and visible label. Card grouping emphasizes the Card's Unit rails. Full Unit uses the existing label and rail instead of a second highlight box. Choosing Full while in Segment gives Focus the same per-Card selection and makes Segment available again on return to Split.
+
+### Focused evidence
+
+- Adaptive-reading checks passed 6/6, including the 80 display and playback combinations, control guards, legacy preferences, translation scopes and the Full view fallback. The normal build, scoped lint and whitespace checks passed.
+- Disposable Edge exercised Split Sentence automatic reveal and same-Sentence toggle, including replacement by another Sentence. It verified Split Unit and Split Card lookup during the language pass, grouped lookup without a playback restart, and the saved visibility returning after the lock.
+- Full Card showed channel-wide rendering with Card precision and manual lookup in both directions. Full Unit played two verified synthetic recordings as a Local Audio Full Section, with an emphasized Section label and no outline box.
+- Segment auto-revealed translation without a separate Study Box translation block. Focus followed actual ID and EN audio using the existing Speaker label and rail. The Segment to Full to Split transition preserved the selected Conversation Turn. Full Structured and Full Clear both retained the spoken highlight and collapsed inactive translation. Full Clear fit a 360 px viewport.
+- Browser speech used a deterministic adapter. The Local route used actual playback of a synthetic recording fixture. Earlier transfer, recovery and preset evidence was reused for those unchanged paths. Full Owner UAT, physical devices and live provider checks remain with R2. [Current design contract](../../../current/PROLINGO_V6_R1_B3_PLAYBACK_ADAPTIVE_READING_CONTRACT.md)

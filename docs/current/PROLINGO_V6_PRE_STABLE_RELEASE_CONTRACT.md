@@ -125,10 +125,10 @@ Owner screenshot of A Journey to London in Shared Reader / Full Structured at a 
 
 ### 4.4 Scoped R1-B polish observations (Owner feedback, 2026-12-11)
 
-- N-B01: Playback Speed slider changes cause visible flicker/glitch. Inspect actual cause; keep slider/value/panel stable and preserve preference persistence/audio behavior. Escalate a nonvisual runtime defect to Codex rather than conceal it.
+- N-B01: Playback Speed sliders in the Sidebar and Audio Control Center visibly blink when changed. Inspect actual cause; keep slider/value/panel stable and preserve preference persistence/audio behavior. Escalate a nonvisual runtime defect to Codex rather than conceal it.
 - N-B02: Restore confirmation popup appears at top rather than centered in viewport. Center consistently with accepted modal behavior; preserve focus, accessibility and explicit confirmation.
 - N-B03: successful `Book backup restored` notice requires manual Dismiss. Prefer auto-dismiss after approximately 4–5 seconds, retaining manual close; errors and consequential warnings remain persistent until acknowledged. Preserve operation outcome and accessibility.
-- N-B04: Full playback/reading mismatch is now the separate R1-B3 design contract, not an unrestricted Neon visual task.
+- N-B04: Refine Contextual paragraph indentation and the remaining R1-B3 presentation details using existing Reader styles. Full Owner UAT, particularly Focus and Segment, is scheduled for R2 after Neon. [R1-B3 behavior contract](./PROLINGO_V6_R1_B3_PLAYBACK_ADAPTIVE_READING_CONTRACT.md)
 
 ## 5. Workflow and protections
 

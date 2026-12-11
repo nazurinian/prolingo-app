@@ -35,7 +35,7 @@ export const TextSegmentInteraction = ({
     ? `inline align-baseline transition-colors rounded-sm ${interactive ? 'focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ' : ''}${interactive && !disabled ? 'cursor-pointer' : ''} ${fullHighlightTone}`
     : interactive
       ? `inline align-baseline transition-colors duration-150 rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${disabled ? 'cursor-default' : 'cursor-pointer hover:bg-slate-200/60 dark:hover:bg-slate-800/60'} ${paused ? pausedTone : speaking ? speakingTone : isPairedActive ? pairedTone : focused ? 'bg-amber-100/90 dark:bg-amber-950/45 ring-1 ring-amber-300/70 dark:ring-amber-700/60' : ''}`
-      : `inline transition-colors ${focused ? 'bg-amber-100 dark:bg-amber-950/40' : ''}`;
+      : `inline transition-colors ${paused ? pausedTone : speaking ? speakingTone : isPairedActive ? pairedTone : focused ? 'bg-amber-100 dark:bg-amber-950/40' : ''}`;
   const classes = className ? `${baseClasses} ${className}` : baseClasses;
   const activate = event => {
     if (disabled) return;
@@ -56,7 +56,7 @@ export const TextSegmentInteraction = ({
     {...(interactive ? {
       role: 'button', tabIndex: disabled ? -1 : 0, 'aria-disabled': disabled ? 'true' : undefined,
       onClick: activate, onKeyDown: activate, title, 'aria-label': interaction.label(channel, accessibleLabel),
-      style: { font: 'inherit', lineHeight: 'inherit', color: 'inherit', boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' }
+      style: { font: 'inherit', lineHeight: 'inherit', boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' }
     } : {})}
     className={selected ? `${classes} ${selectedEdgeTone}` : classes}
   >{children}</span>;

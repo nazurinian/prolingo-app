@@ -1,14 +1,14 @@
 export const BOOK_DISPLAY_LANGUAGES = ['en-only', 'id-only', 'en-id', 'id-en'];
 export const BOOK_AUDIO_LANGUAGES = ['text-only', 'meaning-only', 'text-meaning', 'meaning-text'];
 export const BOOK_READING_STYLES = ['separated', 'interlinear', 'notebook', 'contextual'];
-export const BOOK_TRANSLATION_VISIBILITIES = ['hidden', 'sentence', 'unit', 'card', 'always'];
+export const BOOK_TRANSLATION_VISIBILITIES = ['sentence', 'unit', 'card', 'always'];
 
 const choose = (value, allowed, fallback) => allowed.includes(value) ? value : fallback;
 const allowedStyles = {
   split: BOOK_READING_STYLES, 'full-unit': ['separated', 'notebook', 'contextual'], 'full-card': ['separated', 'contextual']
 };
 const allowedVisibility = {
-  split: BOOK_TRANSLATION_VISIBILITIES, 'full-unit': ['hidden', 'unit', 'card', 'always'], 'full-card': ['hidden', 'card', 'always']
+  split: BOOK_TRANSLATION_VISIBILITIES, 'full-unit': ['unit', 'card', 'always'], 'full-card': ['card', 'always']
 };
 
 export const normalizeBookReading = (value, legacy = {}) => ({
@@ -29,7 +29,8 @@ export const isBookReading = value => {
   if (!value || Object.getPrototypeOf(value) !== Object.prototype) return false;
   const normalized = normalizeBookReading(value);
   return Object.keys(value).length === Object.keys(normalized).length
-    && Object.entries(normalized).every(([key, expected]) => value[key] === expected);
+    && Object.entries(normalized).every(([key, expected]) => value[key] === expected
+      || key.endsWith('Visibility') && value[key] === 'hidden');
 };
 
 export const resolveBookReading = (settings, captured = null) => {
@@ -37,13 +38,27 @@ export const resolveBookReading = (settings, captured = null) => {
   const level = captured?.playbackLevel ?? (representation === 'full' ? settings.fullLevel : settings.splitLevel);
   const mode = representation === 'full' ? 'full-' + level : 'split';
   const key = { split: 'split', 'full-unit': 'fullUnit', 'full-card': 'fullCard' }[mode];
+  const style = settings[key + 'Style'];
+  const contextual = style === 'contextual' && !settings.display.endsWith('-only');
+  const sentenceContextual = contextual && representation === 'split' && level === 'sentence';
   return {
-    representation, level, style: settings[key + 'Style'], visibility: settings[key + 'Visibility'],
-    display: settings.display, playback: settings.playback, styles: allowedStyles[mode], visibilities: allowedVisibility[mode],
+    representation, level, style, contextual, sentenceContextual, lookupOnly: contextual && !sentenceContextual,
+    visibility: sentenceContextual ? 'sentence' : settings[key + 'Visibility'],
+    display: settings.display, playback: settings.playback, styles: allowedStyles[mode],
+    visibilities: sentenceContextual ? ['sentence'] : allowedVisibility[mode],
     styleKey: key + 'Style', visibilityKey: key + 'Visibility',
     levelKey: representation === 'full' ? 'fullLevel' : 'splitLevel',
     sentence: level === 'sentence', unit: level !== 'card'
   };
+};
+
+export const oppositeBookChannel = channel => channel === 'text' ? 'meaning' : channel === 'meaning' ? 'text' : null;
+
+export const resolveBookStructuralFocus = (reading, cursor, cardId, unitId) => {
+  if (!reading || !cursor?.channel || cursor.cardId !== cardId || !['playing', 'paused', 'waiting'].includes(cursor.state)
+    || !['segment', 'unit', 'card'].includes(cursor.precision)) return null;
+  const unit = reading.level === 'unit' && unitId != null && cursor.unitId === unitId;
+  return unit ? 'unit' : reading.level === 'card' ? 'card' : null;
 };
 
 export const shouldShowBookTranslation = (visibility, cursor, { cardId, unitId, segmentId }) => {
