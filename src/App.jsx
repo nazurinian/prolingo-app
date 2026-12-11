@@ -61,6 +61,7 @@ import BookConfirmationDialog from './components/text/book/BookConfirmationDialo
 import { isBookQaNativeCommand, isBookQaWorkspace } from './domain/text/bookQaCapabilities.js';
 import { createBookQaSample } from './domain/text/bookQaSampleDomain.js';
 import { selectTextMainReaderPresentation } from './domain/text/textMainReaderDomain.js';
+import { normalizeBookReading, resolveBookReading } from './domain/text/bookReadingPreferencesDomain.js';
 import { resolveNowPlayingReaderCursor } from './domain/text/textCardPresentationCursorDomain.js';
 import {
   TEXT_WORKSPACE_STYLE_SCOPES,
@@ -1032,10 +1033,6 @@ const MainApp = ({
     [textLibrarySnapshot, textLibrarySearchQuery]
   );
   const structuredTextPlaybackList = useMemo(() => resolveStructuredTextPlaybackList(activeTextDocumentTree), [activeTextDocumentTree]);
-  const structuredTextActivePlaybackList = useMemo(
-    () => structuredTextPlaybackList.filter(item => hasStructuredTextPlayableChannel(item, textStructuredPreferences.playbackChannelMode)),
-    [structuredTextPlaybackList, textStructuredPreferences.playbackChannelMode]
-  );
   const structuredTextVoiceState = useMemo(() => resolveTextStructuredBrowserVoiceState({
     englishVoices: voices,
     indonesianVoices,
@@ -1173,6 +1170,19 @@ const MainApp = ({
   const readPackagePlayback = useCallback(() => packageApi?.getPlayback(packageWorkspaceUid) ?? null, [packageApi, packageWorkspaceUid]);
   const packagePlaybackState = useSyncExternalStore(subscribePackagePlayback, readPackagePlayback, emptyPackagePlayback);
   const packagePlayback = packagePlaybackState?.value;
+  const bookReading = productionBook && bookQaMode ? normalizeBookReading(packagePlayback?.reading, textStructuredPreferences) : null;
+  const bookPlaybackPreferences = bookReading ? { ...textStructuredPreferences, bookReading,
+    playbackChannelMode: bookReading.playback, playbackRepresentationMode: bookReading.representation } : textStructuredPreferences;
+  const activeBookChannelMode = bookPlaybackPreferences.playbackChannelMode;
+  const structuredTextActivePlaybackList = useMemo(
+    () => structuredTextPlaybackList.filter(item => hasStructuredTextPlayableChannel(item, activeBookChannelMode)),
+    [structuredTextPlaybackList, activeBookChannelMode]
+  );
+  const updateBookReading = useCallback((patch) => {
+    if (!packageWorkspaceUid || !packageApi?.updateReading) return;
+    void packageApi.updateReading(packageWorkspaceUid, patch, textStructuredPreferences)
+      .catch(error => addLog('Book settings', error.message));
+  }, [packageWorkspaceUid, packageApi, textStructuredPreferences, addLog]);
   const ordinaryBookPlayback = useMemo(() => readBookOrdinaryRuntime(packagePlayback?.ordinary, packagePlaybackState?.fresh),
     [packagePlayback?.ordinary, packagePlaybackState?.fresh]);
   const ordinaryBookAuthority = JSON.stringify(ordinaryBookPlayback);
@@ -1907,12 +1917,21 @@ const MainApp = ({
     setTextStructuredPreferences(prev => normalizeTextStructuredPreferences({ ...prev, displayMode }));
   }, []);
   const handleStructuredTextPlaybackChannelModeChange = useCallback((playbackChannelMode) => {
-    setTextStructuredPreferences(prev => normalizeTextStructuredPreferences({ ...prev, playbackChannelMode }));
-  }, []);
+    if (bookReading) updateBookReading({ playback: playbackChannelMode });
+    else setTextStructuredPreferences(prev => normalizeTextStructuredPreferences({ ...prev, playbackChannelMode }));
+  }, [bookReading, updateBookReading, setTextStructuredPreferences]);
   const handleStructuredTextPlaybackRepresentationModeChange = (playbackRepresentationMode) => {
-    setTextStructuredPreferences(prev => normalizeTextStructuredPreferences({ ...prev, playbackRepresentationMode }));
+    if (bookReading) updateBookReading({ representation: playbackRepresentationMode });
+    else setTextStructuredPreferences(prev => normalizeTextStructuredPreferences({ ...prev, playbackRepresentationMode }));
   };
   const handleStructuredTextPlaybackFeelChange = useCallback((patch) => {
+    if (bookReading && (patch?.bookReading || patch?.playbackChannelMode || patch?.playbackRepresentationMode)) {
+      const { bookReading: readingPatch, playbackChannelMode, playbackRepresentationMode, ...runtimePatch } = patch;
+      updateBookReading({ ...(playbackChannelMode ? { playback: playbackChannelMode } : {}),
+        ...(playbackRepresentationMode ? { representation: playbackRepresentationMode } : {}), ...readingPatch });
+      if (!Object.keys(runtimePatch).length) return;
+      patch = runtimePatch;
+    }
     if (bookQaMode && Object.hasOwn(patch || {}, 'repeatMode')) {
       setBookInteraction(previous => previous.globalCustom ? { ...previous, globalCustom: false } : previous);
     }
@@ -1925,7 +1944,7 @@ const MainApp = ({
       };
     }
     setTextStructuredPreferences(prev => normalizeTextStructuredPreferences({ ...prev, ...(patch || {}) }));
-  }, [bookQaMode, setTextStructuredPreferences]);
+  }, [bookQaMode, bookReading, updateBookReading, setTextStructuredPreferences]);
   const handleStructuredTextAudioSourceModeChange = (audioSourceMode) => {
     setTextStructuredPreferences(prev => normalizeTextStructuredPreferences({ ...prev, audioSourceMode }));
     setStructuredTextPlaybackSourceStatus(null);
@@ -2118,7 +2137,8 @@ const MainApp = ({
     const transport = resolveGlobalPlayerTransport({
       session: owner, paused: pauseStateRef.current,
       audible: nowPlaying.state === 'playing' && nowPlaying.precision !== 'none', structuredView: structuredTextModeActive,
-      savedRepresentation: textStructuredPreferences.playbackRepresentationMode
+      savedRepresentation: bookPlaybackPreferences.playbackRepresentationMode,
+      savedLevel: bookReading && resolveBookReading(bookReading).level
     });
     if (owner?.book && (owner.pending || nowPlaying.waitingForAudio || !nowPlaying.source)) {
       const { attempt, cursor, navigation, plan } = owner.book;
@@ -2132,7 +2152,10 @@ const MainApp = ({
       const pending = getExplicitBookTarget();
       const ready = getBookReady();
       const item = pending && structuredTextActivePlaybackList.find(row => row.id === pending.segmentId);
-      const step = item ? { item, cardId: item.blockId, channel: pending.channel, kind: 'split' }
+      const grouping = bookReading && resolveBookReading(bookReading);
+      const step = item ? (grouping?.representation === 'full' && grouping.level === 'card' ? { cardId: item.blockId, channel: pending.channel, kind: 'full' }
+        : grouping?.representation === 'full' && grouping.level === 'unit' ? { cardId: item.blockId, unitId: item.unitId, channel: pending.channel, kind: 'full-unit' }
+          : { item, cardId: item.blockId, channel: pending.channel, kind: 'split' })
         : ready?.cursor?.step ?? ready?.plan.entries[0];
       transport.ready = step ? {
         identity: readBookTargetIdentity(activeTextDocumentTree, step), channel: step.channel,
@@ -5072,7 +5095,7 @@ const MainApp = ({
       return true;
     }
     const selectionAtLaunch = bookSelection;
-    const bookPreferences = { ...textStructuredPreferences, ...bookTimingExtras };
+    const bookPreferences = { ...bookPlaybackPreferences, ...bookTimingExtras };
     const bookPlan = bookQaMode ? retained?.plan ?? resolveBookPlaybackIntent({
       documentTree: activeTextDocumentTree, preferences: bookPreferences, interaction: bookInteraction,
       command: { workspaceId, workspaceUid, startSegmentId, blockId, unitId, virtualUnit,
@@ -5163,7 +5186,7 @@ const MainApp = ({
       playbackChannelMode,
       playbackOrderMode,
       playbackRepresentationMode,
-      savedPlaybackRepresentationMode: textStructuredPreferences.playbackRepresentationMode,
+      savedPlaybackRepresentationMode: bookPlaybackPreferences.playbackRepresentationMode,
       repeatMode,
       repeatCount,
       orderedListOverride,
@@ -5317,23 +5340,32 @@ const MainApp = ({
     const ready = bookReadyRef.current;
     if (!ready || ready.connection !== bookQaConnection || ready.plan.workspaceUid !== activeTextDocumentTree?.uid
       || ready.stamp !== readBookContentStamp(activeTextDocumentId)) return null;
+    if (bookReading) {
+      const configured = resolveBookReading(bookReading);
+      if (ready.plan.playbackLevel !== configured.level || ready.plan.requestedRepresentation !== configured.representation
+        || ready.plan.configuredPlayback !== configured.playback) return null;
+    }
     return textStructuredPreferences.resumeMode === TEXT_STRUCTURED_RESUME_MODES.RESTART ? { ...ready, cursor: null } : ready;
   };
   const activateBookText = (segmentId, channel, { selectOnly = false } = {}) => {
-    const item = structuredTextActivePlaybackList.find(row => row.id === segmentId);
+    const item = structuredTextPlaybackList.find(row => row.id === segmentId);
     const stamp = readBookContentStamp(activeTextDocumentId);
     if (!item || !stamp || !['text', 'meaning'].includes(channel) || !item[channel]?.trim()) return;
     const selection = { workspaceUid: activeTextDocumentTree.uid, stamp, segmentId, channel, blockId: item.blockId };
     const fullOwner = readStudyBoxFullOwner();
-    const action = selectOnly || (fullOwner && fullOwner !== bookReplacementGrant) ? 'select' : resolveBookTextClick(bookInteraction);
+    const reading = bookReading && resolveBookReading(bookReading);
+    const action = selectOnly || (fullOwner && fullOwner !== bookReplacementGrant) || reading?.level === 'card' ? 'select'
+      : reading?.level === 'unit' && bookInteraction.tap ? 'unit' : resolveBookTextClick(bookInteraction);
     setBookSelection({ ...selection, pending: action === 'select' });
     if (action === 'select') return;
     if (action === 'channel') handleStructuredTextPlaySegment(segmentId, channel);
+    else if (action === 'unit') handleStructuredTextPlayUnit({ blockId: item.blockId, unitId: item.unitId, virtualUnit: !item.unitId });
     else playStructuredFromHere(segmentId);
   };
   const playBookFromHeader = ({ blockId, unitId, virtualUnit, workspaceId, workspaceUid }) => {
     if (workspaceId !== activeTextDocumentTree?.id || workspaceUid !== activeTextDocumentTree?.uid) return false;
-    const sequence = bookInteraction.from.sequence === 'inherit-global' ? textStructuredPreferences.playbackChannelMode : bookInteraction.from.sequence;
+    const sequence = bookReading?.playback ?? (bookInteraction.from.sequence === 'inherit-global'
+      ? textStructuredPreferences.playbackChannelMode : bookInteraction.from.sequence);
     const channels = resolveStructuredTextPlaybackChannelOrder(sequence);
     const first = structuredTextActivePlaybackList.find(item => item.blockId === blockId && (!unitId || item.unitId === unitId || virtualUnit && !item.unitId)
       && channels.some(channel => String(item[channel] ?? '').trim()));
@@ -5363,7 +5395,11 @@ const MainApp = ({
       const explicit = getExplicitBookTarget();
       if (explicit) {
         if (bookInteraction.continueFromHere) playStructuredFromHere(explicit.segmentId);
-        else handleStructuredTextPlaySegment(explicit.segmentId);
+        else if (!bookReading || resolveBookReading(bookReading).sentence) handleStructuredTextPlaySegment(explicit.segmentId);
+        else if (resolveBookReading(bookReading).unit) {
+          const item = structuredTextActivePlaybackList.find(row => row.id === explicit.segmentId);
+          if (item) handleStructuredTextPlayUnit({ blockId: item.blockId, unitId: item.unitId, virtualUnit: !item.unitId });
+        } else handleStructuredTextPlayCard(explicit.blockId);
         return;
       }
       const retained = getBookReady();
@@ -6109,9 +6145,13 @@ const MainApp = ({
         : TEXT_STRUCTURED_RESET_SCOPES.GLOBAL_PLAYBACK;
     const nextPrefs = resetTextStructuredPreferences(textStructuredPreferences, { scope: mappedScope, persist: !bookQaMode });
     setTextStructuredPreferences(nextPrefs);
+    if (bookReading && target !== 'browser-tts') {
+      const { representation, splitLevel, fullLevel, playback } = normalizeBookReading();
+      updateBookReading({ representation, splitLevel, fullLevel, playback });
+    }
     addLog('Text Audio Reset', `Reset ${target === 'browser-tts' ? 'Global Browser TTS voices & speeds' : target === 'all' ? 'Global Browser TTS & Playback defaults' : 'Text Player Playback defaults'} without deleting Staging audio.`);
     return nextPrefs;
-  }, [structuredTextZipImportBusy, textLibraryCommandBusy, isSystemBusy, structuredTextAudioGenerationState.running, clearStructuredTextResetRuntimePlaybackState, handleStructuredTextCancelGeneration, textStructuredPreferences, addLog, bookQaMode]);
+  }, [structuredTextZipImportBusy, textLibraryCommandBusy, isSystemBusy, structuredTextAudioGenerationState.running, clearStructuredTextResetRuntimePlaybackState, handleStructuredTextCancelGeneration, textStructuredPreferences, addLog, bookQaMode, bookReading, updateBookReading]);
 
   const handleStructuredTextResetGlobalGenerationPreferences = useCallback((target = 'edge') => {
     if (bookQaMode) return null;
@@ -8724,7 +8764,7 @@ const MainApp = ({
     onSelectWorkspace: handleTextLibrarySelectDocument,
     bookBodyCoverage: structuredTextAudioCoverageMap,
     bookCoverageLabel,
-    playbackPreferences: textStructuredPreferences,
+    playbackPreferences: bookPlaybackPreferences,
     generationPreferences: structuredTextAudioGenerationPreferences,
     onApplyGlobalAudio: handleApplyBookGlobalAudio,
     onOpenAudioStudio: handleOpenBookQaAudioStudio,
@@ -8862,6 +8902,9 @@ const MainApp = ({
   ] : [];
 
   const studyBoxFullOwner = bookQaMode ? readStudyBoxFullOwner() : null;
+  const readerBookPlan = playbackContextRef.current?.book?.plan;
+  const visibleBookReading = bookReading && resolveBookReading(bookReading,
+    readerBookPlan?.workspaceUid === activeTextDocumentTree?.uid ? readerBookPlan : null);
   const renderPlaylistContent = () => {
     if (mode === 'text' && textDatabaseStatus !== 'ready') {
       return <TextHydrationGate status={textDatabaseStatus} error={textDatabaseError} />;
@@ -8883,6 +8926,7 @@ const MainApp = ({
         } : null}
         bookHeadingsEnabled={bookQaMode}
         bookInteraction={bookQaMode ? { ...bookInteraction, activate: activateBookText,
+          reading: visibleBookReading,
           unitFrom: playBookFromHeader,
           togglePause() {
             const owner = readOwnedPlaybackSession(nowPlayingRefs);
@@ -8895,6 +8939,7 @@ const MainApp = ({
             if (studyBoxFullOwner && studyBoxFullOwner === readStudyBoxFullOwner()) setBookReplacementGrant(studyBoxFullOwner);
           },
           fromSelection: (blockId = null) => {
+            if (bookReading && !resolveBookReading(bookReading).sentence) return;
             const selection = getSelectedBookTarget();
             if (selection && (blockId === null || selection.blockId === blockId)) playStructuredFromHere(selection.segmentId);
           } } : null}
@@ -8910,7 +8955,7 @@ const MainApp = ({
         bookHeadingVisibility={bookHeadingVisibility}
         bookCanPlayHeadings={Boolean(bookQaConnection?.audio && activeTextDocumentTree
           && [null, ...activeTextDocumentTree.blocks].some(block => bookHeadingBoundarySteps(activeTextDocumentTree, block,
-            resolveStructuredTextPlaybackChannelOrder(textStructuredPreferences.playbackChannelMode)).length))}
+            resolveStructuredTextPlaybackChannelOrder(bookPlaybackPreferences.playbackChannelMode)).length))}
         readPlayer={readGlobalPlayer}
         useSharedCardReader={sharedTextReaderActive}
         mobileWorkspaceMeta={{
@@ -8934,8 +8979,18 @@ const MainApp = ({
           />
         ) : null}
         sharedPresentation={textMainReader.presentation}
-        sharedPresentationState={textMainReaderPreference.view}
-        onSharedPresentationStateChange={view => updateTextMainReaderPreference({ view })}
+        sharedPresentationState={visibleBookReading ? { ...textMainReaderPreference.view, readingLanguage: visibleBookReading.display,
+          bilingualStyle: visibleBookReading.style } : textMainReaderPreference.view}
+        onSharedPresentationStateChange={view => {
+          if (visibleBookReading) {
+            const reading = visibleBookReading;
+            const patch = {};
+            if (view.readingLanguage !== bookReading.display) patch.display = view.readingLanguage;
+            if (view.bilingualStyle !== reading.style && reading.styles.includes(view.bilingualStyle)) patch[reading.styleKey] = view.bilingualStyle;
+            if (Object.keys(patch).length) updateBookReading(patch);
+          }
+          updateTextMainReaderPreference({ view });
+        }}
         sharedReaderMode={textMainReaderPreference.readerMode}
         bookDesktopLayout={bookQaMode && !isMobile ? textMainReaderPreference.bookDesktopLayout ?? 'standard' : null}
         onBookDesktopLayoutChange={bookQaMode ? bookDesktopLayout => updateTextMainReaderPreference({ bookDesktopLayout }) : null}
@@ -8967,20 +9022,20 @@ const MainApp = ({
         activeCursorSegmentId={sharedTextPlaybackCursor.precision !== 'heading' && playbackContextRef.current?.context === TEXT_STRUCTURED_PLAYBACK_CONTEXT && playbackContextRef.current?.documentId === activeTextDocumentTree?.id ? currentIndex : null}
         activeSessionRepresentationMode={playbackContextRef.current?.context === TEXT_STRUCTURED_PLAYBACK_CONTEXT && playbackContextRef.current?.documentId === activeTextDocumentTree?.id ? playbackContextRef.current?.playbackRepresentationMode : null}
         displayMode={textStructuredPreferences.displayMode}
-        playbackChannelMode={textStructuredPreferences.playbackChannelMode}
-        playbackRepresentationMode={textStructuredPreferences.playbackRepresentationMode}
-        playbackPreferences={textStructuredPreferences}
+        playbackChannelMode={bookPlaybackPreferences.playbackChannelMode}
+        playbackRepresentationMode={bookPlaybackPreferences.playbackRepresentationMode}
+        playbackPreferences={bookPlaybackPreferences}
         onDisplayModeChange={handleStructuredTextDisplayModeChange}
         onPlaybackChannelModeChange={handleStructuredTextPlaybackChannelModeChange}
         onPlaybackRepresentationModeChange={handleStructuredTextPlaybackRepresentationModeChange}
         onPlaybackFeelChange={handleStructuredTextPlaybackFeelChange}
         onPlayDocument={handleStructuredTextPlayDocument}
         onPlayCard={handleStructuredTextPlayCard}
-        onPlaySegment={handleStructuredTextPlaySegment}
-        onPlaySegmentChannel={handleStructuredTextPlaySegment}
-        onPlayUnit={handleStructuredTextPlayUnit}
-        onPlayContinueFromSegment={handleStructuredTextPlayContinue}
-        onStartFromSegment={handleStructuredTextStartFromSegment}
+        onPlaySegment={!bookReading || resolveBookReading(bookReading).sentence ? handleStructuredTextPlaySegment : null}
+        onPlaySegmentChannel={!bookReading || resolveBookReading(bookReading).sentence ? handleStructuredTextPlaySegment : null}
+        onPlayUnit={!bookReading || resolveBookReading(bookReading).unit ? handleStructuredTextPlayUnit : null}
+        onPlayContinueFromSegment={!bookReading || resolveBookReading(bookReading).sentence ? handleStructuredTextPlayContinue : null}
+        onStartFromSegment={!bookReading || resolveBookReading(bookReading).sentence ? handleStructuredTextStartFromSegment : null}
         audioRuntimeStatusMap={structuredTextAudioRuntimeStatusMap}
         runtimeFullAudio={structuredTextFullAudioRuntimeUrls}
         playbackSourceStatus={scopedStructuredTextPlaybackSourceStatus}
@@ -9180,9 +9235,9 @@ const MainApp = ({
     renderMobileTools, renderPlaylist, readGlobalPlayer,
     handleSmartNav: handlePlayerSmartNav, handleGlobalPlay: handlePlayerGlobalPlay, forceStopAll, playbackMode,
     cyclePlaybackMode, setPlaybackMode, setShowAppBar, structuredTextModeActive,
-    textPlaybackRepresentationMode: textStructuredPreferences.playbackRepresentationMode,
+    textPlaybackRepresentationMode: bookPlaybackPreferences.playbackRepresentationMode,
     textPlaybackOrder: structuredTextAudioPlaybackOrder,
-    textPlaybackChannelMode: textStructuredPreferences.playbackChannelMode,
+    textPlaybackChannelMode: bookPlaybackPreferences.playbackChannelMode,
     onTextPlaybackRepresentationModeChange: handleStructuredTextPlaybackRepresentationModeChange,
     onOpenTextPlayer: () => setTextPlayerWorkspaceOpen(true),
     isChangeReviewOpen,
@@ -9214,7 +9269,7 @@ const MainApp = ({
         onUpdatePlaybackBehaviour={handleStructuredTextPlaybackFeelChange}
         representationLocked={structuredTextAudioGenerationState.running}
         activeAudioPackage={activeAudioPackage}
-        playbackPreferences={textStructuredPreferences}
+        playbackPreferences={bookPlaybackPreferences}
         generationPreferences={structuredTextAudioGenerationPreferences}
         activeDocumentTree={textLibraryShellDocumentTree}
         onApplyGlobalAudio={handleApplyBookGlobalAudio}
@@ -9232,7 +9287,7 @@ const MainApp = ({
         packagePlaybackState={packagePlaybackState}
         readiness={bookPlaybackReadiness}
         activeAudioPackage={activeAudioPackage}
-        playbackPreferences={textStructuredPreferences}
+        playbackPreferences={bookPlaybackPreferences}
         onUpdatePlaybackBehaviour={handleStructuredTextPlaybackFeelChange}
         representationLocked={structuredTextAudioGenerationState.running}
         libraryFilters={bookAudioLibraryFilters}

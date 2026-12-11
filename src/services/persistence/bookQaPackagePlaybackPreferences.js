@@ -4,6 +4,8 @@ import { getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry } f
 import { canonicalJsonStringify } from '../../domain/text/textCanonicalFingerprintDomain.js';
 import { applyBookOrdinaryPlaybackCommand, createBookOrdinaryPlayback, isBookOrdinaryPlayback, readBookPlaybackSystem } from '../../domain/text/bookQaOrdinaryPlaybackDomain.js';
 
+import { isBookReading, normalizeBookReading } from '../../domain/text/bookReadingPreferencesDomain.js';
+
 const fields = (value, names) => value && Object.getPrototypeOf(value) === Object.prototype
   && Object.keys(value).every(key => names.includes(key));
 const token = value => typeof value === 'string' && value.length > 0 && value.length <= 128 && value.trim() === value;
@@ -24,11 +26,12 @@ const validScoped = (values, kind) => Array.isArray(values) && values.length <= 
     && (value.voice === undefined || isBookBrowserIdentity(value.voice));
 }) && new Set(values.map(scopeKey)).size === values.length;
 const defaultPreferences = Object.freeze({ schemaVersion: 1, packageId: null, source: 'local', rates: [], tts: [], policy: null, policies: [] });
-const valid = (value, extended = false) => fields(value, [...Object.keys(defaultPreferences), 'ordinary']) && value.schemaVersion === 1
+const valid = (value, extended = false) => fields(value, [...Object.keys(defaultPreferences), 'ordinary', 'reading']) && value.schemaVersion === 1
   && (value.packageId === null || isBookAudioPackageId(value.packageId)) && ['local', 'tts-only'].includes(value.source)
   && (value.policy === null || isBookPackagePolicy(value.policy)) && validScoped(value.rates, 'rate')
   && validScoped(value.tts, 'tts') && validScoped(value.policies, 'policy')
-  && (value.ordinary === undefined || isBookOrdinaryPlayback(value.ordinary, extended));
+  && (value.ordinary === undefined || isBookOrdinaryPlayback(value.ordinary, extended))
+  && (value.reading === undefined || isBookReading(value.reading));
 const changedEntries = (before, after) => {
   const remaining = new Map(before.map(value => [scopeKey(value), value]));
   const changed = [];
@@ -413,6 +416,15 @@ export const createBookQaPackagePlaybackPreferences = ({
     get,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     update: (uid, patch) => update(uid, patch),
+    updateReading(uid, patch, legacy) {
+      return runUpdate(uid, (stored, locked) => {
+        if (!getWorkspace(uid)) throw storageError('OUT_OF_SCOPE', 'Select a current Book.');
+        const reading = normalizeBookReading({ ...normalizeBookReading(stored.value.reading, legacy), ...patch });
+        const ordinary = stored === empty && allowBrowserSpeed
+          ? { ...createBookOrdinaryPlayback(), system: 'browser' } : stored.value.ordinary;
+        return persist(uid, { ...stored.value, ...(ordinary ? { ordinary } : {}), reading }, stored, locked);
+      });
+    },
     updateOrdinary,
     resetConfiguration,
     activatePreset,

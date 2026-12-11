@@ -1087,7 +1087,9 @@ export const TextStructuredPlayer = ({
       const cardId = sharedPresentation?.locationBySegmentId?.[segmentId]?.cardId;
       const card = sharedPresentation?.cards?.find(row => row.id === cardId);
       if (card) handleSelectSharedContextualSegment(card, segmentId);
-      bookInteraction.activate(segmentId, channel, options);
+      if (!(bookInteraction.reading?.representation === 'full' && bookInteraction.reading.style === 'contextual')) {
+        bookInteraction.activate(segmentId, channel, options);
+      }
     }
   };
 
@@ -1109,12 +1111,13 @@ export const TextStructuredPlayer = ({
   const lastBookFollowStamp = useRef(null);
   useEffect(() => {
     const moved = lastBookFollowStamp.current !== bookFollowStamp;
-    if (effectiveBookPlaybackCursor?.waitingForAudio) return;
+    if (effectiveBookPlaybackCursor?.waitingForAudio || bookInteraction?.reading?.representation === 'full' && bookInteraction.reading.style === 'contextual') return;
     lastBookFollowStamp.current = bookFollowStamp;
     if (moved && bookFollowStamp && bookInteraction?.follow && effectiveBookPlaybackCursor?.state === 'playing') {
       handleFollowSharedContextualAudible();
     }
-  }, [bookFollowStamp, bookInteraction?.follow, effectiveBookPlaybackCursor?.state, effectiveBookPlaybackCursor?.waitingForAudio, handleFollowSharedContextualAudible]);
+  }, [bookFollowStamp, bookInteraction?.follow, bookInteraction?.reading?.representation, bookInteraction?.reading?.style,
+    effectiveBookPlaybackCursor?.state, effectiveBookPlaybackCursor?.waitingForAudio, handleFollowSharedContextualAudible]);
 
   const returnToBookPlayback = () => {
     if (!bookTarget) {

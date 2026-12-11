@@ -26,15 +26,18 @@ const learningPart = part => {
   return expression ? `Expression ${expression[1]}` : ({ word: 'Word audio', word_idn: 'Word meaning', sentence: 'Example sentence', meaning: 'Sentence meaning' })[part];
 };
 
-export const resolveGlobalPlayerTransport = ({ session, paused, audible, structuredView, savedRepresentation }) => {
+export const resolveGlobalPlayerTransport = ({ session, paused, audible, structuredView, savedRepresentation, savedLevel }) => {
   const queue = session?.nowPlayingCardOrder ?? session?.orderedList;
   const canNavigate = !session || Boolean(session.restart && (queue?.length > 1 || (session.headingIntro && queue?.length)));
   const precision = session?.book?.cursor?.step.kind;
+  const bookLevel = session ? session.book?.plan.playbackLevel : structuredView ? savedLevel : null;
+  const navKind = bookLevel === 'sentence' ? 'segment' : bookLevel;
   return {
     phase: !session ? 'idle' : session.pending ? 'pending' : paused ? 'paused' : audible ? 'playing' : 'waiting',
     workspace: session?.documentTree ?? null,
-    navKind: session ? (precision === 'full-unit' ? 'unit' : session.nowPlayingCardOrder || precision === 'full' ? 'card' : session.context === 'text-structured' ? 'segment' : 'item')
-      : structuredView ? (savedRepresentation === 'full' ? 'card' : 'segment') : 'item',
+    navKind: navKind ?? (session ? (precision === 'full-unit' ? 'unit' : session.nowPlayingCardOrder || precision === 'full' ? 'card' : session.context === 'text-structured' ? 'segment' : 'item')
+      : structuredView ? (savedRepresentation === 'full' ? 'card' : 'segment') : 'item'),
+    ...(bookLevel ? { bookLevel } : {}),
     canNavigate,
     canPrevious: session?.canNavigateTo ? session.canNavigateTo('prev') : canNavigate,
     canNext: session?.canNavigateTo ? session.canNavigateTo('next') : canNavigate
@@ -87,7 +90,8 @@ export const presentBookPlaybackInformation = (nowPlaying, phase) => {
   const { source, voice, actualRepresentation, heading } = nowPlaying;
   const who = resolveBookPlaybackRole(nowPlaying, speaker);
   const actual = heading && BOOK_HEADING_LABELS[heading.key]
-    || (actualRepresentation?.startsWith('full') ? 'Full' : representation[actualRepresentation]);
+    || (actualRepresentation === 'full-unit' ? unitLabel(nowPlaying.unit?.kind)
+      : actualRepresentation === 'full' && nowPlaying.playbackLevel ? 'Full Card' : representation[actualRepresentation]);
   const playbackRepresentation = nowPlaying.representationFallback === true ? 'Full → Split' : actual;
   const sourceLabel = source === 'tts' ? 'Browser TTS' : BOOK_LOCAL_AUDIO_LABEL;
   let voiceLabel;
@@ -124,7 +128,9 @@ export const presentGlobalPlayer = ({ nowPlaying: evidence = {}, transport, book
   const itemContext = item?.displayNumber != null ? `${table ? 'Word' : 'Item'} ${item.displayNumber}` : null;
   const partLabel = table ? learningPart(item?.part) : null;
   const channel = channelLabel(nowPlaying.channel);
-  const actual = headingLabel || (precision === 'unit' ? unitLabel(unit?.kind) : representation[nowPlaying.actualRepresentation]);
+  const actual = headingLabel || (precision === 'unit' ? unitLabel(unit?.kind)
+    : precision === 'card' && nowPlaying.playbackLevel && nowPlaying.actualRepresentation === 'full' ? 'Full Card'
+      : representation[nowPlaying.actualRepresentation]);
   const book = Boolean(nowPlaying.playbackPolicy);
   const bookMedia = describeBookMedia(nowPlaying);
   const source = book ? bookMedia.source : sources[nowPlaying.source] ?? nowPlaying.source;
@@ -177,6 +183,7 @@ export const presentGlobalPlayer = ({ nowPlaying: evidence = {}, transport, book
   const playbackInfo = [
     ['Profile', profile], ['Boundary', book && scopes[nowPlaying.boundary]],
     ['Sequence', policy && sequences[policy.sequence]], ['Repeat', repeat],
+    ['Playback level', nowPlaying.playbackLevel && capitalizeDisplayText(nowPlaying.playbackLevel)],
     ['Source', labeledSource],
     ['Rate', nowPlaying.rate > 0 && `${nowPlaying.rate}×`],
     ['Scope', scope],
@@ -212,7 +219,7 @@ export const presentGlobalPlayer = ({ nowPlaying: evidence = {}, transport, book
     details,
     timeline: nowPlaying.timeline,
     timelineSlot: Boolean(evidence.continuousPresentation),
-    navLabel: queueLabels[transport.navKind],
+    navLabel: transport.bookLevel === 'unit' ? 'unit' : queueLabels[transport.navKind],
     canNavigate: transport.canNavigate,
     canPrevious: transport.canPrevious ?? transport.canNavigate,
     canNext: transport.canNext ?? transport.canNavigate,

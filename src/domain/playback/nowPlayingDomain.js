@@ -264,7 +264,8 @@ export const readOwnedNowPlaying = (refs, owner, { isPlaying = false, current = 
     fallbackReason: source?.fallbackReason ?? null,
     rate: Number.isFinite(rate) && rate > 0 ? rate : null,
     scope: context.scope ?? (context.kind === 'independent' ? 'item' : 'queue'),
-    ...(context.book ? { repeatPass: context.repeatPass, repeatCount: context.repeatCount } : {}),
+    ...(context.book ? { repeatPass: context.repeatPass, repeatCount: context.repeatCount,
+      ...(context.book.plan.playbackLevel ? { playbackLevel: context.book.plan.playbackLevel } : {}) } : {}),
     commandTarget: structured ? context.commandTarget ?? null : null,
     queue: target && !target.heading ? readQueue(context, target) : null,
     timeline: readNowPlayingMediaTimeline(runtime?.media)

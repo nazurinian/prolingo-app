@@ -11,6 +11,7 @@ import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js'
 import { usePresentationOverlayFocus } from '../../presentation/usePresentationOverlayFocus.js';
 import { formatBookQaError } from '../bookQaAudioUiUtils.js';
 import SampleAuditionButton from './SampleAuditionButton.jsx';
+import BookReadingControls from './BookReadingControls.jsx';
 import { PlaybackResetReview, BookPlaybackSpeed, BookRepresentationChoice, BookSystemSummary, PresetActivationReview } from './BookPlaybackSystemControls.jsx';
 import PresetCompositionSummary from './PresetCompositionSummary.jsx';
 import BookLocalCoverage from './BookLocalCoverage.jsx';
@@ -739,7 +740,8 @@ export default function PlayerSettingsArea({
                 Sequence &amp; Reading Mode
               </div>
               <div className="space-y-2.5 text-xs">
-                <div>
+                {playbackPreferences?.bookReading ? <BookReadingControls settings={playbackPreferences.bookReading}
+                  update={onUpdatePlaybackBehaviour} disabled={representationLocked} /> : <div>
                   <div className="text-[11px] font-bold text-slate-500 mb-1">Language Sequence</div>
                   <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5">
                     {[
@@ -760,9 +762,9 @@ export default function PlayerSettingsArea({
                       </button>
                     ))}
                   </div>
-                </div>
-                <BookRepresentationChoice value={playbackPreferences?.playbackRepresentationMode}
-                  onChange={onUpdatePlaybackBehaviour} disabled={representationLocked} />
+                </div>}
+                {!playbackPreferences?.bookReading && <BookRepresentationChoice value={playbackPreferences?.playbackRepresentationMode}
+                  onChange={onUpdatePlaybackBehaviour} disabled={representationLocked} />}
                 <div className="flex flex-wrap gap-3 pt-1">
                   <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
                     <input

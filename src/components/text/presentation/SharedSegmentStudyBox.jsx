@@ -1,3 +1,4 @@
+import { shouldShowBookTranslation } from '../../../domain/text/bookReadingPreferencesDomain.js';
 import BookPlaybackButton from './BookPlaybackButton.jsx';
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { BookReaderInteractionContext } from './BookReaderInteractionContext.js';
@@ -69,6 +70,7 @@ export const SharedSegmentStudyBox = ({
   const [classicContinueScope, setClassicContinueScope] = useState('card');
   const [localSelectedChannel, setLocalSelectedChannel] = useState(null);
   const [classicReplacementSession, setClassicReplacementSession] = useState(null);
+  const [manualLookup, setManualLookup] = useState(null);
   const book = useContext(BookReaderInteractionContext);
   const contextSelectOnly = !book || !book.tap || book.fullAudioLocked;
   const continueScope = book?.boundary ?? classicContinueScope;
@@ -242,7 +244,7 @@ export const SharedSegmentStudyBox = ({
     : false;
   const fullOwnershipLocked = book ? book.fullAudioLocked
     : Boolean(selection?.isCardPrecisionPlaying && classicReplacementSession !== cursor.sessionId);
-  const playSegmentDisabled = fullOwnershipLocked || disabled || !segment || !playable || (!hasText && !hasMeaning);
+  const playSegmentDisabled = !onPlaySegment || fullOwnershipLocked || disabled || !segment || !playable || (!hasText && !hasMeaning);
 
   const supportsChannelPlay = typeof onPlaySegmentChannel === 'function';
   const supportsContinuePlay = typeof onPlayContinueFromSegment === 'function';
@@ -322,9 +324,17 @@ export const SharedSegmentStudyBox = ({
     ? 'max-w-[66ch]'
     : 'w-full max-w-none';
 
+  const contextualLookup = book?.reading?.representation === 'full' && book.reading.style === 'contextual' && bilingualResolution.isBilingual;
+  const lookupKey = contextualLookup && segment ? [workspace?.uid, card.id, segment.id].join(':') : null;
+  const inspectTranslation = Boolean(lookupKey && manualLookup === lookupKey);
+  const showSecondary = shouldShowBookTranslation(book?.reading?.visibility ?? 'always', cursor,
+    { cardId: card.id, unitId: activeUnit?.id, segmentId: segment?.id });
   const renderStudyChannelBlock = (channel, role) => {
     const isMeaningChannel = channel === 'meaning';
     const isPrimaryRole = role === 'primary';
+    const reading = book?.reading;
+    const revealed = isPrimaryRole || showSecondary || inspectTranslation;
+    if (!isPrimaryRole && reading && (!bilingualResolution.isBilingual || reading.visibility === 'hidden' && !inspectTranslation)) return null;
     const bodyStyle = isPrimaryRole ? studyPrimaryBodyStyle : studySecondaryBodyStyle;
     const sizeToken = isPrimaryRole
       ? appearancePres.appearance.primaryFontSize
@@ -333,7 +343,7 @@ export const SharedSegmentStudyBox = ({
     const hasContent = isMeaningChannel ? hasMeaning : hasText;
     const isChannelPlaying = hasContent && (isMeaningChannel ? isSelectedPlayingMeaning : isSelectedPlayingText);
     const isChannelPaused = hasContent && isSelectedPaused && cursor.channel === channel;
-    const isSiblingActive = hasContent && isSelectedAudible && !isChannelPlaying && !isChannelPaused && Boolean(cursor.channel && cursor.channel !== channel);
+    const isSiblingActive = (!reading || showSecondary && bilingualResolution.isBilingual) && hasContent && isSelectedAudible && !isChannelPlaying && !isChannelPaused && Boolean(cursor.channel && cursor.channel !== channel);
     const isChannelSelected = Boolean(
       hasContent && (
         book ? (book.selected?.segmentId === segment?.id && book.selected?.channel === channel)
@@ -367,11 +377,14 @@ export const SharedSegmentStudyBox = ({
         key={channel}
         onClick={event => {
           if (!hasContent || disabled || fullOwnershipLocked || event.target.closest('[role="button"]')) return;
-          if (book) book.activate(segment.id, channel);
+          if (lookupKey) setManualLookup(lookupKey);
+          else if (book) book.activate(segment.id, channel);
           else setLocalSelectedChannel(channel);
         }}
         className={`${isPrimaryRole ? 'space-y-1' : 'pt-2.5 border-t border-slate-100 dark:border-slate-800/90 space-y-1'} ${activeSurface} ${selectedEdgeClass} transition-colors motion-reduce:transition-none`}
         data-shared-segment-channel-block={channel}
+        aria-hidden={!revealed || undefined}
+        style={{ visibility: revealed ? 'visible' : 'hidden' }}
         data-study-box-channel={channel}
         data-study-box-role={role}
         data-study-box-channel-state={isChannelPaused ? 'paused' : isChannelPlaying ? 'playing' : 'idle'}
@@ -735,6 +748,11 @@ export const SharedSegmentStudyBox = ({
         {segment ? (
           <div className="rounded-xl border border-slate-200/85 dark:border-slate-800 bg-white dark:bg-slate-900/95 p-3.5 sm:p-4 space-y-2.5">
             {renderStudyChannelBlock(primaryChannel, 'primary')}
+            {lookupKey && <button type="button" aria-expanded={inspectTranslation}
+              className="min-h-9 rounded-md border border-slate-200 px-2 text-xs dark:border-slate-700"
+              onClick={() => setManualLookup(inspectTranslation ? null : lookupKey)}>
+              {inspectTranslation ? 'Close translation lookup' : 'Inspect translation'}
+            </button>}
             {renderStudyChannelBlock(secondaryChannel, 'secondary')}
           </div>
         ) : (

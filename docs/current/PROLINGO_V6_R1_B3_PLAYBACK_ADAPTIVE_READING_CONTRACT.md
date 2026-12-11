@@ -3,13 +3,13 @@
 **Owner design decision:** 2026-12-11  
 **Branch:** `v6-beta`  
 **Reference implementation:** `e45f5f71d52333813c0c61875463436027d8cac4` (R1-B)  
-**Status:** DESIGN LOCKED; implementation not started. Complete outstanding R1-B Owner UAT before proceeding through R1-B2 and R1-B3. This is a narrowly authorized design exception to the Book UI Freeze, not a general redesign or an authorization to deploy/release. Execute milestones only at their applicable gates.
+**Status:** Implemented locally after R1-B and R1-B2 both passed 5/5. Combined Owner UAT is pending. R1-B3 publication and R1-C require separate approval. [Implementation evidence and UAT](../milestones/book/R1/PROLINGO_V6_R1_B3_ADAPTIVE_READING.md)
 
 ## 1. Why R1 was interrupted
 
 During R1-B restore UAT, Owner successfully played Split and Full recordings from the recovered A Journey to London / Aku Laa library (R1B-03 PASS). Full Card ID playback highlighted multiple Sections simultaneously, while the Reader still presented each Section with its own translation. The audio order was whole Card EN then whole Card ID, but the visible bilingual grouping suggested EN Section 1 / ID Section 1 / EN Section 2 / ID Section 2. That mismatch made following playback confusing.
 
-The established Split Sentence experience is accepted. Earlier Book work concentrated on Split, while Full capabilities were mostly selected implicitly by the action scope. The Owner wants both representations to be equally coherent, with explicit levels and independent language display, playback and translation visibility. Discussion intentionally interrupted R1-B rollback UAT; it does not invalidate accepted recovery or playback results. R1B-04 and R1B-05 remain open.
+The established Split Sentence experience is accepted. Earlier Book work concentrated on Split, while Full capabilities were mostly selected implicitly by the action scope. The Owner wants both representations to be equally coherent, with explicit levels and independent language display, playback and translation visibility. The Owner subsequently passed R1B-04 rollback and R1B-05 integration, closing R1-B with PASS 5/5.
 
 ## 2. Source evidence and technical starting point
 

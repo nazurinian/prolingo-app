@@ -122,7 +122,7 @@ export default function SharedNotebookUnitsBody({
         data-shared-paired-underline={isNotebookPaired ? 'true' : undefined}
         data-notebook-target={segment.id + ':' + channel}
         data-book-selected-channel={selected ? channel : undefined}
-        className={`prolingo-notebook-fragment ${className} ${flags.className}${flags.focused ? ' outline outline-1 outline-amber-400' : ''}${flags.segmentDisabled ? '' : ' cursor-pointer'}${selected ? ' ring-1 ring-indigo-400' : ''}`}
+        className={`prolingo-notebook-fragment ${className} ${flags.className}${flags.hiddenTranslation ? ' invisible' : ''}${flags.focused ? ' outline outline-1 outline-amber-400' : ''}${flags.segmentDisabled ? '' : ' cursor-pointer'}${selected ? ' ring-1 ring-indigo-400' : ''}`}
         style={{
           ...style, textIndent: 0, overflowWrap: 'normal', hyphens: 'none',
           width: role === 'primary' ? Math.min(fragment.width, fragment.end - fragment.x + 0.5) : fragment.secondaryWidth,
@@ -143,6 +143,7 @@ export default function SharedNotebookUnitsBody({
         .filter(([, text]) => text.trim())
         .map(([channel, text, lang]) => {
           const flags = resolveFlags(index, channel);
+          if (flags.hiddenTranslation) return null;
           return flags.segmentDisabled
             ? <span key={segment.id + ':' + channel} className="sr-only" lang={lang}>{text}</span>
             : <button key={segment.id + ':' + channel} type="button" lang={lang}

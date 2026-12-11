@@ -5,6 +5,7 @@ import { SHARED_CONTROL_TOKENS } from '../presentation/sharedDesignTokens.js';
 import { isBookGlobalAudioDirty } from '../../../domain/text/bookQaGlobalAudioDomain.js';
 import { readBookAudioPackages, resolveBookPackageLocalRate } from '../../../domain/text/bookQaAudioPackageDomain.js';
 import { TEXT_STRUCTURED_AUDIO_SOURCE_MODES } from '../../../domain/text/textStructuredPlaybackPreferenceDomain.js';
+import BookReadingControls from './audioControlCenter/BookReadingControls.jsx';
 import { BookPlaybackSpeed, BookRepresentationChoice, BookSystemSummary, PresetActivationReview } from './audioControlCenter/BookPlaybackSystemControls.jsx';
 import { reviewBookPresetActivation, selectBookPlaybackSystem } from './audioControlCenter/audioControlCenterUtils.js';
 import {
@@ -248,8 +249,10 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
           })}
         />
       )}
-      {anyReady && <BookRepresentationChoice compact value={playbackPreferences?.playbackRepresentationMode}
+      {(anyReady || playbackPreferences?.bookReading) && <BookRepresentationChoice compact value={playbackPreferences?.playbackRepresentationMode}
         onChange={onUpdatePlaybackBehaviour} disabled={disabled || representationLocked} />}
+      {playbackPreferences?.bookReading && <BookReadingControls compact settings={playbackPreferences.bookReading}
+        update={onUpdatePlaybackBehaviour} disabled={disabled || representationLocked} />}
 
       {warning && (
         <p role="status" className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/35 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200">

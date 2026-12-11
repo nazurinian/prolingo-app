@@ -221,6 +221,7 @@ const connectBook = (adapter, loaded, { authorized, production = false, preferen
       list: uid => readBookAudioPackages(workspaceByUid(uid)),
       getPlayback: packagePlayback.get,
       updatePlayback: packagePlayback.update,
+      updateReading: packagePlayback.updateReading,
       resumeLocalAndActivate: packagePlayback.resumeLocalAndActivate,
       reconcilePlayback: packagePlayback.reconcile,
       previewAdoption: audio.previewPackageAdoption,

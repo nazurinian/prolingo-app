@@ -13,7 +13,7 @@ import {
 } from '../../domain/text/textStructuredPlaybackPreferenceDomain.js';
 import { TEXT_STRUCTURED_RUNTIME_PLAYBACK_STEP_TYPES } from '../../domain/text/textStructuredRuntimePlaybackPlanDomain.js';
 import { bookHeadingBoundarySteps } from '../../domain/text/bookQaHeadingAudioDomain.js';
-import { bookStepIdentity, resolveBookStepDelay } from '../../domain/text/bookPlaybackDomain.js';
+import { bookNavigationGroup, bookStepIdentity, resolveBookStepDelay } from '../../domain/text/bookPlaybackDomain.js';
 
 const FAST_SETTLE_STEP_THRESHOLD_MS = 15;
 const FAST_SETTLE_PASS_THRESHOLD_MS = 60;
@@ -64,6 +64,20 @@ export const readBookTransportTarget = (book, direction) => {
   const pass = navigation?.pass ?? 0;
   const current = navigation?.step ?? plan.entries[index];
   const key = bookStepIdentity(current);
+  if (plan.playbackLevel && plan.playbackLevel !== 'sentence') {
+    const group = step => bookNavigationGroup(step, plan.playbackLevel);
+    const active = group(plan.entries[index]);
+    if (direction === 'next') {
+      const next = plan.entries.findIndex((step, i) => i > index && group(step) !== active);
+      return next >= 0 ? bookCursor(pass, next, plan.entries[next])
+        : pass + 1 < plan.repeatLimit ? bookCursor(pass + 1, 0, plan.entries[0]) : null;
+    }
+    let previous = index - 1;
+    while (previous >= 0 && group(plan.entries[previous]) === active) previous--;
+    if (previous < 0) return null;
+    while (previous > 0 && group(plan.entries[previous - 1]) === group(plan.entries[previous])) previous--;
+    return bookCursor(pass, previous, plan.entries[previous]);
+  }
   const candidateAt = (entry, entryIndex, eligible) => {
     const steps = expanded.get(entryIndex) ?? [entry];
     if (direction === 'prev') {
@@ -284,7 +298,7 @@ const executeBookPlan = (args, plan, start = null, previous = null, expanded = n
           const step = steps[offset];
           setAttempt(pass, index, step);
           if (!consumedEdge && last && (!hasControlCenter || !last.delayConsumed)) {
-            if (!await wait(resolveBookStepDelay(last.step, step, plan.timing, last.pass !== pass))) break;
+            if (!await wait(resolveBookStepDelay(last.step, step, plan.timing, last.pass !== pass, plan.playbackLevel))) break;
             last.delayConsumed = true;
           }
           consumedEdge = false;

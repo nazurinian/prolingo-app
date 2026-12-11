@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { BookReaderInteractionContext } from './BookReaderInteractionContext.js';
 import {
   AlignJustify,
   AlignLeft,
@@ -670,6 +671,7 @@ export const SharedBilingualLayoutToolbar = ({
     };
   }, [settingsOpen, isCompactViewport, measureOverlayAnchor, closeSettings]);
 
+  const bookReading = useContext(BookReaderInteractionContext)?.reading;
   const activeState = normalizeTextCardPresentationState(presentationState);
   const terms = getSharedUnitTerms(workspaceType === 'mixed' ? { documentType: 'mixed' } : unitKind);
   const describe = option => adaptDescription(option.description, terms);
@@ -725,7 +727,8 @@ export const SharedBilingualLayoutToolbar = ({
   };
 
   const handleSelectBilingualStyle = nextStyle => {
-    if (!bilingualResolution.isBilingual || !bilingualResolution.allowedBilingualStyles.includes(nextStyle)) return;
+    if (!bilingualResolution.isBilingual || !bilingualResolution.allowedBilingualStyles.includes(nextStyle)
+      || bookReading && !bookReading.styles.includes(nextStyle)) return;
     emitPatch({ bilingualStyle: nextStyle });
   };
 
@@ -1094,11 +1097,13 @@ export const SharedBilingualLayoutToolbar = ({
             className={`grid grid-cols-2 sm:inline-flex w-full sm:w-auto items-center gap-0.5 ${SHARED_SURFACE_TOKENS.segmentedTrack}`}
           >
             {SHARED_BILINGUAL_STYLE_OPTIONS.map(option => {
-              const unavailable = !bilingualResolution.isBilingual || !bilingualResolution.allowedBilingualStyles.includes(option.id);
+              const unavailable = !bilingualResolution.isBilingual || !bilingualResolution.allowedBilingualStyles.includes(option.id)
+                || Boolean(bookReading && !bookReading.styles.includes(option.id));
               const active = bilingualResolution.effectiveBilingualStyle === option.id;
               const savedRemembered = !active && activeState.bilingualStyle === option.id;
               const Icon = BILINGUAL_STYLE_ICONS[option.id] || Languages;
               const unavailableTitle = !bilingualResolution.isBilingual ? 'Choose a bilingual reading language to change the style'
+                : bookReading && !bookReading.styles.includes(option.id) ? 'Unavailable for this playback representation and level'
                 : option.id === 'contextual'
                 ? 'Contextual is unavailable in Segment Mode (represented by the Study Box); saved preference is preserved when you return'
                 : 'Separated is unavailable in Segment Mode; saved preference is preserved when you return';

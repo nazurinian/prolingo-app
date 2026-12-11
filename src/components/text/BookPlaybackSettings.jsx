@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronRight } from 'lucide-react';
+import BookReadingControls from './book/audioControlCenter/BookReadingControls.jsx';
+import { normalizeBookReading } from '../../domain/text/bookReadingPreferencesDomain.js';
 import { BOOK_TIMING_DEFAULTS, normalizeBookInteraction } from '../../domain/text/bookPlaybackDomain.js';
 import { bookHeadingBoundarySteps } from '../../domain/text/bookQaHeadingAudioDomain.js';
 import { projectBookHeadings, resolveBookHeadingRead } from '../../domain/text/textBookHeadingDomain.js';
@@ -37,7 +39,9 @@ export function BookReaderInteractionControls({ settings, onChange, detailed = f
         ? 'border-indigo-300 bg-indigo-50/90 text-indigo-800 dark:border-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-200'
         : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:border-indigo-700'}`}>
         <span className="flex items-center gap-1.5">
-          <input type="checkbox" checked={Boolean(settings[key])}
+          <input type="checkbox" checked={Boolean(settings[key])} disabled={settings.reading && (key === 'continueFromHere'
+            ? !settings.reading.sentence : key === 'tap' && (!settings.reading.unit
+              || settings.reading.representation === 'full' && settings.reading.style === 'contextual'))}
             className={`shrink-0 accent-indigo-600 dark:accent-indigo-400 [color-scheme:light] dark:[color-scheme:dark] ${SHARED_CONTROL_TOKENS.focusRing}`}
             onChange={event => onChange({ [key]: event.target.checked })} aria-label={label} />
           <span>{label}</span>
@@ -62,13 +66,13 @@ function Choice({ label, value, items, onChange }) {
 const defaults = normalizeBookInteraction();
 const preferenceDefaults = DEFAULT_TEXT_STRUCTURED_PREFERENCES;
 
-function Profile({ label, trigger, sequence, repeat, count, onChange }) {
+function Profile({ label, trigger, sequence, repeat, count, onChange, useGlobalLanguage }) {
   return (
     <fieldset className={FIELDSET_CLASS}>
       <legend className={LEGEND_CLASS}>{label}</legend>
       <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">{trigger}</p>
-      <Choice label="Channel sequence" value={sequence} items={[['inherit-global', 'Follow Global'], ...sequences]}
-        onChange={value => onChange({ sequence: value })} />
+      {!useGlobalLanguage && <Choice label="Channel sequence" value={sequence} items={[['inherit-global', 'Follow Global'], ...sequences]}
+        onChange={value => onChange({ sequence: value })} />}
       <Choice label="Repeat" value={repeat} items={repeats} onChange={value => onChange({ repeat: value })} />
       {repeat === 'custom' && <Choice label="Passes" value={count} items={passes} onChange={value => onChange({ count: value })} />}
     </fieldset>
@@ -163,11 +167,16 @@ export default function BookPlaybackSettings({
   ];
   const perActionDirty = manualProfileKeys.some(key => preferences[key] !== preferenceDefaults[key])
     || ['unit', 'from'].some(group => Object.keys(defaults[group]).some(key => settings[group][key] !== defaults[group][key]));
+  const readingDefaults = normalizeBookReading();
+  const playbackKeys = ['playback', 'representation', 'splitLevel', 'fullLevel'];
   const profileDirty = profileKeys.some(key => preferences[key] !== preferenceDefaults[key])
+    || preferences.bookReading && playbackKeys.some(key => preferences.bookReading[key] !== readingDefaults[key])
     || settings.globalCustom || settings.globalCount !== defaults.globalCount || settings.boundary !== defaults.boundary
     || perActionDirty;
   const resetProfiles = () => {
-    onPreferences(Object.fromEntries(profileKeys.map(key => [key, preferenceDefaults[key]])));
+    const patch = Object.fromEntries(profileKeys.map(key => [key, preferenceDefaults[key]]));
+    if (preferences.bookReading) patch.bookReading = Object.fromEntries(playbackKeys.map(key => [key, readingDefaults[key]]));
+    onPreferences(patch);
     onSettings({ globalCustom: false, globalCount: defaults.globalCount, boundary: defaults.boundary, unit: defaults.unit, from: defaults.from });
   };
   const updateProfile = (group, patch) => onSettings({ [group]: { ...settings[group], ...patch } });
@@ -183,6 +192,11 @@ export default function BookPlaybackSettings({
         These settings apply to the next Book playback start. Pause and Resume keep the current session.
       </p>
 
+      {preferences.bookReading && <fieldset className={FIELDSET_CLASS}>
+        <legend className={LEGEND_CLASS}>Language and reading</legend>
+        <BookReadingControls settings={preferences.bookReading} update={onPreferences} />
+      </fieldset>}
+
       {/* Everyday Playback Defaults */}
       <div className="grid gap-3 sm:grid-cols-2">
         <fieldset className={FIELDSET_CLASS}>
@@ -190,7 +204,7 @@ export default function BookPlaybackSettings({
           <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
             Play All starts a fresh Workspace session. Idle Player Play uses a selected target or Ready session first.
           </p>
-          <Choice label="Global sequence" value={preferences.playbackChannelMode} items={sequences} onChange={playbackChannelMode => onPreferences({ playbackChannelMode })} />
+          {!preferences.bookReading && <Choice label="Global sequence" value={preferences.playbackChannelMode} items={sequences} onChange={playbackChannelMode => onPreferences({ playbackChannelMode })} />}
           <Choice label="Global order" value={preferences.playbackOrderMode} items={[['sequential', 'Authored'], ['shuffle', 'Shuffle Cards']]}
             onChange={playbackOrderMode => onPreferences({ playbackOrderMode })} />
           <Choice label="Global repeat" value={settings.globalCustom ? 'custom' : preferences.repeatMode} items={repeats}
@@ -205,10 +219,10 @@ export default function BookPlaybackSettings({
         <fieldset className={FIELDSET_CLASS}>
           <legend className={LEGEND_CLASS}>Audio, boundary and resume</legend>
           <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-            Choose Split vs Full Card audio, how Play resumes after Stop, and where From Here stops.
+            Choose how Play resumes after Stop and where From Here stops.
           </p>
-          <Choice label="Requested audio representation" value={preferences.playbackRepresentationMode} items={[['split', 'Split Sentences'], ['full', 'Full Card']]}
-            onChange={playbackRepresentationMode => onPreferences({ playbackRepresentationMode })} />
+          {!preferences.bookReading && <Choice label="Requested audio representation" value={preferences.playbackRepresentationMode} items={[['split', 'Split Sentences'], ['full', 'Full Card']]}
+            onChange={playbackRepresentationMode => onPreferences({ playbackRepresentationMode })} />}
           <Choice label="Play after Stop" value={preferences.resumeMode} items={[['restart', 'Restart session start'], ['continue', 'Continue last step']]}
             onChange={resumeMode => onPreferences({ resumeMode })} />
           <Choice label="From Here boundary" value={settings.boundary} items={[['unit', 'Section / Turn'], ['card', 'Card'], ['document', 'Workspace']]}
@@ -256,15 +270,15 @@ export default function BookPlaybackSettings({
                 trigger={kind === 'Segment'
                   ? 'Play Sentence or start a selected Sentence with Continue off. Direct EN / ID plays that channel once.'
                   : 'Play Card runs through that Card only.'}
-                sequence={preferences[prefix + 'PlaybackChannelMode']}
+                useGlobalLanguage={Boolean(preferences.bookReading)} sequence={preferences[prefix + 'PlaybackChannelMode']}
                 repeat={preferences[prefix + 'RepeatMode']}
                 count={preferences[prefix + 'RepeatCount']}
                 onChange={patch => updateManual(kind, patch)}
               />
             );
           })}
-          <Profile label="Manual Section / Turn" trigger="Play Section or Turn runs through that Unit only." {...settings.unit} onChange={patch => updateProfile('unit', patch)} />
-          <Profile label="From Here" trigger="From Here or a text selection with Continue on starts at the anchor and runs to the chosen boundary in authored order." {...settings.from} onChange={patch => updateProfile('from', patch)} />
+          <Profile useGlobalLanguage={Boolean(preferences.bookReading)} label="Manual Section / Turn" trigger="Play Section or Turn runs through that Unit only." {...settings.unit} onChange={patch => updateProfile('unit', patch)} />
+          <Profile useGlobalLanguage={Boolean(preferences.bookReading)} label="From Here" trigger="From Here or a text selection with Continue on starts at the anchor and runs to the chosen boundary in authored order." {...settings.from} onChange={patch => updateProfile('from', patch)} />
         </div>
       </details>
 

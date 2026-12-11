@@ -16,7 +16,8 @@ export const getBookUnitSettingsStamp = (snapshot, workspaceId, includeRate = tr
   return canonicalJsonStringify([doc.uid, settings(doc), ...['blocks', 'segments'].map(store =>
     snapshot[store].filter(row => row.documentId === workspaceId).map(row => [row.uid, settings(row)]))]);
 };
-import { resolveStructuredTextPlaybackOrder, resolveStructuredTextPlaybackScopeList } from './textStructuredPlaybackDomain.js';
+import { resolveBookReading } from './bookReadingPreferencesDomain.js';
+import { resolveStructuredTextPlaybackList, resolveStructuredTextPlaybackOrder, resolveStructuredTextPlaybackScopeList } from './textStructuredPlaybackDomain.js';
 import {
   resolveStructuredTextPlaybackChannelOrder, resolveStructuredTextPlaybackChannelSteps,
   resolveTextStructuredManualPlaybackProfile
@@ -56,7 +57,7 @@ export const normalizeBookInteraction = value => ({
 export const resolveBookTextClick = ({ tap, continueFromHere }) => !tap ? 'select' : continueFromHere ? 'from-here' : 'channel';
 
 const resolvePolicy = (command, preferences, interaction) => {
-  const global = preferences.playbackChannelMode || 'text-only';
+  const global = preferences.bookReading?.playback ?? preferences.playbackChannelMode ?? 'text-only';
   const manual = kind => {
     const profile = resolveTextStructuredManualPlaybackProfile(preferences, kind);
     return { sequence: profile.playbackChannelMode, repeat: profile.repeatMode, count: profile.repeatCount };
@@ -71,7 +72,7 @@ const resolvePolicy = (command, preferences, interaction) => {
   const override = command.channel === 'text' ? 'text-only' : command.channel === 'meaning' ? 'meaning-only' : command.cardChannel ?? command.documentChannel;
   return {
     sequence: command.atomicOnly && sequences.has(command.playbackChannelMode) ? command.playbackChannelMode
-      : sequences.has(override) ? override : (profile.sequence === 'inherit-global' ? global : profile.sequence),
+      : sequences.has(override) ? override : preferences.bookReading ? global : (profile.sequence === 'inherit-global' ? global : profile.sequence),
     repeat: oneShot ? 'once' : profile.repeat || 'once', count: profile.count,
     order: !oneShot && command.scope === 'document' && preferences.playbackOrderMode === 'shuffle' ? 'shuffle' : 'sequential'
   };
@@ -85,6 +86,8 @@ export const resolveBookPlaybackIntent = ({ documentTree, preferences, interacti
     || (command.channel !== undefined && (scope !== 'segment' || !['text', 'meaning'].includes(command.channel)))
     || (command.documentChannel != null && (scope !== 'document' || !['text-only', 'meaning-only'].includes(command.documentChannel)))
     || (atomicOnly && !['card', 'document'].includes(scope))) return null;
+  const reading = preferences.bookReading && resolveBookReading(preferences.bookReading);
+  if (!atomicOnly && reading && ((scope === 'segment' && !reading.sentence) || (scope === 'unit' && !reading.unit))) return null;
   const policy = resolvePolicy(command, preferences, interaction);
   if (!policy) return null;
   const target = {
@@ -93,6 +96,14 @@ export const resolveBookPlaybackIntent = ({ documentTree, preferences, interacti
     segmentId: command.startSegmentId ?? null, channel: command.channel ?? null, cardChannel: command.cardChannel ?? null,
     ...(command.documentChannel ? { documentChannel: command.documentChannel } : {})
   };
+  const originalSegmentId = target.segmentId;
+  if (scope === 'from-here' && originalSegmentId && reading && !reading.sentence) {
+    const authored = resolveStructuredTextPlaybackList(documentTree);
+    const item = authored.find(row => row.id === originalSegmentId);
+    if (!item || (reading.level === 'card' && target.boundary === 'unit')) return null;
+    target.segmentId = authored.find(row => row.blockId === item.blockId
+      && (reading.level === 'card' || row.unitId === item.unitId))?.id ?? originalSegmentId;
+  }
   const resolved = resolveStructuredTextPlaybackScopeList({
     documentTree, workspaceId: command.workspaceId, workspaceUid: command.workspaceUid, scope,
     boundary: target.boundary, startSegmentId: target.segmentId, blockId: target.blockId,
@@ -103,7 +114,7 @@ export const resolveBookPlaybackIntent = ({ documentTree, preferences, interacti
   const entries = [];
   const headings = (block, explicit = false) => bookHeadingBoundarySteps(documentTree, block, channels, { explicit })
     .forEach(heading => entries.push({ kind: 'heading', cardId: heading.blockId, channel: heading.channel, heading }));
-  const requestedRepresentation = preferences.playbackRepresentationMode === 'full' ? 'full' : 'split';
+  const requestedRepresentation = reading?.representation ?? (preferences.playbackRepresentationMode === 'full' ? 'full' : 'split');
   const skipStartCard = scope === 'from-here' ? resolved.playbackList[0]?.blockId : null;
   const byCard = new Map(documentTree.blocks.map(block => [block.id, []]));
   for (const item of resolved.playbackList) byCard.get(item.blockId)?.push(item);
@@ -118,12 +129,25 @@ export const resolveBookPlaybackIntent = ({ documentTree, preferences, interacti
     fullCounts.set(item.blockId, (fullCounts.get(item.blockId) ?? 0) + 1);
     if (item.unitId) unitCounts.set(item.unitId, (unitCounts.get(item.unitId) ?? 0) + 1);
   }
-  const split = (cardId, items) => {
-    for (const item of items) {
-      for (const { content, channel } of resolveStructuredTextPlaybackChannelSteps(item, policy.sequence)) {
-        entries.push({ kind: 'split', cardId, channel, item, content });
+  const split = (cardId, items, byChannel = false, fallback = false) => {
+    const step = (item, { content, channel }) => entries.push({ kind: 'split', cardId, channel, item, content,
+      ...(fallback ? { unitFallback: true, unitId: item.unitId } : {}) });
+    if (byChannel) {
+      for (const channel of channels) for (const item of items) {
+        const content = String(item[channel] ?? '').trim();
+        if (content) step(item, { channel, content });
       }
+    } else {
+      for (const item of items) for (const channelStep of resolveStructuredTextPlaybackChannelSteps(item, policy.sequence)) step(item, channelStep);
     }
+  };
+  const byUnit = items => {
+    const groups = new Map();
+    for (const item of items) {
+      if (!groups.has(item.unitId)) groups.set(item.unitId, []);
+      groups.get(item.unitId).push(item);
+    }
+    return groups.values();
   };
   if (scope === 'document') headings(null, atomicOnly);
   if (atomicOnly && scope === 'card') headings(documentTree.blocks.find(block => block.id === target.blockId), true);
@@ -132,7 +156,7 @@ export const resolveBookPlaybackIntent = ({ documentTree, preferences, interacti
       const block = documentTree.blocks.find(row => row.id === cardId);
       const items = byCard.get(cardId);
       if (scope === 'document' || scope === 'card' || (scope === 'from-here' && cardId !== skipStartCard)) headings(block);
-      const full = requestedRepresentation === 'full' && items.length
+      const full = requestedRepresentation === 'full' && reading?.level !== 'unit' && items.length
         && ['document', 'card', 'from-here'].includes(scope)
         && items.length === fullCounts.get(cardId)
         && !(scope === 'from-here' && target.boundary === 'unit');
@@ -140,17 +164,12 @@ export const resolveBookPlaybackIntent = ({ documentTree, preferences, interacti
         for (const channel of channels) {
           if (items.some(item => String(item[channel] ?? '').trim())) entries.push({ kind: 'full', cardId, channel, items, block });
         }
-      } else if (requestedRepresentation === 'full' && ['unit', 'from-here'].includes(scope) && isBookBodyAudioCard(block)) {
-        const selectedUnits = new Map();
-        for (const item of items) {
-          const group = selectedUnits.get(item.unitId) ?? [];
-          group.push(item);
-          selectedUnits.set(item.unitId, group);
-        }
-        for (const [unitId, selected] of selectedUnits) {
+      } else if (requestedRepresentation === 'full' && (reading?.level === 'unit' || !reading && ['unit', 'from-here'].includes(scope)) && isBookBodyAudioCard(block)) {
+        for (const selected of byUnit(items)) {
+          const unitId = selected[0].unitId;
           const unit = block.units?.find(candidate => candidate.id === unitId && candidate.uid);
           if (!unit || selected.length !== unitCounts.get(unitId)) {
-            split(cardId, selected);
+            split(cardId, selected, Boolean(reading), Boolean(reading));
             continue;
           }
           for (const channel of channels) {
@@ -159,7 +178,9 @@ export const resolveBookPlaybackIntent = ({ documentTree, preferences, interacti
             }
           }
         }
-      } else split(cardId, items);
+      } else if (reading?.level === 'unit') {
+        for (const group of byUnit(items)) split(cardId, group, true);
+      } else split(cardId, items, reading?.level === 'card');
     }
   }
   if (!entries.length) return null;
@@ -167,8 +188,8 @@ export const resolveBookPlaybackIntent = ({ documentTree, preferences, interacti
   return Object.freeze({
     entries: Object.freeze(entries.map(entry => Object.freeze(entry))),
     ordered: Object.freeze(ordered), cardOrder: Object.freeze(cardOrder),
-    scope: atomicOnly ? 'heading' : scope, target: atomicOnly ? null : Object.freeze(target), policy: Object.freeze(policy), repeatLimit,
-    requestedRepresentation, timing: Object.freeze(normalizeBookTiming(preferences)), workspaceId: documentTree.id, workspaceUid: documentTree.uid
+    scope: atomicOnly ? 'heading' : scope, target: atomicOnly ? null : Object.freeze({ ...target, segmentId: originalSegmentId }), policy: Object.freeze(policy), repeatLimit,
+    requestedRepresentation, playbackLevel: reading?.level, configuredPlayback: reading?.playback, timing: Object.freeze(normalizeBookTiming(preferences)), workspaceId: documentTree.id, workspaceUid: documentTree.uid
   });
 };
 
@@ -179,10 +200,17 @@ export const bookStepIdentity = step => {
   return `split:${step.item.id}`;
 };
 
-export const resolveBookStepDelay = (previous, next, timing, repeat = false) => {
+export const bookNavigationGroup = (step, level) => {
+  if (level === 'card' && step.cardId) return 'card:' + step.cardId;
+  if (step.kind === 'heading' || !level || level === 'sentence') return bookStepIdentity(step);
+  return 'unit:' + step.cardId + ':' + (step.unitId ?? step.item?.unitId ?? '');
+};
+
+export const resolveBookStepDelay = (previous, next, timing, repeat = false, level = null) => {
   if (!previous || !next) return 0;
   if (repeat) return timing.repeatDelayMs;
-  if (bookStepIdentity(previous) === bookStepIdentity(next)) return timing.channelDelayMs;
+  if (bookStepIdentity(previous) === bookStepIdentity(next)
+    || level && previous.channel !== next.channel && bookNavigationGroup(previous, level) === bookNavigationGroup(next, level)) return timing.channelDelayMs;
   if (previous.kind === 'heading') return previous.heading.slot === 'mainTitle' ? timing.mainTitleDelayMs : timing.headingDelayMs;
   if (previous.cardId !== next.cardId) return timing.cardDelayMs;
   if (previous.unitFallback && (next.kind === 'full-unit' || next.unitFallback)
