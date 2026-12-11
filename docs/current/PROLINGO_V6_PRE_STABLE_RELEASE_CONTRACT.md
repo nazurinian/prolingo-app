@@ -4,8 +4,8 @@
 - **Integration branch** `v6-beta`
 - **Isolated Book UAT branch** `test/text-v2-uat`
 - **Accepted Book UI baseline** `605264035f16bbdc68136d2fcc86e49709eb0152`
-- **Book feature/UI development** Closed under the Owner-approved UI Freeze.
-- **Authorized stage** R1-B on local `v6-beta`. R1-C, Beta deployment of R1-B, and Production release require separate Owner approval.
+- **Book feature/UI development** Frozen except the explicitly scoped R1-B2/R1-B3 design and pre-Stable polish below.
+- **Authorized stage** R1-B Owner UAT on local `v6-beta`; R1-B2/R1-B3/R1-D roadmap approved in design, not implemented. Further implementation gates, Beta deployment of application changes, and Production release require separate Owner approval.
 
 This contract supersedes outdated F6 status and pre-release scope in the current master roadmap, handoff and Book data/audio contract. It does not replace their accepted functional and data-safety requirements.
 
@@ -32,7 +32,10 @@ This contract supersedes outdated F6 status and pre-release scope in the current
 | R0 — Production Integration Readiness Audit & Canonical V2 Migration Rehearsal | Codex performs independent dependency, safety and integration assessment; identify obsolete vs shared paths, realistic migration/recovery rehearsal, compatibility and remaining risks. Deliver evidence, prioritized plan and GO/NO-GO. No canonical activation or destructive changes. |
 | R1-A — Production Integration & Controlled Beta Activation | Owner accepted Beta at `99e1962fc55f78318dedca5a0721b2423585e19a`. Integrate Book, retire V1/Classic application paths, remove QA UI from the normal runtime, enable the Legacy placeholder and verify Table compatibility. Production activation stays gated until R3. |
 | R1-B — Book Database Management (Full Backup & Restore) | Separate pre-Stable milestone after R0 safety closure and R1 integration acceptance, subject to explicit implementation authorization. Reuse verified recovery primitives for a user-facing, exact Book-only full-library archive and candidate-based restore. See section 3.1. |
-| R1-C — Migration Closure & Architecture Audit | Separately gated after R1-B Owner acceptance. Reconcile migration and rollback evidence, review active and archived storage and writer ownership across environments, and audit compatibility and remaining architecture risks. Deliver a consolidated closure report and R2 readiness decision. Production cutover and source deletion require separate authorization. |
+| R1-B2 — Database Information, Data Templates & User Documentation | Owner-approved addition after R1-B acceptance. See section 3.2. |
+| R1-B3 — Playback Granularity & Adaptive Reading | Owner-approved design after R1-B2; see the [locked contract](PROLINGO_V6_R1_B3_PLAYBACK_ADAPTIVE_READING_CONTRACT.md). Scope-limited exception to the Reader freeze. |
+| R1-C — Migration Closure & Architecture Audit | Separately gated after R1-B, R1-B2 and R1-B3 acceptance. Reconcile migration and rollback evidence, review active and archived storage and writer ownership across environments, and audit compatibility and remaining architecture risks. Deliver a consolidated closure report and R2 readiness decision. Production cutover and source deletion require separate authorization. |
+| R1-D — Project & Repository Consolidation | After R1-C, safely consolidate official worktree, branches, docs and artifacts. See section 3.3. |
 | Pre-Stable Application Shell Polish — Neon | Separate scoped design/copy milestone after integration and before final R2 sign-off. See section 4. Owner reviews landing-page direction before implementation. |
 | R2 — Release Hardening & Integrated Verification | Cross-environment regressions, data/recording/preset/ZIP integrity, recovery, production build, realistic library performance, physical Android playback and background-media/lock-screen qualification, live provider smoke checks, responsive and startup behaviour, PWA/manifest where applicable. Reuse valid evidence. Documentation accurate and owner sign-off required. |
 | R3 — Stable Release | Only with R2 acceptance and explicit owner release authorization. Confirm production promotion, live deployment, correct release metadata/tag and documentation. No automatic release. |
@@ -54,6 +57,20 @@ This contract supersedes outdated F6 status and pre-release scope in the current
 - Acceptance includes independent fresh-profile restore of original identities/revisions/journal, replacement/rollback, concurrent writers, interrupted publish/restart, quota/corrupt audio failures and unavailable voices; reuse R0 evidence where applicable. R2 qualifies the completed flow before R3.
 - **Owner-approved placement:** Book Data → Backup & Restore. Keep whole-library operations alongside Book data controls and distinct from Workspace JSON and audio transfers. A central management hub can be reconsidered if more environments gain equivalent operations. Table keeps its existing storage and behavior. Table full-backup expansion, combined backup and Legacy backup remain future scope decisions.
 
+
+**R1-B Owner UAT checkpoint (2026-12-11; candidate `e45f5f71`):** R1B-01 PASS (backup with/without preferences); R1B-02 PASS (original library restored and retained after refresh); R1B-03 PASS (Split and Full recorded playback). Owner saw 4 Workspaces, Aku Laa and restored local preset configuration. The Full Card playback/translation mismatch prompted the extended R1-B3 design discussion. R1B-04 rollback review opened and reported an empty previous library (0 Workspaces/Cards/Sentences/Recordings); whether that is the expected pre-restore snapshot remains unconfirmed. Verify against the actual safety archive, not the earlier Backup Test assumption. R1B-04 replacement/rollback continuity and R1B-05 integration remain pending. No claim of full R1-B acceptance. Preserve the current library with a verified current-library safety archive before switching. Do not repeat the three passed cases unnecessarily.
+
+### 3.2 R1-B2 — Database Information, Data Templates & User Documentation
+
+Owner approved this roadmap addition. Provide Book Data Information and accessible ENV guides as specified in section 4.1; technical data/validation/statistics by Codex, presentation by Neon. Read-only active library information should distinguish exact counts (Workspaces, Cards, Units, Sentences, recording bindings, presets, scoped preferences), actual byte usage, schema, retained/previous library and browser storage estimates. Report backup/integrity status only where actually tracked or verified; distinguish browser quota from Book-specific bytes. No new destructive maintenance operations.
+
+Provide valid simple and complete Paragraph/Conversation/Mixed JSON and Table CSV examples derived from actual import validators, with preview/copy/download and ready-to-copy AI prompts, including photographed conversation-book material → AI transcription/structured JSON → actual import. Validate examples and representative output in disposable data. No new AI integration or speculative schema. Legacy coming soon only.
+
+Maintain a coherent user collection of Markdown guides (general, Table data, Book data, Book audio, transfers, full Book backup/restore, AI-assisted content creation, troubleshooting), examples/templates, prompts, illustrative screenshots and approved optional Starter Books. Explain Workspace JSON vs Portable/Package/Listening ZIP vs full database archive, preference opt-out, verified safety backup, restore/rollback, and errors. Keep documentation and in-app examples aligned with actual final behavior; revise for R1-B3 before Stable. Owner's personal backup collection and original checkpoints remain private and separate from distributable examples; do not commit personal archives or private screenshots. R1-B2 does not rewrite existing storage or import engines.
+
+### 3.3 R1-D — Project & Repository Consolidation
+
+After accepted R1-C, inventory all Git branches, worktrees, unique commits, dirty state, recovery archives and useful regression evidence. Re-establish the official `prolingo-p12-integration-qa` workspace on `v6-beta` using Git's supported worktree/branch procedure rather than copying files; current temporary candidate is under ProLingo-R1A-Beta-20261211. Folder renaming only if approved. Preserve history and archive superseded development branches including `test/text-v2-uat` safely; keep `main` and `v6-beta` active. Verify candidate/official identity and clean state before removing temporary worktrees or obsolete generated material. Retain recovery archives outside source repository, useful fixtures and accepted evidence. Reconcile README, AGENTS.md, current roadmap/handoff/contracts and Antigravity workspace. No force deletion, loss of unique commits, or deletion of user data; destructive cleanup requires evidence and separate approval.
 
 ## 4. Neon — Application Shell Polish (before Stable)
 
@@ -96,6 +113,13 @@ Owner screenshot of A Journey to London in Shared Reader / Full Structured at a 
 - Prevent awkward mid-word breaks for ordinary title words; accommodate genuinely long titles without clipping or horizontal overflow. Preserve the existing wide-screen layout, visual hierarchy, typography, and Card Audio Settings functionality.
 - Verify the reported intermediate/narrow desktop width with sidebar open, as well as ordinary wide desktop and mobile layouts. Check representative long titles and bilingual subtitles.
 - Neon owns this explicitly scoped visual-only correction before Stable. Preserve the accepted FULL VIEW toolbar, Full Structured/Full Clear reader content layouts, audio/player behavior, and all storage/integration logic. Do not reopen general Book design or change R0/R1 scope.
+
+### 4.4 Scoped R1-B polish observations (Owner feedback, 2026-12-11)
+
+- N-B01: Playback Speed slider changes cause visible flicker/glitch. Inspect actual cause; keep slider/value/panel stable and preserve preference persistence/audio behavior. Escalate a nonvisual runtime defect to Codex rather than conceal it.
+- N-B02: Restore confirmation popup appears at top rather than centered in viewport. Center consistently with accepted modal behavior; preserve focus, accessibility and explicit confirmation.
+- N-B03: successful `Book backup restored` notice requires manual Dismiss. Prefer auto-dismiss after approximately 4–5 seconds, retaining manual close; errors and consequential warnings remain persistent until acknowledged. Preserve operation outcome and accessibility.
+- N-B04: Full playback/reading mismatch is now the separate R1-B3 design contract, not an unrestricted Neon visual task.
 
 ## 5. Workflow and protections
 
