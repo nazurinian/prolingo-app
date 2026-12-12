@@ -134,12 +134,16 @@ export function makeHosts(root, ledger) {
   const pythonExecutable = model => join(runtimeDirectory(model), 'Scripts', 'python.exe');
   const runtimeReady = new Set();
   const refreshRuntime = async model => {
-    if (!model.executable) return;
+    if (!model.executable && !model.python) return;
     const folder = runtimeDirectory(model);
     runtimeReady.delete(model.id);
     try {
       const manifest = JSON.parse(await readFile(join(folder, 'installation.json'), 'utf8'));
-      if (manifest.revision === model.runtimeRevision && Array.isArray(manifest.files)
+      if (model.python) {
+        if (Array.isArray(manifest.install) && manifest.install.length && (await stat(pythonExecutable(model))).isFile()) {
+          runtimeReady.add(model.id);
+        }
+      } else if (manifest.revision === model.runtimeRevision && Array.isArray(manifest.files)
         && manifest.files.some(([filename]) => filename === model.executable)
         && (await Promise.all(manifest.files.map(asset => checkAsset(folder, asset)))).every(Boolean)) runtimeReady.add(model.id);
     } catch (error) {
@@ -197,8 +201,9 @@ export function makeHosts(root, ledger) {
   };
   const status = model => {
     if (model.blocked) return { installed: null, loaded: false, reason: model.blocked };
-    if (model.assets && !installed.has(model.id)) return { installed: false, loaded: false, reason: 'Explicit verified model install required.' };
     if (model.executable && !runtimeReady.has(model.id)) return { installed: false, loaded: false, reason: 'Build the pinned isolated runtime and verify its installation manifest.' };
+    if (model.python && !runtimeReady.has(model.id)) return { installed: false, loaded: false, reason: `Prepare the isolated ${model.python} runtime first.` };
+    if (model.assets && !installed.has(model.id)) return { installed: false, loaded: false, reason: 'Explicit verified model install required.' };
     if (model.id === 'windows-hazel' && process.platform !== 'win32') return { installed: false, loaded: false, reason: 'Requires Windows SAPI.' };
     return { installed: model.assets ? true : null, loaded: current?.id === model.id,
       reason: null };
@@ -208,6 +213,8 @@ export function makeHosts(root, ledger) {
     loading = true;
     const startedAt = new Date().toISOString(), start = performance.now();
     try {
+      await refreshRuntime(model);
+      if ((model.python || model.executable) && !runtimeReady.has(model.id)) throw Error(status(model).reason);
       const folder = directory(model);
       await mkdir(folder, { recursive: true });
       const files = assetsFor(model);
@@ -224,7 +231,6 @@ export function makeHosts(root, ledger) {
       if (needsUnpack) await unpack(model);
       await refresh(model);
       if (!installed.has(model.id)) throw Error('Model verification failed.');
-      if (model.executable && !runtimeReady.has(model.id)) throw Error('The pinned native runtime is unavailable.');
       const runtime = model.python || model.executable
         ? JSON.parse(await readFile(join(runtimeDirectory(model), 'installation.json'), 'utf8')) : null;
       const runtimeBytes = runtime && (runtime.runtimeBytes ?? runtime.installedBytes ?? await sizeOf(runtimeDirectory(model)));

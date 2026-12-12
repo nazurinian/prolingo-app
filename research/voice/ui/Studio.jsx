@@ -82,7 +82,7 @@ function Testing({ data, installed, runner, refresh, action }) {
               select(event.target.checked ? [...selected, model.id] : selected.filter(id => id !== model.id)); setReview(null);
             }} /> <span><strong>{model.id}</strong><small>{labelHost[model.host]} · {model.runtime}</small></span></label>
             {(waiting || model.availability.installed === false) && <div className="row spread compact">
-              <small>{mb(model.modelBytes)} reviewed model · weights unavailable</small>
+              <small>{mb(model.modelBytes)} reviewed model · {model.availability.reason || 'browser weights unavailable'}</small>
               <button className="secondary" disabled={working || inProgress} onClick={() => {
                 if (!window.confirm(`Install ${model.id}? Model file ${mb(model.modelBytes)}. Browser tokenizer, runtime and voice files may also be fetched on explicit generation.`)) return;
                 action(async () => {
@@ -154,6 +154,7 @@ function ClipRows({ clips, onReview }) {
   return <div className="clip-list">{clips.map(clip => <article key={clip.id} className="clip">
     <div><strong>{clip.identity.target.id} · {clip.identity.config}</strong>
       <small>{languageNames[clip.identity.target.language]} · {clip.identity.voice} · {clip.identity.codec.toUpperCase()} · {ms(clip.metrics.durationMs)}</small>
+      {clip.identity.target.representation === 'one-shot' && <small>Historical B1-A</small>}
       <p>{clip.identity.target.text}</p></div>
     <div className="row"><AudioClip clip={clip} />{clip.available && <a href={`/voice-api/audio/${clip.id}`}>Original</a>}
       {onReview && clip.available && <button className="secondary" onClick={() => onReview(clip)}>Review</button>}</div>
@@ -170,7 +171,7 @@ function Library({ data, action, review }) {
   const active = data.runs.find(row => row.id === run);
   const runClips = new Set(active?.items.map(row => row.clip) ?? []);
   const clips = data.clips.filter(clip => (!run || runClips.has(clip.id)) && (!language || clip.identity.target.language === language)
-    && (!target || clip.identity.target.id === target));
+    && (!target || clip.identity.target.id === target)).reverse();
   const targets = [...new Set(data.clips.filter(clip => !run || runClips.has(clip.id)).map(clip => clip.identity.target.id))];
   const [card, setCard] = useState('');
   const [unit, setUnit] = useState('');
@@ -426,7 +427,8 @@ function Statistics({ data }) {
       <div className="table-scroll"><table><thead><tr><th>Configuration</th><th>Coverage</th><th>{host === 'online' ? 'Network p50 / p95' : 'Inference p50 / p95'}</th><th>RTF</th>
         {host === 'local' && <><th>CPU ms / audio ms</th><th>Sampled RSS</th><th>Install footprint</th></>}
         <th>{listeningMetrics.find(([key]) => key === ranking)?.[1] ?? 'Voice quality'}</th><th>Score</th></tr></thead>
-        <tbody>{rows.map(row => <tr key={row.id}><th>{row.id}</th><td>{row.cover}/{row.coverage}</td><td>{ms(row.median)} / {ms(row.speed)}</td><td>{fmt(row.rtf)}</td>
+        <tbody>{rows.map(row => <tr key={row.id}><th>{row.id}</th><td>{row.cover}/{row.coverage}</td><td>{ms(row.median)} / {ms(row.speed)}</td>
+          <td>{Number.isFinite(row.rtf) ? row.rtf.toFixed(3) : 'Unknown'}</td>
           {host === 'local' && <><td>{fmt(row.cpu)}</td><td>{mb(row.memory)}</td><td>{mb(row.footprint)}</td></>}
           <td>{fmt(row[listeningMetrics.some(([key]) => key === ranking) ? ranking : 'quality'])}</td>
           <td>{row.score === null ? row.complete ? 'Unqualified' : 'Incomplete' : fmt(row.score)}</td></tr>)}</tbody></table></div>
