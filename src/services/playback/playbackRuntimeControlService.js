@@ -4,8 +4,9 @@ export const executeSettlePlaybackPromise = ({ playbackResolveRef }) => {
       if (resolver) resolver();
 };
 
-export const executeWaitWhilePaused = async ({ pauseStateRef, stopSignalRef }) => {
-      while (pauseStateRef.current && !stopSignalRef.current) {
+export const executeWaitWhilePaused = async ({ pauseStateRef, stopSignalRef, playbackSessionRef }) => {
+      const session = playbackSessionRef?.current;
+      while (pauseStateRef.current && !stopSignalRef.current && playbackSessionRef?.current === session) {
           await new Promise(resolve => setTimeout(resolve, 100));
       }
 };
@@ -60,7 +61,6 @@ export const executePausePlayback = ({
       // Pause the media host so Android changes the notification icon to Resume.
       if (silentAudioRef.current) silentAudioRef.current.pause();
 
-      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = "paused";
       setIsPaused(true);
       addLog("Playback", shouldSuspendTtsForReplay
         ? "Paused. Mobile Browser TTS part armed for restart on Resume."
@@ -68,16 +68,22 @@ export const executePausePlayback = ({
 };
 
 export const executeResumePlayback = ({
-  isPlaying, pauseStateRef, currentAudioObjRef, synth, silentAudioRef, setIsPaused, addLog, ttsReplayRef
+  isPlaying, pauseStateRef, currentAudioObjRef, synth, silentAudioRef, setIsPaused, addLog, ttsReplayRef,
+  onLocalResumeRejected
 }) => {
       if (!isPlaying || !pauseStateRef.current) return;
       pauseStateRef.current = false;
 
       const activeLocalAudio = currentAudioObjRef.current;
-      if (activeLocalAudio?.paused) activeLocalAudio.play().catch(() => {});
+      if (activeLocalAudio?.paused) activeLocalAudio.play().catch(() => {
+          if (currentAudioObjRef.current === activeLocalAudio && activeLocalAudio.paused && !pauseStateRef.current) {
+              onLocalResumeRejected?.();
+          }
+      });
 
       let restartedTtsPart = false;
       const replayState = ttsReplayRef?.current;
+      replayState?.resetWatchClock?.();
       if (!activeLocalAudio && replayState?.suspended && typeof replayState.restart === 'function') {
           restartedTtsPart = replayState.restart() !== false;
       } else if (!activeLocalAudio) {
@@ -87,7 +93,6 @@ export const executeResumePlayback = ({
       }
 
       if (silentAudioRef.current?.paused) silentAudioRef.current.play().catch(() => {});
-      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = "playing";
       setIsPaused(false);
       addLog("Playback", restartedTtsPart
         ? "Resumed. Browser TTS restarted current part."
@@ -95,10 +100,16 @@ export const executeResumePlayback = ({
 };
 
 export const executeSafePlayTransition = async ({
-  forceStopAll, playbackSessionRef, stopSignalRef, pauseStateRef, actionCallback
+  forceStopAll, playbackSessionRef, playbackContextRef, stopSignalRef, pauseStateRef, actionCallback, pendingSession, onPending, onStarted, onError
 }) => {
     forceStopAll();
     const transitionSession = playbackSessionRef.current;
+    // Transport can navigate the validated queue during the handoff delay.
+    // A pending session has no audible evidence yet.
+    if (playbackContextRef && pendingSession) {
+      playbackContextRef.current = { ...pendingSession, pending: true, sessionId: transitionSession };
+      onPending?.();
+    }
     await new Promise(r => setTimeout(r, 120));
 
     // A Stop or newer Play/Next/Prev transition increments the playback session.
@@ -107,6 +118,42 @@ export const executeSafePlayTransition = async ({
 
     stopSignalRef.current = false;
     pauseStateRef.current = false;
-    await actionCallback();
+    try {
+      const execution = actionCallback();
+      if (transitionSession === playbackSessionRef.current) onStarted?.();
+      await execution;
+      return true;
+    } catch (error) {
+      if (transitionSession === playbackSessionRef.current) {
+        forceStopAll();
+        onError?.(error);
+      }
+      return false;
+    }
+};
+
+export const readOwnedPlaybackSession = ({ playbackSessionRef, playbackContextRef, stopSignalRef }) => {
+  const session = playbackContextRef?.current;
+  return session?.sessionId === playbackSessionRef.current && (session.pending || !stopSignalRef.current)
+    ? session : null;
+};
+
+export const navigateOwnedPlayback = (session, direction) => {
+  if (!session) return false;
+  if (session.navigate) return session.navigate(direction);
+  const { orderedList, nowPlayingCardOrder, cursorSegmentId, blockId, queueIndex, restart } = session;
+  const queue = nowPlayingCardOrder ?? orderedList;
+  if (!restart || !queue?.length || !['prev', 'next'].includes(direction)) return false;
+  if (session.headingIntro) {
+    const target = direction === 'next' ? queue[0] : queue.at(-1);
+    restart(nowPlayingCardOrder ? orderedList.find(item => item.blockId === target) : target);
     return true;
+  }
+  const current = nowPlayingCardOrder ? queue.indexOf(blockId)
+    : cursorSegmentId != null ? queue.findIndex(item => item.id === cursorSegmentId) : queueIndex;
+  if (!Number.isInteger(current) || current < 0 || current >= queue.length) return false;
+  // Manual transport wraps within the owned queue. Natural completion is handled by the executor.
+  const index = (current + queue.length + (direction === 'next' ? 1 : -1)) % queue.length;
+  if (index !== current) restart(nowPlayingCardOrder ? orderedList.find(item => item.blockId === queue[index]) : queue[index], index);
+  return true;
 };

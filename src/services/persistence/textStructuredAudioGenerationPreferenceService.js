@@ -1,27 +1,21 @@
+import { normalizeTextStructuredAudioGenerationPreferences } from '../../domain/text/textStructuredAudioGenerationDomain.js';
 import {
-  TEXT_STRUCTURED_GENERATION_DEFAULTS,
-  TEXT_STRUCTURED_GENERATION_DEFAULTS_VERSION,
-  normalizeTextStructuredAudioGenerationPreferences
-} from '../../domain/text/textStructuredAudioGenerationDomain.js';
+  TEXT_STRUCTURED_RESET_SCOPES,
+  buildResetTextStructuredBulkGenerationPreferences,
+  buildResetTextStructuredGlobalEdgeAndBulkPreferences,
+  buildResetTextStructuredGlobalEdgePreferences
+} from '../../domain/text/textStructuredResetDomain.js';
 
 export const TEXT_STRUCTURED_AUDIO_GENERATION_PREFERENCE_KEY = 'prolingo_text_structured_audio_generation_preferences_v1';
 
 export const loadTextStructuredAudioGenerationPreferences = () => {
   try {
-    if (typeof window === 'undefined') return { ...TEXT_STRUCTURED_GENERATION_DEFAULTS };
+    if (typeof window === 'undefined') return normalizeTextStructuredAudioGenerationPreferences();
     const raw = window.localStorage.getItem(TEXT_STRUCTURED_AUDIO_GENERATION_PREFERENCE_KEY);
-    const parsed = raw ? JSON.parse(raw) : null;
-    // HF2 one-time defaults migration: older beta.8 checkpoints used Libby as the
-    // normal/manual EN Edge default. The frozen contract requires Sonia while
-    // Bulk/Export keep Libby. Preserve every explicit bulk field independently.
-    if (parsed && Number(parsed.defaultsVersion || 0) < TEXT_STRUCTURED_GENERATION_DEFAULTS_VERSION) {
-      if (!parsed.edgeTextVoiceId || parsed.edgeTextVoiceId === 'en-GB-LibbyNeural') parsed.edgeTextVoiceId = 'en-GB-SoniaNeural';
-      if (!Array.isArray(parsed.bulkTextVoiceIds) || !parsed.bulkTextVoiceIds.length) parsed.bulkTextVoiceIds = ['en-GB-LibbyNeural'];
-      if (!parsed.bulkExportTextVoiceId) parsed.bulkExportTextVoiceId = 'en-GB-LibbyNeural';
-    }
-    return normalizeTextStructuredAudioGenerationPreferences(parsed);
+    // Older records have no saved-choice provenance. Honor every stored voice.
+    return normalizeTextStructuredAudioGenerationPreferences(raw ? JSON.parse(raw) : null);
   } catch {
-    return { ...TEXT_STRUCTURED_GENERATION_DEFAULTS };
+    return normalizeTextStructuredAudioGenerationPreferences();
   }
 };
 
@@ -33,4 +27,19 @@ export const executeTextStructuredAudioGenerationPreferencePersistenceEffect = p
     console.warn('Unable to persist structured Text audio generation preferences:', error);
   }
   return normalized;
+};
+
+/**
+ * Resets the requested Global Edge and/or Bulk generation preference scope.
+ */
+export const resetTextStructuredAudioGenerationPreferences = (
+  currentPreferences = {},
+  { scope = TEXT_STRUCTURED_RESET_SCOPES.GLOBAL_EDGE_AND_BULK } = {}
+) => {
+  const next = scope === TEXT_STRUCTURED_RESET_SCOPES.GLOBAL_EDGE
+    ? buildResetTextStructuredGlobalEdgePreferences(currentPreferences)
+    : scope === TEXT_STRUCTURED_RESET_SCOPES.GLOBAL_BULK
+      ? buildResetTextStructuredBulkGenerationPreferences(currentPreferences)
+      : buildResetTextStructuredGlobalEdgeAndBulkPreferences();
+  return executeTextStructuredAudioGenerationPreferencePersistenceEffect(next);
 };

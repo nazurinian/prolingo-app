@@ -1,3 +1,5 @@
+import { initialEdgeVoices, isEdgeVoiceUnavailable } from '../../constants/voiceConstants.js';
+import { resolveTextStructuredEffectiveDownloadVoice } from './textStructuredAudioDownloadProfileDomain.js';
 import { buildTextStructuredAudioRenderFingerprint, TEXT_AUDIO_CODEC_PROFILE, TEXT_AUDIO_RENDERER_PROFILE_VERSION } from './textStructuredAudioRenderFingerprintDomain.js';
 import { buildTextStructuredFullArtifactIdentity, buildTextStructuredFullRepresentation, getTextStructuredFullAudioArtifacts } from './textStructuredSplitFullDomain.js';
 
@@ -17,9 +19,121 @@ export const TEXT_STRUCTURED_BULK_REQUIREMENT_STATUS = Object.freeze({
   MISSING: 'missing'
 });
 
-const uniqueVoiceIds = (candidate, fallback = null) => {
+export const TEXT_STRUCTURED_BULK_VOICE_SELECTION_MODES = Object.freeze({
+  SINGLE: 'single',
+  MULTIPLE: 'multiple'
+});
+
+const uniqueVoiceIds = (candidate, fallback = null, allowEmpty = false) => {
   const list = (Array.isArray(candidate) ? candidate : []).map(clean).filter(Boolean);
+  if (allowEmpty) return [...new Set(list)];
   return [...new Set((list.length ? list : [fallback]).filter(Boolean))];
+};
+
+export const applyTextStructuredBulkVoiceSelectionChange = ({
+  currentVoiceIds = [],
+  targetVoiceId = '',
+  mode = TEXT_STRUCTURED_BULK_VOICE_SELECTION_MODES.MULTIPLE
+} = {}) => {
+  const normalizedTarget = clean(targetVoiceId);
+  const current = uniqueVoiceIds(currentVoiceIds, null, true);
+  if (!normalizedTarget) return current;
+  if (mode === TEXT_STRUCTURED_BULK_VOICE_SELECTION_MODES.SINGLE) {
+    return [normalizedTarget];
+  }
+  const exists = current.includes(normalizedTarget);
+  return exists
+    ? current.filter(id => id !== normalizedTarget)
+    : [...current, normalizedTarget];
+};
+
+export const validateTextStructuredBulkVoiceDraft = ({
+  includeText = true,
+  includeMeaning = true,
+  textVoiceIds = [],
+  meaningVoiceIds = [],
+  edgeVoices = initialEdgeVoices
+} = {}) => {
+  const textChannelEnabled = Boolean(includeText);
+  const meaningChannelEnabled = Boolean(includeMeaning);
+  const textVoices = uniqueVoiceIds(textVoiceIds, null, true);
+  const meaningVoices = uniqueVoiceIds(meaningVoiceIds, null, true);
+  const unavailableTextVoices = textChannelEnabled
+    ? textVoices.filter(voiceId => isEdgeVoiceUnavailable(voiceId, edgeVoices))
+    : [];
+  const unavailableMeaningVoices = meaningChannelEnabled
+    ? meaningVoices.filter(voiceId => isEdgeVoiceUnavailable(voiceId, edgeVoices))
+    : [];
+  const textEmptyWarning = textChannelEnabled && textVoices.length === 0
+    ? 'EN (Text) channel is enabled with 0 voices selected. Select at least one EN voice or disable EN (Text) to generate.'
+    : null;
+  const meaningEmptyWarning = meaningChannelEnabled && meaningVoices.length === 0
+    ? 'ID (Meaning) channel is enabled with 0 voices selected. Select at least one ID voice or disable ID (Meaning) to generate.'
+    : null;
+  const unavailableTextWarning = unavailableTextVoices.length
+    ? `Unavailable EN voice${unavailableTextVoices.length > 1 ? 's' : ''} selected (${unavailableTextVoices.join(', ')}). Remove or switch before generating (no silent substitution).`
+    : null;
+  const unavailableMeaningWarning = unavailableMeaningVoices.length
+    ? `Unavailable ID voice${unavailableMeaningVoices.length > 1 ? 's' : ''} selected (${unavailableMeaningVoices.join(', ')}). Remove or switch before generating (no silent substitution).`
+    : null;
+  const noChannelsEnabled = !textChannelEnabled && !meaningChannelEnabled;
+  const hasInvalidEnabledChannel = Boolean(textEmptyWarning || meaningEmptyWarning);
+  const hasUnavailableVoice = unavailableTextVoices.length > 0 || unavailableMeaningVoices.length > 0;
+  const warnings = [
+    textEmptyWarning,
+    meaningEmptyWarning,
+    unavailableTextWarning,
+    unavailableMeaningWarning
+  ].filter(Boolean);
+  return {
+    textChannelEnabled,
+    meaningChannelEnabled,
+    textVoices,
+    meaningVoices,
+    unavailableTextVoices,
+    unavailableMeaningVoices,
+    textEmptyWarning,
+    meaningEmptyWarning,
+    unavailableTextWarning,
+    unavailableMeaningWarning,
+    noChannelsEnabled,
+    hasInvalidEnabledChannel,
+    hasUnavailableVoice,
+    canGenerate: !noChannelsEnabled && !hasInvalidEnabledChannel && !hasUnavailableVoice,
+    warnings
+  };
+};
+
+export const validateTextStructuredBulkRequirementsVoices = ({
+  requirements = [],
+  edgeVoices = initialEdgeVoices
+} = {}) => {
+  const unavailableTextVoices = [];
+  const unavailableMeaningVoices = [];
+  const textSet = new Set();
+  const meaningSet = new Set();
+  (Array.isArray(requirements) ? requirements : []).forEach(req => {
+    const voiceId = clean(req?.voiceId || req?.downloadVoiceId);
+    if (!voiceId || !isEdgeVoiceUnavailable(voiceId, edgeVoices)) return;
+    if (lower(req?.channel) === 'meaning') {
+      if (!meaningSet.has(lower(voiceId))) {
+        meaningSet.add(lower(voiceId));
+        unavailableMeaningVoices.push(voiceId);
+      }
+      return;
+    }
+    if (!textSet.has(lower(voiceId))) {
+      textSet.add(lower(voiceId));
+      unavailableTextVoices.push(voiceId);
+    }
+  });
+  const unavailableVoiceIds = [...new Set([...unavailableTextVoices, ...unavailableMeaningVoices])];
+  return {
+    unavailableTextVoices,
+    unavailableMeaningVoices,
+    unavailableVoiceIds,
+    hasUnavailableVoice: unavailableVoiceIds.length > 0
+  };
 };
 
 const activeStagingRecords = candidate => {
@@ -35,13 +149,17 @@ const stagingPhysicalIdentity = record => {
   return null;
 };
 
-const resolveSplitLogicalState = ({ requirement, audioVariants, runtimeAudioUrls, stagingPhysical }) => {
-  const candidates = (Array.isArray(audioVariants) ? audioVariants : []).filter(variant =>
-    upper(variant?.segmentId) === upper(requirement.segmentId)
-    && lower(variant?.channel) === requirement.channel
-    && lower(variant?.engine) === 'edge'
-    && lower(variant?.voiceId) === lower(requirement.voiceId)
-  );
+const EMPTY_VARIANTS = Object.freeze([]);
+
+const resolveSplitLogicalState = ({ requirement, audioVariants, preindexedCandidates = null, runtimeAudioUrls, stagingPhysical }) => {
+  const candidates = Array.isArray(preindexedCandidates)
+    ? preindexedCandidates
+    : (Array.isArray(audioVariants) ? audioVariants : []).filter(variant =>
+        upper(variant?.segmentId) === upper(requirement.segmentId)
+        && lower(variant?.channel) === requirement.channel
+        && lower(variant?.engine) === 'edge'
+        && lower(variant?.voiceId) === lower(requirement.voiceId)
+      );
   const exact = candidates.find(variant => lower(variant?.metadata?.audioRenderFingerprintV1) === requirement.physicalKey) || null;
   const runtime = exact ? runtimeAudioUrls?.[exact.id] : null;
   const physicalReady = stagingPhysical.has(requirement.physicalKey)
@@ -73,6 +191,56 @@ const resolveFullLogicalState = ({ requirement, block, runtimeFullAudio, staging
 const selectedScopeByDocument = selection => new Map((selection?.documents || []).map(document => [upper(document?.id), new Set(document?.scope?.blockIds || [])]));
 const isP5EligibleBlock = block => lower(block?.blockType || 'paragraph') === 'paragraph';
 
+const createFullBlockRequirement = ({
+  documentTree,
+  block,
+  channel,
+  language,
+  voiceId,
+  downloadVoiceSource = 'bulk-selection',
+  representation = null,
+  preferences = {},
+  runtimeFullAudio = {},
+  stagingPhysical = new Set()
+}) => {
+  const resolvedRepresentation = representation || buildTextStructuredFullRepresentation({ block, channel });
+  if (!clean(resolvedRepresentation?.content) || !clean(voiceId)) return null;
+  const identity = buildTextStructuredFullArtifactIdentity({
+    block,
+    channel,
+    language,
+    engine: 'edge',
+    voiceId,
+    rate: preferences?.edgeRate || 0,
+    pitch: preferences?.edgePitch || 0,
+    rendererVersion: TEXT_AUDIO_RENDERER_PROFILE_VERSION,
+    codecProfile: TEXT_AUDIO_CODEC_PROFILE
+  });
+  const requirement = {
+    representation: TEXT_STRUCTURED_BULK_REPRESENTATIONS.FULL,
+    documentId: documentTree.id,
+    documentTitle: documentTree.title || 'Text Workspace',
+    collectionId: documentTree.collectionId || null,
+    blockId: block.id,
+    blockTitle: block.title || null,
+    segmentId: null,
+    channel,
+    language,
+    voiceId,
+    downloadVoiceId: voiceId,
+    downloadVoiceSource,
+    content: resolvedRepresentation.content,
+    segmentCount: resolvedRepresentation.segmentCount,
+    physicalKey: lower(identity.fullArtifactFingerprint),
+    fullArtifactFingerprint: lower(identity.fullArtifactFingerprint),
+    fullArtifactDescriptor: identity.descriptor
+  };
+  return {
+    ...requirement,
+    ...resolveFullLogicalState({ requirement, block, runtimeFullAudio, stagingPhysical })
+  };
+};
+
 export const buildTextStructuredBulkGenerationPlan = ({
   documentTrees = [],
   selection = null,
@@ -80,17 +248,44 @@ export const buildTextStructuredBulkGenerationPlan = ({
   audioVariants = [],
   runtimeAudioUrls = {},
   runtimeFullAudio = {},
-  stagingRecords = []
+  stagingRecords = [],
+  allowEmptyVoiceSelection = false
 } = {}) => {
   const scopeByDocument = selectedScopeByDocument(selection);
   const selectedDocumentIds = new Set((selection?.documents || []).map(document => upper(document?.id)).filter(Boolean));
-  const textVoices = uniqueVoiceIds(preferences?.bulkTextVoiceIds, preferences?.edgeTextVoiceId);
-  const meaningVoices = uniqueVoiceIds(preferences?.bulkMeaningVoiceIds, preferences?.edgeMeaningVoiceId);
+  const respectEmptyDraft = Boolean(allowEmptyVoiceSelection || preferences?.allowEmptyVoiceSelection);
+  const textVoices = respectEmptyDraft && Array.isArray(preferences?.bulkTextVoiceIds)
+    ? uniqueVoiceIds(preferences.bulkTextVoiceIds, null, true)
+    : uniqueVoiceIds(preferences?.bulkTextVoiceIds, preferences?.edgeTextVoiceId, false);
+  const meaningVoices = respectEmptyDraft && Array.isArray(preferences?.bulkMeaningVoiceIds)
+    ? uniqueVoiceIds(preferences.bulkMeaningVoiceIds, null, true)
+    : uniqueVoiceIds(preferences?.bulkMeaningVoiceIds, preferences?.edgeMeaningVoiceId, false);
   const includeSplit = preferences?.bulkGenerateSplit !== false;
   const includeFull = preferences?.bulkGenerateFull === true;
   const includeText = preferences?.generateText !== false;
   const includeMeaning = preferences?.generateMeaning !== false;
+  const edgeVoices = Array.isArray(preferences?.edgeVoices) && preferences.edgeVoices.length
+    ? preferences.edgeVoices
+    : initialEdgeVoices;
+  const voiceValidation = validateTextStructuredBulkVoiceDraft({
+    includeText,
+    includeMeaning,
+    textVoiceIds: textVoices,
+    meaningVoiceIds: meaningVoices,
+    edgeVoices
+  });
   const stagingPhysical = new Set(activeStagingRecords(stagingRecords).map(stagingPhysicalIdentity).filter(Boolean));
+  const variantsBySlotVoice = new Map();
+  for (const variant of (Array.isArray(audioVariants) ? audioVariants : [])) {
+    if (lower(variant?.engine) !== 'edge') continue;
+    const key = `${upper(variant?.segmentId)}|${lower(variant?.channel)}|${lower(variant?.voiceId)}`;
+    let bucket = variantsBySlotVoice.get(key);
+    if (!bucket) {
+      bucket = [];
+      variantsBySlotVoice.set(key, bucket);
+    }
+    bucket.push(variant);
+  }
   const requirements = [];
 
   for (const documentTree of (Array.isArray(documentTrees) ? documentTrees : [])) {
@@ -140,7 +335,8 @@ export const buildTextStructuredBulkGenerationPlan = ({
                 renderDescriptor: render.descriptor,
                 contentFingerprintV2: render.contentFingerprintV2
               };
-              requirements.push({ ...requirement, ...resolveSplitLogicalState({ requirement, audioVariants, runtimeAudioUrls, stagingPhysical }) });
+              const preindexedCandidates = variantsBySlotVoice.get(`${upper(segment.id)}|${channel}|${lower(voiceId)}`) || EMPTY_VARIANTS;
+              requirements.push({ ...requirement, ...resolveSplitLogicalState({ requirement, audioVariants, preindexedCandidates, runtimeAudioUrls, stagingPhysical }) });
             }
           }
         }
@@ -149,37 +345,19 @@ export const buildTextStructuredBulkGenerationPlan = ({
           const representation = buildTextStructuredFullRepresentation({ block, channel });
           if (!clean(representation?.content)) continue;
           for (const voiceId of voices) {
-            const identity = buildTextStructuredFullArtifactIdentity({
+            const requirement = createFullBlockRequirement({
+              documentTree,
               block,
               channel,
               language,
-              engine: 'edge',
               voiceId,
-              rate: preferences?.edgeRate || 0,
-              pitch: preferences?.edgePitch || 0,
-              rendererVersion: TEXT_AUDIO_RENDERER_PROFILE_VERSION,
-              codecProfile: TEXT_AUDIO_CODEC_PROFILE
-            });
-            const requirement = {
-              representation: TEXT_STRUCTURED_BULK_REPRESENTATIONS.FULL,
-              documentId: documentTree.id,
-              documentTitle: documentTree.title || 'Text Workspace',
-              collectionId: documentTree.collectionId || null,
-              blockId: block.id,
-              blockTitle: block.title || null,
-              segmentId: null,
-              channel,
-              language,
-              voiceId,
-              downloadVoiceId: voiceId,
               downloadVoiceSource: 'bulk-selection',
-              content: representation.content,
-              segmentCount: representation.segmentCount,
-              physicalKey: lower(identity.fullArtifactFingerprint),
-              fullArtifactFingerprint: lower(identity.fullArtifactFingerprint),
-              fullArtifactDescriptor: identity.descriptor
-            };
-            requirements.push({ ...requirement, ...resolveFullLogicalState({ requirement, block, runtimeFullAudio, stagingPhysical }) });
+              representation,
+              preferences,
+              runtimeFullAudio,
+              stagingPhysical
+            });
+            if (requirement) requirements.push(requirement);
           }
         }
       }
@@ -225,10 +403,25 @@ export const buildTextStructuredBulkGenerationPlan = ({
     }, 0)
   };
 
+  const missingRequirements = requirements.filter(item =>
+    item.status === TEXT_STRUCTURED_BULK_REQUIREMENT_STATUS.MISSING
+    || item.status === TEXT_STRUCTURED_BULK_REQUIREMENT_STATUS.REUSABLE
+  );
+  const missingAndStaleRequirements = requirements.filter(item =>
+    item.status !== TEXT_STRUCTURED_BULK_REQUIREMENT_STATUS.READY
+  );
+  const operationVoiceValidation = {
+    missing: validateTextStructuredBulkRequirementsVoices({ requirements: missingRequirements, edgeVoices }),
+    missingAndStale: validateTextStructuredBulkRequirementsVoices({ requirements: missingAndStaleRequirements, edgeVoices }),
+    all: validateTextStructuredBulkRequirementsVoices({ requirements, edgeVoices })
+  };
+
   return {
     requirements,
     coverage,
     selectedVoices: { text: textVoices, meaning: meaningVoices },
+    voiceValidation,
+    operationVoiceValidation,
     representations: { split: includeSplit, full: includeFull }
   };
 };
@@ -245,6 +438,56 @@ export const selectTextStructuredBulkGenerationRequirements = (plan, { mode = 'm
     item.status === TEXT_STRUCTURED_BULK_REQUIREMENT_STATUS.MISSING
     || item.status === TEXT_STRUCTURED_BULK_REQUIREMENT_STATUS.REUSABLE
   );
+};
+
+export const buildTextStructuredCardMissingFullRequirements = ({
+  documentTree = null,
+  block = null,
+  channels = null,
+  preferences = {},
+  runtimeFullAudio = {},
+  stagingRecords = null
+} = {}) => {
+  if (!documentTree?.id || !block?.id || !isP5EligibleBlock(block)) return [];
+  const requestedChannels = (Array.isArray(channels) && channels.length ? channels : ['text', 'meaning'])
+    .map(ch => (ch === 'meaning' ? 'meaning' : 'text'));
+  const targetChannels = [...new Set(requestedChannels)];
+  const stagingPhysical = new Set(activeStagingRecords(stagingRecords).map(stagingPhysicalIdentity).filter(Boolean));
+  const requirements = [];
+
+  for (const channel of targetChannels) {
+    const language = channel === 'meaning'
+      ? (documentTree?.meaningLanguage || 'id')
+      : (documentTree?.textLanguage || 'en');
+    const resolved = resolveTextStructuredEffectiveDownloadVoice({
+      documentTree,
+      block,
+      channel,
+      preferences
+    });
+    const voiceId = clean(resolved?.voiceId)
+      || (channel === 'meaning' ? clean(preferences?.edgeMeaningVoiceId) : clean(preferences?.edgeTextVoiceId));
+    if (!voiceId) continue;
+    const requirement = createFullBlockRequirement({
+      documentTree,
+      block,
+      channel,
+      language,
+      voiceId,
+      downloadVoiceSource: resolved?.source || 'global-edge',
+      preferences,
+      runtimeFullAudio,
+      stagingPhysical
+    });
+    if (!requirement) continue;
+    if (
+      requirement.status === TEXT_STRUCTURED_BULK_REQUIREMENT_STATUS.MISSING
+      || requirement.status === TEXT_STRUCTURED_BULK_REQUIREMENT_STATUS.REUSABLE
+    ) {
+      requirements.push(requirement);
+    }
+  }
+  return requirements;
 };
 
 export const summarizeTextStructuredBulkPhysicalWork = requirementsCandidate => {

@@ -1,0 +1,229 @@
+{
+  "packageType": "prolingo-text-pack",
+  "packageVersion": 1,
+  "textSchemaVersion": 2,
+  "packageId": "prolingo-guide-conversation-complete",
+  "exportedAt": "2026-01-01T00:00:00.000Z",
+  "importPolicy": "attach-sync",
+  "audioBinaryIncluded": false,
+  "scope": {
+    "type": "document",
+    "rootId": "DOC_000001",
+    "sourceCollectionId": null,
+    "sourceCollectionTitle": null
+  },
+  "source": {
+    "appVersion": null,
+    "checkpoint": null,
+    "engineeringLine": null
+  },
+  "collections": [],
+  "documents": [
+    {
+      "id": "DOC_000001",
+      "collectionId": null,
+      "order": 1,
+      "title": "Conversation example (complete)",
+      "documentType": "conversation",
+      "textLanguage": "en",
+      "meaningLanguage": "id",
+      "editorModel": "structured-v1",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {
+        "speakerRegistryV1": [
+          {
+            "id": "SPK_1C0CC39A",
+            "label": "Mira",
+            "uid": "SPKUID_9febc3ed-f6ca-48d6-8002-b1fe67160c0f"
+          },
+          {
+            "id": "SPK_A0F3A322",
+            "label": "Bayu",
+            "uid": "SPKUID_79af1424-8b41-44a3-91e5-5a8c43c22b5b"
+          }
+        ]
+      },
+      "uid": "WSUID_8fde9eb9-ce2e-4a07-8d96-5f158cd34a37"
+    }
+  ],
+  "blocks": [
+    {
+      "id": "TEXT_000001",
+      "documentId": "DOC_000001",
+      "order": 1,
+      "blockType": "conversation",
+      "title": "At the Bus Stop",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "CARDUID_451ab2f4-30e1-4106-b35a-f9b6d5014579"
+    },
+    {
+      "id": "TEXT_000002",
+      "documentId": "DOC_000001",
+      "order": 2,
+      "blockType": "conversation",
+      "title": "At the Destination",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "CARDUID_cbe72630-d35f-4386-ad31-4aa0027fbf29"
+    }
+  ],
+  "contentUnits": [
+    {
+      "id": "UNIT_000001",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000001",
+      "kind": "turn",
+      "order": 1,
+      "speakerId": "SPK_1C0CC39A",
+      "speaker": "Mira",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "UNITUID_002f1515-c355-4335-b391-d1c97978a22d"
+    },
+    {
+      "id": "UNIT_000004",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000002",
+      "kind": "turn",
+      "order": 1,
+      "speakerId": "SPK_A0F3A322",
+      "speaker": "Bayu",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "UNITUID_cc8d69e4-12e2-469b-94bd-0b3bcd5328b4"
+    },
+    {
+      "id": "UNIT_000002",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000001",
+      "kind": "turn",
+      "order": 2,
+      "speakerId": "SPK_A0F3A322",
+      "speaker": "Bayu",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "UNITUID_ad930a7d-84c7-49f1-9709-18249c3bf23c"
+    },
+    {
+      "id": "UNIT_000005",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000002",
+      "kind": "turn",
+      "order": 2,
+      "speakerId": "SPK_1C0CC39A",
+      "speaker": "Mira",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "UNITUID_7e28a687-2131-4a77-a54a-50f7fc39f48c"
+    },
+    {
+      "id": "UNIT_000003",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000001",
+      "kind": "turn",
+      "order": 3,
+      "speakerId": "SPK_1C0CC39A",
+      "speaker": "Mira",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "UNITUID_8d69cf30-9acc-46c5-9514-11b1459e6ec8"
+    }
+  ],
+  "segments": [
+    {
+      "id": "SEGMENT_000001",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000001",
+      "order": 1,
+      "text": "Does this bus go to the market?",
+      "meaning": "Apakah bus ini menuju pasar?",
+      "speaker": "Mira",
+      "joinAfter": "space",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {
+        "speakerIdentityV1": "SPK_1C0CC39A"
+      },
+      "uid": "SEGUID_99e681f0-a782-45a1-a9ff-4a24d8311852",
+      "unitId": "UNIT_000001"
+    },
+    {
+      "id": "SEGMENT_000004",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000002",
+      "order": 1,
+      "text": "Here we are.",
+      "meaning": "Kita sudah sampai.",
+      "speaker": "Bayu",
+      "joinAfter": "space",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {
+        "speakerIdentityV1": "SPK_A0F3A322"
+      },
+      "uid": "SEGUID_e8903d7d-be43-49dc-aa1a-9307b5cb6b2a",
+      "unitId": "UNIT_000004"
+    },
+    {
+      "id": "SEGMENT_000002",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000001",
+      "order": 2,
+      "text": "Yes, the market is the next stop.",
+      "meaning": "Ya, pasar adalah pemberhentian berikutnya.",
+      "speaker": "Bayu",
+      "joinAfter": "space",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {
+        "speakerIdentityV1": "SPK_A0F3A322"
+      },
+      "uid": "SEGUID_3806ab11-1870-462f-b794-5f3db953484a",
+      "unitId": "UNIT_000002"
+    },
+    {
+      "id": "SEGMENT_000005",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000002",
+      "order": 2,
+      "text": "Let us find the entrance.",
+      "meaning": "Ayo cari pintu masuknya.",
+      "speaker": "Mira",
+      "joinAfter": "space",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {
+        "speakerIdentityV1": "SPK_1C0CC39A"
+      },
+      "uid": "SEGUID_f6060bc6-730d-4884-9f54-c1a02ee0baa2",
+      "unitId": "UNIT_000005"
+    },
+    {
+      "id": "SEGMENT_000003",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000001",
+      "order": 3,
+      "text": "Thank you for your help.",
+      "meaning": "Terima kasih atas bantuanmu.",
+      "speaker": "Mira",
+      "joinAfter": "space",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {
+        "speakerIdentityV1": "SPK_1C0CC39A"
+      },
+      "uid": "SEGUID_43593f82-21e9-4709-8aa5-19ce0f7525e5",
+      "unitId": "UNIT_000003"
+    }
+  ],
+  "audioVariants": []
+}

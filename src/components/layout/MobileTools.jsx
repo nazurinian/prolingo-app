@@ -8,7 +8,8 @@ import MobileSystemControls from '../controls/MobileSystemControls';
 import TableLocalAudioVoiceControls from '../controls/TableLocalAudioVoiceControls';
 
 const MobileTools = ({
-  sidebarSection,
+  sidebarSection, bookQaMode = false, handleCreateBookQaSample,
+  bookQaMobileDrawerSlot = null,
   renderControlSectionTabs,
   currentMapCount,
   mode,
@@ -138,7 +139,7 @@ const MobileTools = ({
   activityByVocabId,
   currentVocabIds,
   onProgressRestored,
-  textLibraryCatalog, activeTextDocument, activeTextDocumentTree, activeTextDocumentId,
+  textLibraryCatalog, activeTextDocument, activeTextDocumentTree, activeTextDocumentId, activeTextEditorModel = null, legacyTextAudioCount = null,
   textLibraryCommandBusy, textLibraryCommandError, handleTextLibrarySelectDocument, handleTextLibraryCreateDocument,
   handleTextLibraryCreateCollection, handleTextLibraryRenameDocument, handleTextLibraryMoveDocument, handleTextLibraryDeleteDocument, handleTextLibraryRenameCollection, handleTextLibraryDeleteCollection, handleTextLibraryStructuredCommand,
   structuredTextAudioCoverageMap,
@@ -207,6 +208,14 @@ const MobileTools = ({
     directionDistanceRef.current = 0;
   }, [sidebarSection]);
 
+  if (bookQaMode && bookQaMobileDrawerSlot) {
+    return (
+      <div ref={rootRef} className="min-h-full">
+        {bookQaMobileDrawerSlot}
+      </div>
+    );
+  }
+
   return (
       <div ref={rootRef} className="p-4 space-y-4">
           <div
@@ -264,7 +273,8 @@ const MobileTools = ({
               </div>
           </>}
 
-          {sidebarSection === 'audio' && mode === 'text' && <div className="space-y-3">
+          {bookQaMode && ['audio', 'system'].includes(sidebarSection) && <p role="note" data-book-qa-tools-limit="true" className="p-3 text-xs">Use Body audio in the Reader to configure and generate audio for this Book QA library.</p>}
+          {!bookQaMode && sidebarSection === 'audio' && mode === 'text' && <div className="space-y-3">
               {structuredTextModeActive ? <TextStructuredAudioControls {...structuredTextAudioSidebarControls}/> : <div className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
                 <p className="text-[10px] font-black uppercase text-indigo-700 dark:text-indigo-300">Legacy Audio</p>
                 <p className="text-[8px] text-slate-400 mb-2">EN-only voice and speed.</p>
@@ -272,7 +282,7 @@ const MobileTools = ({
               </div>}
           </div>}
 
-          {sidebarSection === 'learn' && <MobileLearnControls
+          {!bookQaMode && sidebarSection === 'learn' && <MobileLearnControls
               mode={mode}
               renderPlaybackSequenceBuilder={renderPlaybackSequenceBuilder}
               isMemoryMode={isMemoryMode}
@@ -283,6 +293,8 @@ const MobileTools = ({
           />}
 
           {sidebarSection === 'data' && <MobileDataControls
+              bookQaMode={bookQaMode}
+              onCreateBookQaSample={handleCreateBookQaSample}
               mode={mode}
               isMultiSourceMode={isMultiSourceMode}
               dirtySourceKeys={dirtySourceKeys}
@@ -330,12 +342,14 @@ const MobileTools = ({
               handleTextLibraryDeleteCollection={handleTextLibraryDeleteCollection}
               handleTextLibraryStructuredCommand={handleTextLibraryStructuredCommand}
               structuredTextAudioCoverageMap={structuredTextAudioCoverageMap}
+              activeTextEditorModel={activeTextEditorModel}
+              legacyTextAudioCount={legacyTextAudioCount}
               isBatchOpen={isBatchOpen}
               setIsBatchOpen={setIsBatchOpen}
               isBatchDownloading={isBatchDownloading}
           />}
 
-          {sidebarSection === 'system' && <MobileSystemControls
+          {!bookQaMode && sidebarSection === 'system' && <MobileSystemControls
               generatorEngine={generatorEngine}
               setGeneratorEngine={setGeneratorEngine}
               isSystemBusy={isSystemBusy}
@@ -385,6 +399,8 @@ const MobileTools = ({
               onDeleteBatchHistory={onDeleteBatchHistory}
               directMp3Limit={directMp3Limit}
               DownloadCloudIcon={DownloadCloudIcon}
+              activeTextEditorModel={activeTextEditorModel}
+              legacyTextAudioCount={legacyTextAudioCount}
               isBatchOpen={isBatchOpen}
               setIsBatchOpen={setIsBatchOpen}
               showLogs={showLogs}

@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ProLingo · Book audio wireframe</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#f1f3ef;color:#202920;font:15px/1.45 system-ui,sans-serif}
+header{background:#172b25;color:white} .frame{max-width:1180px;margin:auto;padding:0 26px}
+.mast{display:flex;justify-content:space-between;align-items:center;min-height:70px;gap:12px}
+.brand{font:bold 24px Georgia,serif} .minor{font-size:13px;color:#4c5b51} header .minor{color:#d8e5db}
+nav,.actions{display:flex;flex-wrap:wrap;gap:8px} nav{padding:8px 0 16px}
+button,select,input{font:inherit;color:inherit;padding:9px 12px;min-height:44px;border:1px solid #c4d0c7;border-radius:8px;background:white}
+button{cursor:pointer;font-weight:650} button:hover{background:#ebf3ec} button:disabled{cursor:default;color:#545e58;background:#eef0ec}
+nav button{color:#e9f2eb;background:transparent;border-color:#4e675a} nav button:hover,nav [aria-current]{color:#172b25;background:#e4efe6}
+:focus-visible{outline:3px solid #6d49a2;outline-offset:2px} .primary{background:#205442;color:white;border-color:#205442} .primary:hover{background:#2c6853}
+main.frame{padding-block:27px 45px} h1,h2,h3,p{margin:0} h1{font:normal clamp(34px,5vw,52px)/1.08 Georgia,serif;letter-spacing:-.04em}
+h2{font-size:19px} h3{font-size:15px} .page-title{margin-bottom:18px} .page-title p,.panel p+p{margin-top:6px}
+.grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(246px,1fr);gap:15px;align-items:start}
+.stack{display:grid;gap:12px} .panel{padding:16px;background:#fffefa;border:1px solid #d3dbd2;border-radius:13px;min-width:0}
+.panel>*+*,form>*+*{margin-top:10px} .row{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+summary{cursor:pointer;font-weight:700;padding:5px 0;min-height:32px} details>div{margin-top:8px} li+li{margin-top:5px}
+.tag{font-size:13px;display:inline-block;font-weight:700;padding:3px 7px;border-radius:5px;background:#e3f0e4;color:#17482b}
+.live{background:#eee5f7;color:#522a75}.warning{background:#f5ead0;color:#64451b}
+label{font-weight:600;display:grid;gap:4px} .check{display:flex;gap:8px;align-items:center;min-height:37px} input[type=radio],input[type=checkbox]{width:17px;min-height:auto;accent-color:#205442}
+.overview{border-top:1px solid #d3dbd2;display:grid} .overview button{text-align:left;padding:12px 6px;background:none;border:0;border-radius:0;border-bottom:1px solid #d3dbd2;width:100%}
+.overview button:hover{background:#e7f0e8} .overview button span{font-weight:400} .notice{padding:10px 12px;border-radius:8px;background:#eff1e9}
+.formfoot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:14px;padding:10px 0;background:#f1f3ef}
+@media(max-width:720px){.frame{padding-inline:14px}.mast{min-height:58px}.grid{grid-template-columns:1fr}.panel{padding:13px}nav{display:grid;grid-template-columns:1fr 1fr}.formfoot{position:sticky;bottom:0;border-top:1px solid #d3dbd2}}
+</style>
+<header><div class="frame"><div class="mast"><span class="brand">A Journey to London</span><span class="minor">Design wireframe</span></div><nav aria-label="Book audio"><button data-page="player" aria-current="page">Player Settings</button><button data-page="tts">Audio TTS</button><button data-page="download">Audio Download</button><button data-page="transfer">Audio Import & Export</button></nav></div></header>
+<main class="frame" id="main"></main>
+<script>
+const main=document.querySelector('main');
+const state={page:'player',system:'Browser TTS',open:new Set(['Local Audio','Preset']),presets:[{name:'London saved',kind:'Saved recordings',rev:1},{name:'London study',kind:'Mixed',rev:3}],active:'',draft:null,context:'',notice:'',override:'',localMode:'Single Voice'};
+const profiles=['Sonia · Edge · Original render','Ryan · Edge · 5% faster, +2 Hz'];
+state.localProfile=profiles[0];
+const safe=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const select=(label,values,current='')=>`<label>${label}<select>${values.map(value=>`<option${value===current?' selected':''}>${safe(value)}</option>`).join('')}</select></label>`;
+const title=(name,caption)=>`<div class="page-title"><h1 tabindex="-1">${name}</h1><p class="minor">${caption}</p></div>`;
+const badge=source=>source==='Live TTS'?'<span class="tag live">Live TTS</span>':source==='Saved recordings'?'<span class="tag">Saved Local Audio</span>':'<span class="tag live">Live TTS</span> <span class="tag">Saved Local Audio</span>';
+const box=(name,content)=>`<details data-box="${name}" class="panel" ${state.open.has(name)?'open':''}><summary>${name} ${state.system===name?'<span class="tag">Selected</span>':''}</summary><div class="stack">${content}</div></details>`;
+const player=()=>`${title('Player Settings','Choose what will play when you next press Play.')}
+  <div class="grid"><div class="stack">
+  ${box('Browser TTS','<p><span class="tag live">Live TTS</span> Voices exposed by this device</p><p>English · David available<br>Indonesian · Named voice unavailable</p><button data-page="tts">Edit ordinary live voices</button>')}
+  ${box('Local Audio',`<div class="actions"><button data-local="Single Voice" aria-pressed="${state.localMode==='Single Voice'}">Single Voice</button><button data-local="Voice Combination" aria-pressed="${state.localMode!=='Single Voice'}">Voice Combination</button></div>
+  ${select(state.localMode==='Single Voice'?'English recording':'Narrator · English recording',profiles,state.localProfile).replace('<select>','<select id="local-profile">')}
+  ${select('Indonesian recording',['Choose a verified recording','Gadis · Edge · Original render'])}
+  <details><summary>English · ${state.localProfile===profiles[0]?4:1} of 37 sentences saved</summary><div><p><strong>Preparing for the Journey · Section 1</strong></p><p>${state.localProfile===profiles[0]?'4 of 4 saved · Available from saved sentences':'1 of 4 saved · 3 recordings missing'}</p><p>Section 2 · 0 of 4 saved · Recording missing</p><button data-context="section">View missing audio</button></div></details>
+  <p>Substitute from ordinary ${state.localMode} if enabled.</p>`)}
+  ${box('Preset',`<div class="row"><button class="primary" data-action="create">Create preset</button><button data-action="empty">Show empty example</button></div>${state.presets.length?state.presets.map((preset,index)=>`<details><summary>${safe(preset.name)} ${state.active===preset.name?'· Selected':''}</summary><div class="stack"><div>${badge(preset.kind)}</div><p>${preset.kind==='Live TTS'?'Device voices · Nothing to download':'Edge recordings · Some parts missing'}</p><div class="actions"><button data-activate="${index}">Use preset</button><button data-edit="${index}">Edit configuration</button><button data-override="${index}">Override playback</button>${preset.kind==='Live TTS'?'':`<button data-context="preset" data-preset="${index}">View recording requirements</button>`}</div></div></details>`).join(''):'<p>No presets yet. Create a preset to save voices you want to use again.</p>'}`)}
+  </div><aside class="stack"><section class="panel"><h2>Playback system</h2>${['Browser TTS','Local Audio','Preset'].map(system=>`<label class="check"><input type="radio" name="system" value="${system}" ${state.system===system?'checked':''} ${system==='Preset'&&!state.active?'disabled':''}>${system}</label>`).join('')}<p class="minor">${state.active&&state.system==='Preset'?safe(state.active):'Preset selection is available in its information box.'}</p></section>
+  <details class="panel"><summary>Playback behaviour</summary><div class="stack">${select('Listening speed',['1.0×','0.85×','1.2×'])}${select('Language order',['English, then Indonesian','English only','Indonesian only'])}</div></details>
+  ${state.override?`<section class="panel"><h2>Playback override</h2><p>${safe(state.override)}</p><button data-action="clear-override">Clear override</button></section>`:''}</aside></div>`;
+const chooser=()=>`${title('Create preset','Choose a starting point. You can change its voices before saving.')}<section class="panel actions"><button data-kind="Live TTS">Live voices</button><button data-kind="Saved recordings">Saved recordings</button><button data-kind="Mixed">Combine both</button></section>`;
+const editor=()=>{const draft=state.draft;const mixed=draft.kind==='Mixed';const live=draft.step==='live';const rows=live?[['James · English','David · Device voice'],['James · Indonesian','Not configured']]:[['Title & headings · English','Sonia · Edge'],['Narrator · Full Paragraph','Sonia · Edge'],['Emma · English','Maisie · Edge · Recording missing']];
+  return `${title(draft.index===null?'New preset':safe(draft.name), 'Preset draft · Changes apply after you save.')}<div class="grid">
+  <section class="panel"><div class="row"><h2>Voice overview</h2><div>${badge(draft.kind)}</div></div>
+  <label>Preset name<input id="preset-name" value="${safe(draft.name)}"></label>
+  ${mixed?'<div class="actions"><button data-step="live">Live voices</button><button data-step="recorded">Recording voices</button></div>':''}
+  <div class="overview">${rows.map(([label,voice],index)=>`<button data-row="${index}">${label}<br><span>${safe(draft.values[label]||voice)}</span></button>`).join('')}</div>
+  ${rows.map(([label,voice],index)=>`<details id="role-${index}"><summary>${label}</summary><div>${select(live?'Device voice':'Recording profile',[voice,live?'Hazel · Device voice':'Ryan · Edge', 'Not configured'],draft.values[label]||voice).replace('<select>',`<select data-field="${label}">`)}</div></details>`).join('')}
+  </section><aside class="panel"><h2>${live?'Audio TTS · Live voices':'Audio Download · Recording voices'}</h2>
+  <p>${mixed?'This mixed preset has independent choices for live playback and saved recordings.':'This step edits the preferred source.'}</p><p class="notice">Unassigned slots are skipped until you allow a substitute.</p></aside></div>
+  <div class="formfoot"><button class="primary" data-action="update">${draft.index===null?'Save preset':'Update preset'}</button>${draft.index===null?'':'<button data-action="save-as">Save as new preset</button>'}<button data-action="discard">Discard</button></div>`;};
+const tts=()=>`${title('Audio TTS','Ordinary live voices on this device.')}<div class="grid"><section class="panel">
+<div class="actions"><button data-action="tts-single">Single Voice</button><button data-action="tts-combination">Voice Combination</button></div>
+<h2>${state.ttsMode||'Single Voice'}</h2>${select('English device voice',['David · Available','Hazel · Available'])}${select('Indonesian device voice',['Not configured'])}</section><aside class="panel"><h2>Detected live sources</h2><p>Browser speech · Device voices</p><p class="minor">Choose a preset in Player Settings to edit its live voices.</p></aside></div>`;
+const download=()=>`${title('Audio Download','Review what will be saved before you start.')}<div class="grid"><section class="panel">
+<div class="actions"><button data-context="default">Default</button><button data-context="preset">Preset</button><button data-context="inventory">Recordings</button></div>
+${state.context==='inventory'?'<h2>Verified recordings</h2><p>Sonia · Edge · English · Original render</p><p>4 of 37 sentences · Section 1 can play from saved sentences</p><button data-context="section">View missing audio</button>'
+:state.context==='preset'?`<h2>Download from saved presets</h2>${state.presets.map((preset,index)=>`<label class="check"><input type="checkbox" name="batch" ${preset.kind==='Live TTS'?'disabled':index===state.requested?'checked':''}>${safe(preset.name)} · ${preset.kind==='Live TTS'?'Nothing to download':preset.kind}</label>`).join('')}<button class="primary" data-action="batch-review">Review selected presets</button>`
+:state.context==='section'?`<h2>Preparing for the Journey · Section 2</h2><p>English · ${state.localProfile}</p><p>4 sentence recordings missing.</p><button class="primary" data-action="section-review">Review this download</button>`
+:`<h2>Default download</h2>${select('Arrangement',['Single Voice','Voice Combination'])}${select('Engine',['Edge generation'])}${select('Scope',['Whole book','James only','One sentence'])}<p>Choose Sonia and Ryan for the scope or add an alternate for a role.</p><button class="primary" data-action="section-review">Review download</button>`}</section>
+<aside class="panel"><h2>Review</h2><p>${state.review||'Scope, exact profiles, reuse and compositions appear here.'}</p></aside></div>`;
+const transfer=()=>`${title('Audio Import & Export','Choose files for ProLingo or a music player.')}<section class="panel"><h2>Back up or restore in ProLingo</h2><p>Restore to the original book or a verified Book JSON copy.</p><h2>Export listening files</h2><p>Review available sentence clips and complete tracks by language.</p></section>`;
+const overridePage=()=>`${title('Override playback',safe(state.overrideName))}<section class="panel"><h2>When the preferred recording is missing</h2>
+${select('Temporary substitute',['David · Live TTS','Skip this part'])}<p>Applies to English narration until the intended recording is verified or the session ends. Takes effect at the next playback start.</p><div class="actions"><button class="primary" data-action="apply-override">Apply override</button><button data-page="player">Cancel</button></div></section>`;
+function render(focus=false){
+  const view=state.page;
+  document.querySelectorAll('nav button').forEach(button=>{
+    const current=state.draft?(state.draft.step==='live'?'tts':'download'):view==='override'||view==='create'?'player':view;
+    if(button.dataset.page===current)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
+  });
+  main.innerHTML=({player,tts,download,transfer,create:chooser,edit:editor,override:overridePage}[view])()+`<p role="status" class="minor">${safe(state.notice)}</p>`;
+  if(focus)main.querySelector('h1').focus();
+}
+main.addEventListener('toggle',event=>{const box=event.target.dataset.box;if(box){if(event.target.open)state.open.add(box);else state.open.delete(box);}},true);
+main.addEventListener('change',event=>{
+  const el=event.target;
+  if(el.name==='system'){state.system=el.value;render();}
+  if(el.id==='local-profile'){state.localProfile=el.value;render();document.querySelector('#local-profile').focus();}
+  if(el.dataset.field){
+    state.draft.values[el.dataset.field]=el.value;
+    const roleId=el.closest('details').id.split('-').at(-1);
+    document.querySelector(`[data-row="${roleId}"] span`).textContent=el.value;
+  }
+});
+main.addEventListener('input',event=>{if(event.target.id==='preset-name')state.draft.name=event.target.value;});
+document.addEventListener('click',event=>{
+  const button=event.target.closest('button');
+  if(!button)return;
+  const {page,action,kind,edit,step,row,context,preset,activate,override,local}=button.dataset;
+  if(row!==undefined){const group=document.querySelector('#role-'+row);group.open=true;group.querySelector('select').focus();return;}
+  state.notice='';
+  if(local)state.localMode=local;
+  if(page){if(state.draft)return;state.page=page;}
+  if(context){state.page='download';state.context=context;state.requested=preset===undefined?-1:Number(preset);state.review='';}
+  if(action==='create')state.page='create';
+  if(action==='empty'){state.presets=[];state.active='';state.system='Browser TTS';}
+  if(kind||edit!==undefined){
+    const index=kind?null:Number(edit);
+    const existing=state.presets[index];
+    const selectedKind=kind||existing.kind;
+    state.draft={index,kind:selectedKind,name:existing?.name||'',step:selectedKind==='Saved recordings'?'recorded':'live',values:{...existing?.values}};
+    state.page='edit';
+  }
+  if(step)state.draft.step=step;
+  if(action==='save-as'){
+    state.draft.index=null;
+    state.draft.name+=' copy';
+    state.notice='Save as a new preset. The original stays available.';
+  }
+  if(action==='update'){
+    const draft=state.draft;
+    if(!draft.name.trim()){document.querySelector('#preset-name').focus();document.querySelector('[role=status]').textContent='Enter a preset name.';return;}
+    const record={name:draft.name.trim(),kind:draft.kind,rev:1,values:draft.values};
+    if(draft.index===null)state.presets.push(record);
+    else{const old=state.presets[draft.index];record.rev=old.rev+1;if(state.active===old.name)state.active=record.name;state.presets[draft.index]=record;}
+    state.notice=draft.index===null?'Preset saved, inactive.':'Preset updated for the next playback start.';
+    state.draft=null;state.page='player';state.open.add('Preset');
+  }
+  if(action==='discard'){state.draft=null;state.page='player';state.notice='Draft discarded.';}
+  if(activate!==undefined){state.active=state.presets[Number(activate)].name;state.system='Preset';state.notice='Selected for the next playback start.';}
+  if(override!==undefined){state.overrideName=state.presets[Number(override)].name;state.page='override';}
+  if(action==='apply-override'){state.override=document.querySelector('main select').value+' · Temporary substitute for '+state.overrideName;state.page='player';}
+  if(action==='clear-override')state.override='';
+  if(action==='section-review')state.review=state.context==='section'?`English · ${state.localProfile} · 4 new sentence recordings · 0 compositions.`:'Example plan · 4 new recordings and 1 exact reuse.';
+  if(action==='batch-review'){
+    const chosen=[...main.querySelectorAll('[name=batch]:checked')].map(input=>input.parentElement.textContent.trim());
+    document.querySelector('aside h2+p').textContent=chosen.length===0?'Select a preset.':chosen.length===1?`${chosen[0]} · Example: 1 new render.`:'Example joint plan · 2 requirements · 1 new render · 1 shared recording.';
+    return;
+  }
+  if(action?.startsWith('tts-'))state.ttsMode=action==='tts-single'?'Single Voice':'Voice Combination';
+  render(Boolean(page||action||step||context||edit!==undefined||kind||override!==undefined));
+});
+render();
+</script>
+</html>

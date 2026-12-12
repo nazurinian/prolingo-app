@@ -1,0 +1,5 @@
+CLICK Audio Control Center -> Audio Control Center
+SHOT acc-scroll1
+SHOT acc-scroll2
+SHOT acc-scroll3
+SHOT acc-scroll4

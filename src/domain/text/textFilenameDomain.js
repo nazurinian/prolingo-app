@@ -15,6 +15,7 @@ export const sanitizeTextFilenameToken = (value, fallback = 'TEXT', maxLength = 
 export const compactTextVoiceFilenameLabel = value => {
   const raw = clean(value);
   if (!raw) return 'Voice';
+  if (raw.toLowerCase() === 'multi-speaker') return 'MULTI-SPEAKER';
   const microsoft = raw.match(/^Microsoft\s+(.+?)\s+(?:Online|Desktop|Natural)/i);
   if (microsoft?.[1]) return sanitizeTextFilenameToken(microsoft[1], 'Voice', 36);
   const tail = raw.split('-').pop() || raw;
@@ -31,6 +32,7 @@ export const textVoiceFilenameTokenMatches = (token, voiceId) => {
   const right = clean(voiceId).toLowerCase();
   if (!left || !right) return !left && !right;
   if (left === right) return true; // legacy full canonical voice token
+  if (left === 'speaker' && right === 'multi-speaker') return true;
   return compactTextVoiceFilenameLabel(token).toLowerCase() === compactTextVoiceFilenameLabel(voiceId).toLowerCase();
 };
 
@@ -62,6 +64,11 @@ export const buildCanonicalTextAudioFilename = ({ audioVariantId, segmentId, cha
 export const buildCanonicalTextBrowserAudioPackageFilename = ({ title = 'Text', createdAt = null } = {}) =>
   `${join('ProLingo', 'TEXT_AUDIO', title, formatTextFilenameTimestamp(createdAt))}.zip`;
 
+export const buildBookAudioArchiveFilename = ({ listening = false, title, createdAt = Date.now() }) => {
+  const timestamp = new Date(createdAt).toISOString().replace(/[-:]/g, '').replace(/\.000Z$/u, 'Z');
+  return `PL_${listening ? 'LISTENING' : 'PORTABLE'}__${sanitizeTextFilenameToken(title, 'Book_QA_Library')}__${timestamp}.zip`;
+};
+
 const normalizeVoiceGroup = voiceIds => {
   const labels = [...new Set((Array.isArray(voiceIds) ? voiceIds : [voiceIds]).filter(Boolean).map(compactTextVoiceFilenameLabel))];
   if (!labels.length) return 'Voice';
@@ -85,6 +92,12 @@ export const buildCanonicalTextConsolidatedZipFilename = ({ documentTitle = 'Tex
 };
 
 export const TEXT_AUDIO_MANIFEST_FILENAME = 'prolingo-text-audio-manifest.json';
+export const isSafePortableZipPath = name => typeof name === 'string' && name.length <= 240
+  && [name, name.normalize('NFKC')].every(path => path.replace(/\/$/u, '').split('/').every(part => part.length > 0
+    && part === part.trim() && !/[\\:*?"<>|]/u.test(part) && !part.endsWith('.')
+    && [...part].every(character => character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127)
+    && !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(part)));
+export const portableZipPathKey = name => name.replace(/\/$/u, '').normalize('NFKC').toLowerCase();
 
 export const normalizeTextRenderFingerprint = value => {
   const raw = clean(value).toLowerCase();
@@ -104,7 +117,7 @@ export const buildCanonicalTextFullArtifactFilename = ({ fullArtifactFingerprint
   if (!normalized) throw new Error('Canonical Text Full audio filename requires a valid Full SHA-256 fingerprint');
   const hash = normalized.slice('full-sha256-'.length).toUpperCase();
   const ext = sanitizeTextFilenameToken(String(extension || 'mp3').replace(/^\.+/, '').toLowerCase(), 'mp3', 8);
-  const debug = [clean(engine) ? String(engine).toUpperCase() : null, clean(voiceId) ? compactTextVoiceFilenameLabel(voiceId) : null].filter(Boolean);
+  const debug = [clean(engine) ? String(engine).toUpperCase() : null, clean(voiceId) ? compactTextVoiceFilenameLabel(voiceId).toUpperCase() : null].filter(Boolean);
   return `${join(`FULL_${hash}`, ...debug)}.${ext}`;
 };
 
@@ -128,7 +141,7 @@ export const buildCanonicalTextRenderAudioFilename = ({ renderFingerprint, engin
   if (!normalized) throw new Error('Canonical Text audio filename v2 requires a valid RF SHA-256 fingerprint');
   const hash = normalized.slice('rf-sha256-'.length).toUpperCase();
   const ext = sanitizeTextFilenameToken(String(extension || 'mp3').replace(/^\.+/, '').toLowerCase(), 'mp3', 8);
-  const debug = [clean(engine) ? String(engine).toUpperCase() : null, clean(voiceId) ? compactTextVoiceFilenameLabel(voiceId) : null].filter(Boolean);
+  const debug = [clean(engine) ? String(engine).toUpperCase() : null, clean(voiceId) ? compactTextVoiceFilenameLabel(voiceId).toUpperCase() : null].filter(Boolean);
   return `${join(`RF_${hash}`, ...debug)}.${ext}`;
 };
 

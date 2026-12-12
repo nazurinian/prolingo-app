@@ -1,5 +1,6 @@
 import { isTextStructuredAudioVariantContentCompatible, normalizeTextStructuredSpeakerKey } from './textStructuredAudioIdentityDomain.js';
-import { getTextStructuredSegmentSpeakerId } from './textStructuredSpeakerIdentityDomain.js';
+import { getTextStructuredAudioSyncProfile } from './textStructuredAudioSyncProfileDomain.js';
+import { getTextStructuredSegmentSpeakerId, resolveTextStructuredConversationMasterSpeaker } from './textStructuredSpeakerIdentityDomain.js';
 
 export const TEXT_STRUCTURED_LOCAL_AUDIO_PROFILE_KEY = 'localAudioPlaybackProfileV1';
 
@@ -42,6 +43,11 @@ export const buildTextStructuredLocalAudioProfileMetadata = ({ metadata, channel
   return result;
 };
 
+const resolveSpeakerLocalPin = (profile, channel, speakerId, speakerKey) => (
+  (speakerId ? profile.speakerIds[channel]?.[speakerId] : null)
+  || (speakerKey ? profile.speakers[channel]?.[speakerKey] : null)
+);
+
 export const resolveTextStructuredCustomLocalAudioVoice = ({ documentTree, block = null, segment = null, channel = 'text' }) => {
   const normalizedChannel = channel === 'meaning' ? 'meaning' : 'text';
   const speakerId = getTextStructuredSegmentSpeakerId(segment);
@@ -49,13 +55,45 @@ export const resolveTextStructuredCustomLocalAudioVoice = ({ documentTree, block
   const blockProfile = getTextStructuredLocalAudioProfile(block);
   const documentProfile = getTextStructuredLocalAudioProfile(documentTree);
   return clean(
-    (speakerId ? blockProfile.speakerIds[normalizedChannel]?.[speakerId] : null)
-    || (speakerKey ? blockProfile.speakers[normalizedChannel]?.[speakerKey] : null)
+    resolveSpeakerLocalPin(blockProfile, normalizedChannel, speakerId, speakerKey)
     || blockProfile.channels[normalizedChannel]
-    || (speakerId ? documentProfile.speakerIds[normalizedChannel]?.[speakerId] : null)
-    || (speakerKey ? documentProfile.speakers[normalizedChannel]?.[speakerKey] : null)
+    || resolveSpeakerLocalPin(documentProfile, normalizedChannel, speakerId, speakerKey)
     || documentProfile.channels[normalizedChannel]
   ) || null;
+};
+
+/** Resolves effective CUSTOM_LOCAL pinned voice for a segment or card, honoring conversation Speaker 1 sync. */
+export const resolveTextStructuredEffectiveCustomLocalVoice = ({
+  documentTree,
+  block = null,
+  segment = null,
+  channel = 'text',
+  conversationSpeakers = null
+} = {}) => {
+  const normalizedChannel = channel === 'meaning' ? 'meaning' : 'text';
+  const syncProfile = getTextStructuredAudioSyncProfile(documentTree);
+  const syncMaster = syncProfile?.voice?.[normalizedChannel] === true
+    ? resolveTextStructuredConversationMasterSpeaker({ documentTree, block, conversationSpeakers })
+    : null;
+  if (syncMaster) {
+    // Sync ON evaluates Speaker 1 pins across Card and Workspace before Card/Workspace channel defaults.
+    const masterId = getTextStructuredSegmentSpeakerId(syncMaster.segment);
+    const masterKey = normalizeTextStructuredSpeakerKey(syncMaster.segment?.speaker);
+    const blockProfile = getTextStructuredLocalAudioProfile(block);
+    const documentProfile = getTextStructuredLocalAudioProfile(documentTree);
+    return clean(
+      resolveSpeakerLocalPin(blockProfile, normalizedChannel, masterId, masterKey)
+      || resolveSpeakerLocalPin(documentProfile, normalizedChannel, masterId, masterKey)
+      || blockProfile.channels[normalizedChannel]
+      || documentProfile.channels[normalizedChannel]
+    ) || null;
+  }
+  return resolveTextStructuredCustomLocalAudioVoice({
+    documentTree,
+    block,
+    segment,
+    channel: normalizedChannel
+  });
 };
 
 export const collectTextStructuredAvailableLocalVoices = ({ documentTree, audioVariants = [], runtimeAudioUrls = {} }) => {

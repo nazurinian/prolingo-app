@@ -1,0 +1,2 @@
+CLICK Book Player Settings -> Book Player Settings
+SHOT player-settings

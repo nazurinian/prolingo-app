@@ -1,0 +1,4 @@
+CLICK Open Controls -> 
+SHOT controls
+TEXT[x]
+BOOK QA / Book Data / 1.0× / Table / Legacy / Book / BOOK LIBRARY / 4 Workspaces / ROOT (DEFAULT) / A Journey to London / MIXED / 4 Cards · 37 Sentences / 0/74 Split ready / Paragraph · A morning by the river / PARAGRAPH / 2 Cards · 6 Sentences / Conversation · At the information desk / CONVERSATION / 2 Cards · 6 Sentences / Stress · Book audio and Reader / MIXED / 4 Cards · 43 Sentences / QUICK AUDIO · GLOBAL / Reset / Active Package / Standard Mode (No Package) / Audio Source / Local First / Custom Local / TTS Only / Default Speed / Linked / English (EN) / 1.0× / Indonesian (ID) / 1.0× / Audio Control Center / Packages & Library / Book Data / System / A Journey to London / Ready / Idle · No playback target selected / Ready to play

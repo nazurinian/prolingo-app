@@ -1,7 +1,7 @@
 {
   "name": "prolingo",
   "private": true,
-  "version": "0.0.0",
+  "version": "6.0.3-beta.10-rc.1",
   "type": "module",
   "scripts": {
     "dev": "vite --mode stable-test",
@@ -10,7 +10,8 @@
     "server": "node server.js",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview --host 0.0.0.0"
+    "preview": "vite preview --host 0.0.0.0",
+    "build:uat": "vite build --mode text-uat"
   },
   "dependencies": {
     "cors": "^2.8.5",
@@ -20,7 +21,8 @@
     "msedge-tts": "^2.1.1",
     "node-fetch": "^3.3.2",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "swiper": "14.4.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",

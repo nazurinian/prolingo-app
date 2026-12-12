@@ -1,0 +1,49 @@
+{
+  "collapsed": "Default: Full 50% · Split 2%",
+  "orderedEn": [
+    "Libby (UK)",
+    "Ryan (UK)",
+    "Sonia (UK)",
+    "Aria (US)",
+    "Guy (US)",
+    "Jenny (US)",
+    "Natasha (AU)",
+    "Molly (NZ)",
+    "Luna (SG)",
+    "Clara (CA)"
+  ],
+  "orderedId": [
+    "Ardi (Indonesia)",
+    "Gadis (Indonesia)",
+    "Dimas (Javanese)",
+    "Siti (Javanese)",
+    "Jajang (Sundanese)",
+    "Tuti (Sundanese)"
+  ],
+  "narrow": {
+    "root": 230,
+    "row": 230,
+    "height": 40,
+    "centre": 230,
+    "centreHeight": 40,
+    "sameLine": true,
+    "minTouch": 32,
+    "ordered": true,
+    "local": "SingleEN: Ryan (UK) · ID: Not configured"
+  },
+  "mobile": {
+    "root": 314,
+    "row": 314,
+    "height": 40,
+    "centre": 314,
+    "centreHeight": 40,
+    "sameLine": true,
+    "minTouch": 32,
+    "ordered": true,
+    "local": "SingleEN: Ryan (UK) · ID: Not configured"
+  },
+  "exactJobs": [
+    1,
+    12
+  ]
+}

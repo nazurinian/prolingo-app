@@ -1,6 +1,14 @@
 import { normalizeTextStructuredSpeakerKey } from './textStructuredAudioIdentityDomain.js';
 import { getTextStructuredSpeakerVoiceMap } from './textStructuredSpeakerVoiceProfileDomain.js';
-import { deriveTextStructuredSpeakerId, getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerVoiceProfileV2 } from './textStructuredSpeakerIdentityDomain.js';
+import { getTextStructuredAudioSyncProfile } from './textStructuredAudioSyncProfileDomain.js';
+import {
+  deriveTextStructuredSpeakerId,
+  getTextStructuredSegmentSpeakerId,
+  getTextStructuredSpeakerVoiceProfileV2,
+  resolveTextStructuredConversationMasterSpeaker
+} from './textStructuredSpeakerIdentityDomain.js';
+import { formatBrowserTtsVoiceLabel } from '../audio/browserTtsVoicePresentationDomain.js';
+import { resolveDefaultEnglishBrowserVoice, resolveDefaultIndonesianBrowserVoice } from '../audio/browserTtsVoiceDecisionDomain.js';
 
 export const TEXT_STRUCTURED_VOICE_OVERRIDE_METADATA_KEY = 'audioVoiceOverrideV1';
 
@@ -125,14 +133,18 @@ export const collectTextStructuredCardSpeakers = block => {
   return result;
 };
 
-export const resolveTextStructuredEffectiveVoiceProfile = ({
-  documentTree,
-  block,
-  segment,
+const buildTextStructuredVoiceCandidateChain = ({
+  documentTree = null,
+  block = null,
+  segment = null,
   channel = 'text',
-  defaultVoiceName = null
-}) => {
+  defaultVoiceName = null,
+  ignoreSegmentOverride = false,
+  representationMode = 'split'
+} = {}) => {
   const normalizedChannel = normalizeChannel(channel);
+  const isFullRepresentation = String(representationMode || '').toLowerCase() === 'full';
+  const skipSegmentOverride = Boolean(ignoreSegmentOverride) || isFullRepresentation;
   const speakerKey = normalizeTextStructuredSpeakerKey(segment?.speaker);
   const speakerId = getTextStructuredSegmentSpeakerId(segment);
   const segmentProfile = getTextStructuredVoiceOverrideProfile(segment);
@@ -140,37 +152,159 @@ export const resolveTextStructuredEffectiveVoiceProfile = ({
   const documentProfile = getTextStructuredVoiceOverrideProfile(documentTree);
   const documentSpeakerMap = getTextStructuredSpeakerVoiceMap(documentTree);
   const documentSpeakerProfileV2 = getTextStructuredSpeakerVoiceProfileV2(documentTree);
+  const segmentOverrideVoiceName = clean(segmentProfile.channels?.[normalizedChannel]) || null;
 
-  const candidates = [
-    { source: 'segment', voiceName: segmentProfile.channels?.[normalizedChannel] },
-    { source: 'card-speaker', voiceName: speakerId ? blockProfile.speakerIds?.[normalizedChannel]?.[speakerId] : null },
-    { source: 'card-speaker-legacy', voiceName: speakerKey ? blockProfile.speakers?.[normalizedChannel]?.[speakerKey] : null },
-    { source: 'document-speaker', voiceName: speakerId ? documentSpeakerProfileV2?.[normalizedChannel]?.[speakerId] : null },
-    { source: 'document-speaker-legacy', voiceName: speakerKey ? documentSpeakerMap?.[normalizedChannel]?.[speakerKey] : null },
-    { source: 'card', voiceName: blockProfile.channels?.[normalizedChannel] },
-    { source: 'document', voiceName: documentProfile.channels?.[normalizedChannel] },
-    { source: 'global', voiceName: defaultVoiceName }
-  ];
+  return {
+    normalizedChannel,
+    skipSegmentOverride,
+    segmentOverrideVoiceName,
+    cardOverrideVoiceName: clean(blockProfile.channels?.[normalizedChannel]) || null,
+    workspaceNarratorVoiceName: clean(documentProfile.channels?.[normalizedChannel]) || null,
+    candidates: [
+      ...(skipSegmentOverride ? [] : [{ source: 'segment', voiceName: segmentOverrideVoiceName }]),
+      { source: 'card-speaker', voiceName: speakerId ? blockProfile.speakerIds?.[normalizedChannel]?.[speakerId] : null },
+      { source: 'card-speaker-legacy', voiceName: speakerKey ? blockProfile.speakers?.[normalizedChannel]?.[speakerKey] : null },
+      { source: 'document-speaker', voiceName: speakerId ? documentSpeakerProfileV2?.[normalizedChannel]?.[speakerId] : null },
+      { source: 'document-speaker-legacy', voiceName: speakerKey ? documentSpeakerMap?.[normalizedChannel]?.[speakerKey] : null },
+      { source: 'card', voiceName: blockProfile.channels?.[normalizedChannel] },
+      { source: 'document', voiceName: documentProfile.channels?.[normalizedChannel] },
+      { source: 'global', voiceName: defaultVoiceName }
+    ]
+  };
+};
+
+export const resolveTextStructuredEffectiveVoiceProfile = ({
+  documentTree,
+  block,
+  segment,
+  channel = 'text',
+  defaultVoiceName = null,
+  ignoreSegmentOverride = false,
+  representationMode = 'split'
+}) => {
+  const {
+    normalizedChannel,
+    segmentOverrideVoiceName,
+    skipSegmentOverride,
+    candidates
+  } = buildTextStructuredVoiceCandidateChain({
+    documentTree,
+    block,
+    segment,
+    channel,
+    defaultVoiceName,
+    ignoreSegmentOverride,
+    representationMode
+  });
   const selected = candidates.find(candidate => clean(candidate.voiceName)) || { source: 'none', voiceName: null };
   return {
     channel: normalizedChannel,
     voiceName: clean(selected.voiceName) || null,
     source: selected.source,
-    inherited: selected.source === 'global' || selected.source === 'document' || selected.source === 'document-speaker'
+    inherited: selected.source === 'global' || selected.source === 'document' || selected.source === 'document-speaker',
+    ignoredSegmentOverride: Boolean(skipSegmentOverride && segmentOverrideVoiceName),
+    segmentOverrideVoiceName
+  };
+};
+
+export const resolveTextStructuredFullCardVoiceProfile = ({
+  documentTree,
+  block,
+  segment = null,
+  channel = 'text',
+  defaultVoiceName = null
+}) => resolveTextStructuredEffectiveVoiceProfile({
+  documentTree,
+  block,
+  segment,
+  channel,
+  defaultVoiceName,
+  ignoreSegmentOverride: true,
+  representationMode: 'full'
+});
+
+/**
+ * Resolves effective playback voice while honoring Conversation Voice Sync:
+ * when enabled for the target channel, evaluates Speaker 1's full hierarchy
+ * (Card-1 Speaker -> Doc Speaker -> Card -> Workspace -> Global) rather than
+ * allowing Follower overrides or bypassing Card/Workspace/Global inheritance.
+ */
+export const resolveTextStructuredConversationSyncedVoiceProfile = ({
+  documentTree = null,
+  block = null,
+  segment = null,
+  channel = 'text',
+  defaultVoiceName = null,
+  ignoreSegmentOverride = false,
+  representationMode = 'split',
+  conversationSpeakers = null
+} = {}) => {
+  const normalizedChannel = normalizeChannel(channel);
+  const syncProfile = getTextStructuredAudioSyncProfile(documentTree);
+  const master = syncProfile?.voice?.[normalizedChannel] === true
+    ? resolveTextStructuredConversationMasterSpeaker({ documentTree, block, conversationSpeakers })
+    : null;
+  if (master) {
+    const firstProfile = resolveTextStructuredEffectiveVoiceProfile({
+      documentTree,
+      block,
+      segment: master.segment,
+      channel: normalizedChannel,
+      defaultVoiceName,
+      ignoreSegmentOverride: true,
+      representationMode
+    });
+    return {
+      ...firstProfile,
+      syncedToFirstSpeaker: true,
+      masterSpeaker: master.speaker,
+      masterSegment: master.segment,
+      underlyingSource: firstProfile.source,
+      source: firstProfile.voiceName ? 'sync-speaker-1' : firstProfile.source
+    };
+  }
+  const profile = resolveTextStructuredEffectiveVoiceProfile({
+    documentTree,
+    block,
+    segment,
+    channel: normalizedChannel,
+    defaultVoiceName,
+    ignoreSegmentOverride,
+    representationMode
+  });
+  return {
+    ...profile,
+    syncedToFirstSpeaker: false,
+    masterSpeaker: null,
+    masterSegment: null,
+    underlyingSource: profile.source
   };
 };
 
 export const resolveTextStructuredEffectiveVoiceForItem = ({
   documentTree,
   item,
+  block: explicitBlock = null,
   channel = 'text',
-  defaultVoiceName = null
+  defaultVoiceName = null,
+  ignoreSegmentOverride = false,
+  representationMode = 'split'
 }) => {
-  const blockId = item?.blockId || item?.textId;
+  const blockId = item?.blockId || item?.textId || explicitBlock?.id;
   const segmentId = item?.segmentId || item?.id;
-  const block = (Array.isArray(documentTree?.blocks) ? documentTree.blocks : []).find(candidate => candidate?.id === blockId) || null;
+  const block = explicitBlock
+    || (Array.isArray(documentTree?.blocks) ? documentTree.blocks : []).find(candidate => candidate?.id === blockId)
+    || null;
   const segment = (Array.isArray(block?.segments) ? block.segments : []).find(candidate => candidate?.id === segmentId) || null;
-  return resolveTextStructuredEffectiveVoiceProfile({ documentTree, block, segment, channel, defaultVoiceName });
+  return resolveTextStructuredEffectiveVoiceProfile({
+    documentTree,
+    block,
+    segment,
+    channel,
+    defaultVoiceName,
+    ignoreSegmentOverride,
+    representationMode
+  });
 };
 
 export const getTextStructuredVoiceOverrideLabel = source => ({
@@ -179,10 +313,229 @@ export const getTextStructuredVoiceOverrideLabel = source => ({
   'card-speaker-legacy': 'Card speaker override (legacy)',
   'document-speaker': 'Document speaker profile',
   'document-speaker-legacy': 'Document speaker profile (legacy)',
+  'sync-speaker-1': 'Synced to Speaker 1',
   card: 'Card override',
   document: 'Document default',
   global: 'Global default',
+  'browser-fallback': 'Browser fallback voice',
+  'system-default': 'Browser system default',
   none: 'No voice'
 }[source] || 'Voice');
+
+export const getTextStructuredVoiceSourceDisplayLabel = source => ({
+  segment: 'Segment override',
+  'card-speaker': 'Card speaker override',
+  'card-speaker-legacy': 'Card speaker override',
+  'document-speaker': 'Workspace speaker profile',
+  'document-speaker-legacy': 'Workspace speaker profile',
+  'sync-speaker-1': 'Synced to Speaker 1',
+  card: 'Card override',
+  document: 'Workspace Narrator',
+  global: 'Global Browser TTS',
+  'browser-fallback': 'Browser fallback voice',
+  'system-default': 'Browser system default',
+  none: 'Browser system default'
+}[source] || 'Browser TTS');
+
+// Display-only labels. Keep raw browser voice names in preference values and IDs.
+export const formatTextStructuredBrowserVoiceLabel = (
+  voiceLike,
+  { fallbackLabel = 'Browser system default', includeEngineHint = false } = {}
+) => formatBrowserTtsVoiceLabel(voiceLike, { fallbackLabel, includeEngineHint });
+
+export const resolveTextStructuredBrowserVoiceResolution = ({
+  documentTree = null,
+  block = null,
+  segment = null,
+  channel = 'text',
+  globalVoiceName = null,
+  defaultVoiceName = null,
+  requestedVoiceName: explicitRequestedVoiceName = null,
+  requestedSource: explicitRequestedSource = null,
+  availableBrowserVoices = null,
+  ignoreSegmentOverride = false,
+  representationMode = 'split',
+  respectConversationSync = false,
+  conversationSpeakers = null
+} = {}) => {
+  const globalBrowserVoiceName = clean(globalVoiceName || defaultVoiceName) || null;
+  const syncMaster = respectConversationSync
+    && !clean(explicitRequestedVoiceName)
+    && getTextStructuredAudioSyncProfile(documentTree)?.voice?.[normalizeChannel(channel)] === true
+    ? resolveTextStructuredConversationMasterSpeaker({ documentTree, block, conversationSpeakers })
+    : null;
+  const effectiveSegment = syncMaster ? syncMaster.segment : segment;
+  const effectiveIgnoreSegmentOverride = syncMaster ? true : ignoreSegmentOverride;
+  const chainInfo = buildTextStructuredVoiceCandidateChain({
+    documentTree,
+    block,
+    segment: effectiveSegment,
+    channel,
+    defaultVoiceName: globalBrowserVoiceName,
+    ignoreSegmentOverride: effectiveIgnoreSegmentOverride,
+    representationMode
+  });
+  const {
+    normalizedChannel,
+    skipSegmentOverride,
+    segmentOverrideVoiceName,
+    cardOverrideVoiceName,
+    workspaceNarratorVoiceName,
+    candidates
+  } = chainInfo;
+
+  const requestedProfile = clean(explicitRequestedVoiceName)
+    ? {
+        voiceName: clean(explicitRequestedVoiceName),
+        source: clean(explicitRequestedSource) || 'card',
+        ignoredSegmentOverride: false
+      }
+    : resolveTextStructuredEffectiveVoiceProfile({
+        documentTree,
+        block,
+        segment: effectiveSegment,
+        channel: normalizedChannel,
+        defaultVoiceName: globalBrowserVoiceName,
+        ignoreSegmentOverride: skipSegmentOverride,
+        representationMode
+      });
+
+  const requestedVoiceName = requestedProfile.voiceName;
+  const rawRequestedSource = requestedProfile.source;
+  const requestedSource = syncMaster && requestedVoiceName ? 'sync-speaker-1' : rawRequestedSource;
+  const requestedSourceLabel = getTextStructuredVoiceSourceDisplayLabel(requestedSource);
+
+  const hasBrowserVoiceList = Array.isArray(availableBrowserVoices);
+  const browserVoiceNames = hasBrowserVoiceList
+    ? availableBrowserVoices
+      .map(entry => (typeof entry === 'string' ? clean(entry) : clean(entry?.name)))
+      .filter(Boolean)
+    : [];
+  const browserVoiceSet = new Set(browserVoiceNames);
+
+  const pickDefaultChannelBrowserVoiceName = (excludedName = null) => {
+    const candidateObjects = hasBrowserVoiceList
+      ? availableBrowserVoices
+        .map(entry => (typeof entry === 'string'
+          ? { name: clean(entry), lang: normalizedChannel === 'meaning' ? 'id-ID' : 'en' }
+          : entry))
+        .filter(entry => {
+          const name = clean(entry?.name);
+          return Boolean(name && name !== excludedName);
+        })
+      : [];
+    if (normalizedChannel === 'meaning' && candidateObjects.length) {
+      const preferred = resolveDefaultIndonesianBrowserVoice(candidateObjects);
+      if (preferred?.name) return clean(preferred.name);
+    }
+    if (normalizedChannel === 'text' && availableBrowserVoices?.some(voice => voice?.lang)) {
+      const preferred = resolveDefaultEnglishBrowserVoice(candidateObjects);
+      if (preferred?.name) return clean(preferred.name);
+    }
+    return browserVoiceNames.find(name => name !== excludedName) || null;
+  };
+
+  if (!requestedVoiceName) {
+    const fallbackBrowserVoice = pickDefaultChannelBrowserVoiceName();
+    const effectiveSource = fallbackBrowserVoice ? 'browser-fallback' : 'system-default';
+    const effectiveSourceLabel = getTextStructuredVoiceSourceDisplayLabel(effectiveSource);
+    const available = Boolean(fallbackBrowserVoice || !hasBrowserVoiceList);
+    return {
+      channel: normalizedChannel,
+      globalBrowserVoiceName,
+      workspaceNarratorVoiceName,
+      cardOverrideVoiceName,
+      segmentOverrideVoiceName,
+      ignoredSegmentOverride: requestedProfile.ignoredSegmentOverride,
+      requestedVoiceName: null,
+      requestedSource: 'none',
+      requestedSourceLabel,
+      effectiveVoiceName: fallbackBrowserVoice,
+      effectiveSource,
+      effectiveSourceLabel,
+      availableInBrowser: available,
+      requestedVoiceAvailable: available,
+      fallbackUsed: false,
+      fallbackReason: null,
+      syncedToFirstSpeaker: Boolean(syncMaster)
+    };
+  }
+
+  const isRequestedAvailable = !hasBrowserVoiceList || browserVoiceSet.has(requestedVoiceName);
+  if (isRequestedAvailable) {
+    return {
+      channel: normalizedChannel,
+      globalBrowserVoiceName,
+      workspaceNarratorVoiceName,
+      cardOverrideVoiceName,
+      segmentOverrideVoiceName,
+      ignoredSegmentOverride: requestedProfile.ignoredSegmentOverride,
+      requestedVoiceName,
+      requestedSource,
+      requestedSourceLabel,
+      effectiveVoiceName: requestedVoiceName,
+      effectiveSource: requestedSource,
+      effectiveSourceLabel: requestedSourceLabel,
+      availableInBrowser: true,
+      requestedVoiceAvailable: true,
+      fallbackUsed: false,
+      fallbackReason: null,
+      syncedToFirstSpeaker: Boolean(syncMaster)
+    };
+  }
+
+  const tierOrder = candidates.map(candidate => candidate.source);
+  const requestedTierIndex = tierOrder.indexOf(rawRequestedSource);
+  const hierarchyFallbacks = candidates
+    .filter((candidate, index) => {
+      if (requestedTierIndex >= 0) {
+        if (clean(explicitRequestedVoiceName)) {
+          if (index < requestedTierIndex) return false;
+        } else if (index <= requestedTierIndex) {
+          return false;
+        }
+      }
+      const voice = clean(candidate.voiceName);
+      return Boolean(voice && voice !== requestedVoiceName && browserVoiceSet.has(voice));
+    });
+
+  const secondaryGlobalFallback = !hierarchyFallbacks.length && clean(defaultVoiceName)
+    && clean(defaultVoiceName) !== requestedVoiceName
+    && browserVoiceSet.has(clean(defaultVoiceName))
+    ? { source: 'global', voiceName: clean(defaultVoiceName) }
+    : null;
+
+  const defaultFallbackName = pickDefaultChannelBrowserVoiceName(requestedVoiceName);
+  const matchedFallback = hierarchyFallbacks[0] || secondaryGlobalFallback || (defaultFallbackName
+    ? { source: 'browser-fallback', voiceName: defaultFallbackName }
+    : { source: 'system-default', voiceName: null });
+
+  const effectiveVoiceName = clean(matchedFallback.voiceName) || null;
+  const effectiveSource = matchedFallback.source;
+  const effectiveSourceLabel = getTextStructuredVoiceSourceDisplayLabel(effectiveSource);
+  const fallbackTargetText = effectiveVoiceName
+    ? `${effectiveVoiceName} (${effectiveSourceLabel})`
+    : 'Browser system default';
+
+  return {
+    channel: normalizedChannel,
+    globalBrowserVoiceName,
+    workspaceNarratorVoiceName,
+    cardOverrideVoiceName,
+    segmentOverrideVoiceName,
+    ignoredSegmentOverride: requestedProfile.ignoredSegmentOverride,
+    requestedVoiceName,
+    requestedSource,
+    requestedSourceLabel,
+    effectiveVoiceName,
+    effectiveSource,
+    effectiveSourceLabel,
+    availableInBrowser: false,
+    requestedVoiceAvailable: false,
+    fallbackUsed: true,
+    fallbackReason: `Requested voice "${requestedVoiceName}" (${requestedSourceLabel}) is unavailable in this browser; falling back to ${fallbackTargetText}.`,
+    syncedToFirstSpeaker: Boolean(syncMaster)
+  };
+};
 
 export const TEXT_STRUCTURED_VOICE_OVERRIDE_CHANNELS = Object.freeze([...CHANNELS]);

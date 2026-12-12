@@ -1,15 +1,21 @@
-export const APP_VERSION = '6.0.3-beta.8-p7-hf3';
+export const APP_VERSION = '6.0.3-beta.10-rc.1';
 export const APP_VERSION_LABEL = `v${APP_VERSION}`;
-export const APP_CHECKPOINT_ID = 'V6.0.3-BETA8-P7-HF3-MOBILE-UI';
-export const APP_CHECKPOINT_LABEL = 'V6.0.3 beta.8 P7 HF3 • Mobile Header + CSV Picker';
-export const APP_RELEASE_NAME = 'beta.8 P7 HF3 Mobile Header + CSV Picker';
-export const APP_RELEASE_DATE = '2026-11-07';
+export const APP_CHECKPOINT_ID = 'BOOK-V2-R1-A-BETA-RC1';
+export const APP_CHECKPOINT_LABEL = 'ProLingo V6 Book V2 Beta candidate';
+export const APP_RELEASE_NAME = 'ProLingo V6 Book V2 Beta candidate';
+export const APP_RELEASE_DATE = '2026-12-11';
 
 export const APP_READY_LOG = `Ready. ProLingo ${APP_VERSION_LABEL} (${APP_RELEASE_NAME}).`;
-export const APP_DATA_MANAGER_RELEASE_NOTE = `${APP_VERSION_LABEL}: P7 HF3 keeps P7 HF2 behavior and fixes the mobile header overflow and shared CSV picker. P7 HF2 closes the remaining beta.8 global-player contract gaps on top of boot-safe HF1: Split remains the default global representation, EN/ID local playback priority is truly app-global across Documents, TTS Only has one global source of truth, bottom Global Player exposes Split/Full + TTS state + effective voice order, normal/manual Edge defaults are Sonia EN and Tuti ID, Browser EN prefers UK Female, while Bulk EN remains Libby. Text DB remains v1 and Table is untouched.`;
+export const APP_DATA_MANAGER_RELEASE_NOTE = APP_VERSION_LABEL + ". Existing V1 data requires an approved checkpoint before Book activation.";
 export const APP_MANUAL_EDITOR_RELEASE_LABEL = `${APP_VERSION_LABEL} • SENTENCE-AUTHORING`;
 
 export const APP_CHANGELOG = Object.freeze([
+  '6.0.3-beta.9-uat.2 selects the isolated Text v2 UAT build for the existing prolingo-app Preview branch.',
+  '6.0.3-beta.9-uat.1 prepares a separately gated online Text v2 UAT build. No canonical migration or production activation.',
+  'HF4-D fixes Full / Split Prev+Next navigation with a durable in-session cursor, stops Full+Shuffle silently degrading into Split, shuffles Card groups without rearranging sentences, resets Document cursor to first on natural end while preserving manual Stop position, removes per-Card Split switch and uses the Global representation, and reduces EN/ID quick-play button prominence; Table, audio generation, Text DB and binary identities unchanged.',
+  'HF4-C R1 fixes blank Player Settings from missing option constants, repairs one-shot EN/ID quick-play missing import, adds Stop audio to unlock controls in the settings modal, and simplifies paragraph/Card Play buttons to compact icon actions; no Text DB, Table, Edge TTS, or playback engine change',
+  'HF4-C adds tabbed Player Settings, manual EN/ID one-time quick play, inline Full text highlighting, clearer Voice Priority, Audio sidebar Playback/Generate/Library navigation and unchanged beta.8 audio identities/IndexedDB schema.',
+  'v6.0.3-beta.8-p9-hf4a adds Follow Playback / Expand All / Custom expansion controls, retains the last active Card after Stop, shows active Card border and full-text channel background in Full playback using the existing currentIndex cursor, and preserves Split sentence highlighting, audio contracts, Text DB v1, and Table functionality',
   'v6.0.3-beta.8-p7-hf3 is a narrow mobile UI hotfix: hide long technical version/checkpoint labels on phone-sized headers and the landing screen, keep header actions within narrow viewports, and mount the shared CSV file picker in the always-present Header so Mobile Data Import CSV and desktop Import CSV both work even when the desktop sidebar is unmounted. The CSV parser/import service, Text DB schema, audio/TTS, and existing P1-P7 behavior remain unchanged',
   'v6.0.3-beta.8-p7-hf2 aligns the frozen beta.8 global-player contract on top of boot-safe HF1: Structured Text local playback order is persisted globally across Documents with Card override > Global > legacy Document fallback precedence, TTS Only uses the global audio-source preference instead of per-Document state, Split/Full and local/TTS state plus EN/ID order are visible in the bottom Global Player, Browser EN prefers a UK female voice, normal/manual Edge defaults to Sonia EN + Tuti ID, and Bulk generation/export keeps Libby EN independently; Text DB stays v1 and Table/Conversation are untouched',
   'v6.0.3-beta.8-p7-hf1 fixes the runtime blank-screen regression inherited from P3 by removing the pre-declaration forceStopAll dependency from the playback-representation callback, restores the P7 Card Audio cardChannelCoverage derivation that was accidentally removed during UI simplification, and adds an explicit runtime-boot guard audit; no P1-P7 domain behavior, Text DB schema, or Table code is intentionally changed',

@@ -1,0 +1,115 @@
+.prolingo-notebook-unit {
+  position: relative;
+  min-width: 0;
+}
+
+.prolingo-notebook-sample {
+  position: absolute;
+  inset: 0 auto auto 0;
+  visibility: hidden;
+  pointer-events: none;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.prolingo-notebook-lines {
+  display: grid;
+  gap: .3rem;
+}
+
+[data-shared-notebook-spacing="normal"] > .prolingo-notebook-lines { gap: .55rem; }
+[data-shared-notebook-spacing="relaxed"] > .prolingo-notebook-lines { gap: .9rem; }
+
+.prolingo-notebook-line {
+  display: grid;
+  min-width: 0;
+  padding-bottom: .2rem;
+}
+
+[data-shared-notebook-guides="on"] .prolingo-notebook-line,
+[data-shared-notebook-guides="on"] [data-shared-notebook-fallback-rows] [data-shared-interlinear-segment] {
+  box-shadow: 0 1px color-mix(in srgb, currentColor 24%, transparent);
+}
+
+.prolingo-notebook-fragment {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.prolingo-notebook-fragment[data-shared-notebook-role="secondary"] {
+  margin-top: .08rem;
+}
+
+.prolingo-notebook-fragment[data-notebook-speaking="true"] {
+  background-color: rgb(37 99 235 / .22);
+  border-radius: .15em;
+}
+
+.dark .prolingo-notebook-fragment[data-notebook-speaking="true"] {
+  background-color: rgb(59 130 246 / .32);
+}
+
+.prolingo-notebook-fragment[data-notebook-speaking="true"][data-shared-card-channel="meaning"] {
+  background-color: rgb(139 92 246 / .24);
+}
+
+.dark .prolingo-notebook-fragment[data-notebook-speaking="true"][data-shared-card-channel="meaning"] {
+  background-color: rgb(167 139 250 / .32);
+}
+
+.prolingo-notebook-fragment[data-notebook-paused="true"] {
+  background-color: rgb(217 119 6 / .26);
+  border-radius: .15em;
+}
+
+.dark .prolingo-notebook-fragment[data-notebook-paused="true"] {
+  background-color: rgb(245 158 11 / .34);
+}
+
+.prolingo-notebook-fragment[data-notebook-paired="true"] {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+  text-decoration-color: rgb(59 130 246 / .8);
+}
+
+.prolingo-notebook-fragment[data-notebook-paired="true"][data-shared-card-channel="meaning"] {
+  text-decoration-color: rgb(139 92 246 / .8);
+}
+
+.prolingo-notebook-fragment[data-book-selected-channel="text"] {
+  outline: 2px solid rgb(59 130 246 / .85);
+  outline-offset: 1px;
+  border-radius: .15em;
+}
+
+.prolingo-notebook-fragment[data-book-selected-channel="meaning"] {
+  outline: 2px solid rgb(139 92 246 / .85);
+  outline-offset: 1px;
+  border-radius: .15em;
+}
+
+.prolingo-notebook-actions button:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.prolingo-notebook-actions button:focus-visible {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 auto;
+  padding: .35rem .55rem;
+  border-radius: .25rem;
+  outline: 2px solid #818cf8;
+  background: Canvas;
+  color: CanvasText;
+  overflow-wrap: anywhere;
+}

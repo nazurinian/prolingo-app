@@ -1,0 +1,418 @@
+[
+  {
+    "path": "Browser Single",
+    "name": "Sonia",
+    "segment": "first",
+    "identity": {
+      "voiceURI": "fixture:sonia",
+      "name": "Microsoft Sonia Online (Natural) - English (United Kingdom)",
+      "lang": "en-GB"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · EN · Split · Browser TTS · Microsoft Sonia Online (Natural) - English (United Kingdom) · P1 · SC1/2 · SG1/4",
+    "globalPlayer": "Narrator · EN · Split · Browser TTS · Microsoft Sonia Online (Natural) - English (United Kingdom) · P1 · SC1/2 · SG1/4"
+  },
+  {
+    "path": "Browser Single",
+    "name": "Gadis",
+    "segment": "first",
+    "identity": {
+      "voiceURI": "fixture:gadis",
+      "name": "Microsoft Gadis Online (Natural) - Indonesian (Indonesia)",
+      "lang": "id-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Gadis Online (Natural) - Indonesian (Indonesia) · P1 · SC1/2 · SG1/4",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Gadis Online (Natural) - Indonesian (Indonesia) · P1 · SC1/2 · SG1/4"
+  },
+  {
+    "path": "Browser Single",
+    "name": "Andika",
+    "segment": "first",
+    "identity": {
+      "voiceURI": "fixture:andika",
+      "name": "Microsoft Andika Online (Natural) - Indonesian (Indonesia)",
+      "lang": "id-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Andika Online (Natural) - Indonesian (Indonesia) · P1 · SC1/2 · SG1/4",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Andika Online (Natural) - Indonesian (Indonesia) · P1 · SC1/2 · SG1/4"
+  },
+  {
+    "path": "Browser Single",
+    "name": "Ardi",
+    "segment": "first",
+    "identity": {
+      "voiceURI": "fixture:ardi",
+      "name": "Microsoft Ardi Online (Natural) - Indonesian (Indonesia)",
+      "lang": "id-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Ardi Online (Natural) - Indonesian (Indonesia) · P1 · SC1/2 · SG1/4",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Ardi Online (Natural) - Indonesian (Indonesia) · P1 · SC1/2 · SG1/4"
+  },
+  {
+    "path": "Browser Single",
+    "name": "Dimas",
+    "segment": "first",
+    "identity": {
+      "voiceURI": "fixture:dimas",
+      "name": "Microsoft Dimas Online (Natural) - Javanese (Indonesia)",
+      "lang": "jv-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Dimas Online (Natural) - Javanese (Indonesia) · P1 · SC1/2 · SG1/4",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Dimas Online (Natural) - Javanese (Indonesia) · P1 · SC1/2 · SG1/4"
+  },
+  {
+    "path": "Browser Single",
+    "name": "Siti",
+    "segment": "first",
+    "identity": {
+      "voiceURI": "fixture:siti",
+      "name": "Microsoft Siti Online (Natural) - Javanese (Indonesia)",
+      "lang": "jv-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Siti Online (Natural) - Javanese (Indonesia) · P1 · SC1/2 · SG1/4",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Siti Online (Natural) - Javanese (Indonesia) · P1 · SC1/2 · SG1/4"
+  },
+  {
+    "path": "Browser Single",
+    "name": "Jajang",
+    "segment": "first",
+    "identity": {
+      "voiceURI": "fixture:jajang",
+      "name": "Microsoft Jajang Online (Natural) - Sundanese (Indonesia)",
+      "lang": "su-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Jajang Online (Natural) - Sundanese (Indonesia) · P1 · SC1/2 · SG1/4",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Jajang Online (Natural) - Sundanese (Indonesia) · P1 · SC1/2 · SG1/4"
+  },
+  {
+    "path": "Browser Single",
+    "name": "Tuti",
+    "segment": "first",
+    "identity": {
+      "voiceURI": "fixture:tuti",
+      "name": "Microsoft Tuti Online (Natural) - Sundanese (Indonesia)",
+      "lang": "su-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Tuti Online (Natural) - Sundanese (Indonesia) · P1 · SC1/2 · SG1/4",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Tuti Online (Natural) - Sundanese (Indonesia) · P1 · SC1/2 · SG1/4"
+  },
+  {
+    "path": "Browser Combination",
+    "name": "Dimas",
+    "segment": "first",
+    "identity": {
+      "voiceURI": "fixture:dimas",
+      "name": "Microsoft Dimas Online (Natural) - Javanese (Indonesia)",
+      "lang": "jv-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Dimas Online (Natural) - Javanese (Indonesia) · P1 · SC1/2 · SG1/4",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Dimas Online (Natural) - Javanese (Indonesia) · P1 · SC1/2 · SG1/4"
+  },
+  {
+    "path": "Browser Combination",
+    "name": "Siti",
+    "segment": "otherFirst",
+    "identity": {
+      "voiceURI": "fixture:siti",
+      "name": "Microsoft Siti Online (Natural) - Javanese (Indonesia)",
+      "lang": "jv-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Siti Online (Natural) - Javanese (Indonesia) · P2 · SC1/1 · SG1/5",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Siti Online (Natural) - Javanese (Indonesia) · P2 · SC1/1 · SG1/5"
+  },
+  {
+    "path": "Browser Combination",
+    "name": "Jajang",
+    "segment": "second",
+    "identity": {
+      "voiceURI": "fixture:jajang",
+      "name": "Microsoft Jajang Online (Natural) - Sundanese (Indonesia)",
+      "lang": "su-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Jajang Online (Natural) - Sundanese (Indonesia) · P1 · SC1/2 · SG2/4",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Jajang Online (Natural) - Sundanese (Indonesia) · P1 · SC1/2 · SG2/4"
+  },
+  {
+    "path": "Browser Combination",
+    "name": "Tuti",
+    "segment": "speaker",
+    "identity": {
+      "voiceURI": "fixture:tuti",
+      "name": "Microsoft Tuti Online (Natural) - Sundanese (Indonesia)",
+      "lang": "su-ID"
+    },
+    "catalogueObject": true,
+    "reader": "James · ID · Split · Browser TTS · Microsoft Tuti Online (Natural) - Sundanese (Indonesia) · C1 · T1/4 · SG1/3",
+    "globalPlayer": "James · ID · Split · Browser TTS · Microsoft Tuti Online (Natural) - Sundanese (Indonesia) · C1 · T1/4 · SG1/3"
+  },
+  {
+    "path": "Browser Combination",
+    "name": "Tuti",
+    "segment": "title",
+    "identity": {
+      "voiceURI": "fixture:tuti",
+      "name": "Microsoft Tuti Online (Natural) - Sundanese (Indonesia)",
+      "lang": "su-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Main Title · Browser TTS · Microsoft Tuti Online (Natural) - Sundanese (Indonesia)",
+    "globalPlayer": "Narrator · ID · Main Title · Browser TTS · Microsoft Tuti Online (Natural) - Sundanese (Indonesia)"
+  },
+  {
+    "path": "Browser Combination",
+    "name": "Tuti",
+    "segment": "section",
+    "identity": {
+      "voiceURI": "fixture:tuti",
+      "name": "Microsoft Tuti Online (Natural) - Sundanese (Indonesia)",
+      "lang": "su-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Paragraph Heading · Browser TTS · Microsoft Tuti Online (Natural) - Sundanese (Indonesia) · P1",
+    "globalPlayer": "Narrator · ID · Paragraph Heading · Browser TTS · Microsoft Tuti Online (Natural) - Sundanese (Indonesia) · P1"
+  },
+  {
+    "path": "Browser Combination",
+    "name": "Tuti",
+    "segment": "sceneHeading",
+    "identity": {
+      "voiceURI": "fixture:tuti",
+      "name": "Microsoft Tuti Online (Natural) - Sundanese (Indonesia)",
+      "lang": "su-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Conversation Scene Heading · Browser TTS · Microsoft Tuti Online (Natural) - Sundanese (Indonesia) · C1",
+    "globalPlayer": "Narrator · ID · Conversation Scene Heading · Browser TTS · Microsoft Tuti Online (Natural) - Sundanese (Indonesia) · C1"
+  },
+  {
+    "path": "Live Preset copy",
+    "name": "Dimas",
+    "segment": "first",
+    "identity": {
+      "voiceURI": "fixture:dimas",
+      "name": "Microsoft Dimas Online (Natural) - Javanese (Indonesia)",
+      "lang": "jv-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Dimas Online (Natural) - Javanese (Indonesia) · P1 · SC1/2 · SG1/4",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Dimas Online (Natural) - Javanese (Indonesia) · P1 · SC1/2 · SG1/4"
+  },
+  {
+    "path": "Live Preset copy",
+    "name": "Siti",
+    "segment": "otherFirst",
+    "identity": {
+      "voiceURI": "fixture:siti",
+      "name": "Microsoft Siti Online (Natural) - Javanese (Indonesia)",
+      "lang": "jv-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Siti Online (Natural) - Javanese (Indonesia) · P2 · SC1/1 · SG1/5",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Siti Online (Natural) - Javanese (Indonesia) · P2 · SC1/1 · SG1/5"
+  },
+  {
+    "path": "Live Preset copy",
+    "name": "Jajang",
+    "segment": "second",
+    "identity": {
+      "voiceURI": "fixture:jajang",
+      "name": "Microsoft Jajang Online (Natural) - Sundanese (Indonesia)",
+      "lang": "su-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Jajang Online (Natural) - Sundanese (Indonesia) · P1 · SC1/2 · SG2/4",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Jajang Online (Natural) - Sundanese (Indonesia) · P1 · SC1/2 · SG2/4"
+  },
+  {
+    "path": "Live Preset copy",
+    "name": "Tuti",
+    "segment": "speaker",
+    "identity": {
+      "voiceURI": "fixture:tuti",
+      "name": "Microsoft Tuti Online (Natural) - Sundanese (Indonesia)",
+      "lang": "su-ID"
+    },
+    "catalogueObject": true,
+    "reader": "James · ID · Split · Browser TTS · Microsoft Tuti Online (Natural) - Sundanese (Indonesia) · C1 · T1/4 · SG1/3",
+    "globalPlayer": "James · ID · Split · Browser TTS · Microsoft Tuti Online (Natural) - Sundanese (Indonesia) · C1 · T1/4 · SG1/3"
+  },
+  {
+    "path": "Mixed Preset",
+    "name": "Dimas",
+    "segment": "first",
+    "identity": {
+      "voiceURI": "fixture:dimas",
+      "name": "Microsoft Dimas Online (Natural) - Javanese (Indonesia)",
+      "lang": "jv-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Dimas Online (Natural) - Javanese (Indonesia) · P1 · SC1/2 · SG1/4",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Dimas Online (Natural) - Javanese (Indonesia) · P1 · SC1/2 · SG1/4"
+  },
+  {
+    "path": "Mixed Preset",
+    "name": "Siti",
+    "segment": "otherFirst",
+    "identity": {
+      "voiceURI": "fixture:siti",
+      "name": "Microsoft Siti Online (Natural) - Javanese (Indonesia)",
+      "lang": "jv-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Siti Online (Natural) - Javanese (Indonesia) · P2 · SC1/1 · SG1/5",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Siti Online (Natural) - Javanese (Indonesia) · P2 · SC1/1 · SG1/5"
+  },
+  {
+    "path": "Mixed Preset",
+    "name": "Jajang",
+    "segment": "second",
+    "identity": {
+      "voiceURI": "fixture:jajang",
+      "name": "Microsoft Jajang Online (Natural) - Sundanese (Indonesia)",
+      "lang": "su-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Jajang Online (Natural) - Sundanese (Indonesia) · P1 · SC1/2 · SG2/4",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Jajang Online (Natural) - Sundanese (Indonesia) · P1 · SC1/2 · SG2/4"
+  },
+  {
+    "path": "Mixed Preset",
+    "name": "Tuti",
+    "segment": "speaker",
+    "identity": {
+      "voiceURI": "fixture:tuti",
+      "name": "Microsoft Tuti Online (Natural) - Sundanese (Indonesia)",
+      "lang": "su-ID"
+    },
+    "catalogueObject": true,
+    "reader": "James · ID · Split · Browser TTS · Microsoft Tuti Online (Natural) - Sundanese (Indonesia) · C1 · T1/4 · SG1/3",
+    "globalPlayer": "James · ID · Split · Browser TTS · Microsoft Tuti Online (Natural) - Sundanese (Indonesia) · C1 · T1/4 · SG1/3"
+  },
+  {
+    "path": "Temporary Override Part",
+    "name": "Dimas",
+    "segment": "first",
+    "identity": {
+      "voiceURI": "fixture:dimas",
+      "name": "Microsoft Dimas Online (Natural) - Javanese (Indonesia)",
+      "lang": "jv-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Dimas Online (Natural) - Javanese (Indonesia) · P1 · SC1/2 · SG1/4 · Temporary preset override",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Dimas Online (Natural) - Javanese (Indonesia) · P1 · SC1/2 · SG1/4 · Temporary preset override"
+  },
+  {
+    "path": "Temporary Override Full",
+    "name": "Dimas",
+    "segment": "first",
+    "identity": {
+      "voiceURI": "fixture:dimas",
+      "name": "Microsoft Dimas Online (Natural) - Javanese (Indonesia)",
+      "lang": "jv-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Dimas Online (Natural) - Javanese (Indonesia) · P1 · SC1/2 · SG1/4 · Temporary preset override",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Dimas Online (Natural) - Javanese (Indonesia) · P1 · SC1/2 · SG1/4 · Temporary preset override"
+  },
+  {
+    "path": "Temporary Override Full",
+    "name": "Siti",
+    "segment": "first",
+    "identity": {
+      "voiceURI": "fixture:siti",
+      "name": "Microsoft Siti Online (Natural) - Javanese (Indonesia)",
+      "lang": "jv-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Siti Online (Natural) - Javanese (Indonesia) · P1 · SC1/2 · SG1/4 · Temporary preset override",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Siti Online (Natural) - Javanese (Indonesia) · P1 · SC1/2 · SG1/4 · Temporary preset override"
+  },
+  {
+    "path": "Temporary Override Full",
+    "name": "Jajang",
+    "segment": "first",
+    "identity": {
+      "voiceURI": "fixture:jajang",
+      "name": "Microsoft Jajang Online (Natural) - Sundanese (Indonesia)",
+      "lang": "su-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Jajang Online (Natural) - Sundanese (Indonesia) · P1 · SC1/2 · SG1/4 · Temporary preset override",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Jajang Online (Natural) - Sundanese (Indonesia) · P1 · SC1/2 · SG1/4 · Temporary preset override"
+  },
+  {
+    "path": "Temporary Override Full",
+    "name": "Tuti",
+    "segment": "first",
+    "identity": {
+      "voiceURI": "fixture:tuti",
+      "name": "Microsoft Tuti Online (Natural) - Sundanese (Indonesia)",
+      "lang": "su-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Tuti Online (Natural) - Sundanese (Indonesia) · P1 · SC1/2 · SG1/4 · Temporary preset override",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Tuti Online (Natural) - Sundanese (Indonesia) · P1 · SC1/2 · SG1/4 · Temporary preset override"
+  },
+  {
+    "path": "Authorized Local-to-Browser fallback",
+    "name": "Dimas",
+    "segment": "first",
+    "identity": {
+      "voiceURI": "fixture:dimas",
+      "name": "Microsoft Dimas Online (Natural) - Javanese (Indonesia)",
+      "lang": "jv-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Dimas Online (Natural) - Javanese (Indonesia) · P1 · SC1/2 · SG1/4",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Dimas Online (Natural) - Javanese (Indonesia) · P1 · SC1/2 · SG1/4"
+  },
+  {
+    "path": "Authorized Local-to-Browser fallback",
+    "name": "Siti",
+    "segment": "otherFirst",
+    "identity": {
+      "voiceURI": "fixture:siti",
+      "name": "Microsoft Siti Online (Natural) - Javanese (Indonesia)",
+      "lang": "jv-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Siti Online (Natural) - Javanese (Indonesia) · P2 · SC1/1 · SG1/5",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Siti Online (Natural) - Javanese (Indonesia) · P2 · SC1/1 · SG1/5"
+  },
+  {
+    "path": "Authorized Local-to-Browser fallback",
+    "name": "Jajang",
+    "segment": "second",
+    "identity": {
+      "voiceURI": "fixture:jajang",
+      "name": "Microsoft Jajang Online (Natural) - Sundanese (Indonesia)",
+      "lang": "su-ID"
+    },
+    "catalogueObject": true,
+    "reader": "Narrator · ID · Split · Browser TTS · Microsoft Jajang Online (Natural) - Sundanese (Indonesia) · P1 · SC1/2 · SG2/4",
+    "globalPlayer": "Narrator · ID · Split · Browser TTS · Microsoft Jajang Online (Natural) - Sundanese (Indonesia) · P1 · SC1/2 · SG2/4"
+  },
+  {
+    "path": "Authorized Local-to-Browser fallback",
+    "name": "Tuti",
+    "segment": "speaker",
+    "identity": {
+      "voiceURI": "fixture:tuti",
+      "name": "Microsoft Tuti Online (Natural) - Sundanese (Indonesia)",
+      "lang": "su-ID"
+    },
+    "catalogueObject": true,
+    "reader": "James · ID · Split · Browser TTS · Microsoft Tuti Online (Natural) - Sundanese (Indonesia) · C1 · T1/4 · SG1/3",
+    "globalPlayer": "James · ID · Split · Browser TTS · Microsoft Tuti Online (Natural) - Sundanese (Indonesia) · C1 · T1/4 · SG1/3"
+  }
+]

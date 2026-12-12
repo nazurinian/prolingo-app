@@ -21,6 +21,8 @@ const resolveScopeToken = ({ mode = 'table', vocabId = null, bookId = null } = {
 
 export const AUDIO_STAGING_DB_NAME = DB_NAME;
 export const AUDIO_STAGING_DB_VERSION = DB_VERSION;
+export const AUDIO_STAGING_CUTOVER_VERSION = 2;
+export const AUDIO_STAGING_CUTOVER_STORE = 'bookSourceSeal';
 
 export const buildAudioStagingId = ({ mode = 'table', mapKey, engine, voiceId, vocabId = null, bookId = null }) => [
   safeMode(mode),
@@ -30,30 +32,51 @@ export const buildAudioStagingId = ({ mode = 'table', mapKey, engine, voiceId, v
   lower(voiceId) || 'unknown-voice'
 ].join('|');
 
+export const initializeAudioStagingV1Stores = db => {
+  if (!db.objectStoreNames.contains(META_STORE)) {
+    const meta = db.createObjectStore(META_STORE, { keyPath: 'id' });
+    meta.createIndex('mode', 'mode', { unique: false });
+    meta.createIndex('mapKey', 'mapKey', { unique: false });
+    meta.createIndex('batchSessionId', 'batchSessionId', { unique: false });
+    meta.createIndex('hasBlob', 'hasBlob', { unique: false });
+  }
+  if (!db.objectStoreNames.contains(BLOB_STORE)) db.createObjectStore(BLOB_STORE, { keyPath: 'id' });
+  if (!db.objectStoreNames.contains(BATCH_STORE)) {
+    const batch = db.createObjectStore(BATCH_STORE, { keyPath: 'id' });
+    batch.createIndex('mode', 'mode', { unique: false });
+    batch.createIndex('createdAt', 'createdAt', { unique: false });
+  }
+};
+
 const openDb = () => new Promise((resolve, reject) => {
   if (typeof indexedDB === 'undefined') {
     reject(new Error('IndexedDB is not available.'));
     return;
   }
   const request = indexedDB.open(DB_NAME, DB_VERSION);
-  request.onupgradeneeded = () => {
-    const db = request.result;
-    if (!db.objectStoreNames.contains(META_STORE)) {
-      const meta = db.createObjectStore(META_STORE, { keyPath: 'id' });
-      meta.createIndex('mode', 'mode', { unique: false });
-      meta.createIndex('mapKey', 'mapKey', { unique: false });
-      meta.createIndex('batchSessionId', 'batchSessionId', { unique: false });
-      meta.createIndex('hasBlob', 'hasBlob', { unique: false });
-    }
-    if (!db.objectStoreNames.contains(BLOB_STORE)) db.createObjectStore(BLOB_STORE, { keyPath: 'id' });
-    if (!db.objectStoreNames.contains(BATCH_STORE)) {
-      const batch = db.createObjectStore(BATCH_STORE, { keyPath: 'id' });
-      batch.createIndex('mode', 'mode', { unique: false });
-      batch.createIndex('createdAt', 'createdAt', { unique: false });
-    }
-  };
+  request.onupgradeneeded = () => initializeAudioStagingV1Stores(request.result);
   request.onsuccess = () => resolve(request.result);
-  request.onerror = () => reject(request.error || new Error('Failed to open Audio Staging database.'));
+  request.onerror = () => {
+    if (request.error?.name !== 'VersionError') {
+      reject(request.error || new Error('Failed to open Audio Staging database.'));
+      return;
+    }
+    // Activation upgrades the pinned old clients out of shared Staging. Table
+    // keeps the same database, rows and indexes under the explicit new marker.
+    const compatible = indexedDB.open(DB_NAME);
+    compatible.onupgradeneeded = () => compatible.transaction.abort();
+    compatible.onerror = () => reject(compatible.error);
+    compatible.onsuccess = () => {
+      const db = compatible.result;
+      if (db.version === AUDIO_STAGING_CUTOVER_VERSION
+          && [META_STORE, BLOB_STORE, BATCH_STORE, AUDIO_STAGING_CUTOVER_STORE].every(name => db.objectStoreNames.contains(name))) {
+        resolve(db);
+      } else {
+        db.close();
+        reject(Error('Unrecognized Audio Staging version'));
+      }
+    };
+  };
 });
 
 const waitRequest = request => new Promise((resolve, reject) => {
@@ -197,6 +220,71 @@ export const markAudioStagingExported = async (ids, { kind = 'zip', sessionId = 
   }
 };
 
+/** Read raw metadata + blob rows for rollback snapshotting before overwrite. */
+export const getAudioStagingSnapshotBySpec = async spec => {
+  const id = buildAudioStagingId(spec || {});
+  const db = await openDb();
+  try {
+    const tx = db.transaction([META_STORE, BLOB_STORE], 'readonly');
+    const [meta, blobRow] = await Promise.all([
+      waitRequest(tx.objectStore(META_STORE).get(id)),
+      waitRequest(tx.objectStore(BLOB_STORE).get(id))
+    ]);
+    await waitTransaction(tx);
+    return { id, meta: meta || null, blobRow: blobRow || null };
+  } finally {
+    db.close();
+  }
+};
+
+/** Delete staging metadata and binary blobs for the given record IDs (e.g. failed import rollback). */
+export const deleteAudioStagingRecordsByIds = async ids => {
+  const list = [...new Set((Array.isArray(ids) ? ids : [ids]).filter(Boolean))];
+  if (!list.length) return 0;
+  const db = await openDb();
+  try {
+    const tx = db.transaction([META_STORE, BLOB_STORE], 'readwrite');
+    const metaStore = tx.objectStore(META_STORE);
+    const blobStore = tx.objectStore(BLOB_STORE);
+    for (const id of list) {
+      metaStore.delete(id);
+      blobStore.delete(id);
+    }
+    await waitTransaction(tx);
+    clearAudioStagingRuntimeCacheForIds(list);
+    return list.length;
+  } finally {
+    db.close();
+  }
+};
+
+/** Restore previously snapshotted staging metadata + binary blob rows on rollback. */
+export const restoreAudioStagingSnapshotRecords = async snapshots => {
+  const list = (Array.isArray(snapshots) ? snapshots : []).filter(item => item?.id);
+  if (!list.length) return 0;
+  const db = await openDb();
+  try {
+    const tx = db.transaction([META_STORE, BLOB_STORE], 'readwrite');
+    const metaStore = tx.objectStore(META_STORE);
+    const blobStore = tx.objectStore(BLOB_STORE);
+    for (const entry of list) {
+      if (!entry.meta) {
+        metaStore.delete(entry.id);
+        blobStore.delete(entry.id);
+        continue;
+      }
+      metaStore.put(entry.meta);
+      if (entry.blobRow) blobStore.put(entry.blobRow);
+      else blobStore.delete(entry.id);
+    }
+    await waitTransaction(tx);
+    clearAudioStagingRuntimeCacheForIds(list.map(entry => entry.id));
+    return list.length;
+  } finally {
+    db.close();
+  }
+};
+
 const objectUrlCache = new Map();
 const touchCache = id => {
   const entry = objectUrlCache.get(id);
@@ -297,7 +385,8 @@ export const clearAudioStagingForMode = async (mode = 'table', { clearHistory = 
     const blobStore = tx.objectStore(BLOB_STORE);
     ids.forEach(id => { metaStore.delete(id); blobStore.delete(id); });
     await waitTransaction(tx);
-    clearAudioStagingRuntimeCache();
+    clearAudioStagingRuntimeCacheForIds(ids);
+    clearAudioStagingRuntimeCacheForMode(mode);
     return { released: ids.length, deletedMetadata: ids.length };
   } finally {
     db.close();

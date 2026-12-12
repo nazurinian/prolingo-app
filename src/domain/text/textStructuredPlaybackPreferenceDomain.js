@@ -1,4 +1,5 @@
 import { getTextStructuredGlobalAudioPlaybackOrder } from './textStructuredAudioPlaybackOrderDomain.js';
+import { TEXT_CARD_EXPANSION_MODES, normalizeTextCardExpansionMode } from './textStructuredCardExpansionDomain.js';
 export const TEXT_STRUCTURED_DISPLAY_MODES = Object.freeze({
   TEXT_ONLY: 'text-only',
   MEANING_ONLY: 'meaning-only',
@@ -39,6 +40,8 @@ export const TEXT_STRUCTURED_REPEAT_MODES = Object.freeze({
   LOOP: 'loop'
 });
 
+export const TEXT_STRUCTURED_MANUAL_INHERIT_GLOBAL = 'inherit-global';
+
 export const TEXT_STRUCTURED_MANUAL_REPEAT_MODES = Object.freeze({
   ONCE: 'once',
   TWICE: 'twice',
@@ -77,6 +80,7 @@ export const DEFAULT_TEXT_STRUCTURED_PREFERENCES = Object.freeze({
   manualCardRepeatMode: TEXT_STRUCTURED_MANUAL_REPEAT_MODES.ONCE,
   manualCardRepeatCount: 3,
   resumeMode: TEXT_STRUCTURED_RESUME_MODES.CONTINUE,
+  cardExpansionMode: TEXT_CARD_EXPANSION_MODES.FOLLOW,
   channelDelayMs: 0,
   segmentDelayMs: 0
 });
@@ -91,6 +95,9 @@ const resumeModes = new Set(Object.values(TEXT_STRUCTURED_RESUME_MODES));
 const normalizeText = value => String(value ?? '').trim();
 const normalizeVoiceName = value => normalizeText(value) || null;
 const normalizeRate = value => {
+  if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) {
+    return DEFAULT_TEXT_STRUCTURED_PREFERENCES.browserTextRate;
+  }
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return DEFAULT_TEXT_STRUCTURED_PREFERENCES.browserTextRate;
   return Math.min(2, Math.max(0.5, Math.round(numeric * 10) / 10));
@@ -133,6 +140,9 @@ export const normalizeTextStructuredPreferences = candidate => {
         ? TEXT_STRUCTURED_AUDIO_SOURCE_MODES.CUSTOM_LOCAL
         : TEXT_STRUCTURED_AUDIO_SOURCE_MODES.LOCAL_FIRST,
     globalAudioPlaybackOrderV1: getTextStructuredGlobalAudioPlaybackOrder(candidate || {}),
+    // Book QA supplies these from the existing in-memory preferences. Canonical
+    // preference reads/writes strip the Book-only field at the persistence boundary.
+    ...(candidate?.bookRecordedPins ? { bookRecordedPins: { ...candidate.bookRecordedPins } } : {}),
     playbackRepresentationMode: representationModes.has(candidate?.playbackRepresentationMode)
       ? candidate.playbackRepresentationMode
       : DEFAULT_TEXT_STRUCTURED_PREFERENCES.playbackRepresentationMode,
@@ -142,14 +152,18 @@ export const normalizeTextStructuredPreferences = candidate => {
     repeatMode: repeatModes.has(candidate?.repeatMode)
       ? candidate.repeatMode
       : DEFAULT_TEXT_STRUCTURED_PREFERENCES.repeatMode,
-    manualSegmentPlaybackChannelMode: playbackModes.has(candidate?.manualSegmentPlaybackChannelMode)
+    manualSegmentPlaybackChannelMode: candidate?.manualSegmentPlaybackChannelMode === TEXT_STRUCTURED_MANUAL_INHERIT_GLOBAL
+      ? TEXT_STRUCTURED_MANUAL_INHERIT_GLOBAL
+      : playbackModes.has(candidate?.manualSegmentPlaybackChannelMode)
       ? candidate.manualSegmentPlaybackChannelMode
       : (playbackModes.has(candidate?.playbackChannelMode) ? candidate.playbackChannelMode : DEFAULT_TEXT_STRUCTURED_PREFERENCES.manualSegmentPlaybackChannelMode),
     manualSegmentRepeatMode: manualRepeatModes.has(candidate?.manualSegmentRepeatMode)
       ? candidate.manualSegmentRepeatMode
       : DEFAULT_TEXT_STRUCTURED_PREFERENCES.manualSegmentRepeatMode,
     manualSegmentRepeatCount: normalizeManualRepeatCount(candidate?.manualSegmentRepeatCount),
-    manualCardPlaybackChannelMode: playbackModes.has(candidate?.manualCardPlaybackChannelMode)
+    manualCardPlaybackChannelMode: candidate?.manualCardPlaybackChannelMode === TEXT_STRUCTURED_MANUAL_INHERIT_GLOBAL
+      ? TEXT_STRUCTURED_MANUAL_INHERIT_GLOBAL
+      : playbackModes.has(candidate?.manualCardPlaybackChannelMode)
       ? candidate.manualCardPlaybackChannelMode
       : (playbackModes.has(candidate?.playbackChannelMode) ? candidate.playbackChannelMode : DEFAULT_TEXT_STRUCTURED_PREFERENCES.manualCardPlaybackChannelMode),
     manualCardRepeatMode: manualRepeatModes.has(candidate?.manualCardRepeatMode)
@@ -159,6 +173,7 @@ export const normalizeTextStructuredPreferences = candidate => {
     resumeMode: resumeModes.has(candidate?.resumeMode)
       ? candidate.resumeMode
       : DEFAULT_TEXT_STRUCTURED_PREFERENCES.resumeMode,
+    cardExpansionMode: normalizeTextCardExpansionMode(candidate?.cardExpansionMode),
     channelDelayMs: normalizeDelay(candidate?.channelDelayMs),
     segmentDelayMs: normalizeDelay(candidate?.segmentDelayMs)
   };
@@ -244,7 +259,8 @@ export const getStructuredTextResumeModeLabel = mode => ({
 export const resolveTextStructuredManualPlaybackProfile = (preferences, target = 'segment') => {
   const normalized = normalizeTextStructuredPreferences(preferences || {});
   const isCard = target === 'card';
-  const playbackChannelMode = isCard ? normalized.manualCardPlaybackChannelMode : normalized.manualSegmentPlaybackChannelMode;
+  const selectedMode = isCard ? normalized.manualCardPlaybackChannelMode : normalized.manualSegmentPlaybackChannelMode;
+  const playbackChannelMode = selectedMode === TEXT_STRUCTURED_MANUAL_INHERIT_GLOBAL ? normalized.playbackChannelMode : selectedMode;
   const manualRepeatMode = isCard ? normalized.manualCardRepeatMode : normalized.manualSegmentRepeatMode;
   const repeatCount = isCard ? normalized.manualCardRepeatCount : normalized.manualSegmentRepeatCount;
   return { playbackChannelMode, repeatMode: manualRepeatMode, repeatCount };

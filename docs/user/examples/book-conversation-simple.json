@@ -1,0 +1,128 @@
+{
+  "packageType": "prolingo-text-pack",
+  "packageVersion": 1,
+  "textSchemaVersion": 2,
+  "packageId": "prolingo-guide-conversation-simple",
+  "exportedAt": "2026-01-01T00:00:00.000Z",
+  "importPolicy": "attach-sync",
+  "audioBinaryIncluded": false,
+  "scope": {
+    "type": "document",
+    "rootId": "DOC_000001",
+    "sourceCollectionId": null,
+    "sourceCollectionTitle": null
+  },
+  "source": {
+    "appVersion": null,
+    "checkpoint": null,
+    "engineeringLine": null
+  },
+  "collections": [],
+  "documents": [
+    {
+      "id": "DOC_000001",
+      "collectionId": null,
+      "order": 1,
+      "title": "Conversation example (simple)",
+      "documentType": "conversation",
+      "textLanguage": "en",
+      "meaningLanguage": "id",
+      "editorModel": "structured-v1",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {
+        "speakerRegistryV1": [
+          {
+            "id": "SPK_1C0CC39A",
+            "label": "Mira",
+            "uid": "SPKUID_e30f5841-ae03-4a3e-b030-4413a06a7a15"
+          },
+          {
+            "id": "SPK_A0F3A322",
+            "label": "Bayu",
+            "uid": "SPKUID_3c9574ac-5d88-4f14-8e49-a263e19cc250"
+          }
+        ]
+      },
+      "uid": "WSUID_fe61b05c-f41b-4d95-9708-e00c2fbf4918"
+    }
+  ],
+  "blocks": [
+    {
+      "id": "TEXT_000001",
+      "documentId": "DOC_000001",
+      "order": 1,
+      "blockType": "conversation",
+      "title": "At the Bus Stop",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "CARDUID_ee3136bb-4ef1-4093-a5fe-041f43d3ca6b"
+    }
+  ],
+  "contentUnits": [
+    {
+      "id": "UNIT_000001",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000001",
+      "kind": "turn",
+      "order": 1,
+      "speakerId": "SPK_1C0CC39A",
+      "speaker": "Mira",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "UNITUID_8563c835-b009-449c-8ac7-7aaeface2a04"
+    },
+    {
+      "id": "UNIT_000002",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000001",
+      "kind": "turn",
+      "order": 2,
+      "speakerId": "SPK_A0F3A322",
+      "speaker": "Bayu",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "UNITUID_51cc160a-2134-4034-9034-917b34df3cf6"
+    }
+  ],
+  "segments": [
+    {
+      "id": "SEGMENT_000001",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000001",
+      "order": 1,
+      "text": "Does this bus go to the market?",
+      "meaning": "Apakah bus ini menuju pasar?",
+      "speaker": "Mira",
+      "joinAfter": "space",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {
+        "speakerIdentityV1": "SPK_1C0CC39A"
+      },
+      "uid": "SEGUID_5b6fce2c-a010-43a7-904f-85f6bb54f7db",
+      "unitId": "UNIT_000001"
+    },
+    {
+      "id": "SEGMENT_000002",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000001",
+      "order": 2,
+      "text": "Yes, the market is the next stop.",
+      "meaning": "Ya, pasar adalah pemberhentian berikutnya.",
+      "speaker": "Bayu",
+      "joinAfter": "space",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {
+        "speakerIdentityV1": "SPK_A0F3A322"
+      },
+      "uid": "SEGUID_b38bedeb-86cd-4951-90de-aa50bf6135e6",
+      "unitId": "UNIT_000002"
+    }
+  ],
+  "audioVariants": []
+}

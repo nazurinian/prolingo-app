@@ -1,0 +1,167 @@
+{
+  "packageType": "prolingo-text-pack",
+  "packageVersion": 1,
+  "textSchemaVersion": 2,
+  "packageId": "prolingo-guide-mixed-simple",
+  "exportedAt": "2026-01-01T00:00:00.000Z",
+  "importPolicy": "attach-sync",
+  "audioBinaryIncluded": false,
+  "scope": {
+    "type": "document",
+    "rootId": "DOC_000001",
+    "sourceCollectionId": null,
+    "sourceCollectionTitle": null
+  },
+  "source": {
+    "appVersion": null,
+    "checkpoint": null,
+    "engineeringLine": null
+  },
+  "collections": [],
+  "documents": [
+    {
+      "id": "DOC_000001",
+      "collectionId": null,
+      "order": 1,
+      "title": "Mixed example (simple)",
+      "documentType": "mixed",
+      "textLanguage": "en",
+      "meaningLanguage": "id",
+      "editorModel": "structured-v1",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {
+        "speakerRegistryV1": [
+          {
+            "id": "SPK_1C0CC39A",
+            "label": "Mira",
+            "uid": "SPKUID_61e0321f-1f9b-406b-b021-7678ab3af16a"
+          },
+          {
+            "id": "SPK_A0F3A322",
+            "label": "Bayu",
+            "uid": "SPKUID_2ab4e885-17da-44fd-9d73-b55a8810113c"
+          }
+        ]
+      },
+      "uid": "WSUID_a274c55e-1d64-4eb2-bc4a-2dd1d774f19d"
+    }
+  ],
+  "blocks": [
+    {
+      "id": "TEXT_000001",
+      "documentId": "DOC_000001",
+      "order": 1,
+      "blockType": "paragraph",
+      "title": "A Quiet Morning",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "CARDUID_780277c9-d885-4ae7-8422-aabf1f686f90"
+    },
+    {
+      "id": "TEXT_000002",
+      "documentId": "DOC_000001",
+      "order": 2,
+      "blockType": "conversation",
+      "title": "At the Bus Stop",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "CARDUID_215a16b1-cbbb-48ac-9246-7d2fc87ad5c4"
+    }
+  ],
+  "contentUnits": [
+    {
+      "id": "UNIT_000001",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000001",
+      "kind": "paragraph",
+      "order": 1,
+      "speakerId": null,
+      "speaker": null,
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "UNITUID_7d2bad00-147a-4c55-b8c9-5deed7d29723"
+    },
+    {
+      "id": "UNIT_000002",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000002",
+      "kind": "turn",
+      "order": 1,
+      "speakerId": "SPK_1C0CC39A",
+      "speaker": "Mira",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "UNITUID_8b888556-b57c-4a69-9025-dbbecefc30c1"
+    },
+    {
+      "id": "UNIT_000003",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000002",
+      "kind": "turn",
+      "order": 2,
+      "speakerId": "SPK_A0F3A322",
+      "speaker": "Bayu",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "UNITUID_af9ed267-ed3d-4d96-be6b-0b00f3b8d317"
+    }
+  ],
+  "segments": [
+    {
+      "id": "SEGMENT_000001",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000001",
+      "order": 1,
+      "text": "Mira opened the window.",
+      "meaning": "Mira membuka jendela.",
+      "speaker": null,
+      "joinAfter": "space",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {},
+      "uid": "SEGUID_c7dd9730-19f5-4c89-acef-49773bbd1929",
+      "unitId": "UNIT_000001"
+    },
+    {
+      "id": "SEGMENT_000002",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000002",
+      "order": 1,
+      "text": "Does this bus go to the market?",
+      "meaning": "Apakah bus ini menuju pasar?",
+      "speaker": "Mira",
+      "joinAfter": "space",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {
+        "speakerIdentityV1": "SPK_1C0CC39A"
+      },
+      "uid": "SEGUID_50dc2114-6c62-4c9f-a0e0-1a9e1fadfad3",
+      "unitId": "UNIT_000002"
+    },
+    {
+      "id": "SEGMENT_000003",
+      "documentId": "DOC_000001",
+      "blockId": "TEXT_000002",
+      "order": 2,
+      "text": "Yes, the market is the next stop.",
+      "meaning": "Ya, pasar adalah pemberhentian berikutnya.",
+      "speaker": "Bayu",
+      "joinAfter": "space",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225600000,
+      "metadata": {
+        "speakerIdentityV1": "SPK_A0F3A322"
+      },
+      "uid": "SEGUID_0b5a4504-8a70-43e7-9ccf-6f6040909547",
+      "unitId": "UNIT_000003"
+    }
+  ],
+  "audioVariants": []
+}

@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ProLingo V6 — Proposed Audio & Reader UX Improvements (Non-Production Prototype)</title>
+<style>
+  :root {
+    --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #e2e8f0;
+    --text: #0f172a; --muted: #64748b; --indigo: #4f46e5; --indigo-soft: #eef2ff; --indigo-border: #c7d2fe; --indigo-text: #3730a3;
+    --emerald: #059669; --emerald-soft: #ecfdf5; --emerald-border: #a7f3d0; --emerald-text: #065f46;
+    --amber-soft: #fffbeb; --amber-border: #fde68a; --amber-text: #92400e;
+    --purple: #7c3aed; --danger: #dc2626;
+  }
+  html.dark {
+    --bg: #0b1120; --surface: #111827; --surface-2: #1e293b; --border: #263248;
+    --text: #f1f5f9; --muted: #94a3b8; --indigo: #6366f1; --indigo-soft: rgba(79,70,229,0.16); --indigo-border: rgba(99,102,241,0.42); --indigo-text: #c7d2fe;
+    --emerald: #10b981; --emerald-soft: rgba(16,185,129,0.13); --emerald-border: rgba(16,185,129,0.38); --emerald-text: #a7f3d0;
+    --amber-soft: rgba(245,158,11,0.14); --amber-border: rgba(245,158,11,0.4); --amber-text: #fde68a;
+    --purple: #a78bfa; --danger: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; }
+  button, select, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  .eval-bar { position: sticky; top: 0; z-index: 40; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
+  .eval-title { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 13px; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .pill-indigo { background: var(--indigo-soft); color: var(--indigo-text); border: 1px solid var(--indigo-border); }
+  .pill-emerald { background: var(--emerald-soft); color: var(--emerald-text); border: 1px solid var(--emerald-border); }
+  .pill-amber { background: var(--amber-soft); color: var(--amber-text); border: 1px solid var(--amber-border); }
+  .pill-muted { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+  .seg { display: inline-flex; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 3px; gap: 2px; }
+  .seg button { border: 0; background: transparent; padding: 5px 10px; border-radius: 7px; font-size: 12px; font-weight: 700; color: var(--muted); }
+  .seg button.active { background: var(--indigo); color: #fff; }
+  .stage { padding: 20px 16px 48px; display: flex; justify-content: center; }
+  .frame { width: 100%; max-width: 1120px; transition: max-width .2s ease; }
+  .frame.mobile { max-width: 396px; border: 3px solid var(--border); border-radius: 26px; overflow: hidden; background: var(--bg); box-shadow: 0 24px 60px rgba(0,0,0,.35); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+  .zone-blue { background: var(--indigo-soft); border: 1px solid var(--indigo-border); border-radius: 14px; padding: 14px; }
+  .zone-green { background: var(--emerald-soft); border: 1px solid var(--emerald-border); border-radius: 14px; padding: 14px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 6px 12px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); font-size: 12px; font-weight: 700; }
+  .btn:hover { border-color: var(--indigo); }
+  .btn-primary { background: var(--indigo); border-color: var(--indigo); color: #fff; }
+  .btn-emerald { background: var(--emerald); border-color: var(--emerald); color: #fff; }
+  .btn-soft-indigo { background: var(--indigo-soft); border-color: var(--indigo-border); color: var(--indigo-text); }
+  .btn-soft-emerald { background: var(--emerald-soft); border-color: var(--emerald-border); color: var(--emerald-text); }
+  .btn-sm { min-height: 28px; padding: 3px 9px; font-size: 11px; border-radius: 7px; }
+  .select, .input { width: 100%; min-height: 34px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 12px; font-weight: 600; }
+  .select:disabled { opacity: .55; cursor: not-allowed; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .frame.mobile .grid-2 { grid-template-columns: 1fr; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+  .stack { display: flex; flex-direction: column; gap: 12px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); padding: 0 16px; background: var(--surface); }
+  .tabs button { border: 0; border-bottom: 2px solid transparent; background: transparent; padding: 11px 14px; font-size: 12px; font-weight: 700; color: var(--muted); }
+  .tabs button.active { border-bottom-color: var(--indigo); color: var(--indigo-text); background: var(--indigo-soft); border-radius: 8px 8px 0 0; }
+  .role-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 11px; border: 1px solid var(--border); background: var(--surface); }
+  .muted { color: var(--muted); font-size: 12px; }
+  .xs { font-size: 11px; }
+  .label { display: block; font-size: 11px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+  .chip-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); font-size: 11px; font-weight: 700; }
+  .chip-toggle.on { border-color: var(--indigo-border); background: var(--indigo-soft); color: var(--indigo-text); }
+  .lang-tabs { display: none; gap: 4px; margin-bottom: 10px; }
+  .frame.mobile .lang-tabs { display: inline-flex; }
+  .frame.mobile .col-hide-mobile { display: none; }
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(2,6,23,.65); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 60; }
+  .modal-backdrop.open { display: flex; }
+  .modal { width: 100%; max-width: 560px; max-height: 85vh; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px; box-shadow: 0 24px 60px rgba(0,0,0,.45); }
+  .diff-banner { margin-bottom: 14px; padding: 10px 14px; border-radius: 12px; background: var(--surface-2); border-left: 4px solid var(--emerald); font-size: 12px; }
+  details { border: 1px solid var(--border); border-radius: 11px; padding: 10px 12px; background: var(--surface); }
+  details summary { cursor: pointer; font-weight: 700; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="eval-bar">
+  <div class="eval-title">
+    <span>ProLingo V6 — UX Simplification Proposal</span>
+    <span class="pill pill-emerald">Non-Production Prototype</span>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+    <div class="seg" id="surfaceSeg">
+      <button class="active" data-surface="studio">Audio Control Center</button>
+      <button data-surface="reader">2-Row Reader Bar</button>
+      <button data-surface="player">Player Settings (Fixed)</button>
+    </div>
+    <div class="seg" id="vpSeg">
+      <button class="active" data-vp="desktop">Desktop</button>
+      <button data-vp="mobile">Mobile 390px</button>
+    </div>
+    <button class="btn btn-sm" id="themeBtn">☀ Light / ☾ Dark</button>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="frame" id="frame">
+    <!-- SURFACE 1: UNIFIED AUDIO CONTROL CENTER -->
+    <div id="view-studio">
+      <div class="diff-banner">
+        <strong>What changed:</strong> (1) <strong>Zero split-brain</strong> — Standard A4 disappears completely while a Package is active (no 2,316px double stack). (2) <strong>Pick Existing Recording</strong> &amp; <strong>Alternative Local</strong> lists directly inside Package roles. (3) <strong>1-click Auto-Match Installed Browser Voices</strong> fixes Day-1 "Unavailable TTS: 69". (4) <strong>3 calm tabs</strong> — Card exceptions live inline instead of a barren stub tab. (5) Save status moved into header (frees 64px dead void).
+      </div>
+
+      <div class="card" style="padding:0; overflow:hidden;">
+        <!-- Studio Header with inline save indicator -->
+        <div style="padding:14px 16px 10px; border-bottom:1px solid var(--border); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong style="font-size:16px;">Audio Control Center</strong>
+              <span class="pill pill-indigo">MIXED</span>
+              <span class="pill pill-emerald" id="headerStatus">✓ Saved</span>
+            </div>
+            <div class="muted xs" style="margin-top:2px;">A Journey to London · 5/74 Split recordings ready</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <select id="activeModeSelect" class="select" style="width:auto; min-width:210px;" aria-label="Active Audio Authority">
+              <option value="pkg-journey">📦 Package: Journey Cast (v1)</option>
+              <option value="standard">⚙ Standard Mode (No Package)</option>
+            </select>
+            <button class="btn btn-sm" onclick="flashStatus('Library refreshed')">↻ Refresh</button>
+            <button class="btn btn-sm">✕ Close</button>
+          </div>
+        </div>
+
+        <!-- 3 Calm Tabs -->
+        <div class="tabs" id="studioTabs">
+          <button class="active" data-tab="cast">1. Cast &amp; Playback</button>
+          <button data-tab="packages">2. Packages &amp; Library</button>
+          <button data-tab="transfer">3. Export &amp; Backup</button>
+        </div>
+
+        <div style="padding:16px;" class="stack">
+          <!-- TAB 1: CAST & PLAYBACK -->
+          <div id="tab-cast" class="stack">
+            <!-- Package Active Mode -->
+            <div id="cast-package-view" class="stack">
+              <!-- Blue Listening Zone -->
+              <div class="zone-blue stack">
+                <div class="row">
+                  <div>
+                    <strong style="font-size:13px;color:var(--indigo-text);">🎧 Listening · Journey Cast</strong>
+                    <div class="muted xs">Device-local playback preferences — never changes your saved package cast.</div>
+                  </div>
+                  <div class="seg" id="playSourceSeg">
+                    <button class="active" data-src="local">Play Recordings</button>
+                    <button data-src="tts">Browser TTS Only</button>
+                  </div>
+                </div>
+
+                <div class="grid-2">
+                  <div>
+                    <label class="label">When a recording is missing</label>
+                    <select class="select" id="missingPolicySelect">
+                      <option value="auto">Auto — Matched Browser TTS (Recommended)</option>
+                      <option value="custom">Custom Browser TTS (Choose voice below)</option>
+                      <option value="alt">Alternative Local Recording, else Skip</option>
+                      <option value="skip">Skip missing items</option>
+                    </select>
+                  </div>
+                  <div class="grid-2" style="gap:8px;">
+                    <div>
+                      <label class="label">EN Speed <span id="enSpeedVal" style="color:var(--indigo-text);">1.0×</span></label>
+                      <input type="range" min="0.5" max="2.0" step="0.1" value="1.0" style="width:100%;" oninput="document.getElementById('enSpeedVal').textContent=Number(this.value).toFixed(1)+'×'" id="enSpeedSlider" />
+                    </div>
+                    <div>
+                      <label class="label">ID Speed <span id="idSpeedVal" style="color:var(--indigo-text);">1.0×</span></label>
+                      <input type="range" min="0.5" max="2.0" step="0.1" value="1.0" style="width:100%;" oninput="document.getElementById('idSpeedVal').textContent=Number(this.value).toFixed(1)+'×'" id="idSpeedSlider" />
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Contextual Audition Bar (shown unlocked when Custom TTS or TTS Only) -->
+                <div id="auditionBar" style="display:none; padding:10px 12px; border-radius:10px; background:var(--surface); border:1px solid var(--indigo-border);">
+                  <div class="row">
+                    <div style="flex:1; min-width:200px;">
+                      <label class="label">Audition Browser TTS Voice (EN)</label>
+                      <select class="select" id="auditionVoice">
+                        <option value="en-GB-SoniaNeural">Microsoft Sonia Online (Natural) - en-GB</option>
+                        <option value="en-GB-RyanNeural">Microsoft Ryan Online (Natural) - en-GB</option>
+                        <option value="en-GB-LibbyNeural">Microsoft Libby Online (Natural) - en-GB</option>
+                      </select>
+                    </div>
+                    <div style="display:flex;gap:6px;align-items:flex-end;">
+                      <button class="btn btn-primary btn-sm" onclick="flashStatus('Auditioning selected voice (saved package untouched)')">🔊 Audition</button>
+                      <button class="btn btn-soft-emerald btn-sm" onclick="flashStatus('Staged matched Edge target into Narrator draft (no tab jump!)')">↙ Apply to Role…</button>
+                    </div>
+                  </div>
+                </div>
+                <div id="autoMatchBanner" class="row" style="padding:8px 10px; border-radius:9px; background:var(--surface); border:1px solid var(--border);">
+                  <span class="xs" id="autoMatchText"><strong>Auto TTS Status:</strong> <span class="pill pill-emerald" id="autoMatchPill">Matched (4/4 roles paired with installed Edge voices)</span></span>
+                  <button class="btn btn-sm" onclick="toggleAutoMatch()" id="autoMatchBtn">Simulate Unpaired Device</button>
+                </div>
+              </div>
+
+              <!-- Green Package Cast Zone (Single Source of Truth — NO hidden A4 dropdowns!) -->
+              <div class="zone-green stack">
+                <div class="row">
+                  <div>
+                    <strong style="font-size:13px;color:var(--emerald-text);">🎙 Package Cast &amp; Recordings · Journey Cast</strong>
+                    <div class="muted xs">Pick existing recordings or change voices per role. Every edit here explicitly updates this Package.</div>
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button class="btn btn-emerald btn-sm" onclick="flashStatus('Opening Generate Audio with instant auto-preview (39 missing sentences)')">✨ Complete Missing (39)</button>
+                  </div>
+                </div>
+
+                <div class="stack" id="castRoleList"></div>
+
+                <!-- Inline Card & Sentence Exceptions (Replaces barren Cards stub tab!) -->
+                <details>
+                  <summary>Card &amp; Sentence Exceptions (0) — Optional overrides for specific Cards or Sentences</summary>
+                  <div class="muted xs" style="margin:8px 0;">Override a single Card or Sentence inside <strong>Journey Cast</strong> without switching tabs.</div>
+                  <div class="row">
+                    <select class="select" style="flex:1;min-width:160px;">
+                      <option>1. Preparing for the Journey (Paragraph)</option>
+                      <option>2. Buying a Train Ticket (Conversation)</option>
+                      <option>3. On the Train (Paragraph)</option>
+                    </select>
+                    <select class="select" style="width:110px;"><option>EN</option><option>ID</option></select>
+                    <button class="btn btn-soft-indigo btn-sm" onclick="openPicker('Card 1 · Preparing for the Journey', 'EN')">Pick Existing…</button>
+                    <button class="btn btn-sm" onclick="flashStatus('Added Card exception to Journey Cast draft')">+ Add Exception</button>
+                  </div>
+                </details>
+              </div>
+            </div>
+
+            <!-- Standard Mode (No Package) View -->
+            <div id="cast-standard-view" style="display:none;" class="stack">
+              <div class="row" style="padding:12px 14px; border-radius:12px; background:var(--indigo-soft); border:1px solid var(--indigo-border);">
+                <div>
+                  <strong style="font-size:13px;">Standard Mode (No Audio Package Active)</strong>
+                  <div class="muted xs">Using direct Workspace defaults &amp; overrides. Save as a Package anytime to switch casts easily.</div>
+                </div>
+                <button class="btn btn-primary btn-sm" onclick="flashStatus('Saved current setup as a new Audio Package')">+ Save as Audio Package</button>
+              </div>
+              <div class="card">
+                <strong style="font-size:13px;">Global Defaults · Narrator · Speakers · Cards</strong>
+                <p class="muted xs">Only visible when <strong>Standard Mode</strong> is selected — never stacked beneath an Active Package!</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: PACKAGES & LIBRARY -->
+          <div id="tab-packages" style="display:none;" class="stack">
+            <div class="row">
+              <div class="seg" id="libSubSeg">
+                <button class="active">Audio Packages (2)</button>
+                <button onclick="flashStatus('Secondary Recordings Inspector (unchanged power-user tool)')">Stored Recordings</button>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-primary btn-sm" onclick="flashStatus('New Package wizard: From Current / From Existing / Blank')">+ New Package</button>
+                <button class="btn btn-soft-emerald btn-sm" onclick="flashStatus('Auto-matched 4/4 roles to installed Browser voices')">⚡ Auto-Match Installed Voices</button>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="card" style="border-color:var(--indigo); background:var(--indigo-soft);">
+                <div class="row"><strong>Journey Cast</strong><span class="pill pill-indigo">▶ Active</span></div>
+                <div class="muted xs" style="margin:6px 0;">Split Exact: <strong>5/74</strong> · Auto TTS: <strong>4/4 paired</strong></div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+                  <button class="btn btn-emerald btn-sm" onclick="flashStatus('Generating 39 missing sentences for Journey Cast')">Complete Missing</button>
+                  <button class="btn btn-sm" onclick="document.getElementById('pkgEditorBox').scrollIntoView({behavior:'smooth'})">Edit Cast</button>
+                  <button class="btn btn-sm">Duplicate</button>
+                </div>
+              </div>
+              <div class="card">
+                <div class="row"><strong>Slow Study Cast (-20%)</strong><span class="pill pill-muted">Inactive</span></div>
+                <div class="muted xs" style="margin:6px 0;">Split Exact: <strong>1/74</strong> · Policy: Auto TTS</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+                  <button class="btn btn-primary btn-sm" onclick="flashStatus('Activated Slow Study Cast for playback')">Use for Playback</button>
+                  <button class="btn btn-sm">Edit Cast</button>
+                  <button class="btn btn-sm">Delete</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Compact Role-Tabbed Package Editor (Replaces 1,479px 23-dropdown wall!) -->
+            <div class="card stack" id="pkgEditorBox">
+              <div class="row">
+                <div>
+                  <strong style="font-size:13px;">Editing Package Cast: Journey Cast</strong>
+                  <div class="muted xs">Compact role tabs instead of 23 stacked dropdowns. Pick existing recordings or add alternative fallbacks.</div>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn btn-sm">Discard</button>
+                  <button class="btn btn-emerald btn-sm" onclick="flashStatus('Saved Journey Cast (v2)')">💾 Save Package</button>
+                </div>
+              </div>
+
+              <div class="seg" id="editRoleSeg">
+                <button class="active" data-erole="narrator">Narrator</button>
+                <button data-erole="speakers">Speakers (3)</button>
+                <button data-erole="headings">Title &amp; Headings</button>
+                <button data-erole="exceptions">Card Exceptions (0)</button>
+              </div>
+
+              <div class="lang-tabs" id="mobileLangTabs">
+                <button class="btn btn-soft-indigo btn-sm" onclick="setMobileLang('en')">English (EN)</button>
+                <button class="btn btn-sm" onclick="setMobileLang('id')">Indonesian (ID)</button>
+              </div>
+
+              <div class="grid-2" id="roleEditorCols">
+                <div class="card stack" id="col-en" style="padding:12px;">
+                  <div class="row">
+                    <strong class="xs">English (EN) · Narrator</strong>
+                    <button class="btn btn-soft-emerald btn-sm" onclick="openPicker('Narrator', 'EN')">📂 Pick Existing (2)</button>
+                  </div>
+                  <div>
+                    <label class="label">Primary Recording Voice</label>
+                    <select class="select" id="narratorEnVoice">
+                      <option value="Sonia (en-GB) · 0%">Sonia (UK) · Default render (0% / 0 Hz) — 2 clips ready</option>
+                      <option value="Sonia (en-GB) · -10%">Sonia (UK) · Slow (-10% / 0 Hz) — 1 clip ready</option>
+                      <option value="Ryan (en-GB) · 0%">Ryan (UK) · Default render (0% / 0 Hz)</option>
+                    </select>
+                  </div>
+                  <label class="xs" style="display:flex;align-items:center;gap:6px;">
+                    <input type="checkbox" checked /> Full Paragraph Card uses same voice as Split Sentences
+                  </label>
+                  <details>
+                    <summary>Alternative Local Recordings (1) &amp; Render Fine-Tuning</summary>
+                    <div class="stack" style="margin-top:8px;">
+                      <div class="row" style="padding:6px 8px;border-radius:8px;background:var(--surface-2);">
+                        <span class="xs"><strong>1.</strong> Sonia (UK) · -10% / 0 Hz (1 clip)</span>
+                        <button class="btn btn-sm" onclick="flashStatus('Removed alternative')">✕</button>
+                      </div>
+                      <button class="btn btn-soft-indigo btn-sm" onclick="openPicker('Narrator Alternative', 'EN')">+ Add Existing Alternative</button>
+                    </div>
+                  </details>
+                </div>
+
+                <div class="card stack" id="col-id" style="padding:12px;">
+                  <div class="row">
+                    <strong class="xs">Indonesian (ID) · Narrator</strong>
+                    <button class="btn btn-soft-emerald btn-sm" onclick="openPicker('Narrator', 'ID')">📂 Pick Existing (1)</button>
+                  </div>
+                  <div>
+                    <label class="label">Primary Recording Voice</label>
+                    <select class="select">
+                      <option>Gadis (Indonesia) · Default render (0% / 0 Hz) — 1 clip ready</option>
+                      <option>Ardi (Indonesia) · Default render (0% / 0 Hz)</option>
+                    </select>
+                  </div>
+                  <label class="xs" style="display:flex;align-items:center;gap:6px;">
+                    <input type="checkbox" checked /> Full Paragraph Card uses same voice as Split Sentences
+                  </label>
+                  <details>
+                    <summary>Alternative Local Recordings (0) &amp; Render Fine-Tuning</summary>
+                    <div class="stack" style="margin-top:8px;">
+                      <button class="btn btn-soft-indigo btn-sm" onclick="openPicker('Narrator Alternative', 'ID')">+ Add Existing Alternative</button>
+                    </div>
+                  </details>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: EXPORT & BACKUP -->
+          <div id="tab-transfer" style="display:none;" class="stack">
+            <div class="grid-2">
+              <div class="card stack">
+                <div class="row">
+                  <strong style="font-size:14px;">📦 Back Up or Transfer to ProLingo</strong>
+                  <span class="pill pill-indigo">Portable ZIP</span>
+                </div>
+                <p class="muted xs">Move your Audio Packages and verified recordings to another browser or device without losing quality.</p>
+                <label class="xs" style="display:flex;gap:7px;align-items:center;"><input type="checkbox" checked /> Include selected Audio Packages (Journey Cast)</label>
+                <label class="xs" style="display:flex;gap:7px;align-items:center;"><input type="checkbox" checked /> Include verified recordings (5 clips)</label>
+                <label class="xs" style="display:flex;gap:7px;align-items:center;"><input type="checkbox" /> Include alternative recordings</label>
+                <div class="row" style="padding-top:6px;">
+                  <button class="btn btn-primary" onclick="flashStatus('Exported Portable Backup ZIP')">⬇ Export Backup ZIP</button>
+                  <button class="btn" onclick="flashStatus('Opened Import Backup ZIP preview')">⬆ Import Backup ZIP…</button>
+                </div>
+              </div>
+
+              <div class="card stack">
+                <div class="row">
+                  <strong style="font-size:14px;">🎧 Export for Phone, Car &amp; Music Players</strong>
+                  <span class="pill pill-emerald">Listening ZIP</span>
+                </div>
+                <p class="muted xs">Clean numbered folders &amp; tracks ready for offline audio players.</p>
+                <div>
+                  <label class="label">Voice Source for Export</label>
+                  <select class="select">
+                    <option>Active Package: Journey Cast (Recommended)</option>
+                    <option>Standard Workspace Defaults</option>
+                  </select>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                  <span class="chip-toggle on">✓ Split Sentences</span>
+                  <span class="chip-toggle on">✓ Full Cards</span>
+                  <span class="chip-toggle">Section / Turn WAV (1×)</span>
+                </div>
+                <button class="btn btn-emerald" onclick="flashStatus('Exported Listening ZIP aligned with Journey Cast')">⬇ Export Listening ZIP</button>
+              </div>
+            </div>
+            <p class="muted xs" style="margin:0;">Looking for text-only Book JSON backup? Open <strong>Book Data</strong> from the top bar.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SURFACE 2: CONSOLIDATED 2-ROW READER BAR -->
+    <div id="view-reader" style="display:none;" class="stack">
+      <div class="diff-banner">
+        <strong>What changed:</strong> Collapses <strong>6 stacked toolbar rows (~260px)</strong> into <strong>2 calm rows (~92px)</strong>, fixes mixed Indonesian/English <code>Tampilan Lama</code> vs <code>Classic</code> naming, shows the actual <strong>Active Package pill</strong> instead of stale <code>LOCAL FIRST</code>, and styles <code>Player Settings</code> consistently with ProLingo. The clean reading body itself is preserved untouched!
+      </div>
+      <div class="card stack" style="padding:12px 14px;">
+        <!-- Row 1: Primary Mode, Language, Settings, Play -->
+        <div class="row">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+            <div class="seg">
+              <button class="active">Full</button><button>Card</button><button>Focus</button><button>Segment</button>
+            </div>
+            <div class="seg">
+              <button class="active">EN</button><button>ID</button><button>EN–ID</button><button>ID–EN</button>
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+            <button class="btn btn-sm">Aa Reading</button>
+            <button class="btn btn-sm" onclick="switchSurface('player')">⚙ Player</button>
+            <button class="btn btn-primary btn-sm">▶ Play All</button>
+          </div>
+        </div>
+        <!-- Row 2: Contextual Sub-Bar (Full Style + Interaction Chips + Active Package Status) -->
+        <div class="row" style="padding-top:8px; border-top:1px solid var(--border);">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+            <div class="seg">
+              <button>Structured</button><button class="active">Clear</button>
+            </div>
+            <button class="chip-toggle on" onclick="this.classList.toggle('on')">Tap to Play</button>
+            <button class="chip-toggle" onclick="this.classList.toggle('on')">Continue</button>
+            <button class="chip-toggle on" onclick="this.classList.toggle('on')">Follow</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="pill pill-indigo">📦 Journey Cast · Auto</span>
+            <span class="pill pill-emerald">5/74 ready</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Preserved Comfortable ProLingo Clear Reading Body -->
+      <div class="card" style="padding:26px 30px;">
+        <div class="row" style="margin-bottom:18px;">
+          <div>
+            <h1 style="margin:0;font-size:22px;">A Journey to London</h1>
+            <div class="muted">Perjalanan ke London</div>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-soft-indigo btn-sm">▶ EN</button>
+            <button class="btn btn-sm" style="border-color:var(--purple);color:var(--purple);">▶ ID</button>
+            <button class="btn btn-primary btn-sm">▶ Play</button>
+            <button class="btn btn-sm" onclick="switchSurface('studio')">🎚 Audio</button>
+          </div>
+        </div>
+        <p style="font-size:17px; line-height:1.8; border-left:3px solid var(--emerald); padding-left:16px; margin:0 0 18px;">
+          James woke up earlier than usual because he was travelling to London that morning. He had packed his suitcase the night before, but he still needed to check a few things. After having breakfast, he checked his train schedule and made sure that his phone was fully charged.
+        </p>
+        <p style="font-size:17px; line-height:1.8; border-left:3px solid var(--emerald); padding-left:16px; margin:0;">
+          When James arrived at the railway station, the main entrance was already crowded with passengers. Some people were waiting for their trains, while others were buying tickets at the counter.
+        </p>
+      </div>
+    </div>
+
+    <!-- SURFACE 3: FIXED BOOK PLAYER SETTINGS -->
+    <div id="view-player" style="display:none;" class="stack">
+      <div class="diff-banner">
+        <strong>What changed:</strong> Fixes the <strong>P0 Dark-Mode black-on-navy text bug</strong>, replaces 9 flat raw HTML fieldsets (22 dropdowns, 1,302px tall) with <strong>5 everyday controls up front</strong> + collapsible <em>Per-Action Profiles</em> and <em>Pause Delays</em>.
+      </div>
+      <div class="card stack" style="max-width:680px; margin:0 auto; width:100%;">
+        <div class="row">
+          <div>
+            <strong style="font-size:15px;">Book Player Settings</strong>
+            <div class="muted xs">Applies to the next playback start · Pause &amp; Resume keep the current session.</div>
+          </div>
+          <button class="btn btn-sm" onclick="switchSurface('reader')">Done</button>
+        </div>
+
+        <div class="grid-2">
+          <div><label class="label">Default Language Order</label><select class="select"><option>EN → ID</option><option>EN only</option><option>ID only</option><option>ID → EN</option></select></div>
+          <div><label class="label">Repeat Mode</label><select class="select"><option>Once</option><option>2×</option><option>Loop</option><option>Custom passes…</option></select></div>
+          <div><label class="label">Audio Style</label><select class="select"><option>Split Sentences (Sentence precision)</option><option>Full Card (Continuous audio)</option></select></div>
+          <div><label class="label">Play After Stop</label><select class="select"><option>Continue from last step</option><option>Restart from beginning</option></select></div>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:12px;padding:10px 12px;border-radius:10px;background:var(--surface-2);">
+          <label class="xs" style="display:flex;align-items:center;gap:6px;"><input type="checkbox" checked /> Read Main Title</label>
+          <label class="xs" style="display:flex;align-items:center;gap:6px;"><input type="checkbox" /> Read Paragraph Headings</label>
+          <label class="xs" style="display:flex;align-items:center;gap:6px;"><input type="checkbox" checked /> Read Scene Headings</label>
+        </div>
+
+        <details>
+          <summary>Advanced · Per-Action Profiles (Sentence, Card, Section/Turn, From Here)</summary>
+          <p class="muted xs" style="margin:8px 0 0;">All 4 granular playback profile groups preserved cleanly here for power users — hidden by default so beginners only see 5 controls.</p>
+        </details>
+        <details>
+          <summary>Advanced · Timing Delays between Sentences, Channels &amp; Cards (7 settings)</summary>
+          <p class="muted xs" style="margin:8px 0 0;">Channel Delay, Sentence Delay, Section/Turn Delay, Card Delay, Main Title Delay, Card Heading Delay, Repeat Delay — collapsed until needed.</p>
+        </details>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- REUSED EXACT RECORDED PROFILE PICKER MODAL (Now wired into Package Roles!) -->
+<div class="modal-backdrop" id="pickerModal">
+  <div class="modal stack">
+    <div class="row">
+      <div>
+        <strong style="font-size:14px;" id="pickerTitle">Pick Existing Recording</strong>
+        <div class="muted xs">Verified recordings stored in this Workspace for this role — select with 1 click.</div>
+      </div>
+      <button class="btn btn-sm" onclick="closePicker()">✕</button>
+    </div>
+    <div class="stack">
+      <button class="role-row" style="text-align:left;" onclick="applyPicked('Sonia (UK) · 0% / 0 Hz')">
+        <div>
+          <strong class="xs">Sonia (en-GB) · Default render (0% / 0 Hz)</strong>
+          <div class="muted xs">Verified exact MP3 · 2/13 clips ready · Matches installed Edge Sonia voice</div>
+        </div>
+        <span class="pill pill-emerald">Select</span>
+      </button>
+      <button class="role-row" style="text-align:left;" onclick="applyPicked('Sonia (UK) · -10% / 0 Hz')">
+        <div>
+          <strong class="xs">Sonia (en-GB) · Slow render (-10% / 0 Hz)</strong>
+          <div class="muted xs">Verified exact MP3 · 1/13 clips ready</div>
+        </div>
+        <span class="pill pill-indigo">Select</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+const castRoles = [
+  { role: 'Title & Headings', en: 'Follows Narrator (Sonia UK)', id: 'Follows Narrator (Gadis ID)', ready: '0/10', existing: 0 },
+  { role: 'Narrator (Paragraphs)', en: 'Sonia (UK) · 0%', id: 'Gadis (ID) · 0%', ready: '3/26', existing: 2 },
+  { role: 'Speaker · James', en: 'Ryan (UK) · 0%', id: 'Ardi (ID) · 0%', ready: '1/18', existing: 1 },
+  { role: 'Speaker · Ticket Officer', en: 'Libby (UK) · 0%', id: 'Unassigned', ready: '1/14', existing: 1 },
+  { role: 'Speaker · Emma', en: 'Unassigned', id: 'Unassigned', ready: '0/16', existing: 0 }
+];
+let pickerTargetRole = '';
+
+function renderCast() {
+  const el = document.getElementById('castRoleList');
+  el.innerHTML = castRoles.map((r, idx) => `
+    <div class="role-row">
+      <div style="min-width:200px;flex:1;">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <strong class="xs">${r.role}</strong>
+          <span class="pill ${r.ready.startsWith('0/') ? 'pill-amber' : 'pill-emerald'}">${r.ready} ready</span>
+        </div>
+        <div class="muted xs" style="margin-top:2px;">EN: <strong>${r.en}</strong> · ID: <strong>${r.id}</strong></div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn btn-soft-emerald btn-sm" onclick="openPicker('${r.role}', 'EN', ${idx})">📂 Pick Existing${r.existing ? ' ('+r.existing+')' : ''}</button>
+        <button class="btn btn-sm" onclick="switchTab('packages')">Edit Role</button>
+      </div>
+    </div>
+  `).join('');
+}
+renderCast();
+
+function flashStatus(msg) {
+  const el = document.getElementById('headerStatus');
+  el.textContent = '✓ ' + msg;
+}
+function switchSurface(name) {
+  ['studio','reader','player'].forEach(id => {
+    document.getElementById('view-' + id).style.display = id === name ? '' : 'none';
+  });
+  document.querySelectorAll('#surfaceSeg button').forEach(b => b.classList.toggle('active', b.dataset.surface === name));
+}
+document.querySelectorAll('#surfaceSeg button').forEach(b => b.onclick = () => switchSurface(b.dataset.surface));
+document.querySelectorAll('#vpSeg button').forEach(b => b.onclick = () => {
+  document.getElementById('frame').classList.toggle('mobile', b.dataset.vp === 'mobile');
+  document.querySelectorAll('#vpSeg button').forEach(x => x.classList.toggle('active', x === b));
+});
+document.getElementById('themeBtn').onclick = () => document.documentElement.classList.toggle('dark');
+
+function switchTab(tab) {
+  ['cast','packages','transfer'].forEach(t => document.getElementById('tab-'+t).style.display = t === tab ? '' : 'none');
+  document.querySelectorAll('#studioTabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+}
+document.querySelectorAll('#studioTabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+
+document.getElementById('activeModeSelect').onchange = e => {
+  const isPkg = e.target.value !== 'standard';
+  document.getElementById('cast-package-view').style.display = isPkg ? '' : 'none';
+  document.getElementById('cast-standard-view').style.display = isPkg ? 'none' : '';
+  flashStatus(isPkg ? 'Switched to Package: Journey Cast' : 'Switched to Standard Mode');
+};
+
+function syncPlaybackLocks() {
+  const isTts = document.querySelector('#playSourceSeg button.active').dataset.src === 'tts';
+  const policy = document.getElementById('missingPolicySelect').value;
+  document.getElementById('missingPolicySelect').disabled = isTts;
+  document.getElementById('enSpeedSlider').disabled = isTts;
+  document.getElementById('idSpeedSlider').disabled = isTts;
+  document.getElementById('auditionBar').style.display = (isTts || policy === 'custom') ? '' : 'none';
+  document.getElementById('autoMatchBanner').style.display = (!isTts && policy === 'auto') ? '' : 'none';
+}
+document.querySelectorAll('#playSourceSeg button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#playSourceSeg button').forEach(x => x.classList.toggle('active', x === b));
+  syncPlaybackLocks();
+});
+document.getElementById('missingPolicySelect').onchange = syncPlaybackLocks;
+
+let paired = true;
+function toggleAutoMatch() {
+  paired = !paired;
+  const pill = document.getElementById('autoMatchPill');
+  const btn = document.getElementById('autoMatchBtn');
+  if (paired) {
+    pill.className = 'pill pill-emerald';
+    pill.textContent = 'Matched (4/4 roles paired with installed Edge voices)';
+    btn.textContent = 'Simulate Unpaired Device';
+  } else {
+    pill.className = 'pill pill-amber';
+    pill.textContent = 'Unavailable on this browser — use Custom TTS or Generate Missing';
+    btn.textContent = '⚡ Auto-Match Installed Voices';
+  }
+}
+
+let pickerIdx = -1;
+function openPicker(role, lang, idx = -1) {
+  pickerTargetRole = role;
+  pickerIdx = idx;
+  document.getElementById('pickerTitle').textContent = `Pick Existing Recording · ${role} (${lang})`;
+  document.getElementById('pickerModal').classList.add('open');
+}
+function closePicker() { document.getElementById('pickerModal').classList.remove('open'); }
+function applyPicked(label) {
+  if (pickerIdx >= 0) {
+    castRoles[pickerIdx].en = label;
+    renderCast();
+  }
+  closePicker();
+  flashStatus(`Applied verified recording "${label}" to ${pickerTargetRole}`);
+}
+function setMobileLang(lang) {
+  document.getElementById('col-en').classList.toggle('col-hide-mobile', lang !== 'en');
+  document.getElementById('col-id').classList.toggle('col-hide-mobile', lang !== 'id');
+}
+</script>
+</body>
+</html>

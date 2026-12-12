@@ -1,4 +1,4 @@
-import { initialEdgeVoices } from '../../constants/voiceConstants.js';
+import { DEFAULT_EDGE_EN_VOICE_ID, DEFAULT_EDGE_ID_VOICE_ID, getEdgeVoiceDiagnostic, initialEdgeVoices, isEdgeVoiceUnavailable } from '../../constants/voiceConstants.js';
 import { buildTextStructuredAudioFilename } from './textStructuredAudioIdentityDomain.js';
 import { buildCanonicalTextRenderAudioFilename, parseCanonicalTextRenderAudioFilename } from './textFilenameDomain.js';
 import { resolveStructuredTextPlaybackList } from './textStructuredPlaybackDomain.js';
@@ -12,24 +12,24 @@ export const TEXT_STRUCTURED_GENERATION_DEFAULTS_VERSION = 2;
 
 export const TEXT_STRUCTURED_GENERATION_DEFAULTS = Object.freeze({
   engine: TEXT_STRUCTURED_GENERATOR_ENGINES.EDGE,
-  edgeTextVoiceId: 'en-GB-SoniaNeural',
-  edgeMeaningVoiceId: 'su-ID-TutiNeural',
+  edgeTextVoiceId: DEFAULT_EDGE_EN_VOICE_ID,
+  edgeMeaningVoiceId: DEFAULT_EDGE_ID_VOICE_ID,
   geminiVoiceName: 'Kore',
   edgeRate: 0,
   edgePitch: 0,
   generateText: true,
   generateMeaning: true,
   // beta.8/P5: Bulk generation selection is independent from playback priority.
-  bulkTextVoiceIds: ['en-GB-LibbyNeural'],
-  bulkMeaningVoiceIds: ['su-ID-TutiNeural'],
+  bulkTextVoiceIds: [DEFAULT_EDGE_EN_VOICE_ID],
+  bulkMeaningVoiceIds: [DEFAULT_EDGE_ID_VOICE_ID],
   bulkGenerateSplit: true,
   bulkGenerateFull: false,
   // beta.8/P6: export policy is independent from generation and playback order.
   bulkAutoExport: false,
   bulkExportFormat: 'portable-zip',
   bulkExportVoicePolicy: 'all-selected',
-  bulkExportTextVoiceId: 'en-GB-LibbyNeural',
-  bulkExportMeaningVoiceId: 'su-ID-TutiNeural',
+  bulkExportTextVoiceId: DEFAULT_EDGE_EN_VOICE_ID,
+  bulkExportMeaningVoiceId: DEFAULT_EDGE_ID_VOICE_ID,
   bulkExportRepresentation: 'split'
 });
 
@@ -57,7 +57,7 @@ export const normalizeTextStructuredAudioGenerationPreferences = candidate => ({
   edgePitch: clampInteger(candidate?.edgePitch, -20, 20, 0),
   generateText: candidate?.generateText !== false,
   generateMeaning: candidate?.generateMeaning !== false,
-  // Bulk defaults are deliberately independent from normal/manual Edge defaults.
+  // Bulk selections remain independent from manual generation selections.
   bulkTextVoiceIds: normalizeVoiceIds(candidate?.bulkTextVoiceIds, TEXT_STRUCTURED_GENERATION_DEFAULTS.bulkTextVoiceIds[0]),
   bulkMeaningVoiceIds: normalizeVoiceIds(candidate?.bulkMeaningVoiceIds, TEXT_STRUCTURED_GENERATION_DEFAULTS.bulkMeaningVoiceIds[0]),
   // Keep at least one representation selected. Full-only is valid; both-off falls back to Split.
@@ -91,14 +91,15 @@ export const resolveTextStructuredEdgeVoiceForProfile = ({
   const requested = clean(requestedProfileVoiceId);
   const fallback = clean(defaultEdgeVoiceId) || TEXT_STRUCTURED_GENERATION_DEFAULTS.edgeTextVoiceId;
   const voices = Array.isArray(edgeVoices) ? edgeVoices : [];
+  const activeVoices = voices.filter(voice => !isEdgeVoiceUnavailable(voice, voices));
   if (!requested) return { voiceId: fallback, matchedProfile: false, requestedProfileVoiceId: null };
 
-  const exact = voices.find(voice => clean(voice?.id).toLowerCase() === requested.toLowerCase());
+  const exact = activeVoices.find(voice => clean(voice?.id).toLowerCase() === requested.toLowerCase());
   if (exact) return { voiceId: exact.id, matchedProfile: true, requestedProfileVoiceId: requested };
 
   const token = extractPersonToken(requested);
   const tokenMatch = token
-    ? voices.find(voice => lower(voice?.id).includes(`-${token}neural`) || lower(voice?.label).startsWith(`${token} `) || lower(voice?.label) === token)
+    ? activeVoices.find(voice => lower(voice?.id).includes(`-${token}neural`) || lower(voice?.label).startsWith(`${token} `) || lower(voice?.label) === token)
     : null;
   if (tokenMatch) return { voiceId: tokenMatch.id, matchedProfile: true, requestedProfileVoiceId: requested };
 
@@ -115,32 +116,43 @@ export const resolveTextStructuredGenerationVoiceState = ({
   const prefs = normalizeTextStructuredAudioGenerationPreferences(preferences);
   const normalizedChannel = channel === 'meaning' ? 'meaning' : 'text';
   const defaultEdgeVoiceId = normalizedChannel === 'meaning' ? prefs.edgeMeaningVoiceId : prefs.edgeTextVoiceId;
+  const voiceList = Array.isArray(edgeVoices) ? edgeVoices : [];
 
   // C3.4: Download voice is independent from Browser TTS playback voice. The
   // requestedPlaybackVoiceId branch is kept only as an A12 compatibility bridge
   // for historical callers/tests; current runtime passes requestedDownloadVoiceId.
-  if (clean(requestedDownloadVoiceId)) {
-    const exact = (Array.isArray(edgeVoices) ? edgeVoices : []).find(voice => lower(voice?.id) === lower(requestedDownloadVoiceId));
+  // Never silently substitute another Edge voice when a saved or selected voice
+  // is unavailable; preserve the ID and surface the unavailability diagnostic.
+  const requestedId = clean(requestedDownloadVoiceId);
+  if (requestedId) {
+    const exact = voiceList.find(voice => lower(voice?.id) === lower(requestedId));
+    const resolvedVoiceId = exact?.id || requestedId;
+    const unavailable = isEdgeVoiceUnavailable(resolvedVoiceId, voiceList);
     return {
       engine: 'edge',
-      engineVoiceId: exact?.id || defaultEdgeVoiceId,
-      downloadProfileVoiceId: exact?.id || defaultEdgeVoiceId,
+      engineVoiceId: resolvedVoiceId,
+      downloadProfileVoiceId: resolvedVoiceId,
       playbackProfileVoiceId: null,
-      matchedProfile: Boolean(exact)
+      matchedProfile: Boolean(exact && !unavailable),
+      unavailable,
+      diagnostic: unavailable ? getEdgeVoiceDiagnostic(resolvedVoiceId, voiceList) : null
     };
   }
 
   const resolved = resolveTextStructuredEdgeVoiceForProfile({
     requestedProfileVoiceId: requestedPlaybackVoiceId,
     defaultEdgeVoiceId,
-    edgeVoices
+    edgeVoices: voiceList
   });
+  const unavailable = isEdgeVoiceUnavailable(resolved.voiceId, voiceList);
   return {
     engine: 'edge',
     engineVoiceId: resolved.voiceId,
     downloadProfileVoiceId: resolved.voiceId,
     playbackProfileVoiceId: clean(requestedPlaybackVoiceId) || null,
-    matchedProfile: resolved.matchedProfile
+    matchedProfile: resolved.matchedProfile && !unavailable,
+    unavailable,
+    diagnostic: unavailable ? getEdgeVoiceDiagnostic(resolved.voiceId, voiceList) : null
   };
 };
 
