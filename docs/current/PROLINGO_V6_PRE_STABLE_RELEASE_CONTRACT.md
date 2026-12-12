@@ -5,7 +5,7 @@
 - **Isolated Book UAT branch** `test/text-v2-uat`
 - **Accepted Book UI baseline** `605264035f16bbdc68136d2fcc86e49709eb0152`
 - **Book feature/UI development** Frozen except the explicitly scoped R1-B2/R1-B3 design and pre-Stable polish below.
-- **Authorized stage** The Owner acknowledged R1-B3-HF2 engineering results and authorized R1-C at `6c14463c1facea98017751357819762d954a9ee3`. [R1-C closure](../milestones/book/R1/PROLINGO_V6_R1_C_MIGRATION_CLOSURE.md) gives a technical GO for R1-D. R1-D requires separate Owner approval. Full Owner UAT remains in R2 after Neon.
+- **Authorized stage** The Owner accepted R1-C and authorized R1-D. The original `prolingo-app` now owns `v6-beta` at the accepted R1-C baseline. Neon is the next Owner-reviewed stage. Full Owner UAT remains in R2 after Neon. [R1-D consolidation](../milestones/book/R1/PROLINGO_V6_R1_D_REPOSITORY_CONSOLIDATION.md)
 
 This contract supersedes outdated F6 status and pre-release scope in the current master roadmap, handoff and Book data/audio contract. It does not replace their accepted functional and data-safety requirements.
 
@@ -35,9 +35,9 @@ This contract supersedes outdated F6 status and pre-release scope in the current
 | R1-B2 — Database Information, Data Templates & User Documentation | Owner-approved addition after R1-B acceptance. See section 3.2. |
 | R1-B3 — Playback Granularity & Adaptive Reading | Owner-approved design after R1-B2; see the [locked contract](PROLINGO_V6_R1_B3_PLAYBACK_ADAPTIVE_READING_CONTRACT.md). Scope-limited exception to the Reader freeze. |
 | R1-C — Migration Closure & Architecture Audit | Separately authorized after R1-B and R1-B2 acceptance and acknowledgment of R1-B3-HF2 engineering results. Reconcile migration and rollback evidence, review active and archived storage and writer ownership across environments, and audit compatibility and remaining architecture risks. The [closure report](../milestones/book/R1/PROLINGO_V6_R1_C_MIGRATION_CLOSURE.md) reconciles accepted evidence, defines the R2/R3 follow-ups and records technical GO for R1-D. Production cutover and source deletion require separate authorization. |
-| R1-D — Project & Repository Consolidation | After R1-C, safely consolidate official worktree, branches, docs and artifacts. See section 3.3. |
+| R1-D — Project & Repository Consolidation | Consolidated the original `prolingo-app` worktree on `v6-beta`. Cleanup remains separately gated. See section 3.3. |
 | Pre-Stable Application Shell Polish — Neon | Separate scoped design/copy milestone after integration and before final R2 sign-off. See section 4. Owner reviews landing-page direction before implementation. |
-| R2 — Release Hardening & Integrated Verification | Cross-environment regressions, data/recording/preset/ZIP integrity, recovery, production build, realistic library performance, physical Android playback and background-media/lock-screen qualification, live provider smoke checks, responsive and startup behaviour, PWA/manifest where applicable. Reuse valid evidence. Documentation accurate and owner sign-off required. |
+| R2 — Release Hardening & Integrated Verification | Cross-environment regressions, data/recording/preset/ZIP integrity, a qualified recovery build that reads B3 protected preferences and sealed Table Staging, production build, realistic library performance, physical Android playback and background-media/lock-screen qualification, live provider smoke checks, responsive and startup behaviour, PWA/manifest where applicable. Reuse valid evidence. Documentation accurate and owner sign-off required. |
 | R3 — Stable Release | Only with R2 acceptance and explicit owner release authorization. Confirm production promotion, live deployment, correct release metadata/tag and documentation. No automatic release. |
 
 
@@ -72,7 +72,7 @@ Maintain a coherent user collection of Markdown guides (general, Table data, Boo
 
 ### 3.3 R1-D — Project & Repository Consolidation
 
-After accepted R1-C, inventory all Git branches, worktrees, unique commits, dirty state, recovery archives and useful regression evidence. Re-establish the official `prolingo-p12-integration-qa` workspace on `v6-beta` using Git's supported worktree/branch procedure rather than copying files; current temporary candidate is under ProLingo-R1A-Beta-20261211. Folder renaming only if approved. Preserve history and archive superseded development branches including `test/text-v2-uat` safely; keep `main` and `v6-beta` active. Verify candidate/official identity and clean state before removing temporary worktrees or obsolete generated material. Retain recovery archives outside source repository, useful fixtures and accepted evidence. Reconcile README, AGENTS.md, current roadmap/handoff/contracts and Antigravity workspace. No force deletion, loss of unique commits, or deletion of user data; destructive cleanup requires evidence and separate approval.
+Use the original `prolingo-app` folder on `v6-beta` for development. The `prolingo-p12-integration-qa` checkout remains isolated on `test/text-v2-uat`. The temporary candidate retains its accepted checkout. R1-D verified the external authoritative Book checkpoint, retained source/recovery evidence, and recorded the exact branch and worktree inventory. Review the cleanup inventory and obtain separate Owner authorization before deleting any branch, worktree, profile or temporary recovery asset. [R1-D report and cleanup inventory](../milestones/book/R1/PROLINGO_V6_R1_D_REPOSITORY_CONSOLIDATION.md)
 
 ## 4. Neon — Application Shell Polish (before Stable)
 

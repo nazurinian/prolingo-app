@@ -1,16 +1,8 @@
 # ProLingo V6 — Master Roadmap
 
-> **2026-12-10 — Current owner decision:** F6 / Book UI Freeze is approved at `6052640`; R0 is the next authorized stage. See the [Pre-Stable Release Contract](./PROLINGO_V6_PRE_STABLE_RELEASE_CONTRACT.md) for the authoritative current status, R0–R3 scope and Neon pre-release tasks. Historical status below is retained for context; canonical activation and Stable release remain separately gated.
+**Updated 2026-12-12 · Official workspace `prolingo-app` · Integration branch `v6-beta`**
 
-**Last Updated:** 2026-12-08
-**Repository:** `nazurinian/prolingo-app`
-**Active Branch / Worktree:** `test/text-v2-uat` (`prolingo-p12-integration-qa`)
-**Latest Accepted Engineering Checkpoint:** `63ae6a5` (**F4-HF1-D** independent review of the F4-HF1 correction build `f1dc3fa`)
-**Current Correction Candidate:** **F6-A Desktop Polish**, built on `63ae6a5`. [F6-A report](../milestones/book/F6/ProLingo_V6_F6_A_Consolidated_Report.md)
-**Documentation Organization Checkpoint:** `f443b3f9bd7a6e2c1407217f68fc2ca33d860ef2` (**F3-E**, followed by **F3-E-HF1** and **F4-HF1-D** roadmap alignment)
-**Production Canonical Activation:** **NO-GO** (Canonical Text remains schema v1; Book QA runs isolated in schema v2)
-
----
+Book UI Freeze and R0–R1-C are accepted within their recorded scope. R1-D consolidated the workspace at the accepted R1-C baseline `052d7d59d4f236dbc1f81858978e78f968755202`. The next stage is Owner-reviewed Neon polish, followed by R2. Full Owner UAT remains in R2 after Neon. Production cutover and Stable release remain gated. [Pre-Stable Release Contract](./PROLINGO_V6_PRE_STABLE_RELEASE_CONTRACT.md) · [R1-D consolidation](../milestones/book/R1/PROLINGO_V6_R1_D_REPOSITORY_CONSOLIDATION.md)
 
 ## 1. Project Purpose & Learning Environments
 
@@ -18,11 +10,9 @@ ProLingo is a bilingual (English ↔ Indonesian) language-learning web applicati
 
 | Environment | Purpose | Current Status |
 | :--- | :--- | :--- |
-| **Table (Vocabulary Study)** | High-density CSV-backed vocabulary tables, `VOCAB_ID` multi-source layers (`MAIN`, `SENTENCE`, `EXP`), Memory Mode, spaced playback sequences, and batch Edge/Gemini audio export. | **Production Stable (`main`)** — preserved untouched on `main` and `v6-beta` (historical pre-V6 tag `v5.14.17`). |
-| **Book (Structured Text V2)** | Collection → Workspace → Card → Section/Turn → Sentence hierarchy across **Paragraph**, **Conversation**, and **Mixed** Workspaces; `Classic` & `Shared` readers (`Full Structured`, `Full Clear`, `Card`, 3D `Focus`, `Segment`); named **Audio Packages**; Browser TTS + Edge TTS generation; Portable & Listening ZIP transfer. | **Isolated UAT (`test/text-v2-uat`)**. F4 Desktop Functional Acceptance passed the owner retest (3/3). F6-A Desktop Polish awaits review. F5-B and UI Freeze are pending. |
-| **Legacy Text** | Original freeform/legacy text reader preserved for backward compatibility during V2 transition. | **Preserved** — non-destructive co-existence until canonical V2 migration. |
-
----
+| **Table (Vocabulary Study)** | CSV-backed vocabulary study, existing deck and progress storage, and staged audio. | Preserved in the integrated Beta shell. The Production channel stays on `main` pending R3. |
+| **Book (Structured Text V2)** | Bilingual Paragraph, Conversation and Mixed Workspaces, Shared Reader, named audio presets, transfers and full-library recovery. | R1-A Beta activation accepted. R1-B/B2 Owner UAT passed. R1-B3-HF2 engineering acknowledged. |
+| **Legacy** | Placeholder in the integrated shell, with original records retained. | Feature development is deferred until after Stable. |
 
 ## 2. Completed Milestones
 
@@ -49,27 +39,16 @@ ProLingo is a bilingual (English ↔ Indonesian) language-learning web applicati
 
 ---
 
-## 3. Remaining Gates to Book Stable
+## 3. Current release gates
 
-UI Freeze, physical Android functional qualification, canonical V2 activation, and Stable release are **not yet achieved**. **F4** focuses on whether the system **functions correctly**; **F5** focuses on whether the application is **comfortable and intuitive to use**; **UI Freeze** is gated on **F6**. Physical Android playback and background-media qualification remain mandatory functional checks before Stable and are **not** replaced by F5 UI/UX evaluation. Each gate below requires explicit completion before proceeding to the next:
-
-| Gate | Scope | Status | Entry / Exit Criteria |
-| :--- | :--- | :--- | :--- |
-| **F4 · Desktop Functional Acceptance** | Owner desktop functional verification of the corrected QA build (`f1dc3fa`). | **Accepted (3/3)** | Owner confirmed core desktop Book workflows in the F4-A retest. |
-| **F5-A · Desktop UI/UX Evaluation** | Recorded desktop usage across Reader, Global Player, and Audio Studio. | Desktop video feedback received | Localized findings moved to F6-A. Notebook wrapping and Audio Control Center v2 await separate design decisions. |
-| **F5-B · Mobile UI/UX Evaluation** | Natural mobile usage and recorded feedback on comfort, layout, and interaction. | **Pending** | Recorded mobile usage and prioritized feedback. Physical Android audio and background media have a separate functional gate. |
-| **F6-A · Desktop Polish & Interaction Fixes** | Localized Reader, Global Player, and Book Data fixes plus the F4-HF1-D Reader coverage label. | **Implemented, pending review** | Review the consolidated report and confirm the desktop experience. [F6-A report](../milestones/book/F6/ProLingo_V6_F6_A_Consolidated_Report.md) |
-| **F6 · Final Corrections, Acceptance & UI Freeze** | Final corrections from approved feedback, regression verification, and owner sign-off. | **Pending** | F5-B feedback, accepted final fixes, final Book QA acceptance, and explicit UI Freeze authorization. |
-| **R0 · Canonical V2 Migration Rehearsal** | Non-destructive rehearsal of IndexedDB schema v1 → v2 migration, rollback/recovery checks, and Table/Legacy Text regression checks. | **LOCKED (NO-GO)** | **Entry:** F6 acceptance & UI Freeze. **Exit:** Repeatable rehearsal evidence with zero silent data loss or overwrites. |
-| **R1 · Canonical V2 Activation** | Enable canonical V2 startup wiring and schema activation on target integration branch. | **LOCKED (NO-GO)** | **Entry:** Successful **R0** rehearsal **and separate explicit owner authorization**. **Exit:** Canonical V2 active and verified without breaking Table or Legacy Text. |
-| **R2 · Release Hardening & Physical Android Qualification** | Final cross-environment verification, **mandatory physical Android playback & background-media qualification** (real device voices, touch/scroll, screen-off pause/resume, lock-screen/notification MediaSession, live Edge TTS, Listening ZIP), PWA/manifest checks, and release notes. | **LOCKED (NO-GO)** | **Entry:** R1 activation pass. **Exit:** Clean production build, passing physical Android playback & background-media qualification, live provider smoke checks, and release readiness sign-off. |
-| **R3 · Stable Release** | Production promotion to `main` and Stable release publication. | **LOCKED (NO-GO)** | **Entry:** R2 sign-off (including physical Android functional qualification) and explicit owner release authorization. **Exit:** Production deployment verified live and release tagged. |
-
----
-
-F5A-04 Notebook wrapping remains a Reader design question. F5A-18 Audio Control Center v2 remains a separate architecture and UX discussion covering Standard/Package authority, voice and download policy, storage management, and the audio-specific controls. F6-A is limited to the approved local polish and interaction work.
-
----
+| Stage | State | Required evidence |
+| --- | --- | --- |
+| Book UI Freeze and R0 | Accepted | The Book baseline, production-shaped writer fence, restart-safe recovery and authoritative checkpoint replay remain the basis for release work. [R0 Final Safety Gate](../milestones/book/R0/PROLINGO_V6_R0_FINAL_SAFETY_GATE.md) |
+| R1-A through R1-C | Accepted within scope | Beta Owner UAT 4/4 and 11 checks, R1-B and R1-B2 Owner UAT 5/5 each, R1-B3-HF2 engineering acknowledgment, and R1-C migration closure. [Reconciled acceptance](../milestones/book/R1/PROLINGO_V6_R1_C_MIGRATION_CLOSURE.md#accepted-evidence-reconciled) |
+| R1-D | Workspace consolidated | Use `prolingo-app` on `v6-beta`. Retained checkouts, branch refs and recovery assets await separately authorized cleanup. [Inventory and verification](../milestones/book/R1/PROLINGO_V6_R1_D_REPOSITORY_CONSOLIDATION.md) |
+| Neon | Ready for Owner-reviewed design | Align Global Player sizing across Book and Table, polish Book Download, Reader typography and title wrapping, Book Data and templates, and review landing/startup, copy and shell behavior. Preserve accepted playback, storage and transfer behavior. [Consolidated Neon queue](../milestones/book/R1/PROLINGO_V6_R1_C_MIGRATION_CLOSURE.md#consolidated-owner-and-neon-queue) |
+| R2 | After Neon | Qualify a recovery build that reads B3 protected preferences and supports sealed Table Staging. Exercise disposable deployment rollback/reopen after a B3 preference write, preserving exact preferences, authored identity and recordings. Include realistic-library quota/restart, physical Android/background MediaSession, live provider checks, responsive startup/PWA and combined Owner UAT, especially Focus and Segment. [R1-C recovery requirements](../milestones/book/R1/PROLINGO_V6_R1_C_MIGRATION_CLOSURE.md#new-evidence-and-remaining-risks) |
+| R3 | Gated | Obtain R2 sign-off and explicit Owner release authorization. Recheck the Production source proof and normal deployed build before any cutover. Preserve Table, Legacy and all source archives. |
 
 ## 4. Agreed Post-Stable Tracks
 

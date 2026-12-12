@@ -1,9 +1,13 @@
 # ProLingo Development Workflow & Engineering Standards
 
-**Last Updated:** 2026-12-08
+**Last Updated:** 2026-12-12
 **Applies To:** Owner, contributors, and AI engineering agents
 
 ---
+
+## Workspace routing
+
+Open the original `prolingo-app` folder on `v6-beta` in Antigravity or your editor. Use the normal development and build commands there. Reserve `prolingo-p12-integration-qa` on `test/text-v2-uat` for isolated UAT, with its own configuration and browser origins. Use [AGENTS.md](../../AGENTS.md) and the [Pre-Stable Release Contract](./PROLINGO_V6_PRE_STABLE_RELEASE_CONTRACT.md) for current gates.
 
 ## 1. Milestone Assignment & Independent Review
 

@@ -1,6 +1,8 @@
 # ProLingo V6 — Architecture & Development Guide
 
 **Last Updated:** 2026-12-08
+**Current integration:** Use the [R1-C architecture audit](../milestones/book/R1/PROLINGO_V6_R1_C_MIGRATION_CLOSURE.md#storage-and-writer-boundaries) for the normal Book startup, writer lease and recovery boundaries. The routing map below includes historical QA paths.
+
 **Supplements:** [v5.11.6 Modularization Guide](../architecture/START_HERE_PROLINGO_ARCHITECTURE_GUIDE.md) and [Source Module Index](../architecture/PROLINGO_SOURCE_MODULE_INDEX.csv)
 
 ---
@@ -15,7 +17,7 @@ ProLingo maintains a strict unidirectional separation across both **Table** and 
 | **Pure Domain** | `src/domain/text/`, `src/domain/audio/`, `src/domain/playback/`, `src/domain/dataset/` | Pure deterministic decisions: recipe validation, RF fingerprinting, coverage planning, slot resolution, transfer manifests, reader cursors | **Zero** `fetch`, IndexedDB, `localStorage`, `Audio`, or `SpeechSynthesis` side effects. |
 | **Services** | `src/services/bookQaSessionService.js`, `src/services/bookQaAudioSessionService.js`, `src/services/textDataManagementSession.js`, `src/services/audio/`, `src/services/persistence/` | Side effects & transactions: IndexedDB v2 read/write, Web Locks, Edge synthesis calls, WAV composition, ZIP packaging, preference storage | Enforce revision fences, `AbortSignal`, and verified readback (`staging.read`). |
 | **Book UI** | `src/components/text/book/`, `src/components/text/BookPlaybackSettings.jsx`, `src/components/text/TextStructuredPlayer.jsx` | Audio Control Center (3 tabs), Quick Audio, Exact Profile Picker, Generate Modal, Sidebar, Player Settings | Read state via props/hooks; commit package updates via `session.dispatch` or `packages.updatePlayback`. |
-| **Reader Presentation** | `src/components/text/presentation/` | `Classic \| Shared` toggle, `Full Structured` / `Full Clear`, `Card`, 3D `Focus` (`Swiper 14.4.0`), `Segment` & `SharedSegmentStudyBox` | Preserve `data-book-heading-visibility` (RF06), touch/wheel separation, and Reading Width tokens. |
+| **Reader Presentation** | `src/components/text/presentation/` | Shared Reader with `Full Structured` / `Full Clear`, `Card`, 3D `Focus` (`Swiper 14.4.0`), `Segment` & `SharedSegmentStudyBox` | Preserve `data-book-heading-visibility` (RF06), touch/wheel separation, and Reading Width tokens. |
 | **Backend / API** | `server.js`, `server/`, `api/` | Local Express proxy (`:3001`) + Vercel serverless functions (`/api/tts`, `/api/health`, `/api/gemini-*`) | Preserve `server/edgeTtsService.js` `A6-HF3` stream-truncation & abort draining guarantees. |
 
 ---

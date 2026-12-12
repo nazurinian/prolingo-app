@@ -9,7 +9,7 @@ Bilingual (**English ↔ Indonesian**) language-learning web application combini
 | Environment | Scope | Status |
 | :--- | :--- | :--- |
 | **Table (Vocabulary Study)** | Interactive vocabulary tables backed by CSV multi-source layers (`MAIN`, `SENTENCE`, `EXP`), `VOCAB_ID` identity, Memory Mode, spaced playback sequences, and batch Edge/Gemini audio generation. | **Production Stable (`main`)** (historical pre-V6 tag `v5.14.17`) |
-| **Book (Structured Text V2)** | English–Indonesian Paragraph, Conversation and Mixed Workspaces with the Shared Reader, named audio presets, transfers and full Book database backup. | Integrated on `v6-beta`. R1-B Owner UAT passed 5/5. |
+| **Book (Structured Text V2)** | English–Indonesian Paragraph, Conversation and Mixed Workspaces with the Shared Reader, named audio presets, transfers and full Book database backup. | Integrated on `v6-beta`. R1-A through R1-C evidence is accepted within the documented scope. |
 | **Legacy** | Placeholder for the earlier freeform pronunciation workflow. Existing Legacy records are preserved. | Coming soon on `v6-beta`. |
 
 ---
@@ -21,7 +21,7 @@ Bilingual (**English ↔ Indonesian**) language-learning web application combini
 | **Production** ([prolingo.web.id](https://prolingo.web.id)) | `main` | Configured (live deployment not independently re-audited in F3-E) | Production Stable channel serving canonical v1 data; unaffected by isolated Book QA work. `main`'s `package.json` reports `0.0.0`; historical pre-V6 Git tag is `v5.14.17` (do not infer live version from `0.0.0` alone). |
 | **Beta Staging** ([beta.prolingo.web.id](https://beta.prolingo.web.id)) | `v6-beta` | Configured (live deployment not independently re-audited in F3-E) | Active V6 integration staging branch prior to production promotion. |
 | **Isolated Book QA UAT** ([text-uat.prolingo.web.id](https://text-uat.prolingo.web.id)) | `test/text-v2-uat` | Preview config verified in UAT-2 records | Isolated Book QA UAT (`6.0.3-beta.9-uat.2`). Vercel Preview build (`npm run build:uat` → `dist-uat/`) guarded by `scripts/text-uat-config.mjs` and `vercel.json`. Canonical schema stays v1; Book QA uses opt-in isolated schema v2. |
-| **Legacy Snapshot** | `archive/full-history-main` | Local/remote Git branch | Immutable historical 84-commit baseline. |
+| **Historical snapshot** | `archive/full-history-main-20261114` | Preserved Git tag | Historical reference. |
 
 ---
 
@@ -31,8 +31,8 @@ Bilingual (**English ↔ Indonesian**) language-learning web application combini
 
 Start here for active project state, architecture, and the next authorized phase:
 
-1. **[Master Roadmap](docs/current/PROLINGO_V6_MASTER_ROADMAP.md)** — Completed milestones, distinct F4–F6 & R0–R3 release gates, canonical activation requirements, and Post-Stable tracks.
-2. **[Master Handoff](docs/current/PROLINGO_V6_MASTER_HANDOFF.md)** — Practical onboarding entry point, active engineering checkpoint (`f1dc3fa`, F4-HF1 / F4-HF1-D GO for F4), D1–D5 & F4-HF1 outcomes, Owner RF01–RF18 ledger link, protected invariants, and F4 / F5-A / F5-B / F6 checks.
+1. **[Master Roadmap](docs/current/PROLINGO_V6_MASTER_ROADMAP.md)** — Accepted milestones, the Neon queue, R2 recovery-build qualification and Stable gates.
+2. **[Master Handoff](docs/current/PROLINGO_V6_MASTER_HANDOFF.md)** — Official workspace, accepted implementation, protected boundaries and the path through Neon to R2.
 3. **[Book Data & Audio Contract](docs/current/PROLINGO_V6_BOOK_DATA_AND_AUDIO_CONTRACT.md)** — Governing rules and **Precedence Map** for Book hierarchy, Audio Packages, Single Audio Authority, and Transfer.
 4. **[Architecture & Dev Guide](docs/current/PROLINGO_V6_ARCHITECTURE_AND_DEV_GUIDE.md)** — V6 Book + Table layering and source routing map.
 5. **[Development Workflow](docs/current/PROLINGO_DEVELOPMENT_WORKFLOW.md)** — Engineering standards, milestone review discipline, explicit release gates, and documentation maintenance rules.
@@ -70,6 +70,8 @@ Start here for active project state, architecture, and the next authorized phase
 ---
 
 ## Local Setup & Commands
+
+Open the original `prolingo-app` worktree on `v6-beta` for active development. The separate `prolingo-p12-integration-qa` worktree keeps isolated UAT configuration. [Workspace instructions](AGENTS.md)
 
 ### 1. Install & Start Local TTS Proxy
 ```powershell

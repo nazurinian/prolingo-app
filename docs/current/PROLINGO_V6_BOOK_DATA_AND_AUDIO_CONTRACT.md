@@ -1,15 +1,12 @@
 # ProLingo V6 — Book Data & Audio Contract (Authoritative Index)
 
-> **2026-12-10 — Current owner decision:** F6 / Book UI Freeze is approved at `6052640`; R0 is the next authorized stage. See the [Pre-Stable Release Contract](./PROLINGO_V6_PRE_STABLE_RELEASE_CONTRACT.md) for the authoritative current status, R0–R3 scope and Neon pre-release tasks. Historical status below is retained for context; canonical activation and Stable release remain separately gated.
-
-**Last Updated:** 2026-12-08
-**Governs:** Structured Book Environment (Isolated Schema v2 on `test/text-v2-uat`, preparing for F4–F6 and gated R0–R3 migration)
-
----
+**Current scope:** The normal `v6-beta` integration uses canonical Book V2. Isolated Book QA remains on `test/text-v2-uat`. The rules below preserve accepted design history. Apply the current release, recovery and reading requirements first. [Pre-Stable Release Contract](./PROLINGO_V6_PRE_STABLE_RELEASE_CONTRACT.md) · [Master Handoff](./PROLINGO_V6_MASTER_HANDOFF.md)
 
 ## 1. Document Precedence Map
 
 When historical Book contracts conflict, apply the following **strict precedence order** (newest governing decisions win):
+
+0. **Current R1 contracts and evidence** govern production startup, writer authority, full backup/restore and playback granularity. [R1-C migration closure](../milestones/book/R1/PROLINGO_V6_R1_C_MIGRATION_CLOSURE.md) · [R1-B3 reading contract](./PROLINGO_V6_R1_B3_PLAYBACK_ADAPTIVE_READING_CONTRACT.md)
 
 1. **This Document + F3-C/D Corrections (`docs/milestones/book/F3/ProLingo_V6_F3_CD_Independent_Integration_Report.md`) & F3-B (`D1–D5`)** — Authoritative for Single Audio Authority, 3-tab Studio, inline drafts/exceptions, strict Auto-Match, Automatic Generation Preview, Package-aware Listening ZIP, and F3-A concurrency/ownership.
 2. **A4.1 Shared Audio Package Design Contract v1.0 (`docs/milestones/book/A4/ProLingo_V6_A4_1_Shared_Audio_Package_Design_Contract_v1.0.md`)** — Authoritative for core Audio Package recipe schema (`bookAudioPackagesV1`), Full Card `1×` prerequisite normalization, sequential batch revision fences, Portable Package ZIP companion (`prolingo-book-audio-packages.json`), and strict byte/RF verification, **except where §02/§04/Transfer UI were superseded by F3-B D1–D5**.
@@ -23,7 +20,7 @@ When historical Book contracts conflict, apply the following **strict precedence
 ### A. Workspace & Content Hierarchy
 - **Three Structured Types:** `paragraph`, `conversation`, and `mixed` (`P1 -> C1 -> P2 -> C2` authored order).
 - **Native Identity:** `Collection -> Workspace (id, uid) -> Card/Block (id, uid) -> Unit (section | turn, id, uid) -> Segment (id, uid)` plus Workspace-scoped `Speaker` registry (`speakerId`).
-- **Persistence Separation:** Canonical Text/Table remains schema v1. Book QA writes exclusively to opt-in isolated IndexedDB v2 (`bookQaSessionService.js`). Standard Book Data JSON transfers content & speakers only and strips `bookAudioPackagesV1` and audio binaries.
+- **Persistence Separation:** Table keeps its existing origin-scoped stores. The normal Book V2 route and isolated QA each use their own library authority. Standard Book Data JSON transfers content and speakers. Full backup and recovery use the verified Book archive contract.
 
 ### B. Audio Packages & Exact Profiles (`RF`)
 - **Render Identity (`RF`):** Derived from normalized content + channel + schema version + language + engine + exact `voiceId` + render `rate` + `pitch` + `rendererVersion` + `codecProfile` (+ ordered `inputs` for derived Full Conversation). Live listening speed (`0.5×–2.0×`) never alters `RF`.

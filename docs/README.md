@@ -12,8 +12,8 @@ Start here to understand the current product state, architecture, and next autho
 
 | Document | Purpose |
 | :--- | :--- |
-| **[Master Roadmap](current/PROLINGO_V6_MASTER_ROADMAP.md)** | Learning environments, completed milestones, distinct F4–F6 & R0–R3 release gates, and Post-Stable tracks. |
-| **[Master Handoff](current/PROLINGO_V6_MASTER_HANDOFF.md)** | Active engineering checkpoint (`f1dc3fa`, F4-HF1 / F4-HF1-D GO for F4), D1–D5 & F4-HF1 outcomes, protected invariants, and F4 / F5-A / F5-B / F6 checks. |
+| **[Master Roadmap](current/PROLINGO_V6_MASTER_ROADMAP.md)** | Accepted milestones, official workspace, Neon, R2 and Stable gates. |
+| **[Master Handoff](current/PROLINGO_V6_MASTER_HANDOFF.md)** | Active engineering baseline, workspace routing, protected invariants and the next verification gates. |
 | **[Book Data & Audio Contract](current/PROLINGO_V6_BOOK_DATA_AND_AUDIO_CONTRACT.md)** | Governing rules and explicit **Precedence Map** for Workspaces, Audio Packages, Single Audio Authority, and Transfer. |
 | **[Architecture & Dev Guide](current/PROLINGO_V6_ARCHITECTURE_AND_DEV_GUIDE.md)** | V6 Book + Table layer boundaries and source routing map. |
 | **[Development Workflow](current/PROLINGO_DEVELOPMENT_WORKFLOW.md)** | Neutral engineering standards, independent review discipline, release gates, and documentation maintenance rules. |

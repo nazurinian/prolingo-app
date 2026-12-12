@@ -3,7 +3,7 @@
 **Owner design decision:** 2026-12-11  
 **Branch:** `v6-beta`  
 **Reference implementation:** `e45f5f71d52333813c0c61875463436027d8cac4` (R1-B)  
-**Status:** R1-B3-HF2 refines Contextual interaction before R1-C. Consolidate any remaining Owner findings after R1-C. Full Owner UAT, including Focus and Segment, is scheduled for R2 after Neon. R1-C remains separately authorized. [Implementation evidence and UAT](../milestones/book/R1/PROLINGO_V6_R1_B3_ADAPTIVE_READING.md#r1-b3-hf2)
+**Status:** R1-B3-HF2 refines Contextual interaction before R1-C. Consolidate any remaining Owner findings after R1-C. Full Owner UAT, including Focus and Segment, is scheduled for R2 after Neon. R1-C has closed. The [Pre-Stable Release Contract](PROLINGO_V6_PRE_STABLE_RELEASE_CONTRACT.md) records the active stage. [Implementation evidence and UAT](../milestones/book/R1/PROLINGO_V6_R1_B3_ADAPTIVE_READING.md#r1-b3-hf2)
 
 ## 1. Why R1 was interrupted
 
