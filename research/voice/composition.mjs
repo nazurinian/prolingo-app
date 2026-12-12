@@ -7,7 +7,7 @@ export async function composeSaved(ledger, root, input) {
   const run = ledger.get('run', runId);
   if (!run || run.fixture !== fixtureHash) throw Error('Composition requires a London campaign.');
   if (unit && !card) throw Error('Select the Card for this Unit.');
-  const expected = londonPlan({ scope: card || 'all', language: run.language, representation: run.representation })
+  const expected = londonPlan({ scope: card || run.scope, language: run.language, representation: run.representation })
     .filter(target => !unit || target.unit === unit);
   const usable = ledger.list('item').filter(row => row.run === runId && row.clip && ['valid','cached'].includes(row.state));
   const model = input.model ?? [...new Set(usable.map(row => row.model))][0];
@@ -33,7 +33,7 @@ export async function composeSaved(ledger, root, input) {
   }
   const output = wavFromPcm(Buffer.concat(chunks), 24000);
   const { pcm: _pcm, ...metrics } = inspectPcmWav(output);
-  const scope = unit || card || 'workspace';
+  const scope = unit || card || (run.scope === 'all' ? 'workspace' : run.scope);
   const identity = {
     config: model, fixture: fixtureHash, runtime: 'Saved audio composition', revision: 'composition-pcm24-v1',
     target: { id: `composition-${scope}-${run.representation}`, language: run.language,

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readFile, mkdir, rename, unlink, open, readdir, stat } from 'node:fs/promises';
+import { readFile, mkdir, mkdtemp, rename, unlink, open, readdir, stat, statfs, rm, writeFile } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
@@ -39,7 +39,7 @@ function lineSession(command, args, cwd) {
   const read = async signal => {
     const result = await Promise.race([lines.next(), ended.then(error => ({ error }))]);
     signal?.throwIfAborted();
-    if (result.error || result.done) throw Error(result.error || 'Native host closed its result stream.');
+    if (result.error || result.done) throw Error(result.error || await ended);
     const json = JSON.parse(result.value);
     if (json.error) throw Error(json.error);
     return json;
@@ -48,13 +48,17 @@ function lineSession(command, args, cwd) {
     close: () => { child.stdin.end(); child.kill(); } };
 }
 
+async function fileDigest(path) {
+  const hash = createHash('sha256');
+  for await (const bytes of createReadStream(path)) hash.update(bytes);
+  return hash.digest('hex');
+}
+
 const checkAsset = async (directory, [filename, size, digest]) => {
   try {
     const path = join(directory, filename);
     if ((await stat(path)).size !== size) return false;
-    const hash = createHash('sha256');
-    for await (const bytes of createReadStream(path)) hash.update(bytes);
-    return hash.digest('hex') === digest;
+    return await fileDigest(path) === digest;
   } catch (error) {
     if (error.code === 'ENOENT') return false;
     throw error;
@@ -66,7 +70,7 @@ const getModelAsset = async (directory, model, asset, signal) => {
   const [filename, expectedBytes, digest] = asset;
   const url = (model.assetRoot || `https://github.com/ARBO-TEAM/arboTTS/releases/download/${model.release}/`) + filename;
   const response = await fetch(url, { signal });
-  if (!response.ok) throw Error(`Arbo asset download returned HTTP ${response.status}.`);
+  if (!response.ok) throw Error(`Model asset download returned HTTP ${response.status}.`);
   const target = join(directory, filename), partial = target + '.partial';
   await mkdir(dirname(target), { recursive: true });
   try {
@@ -124,9 +128,23 @@ export async function verifyAudio(bytes, codec, root, signal) {
 export function makeHosts(root, ledger) {
   let current, loading = false;
   const installed = new Set();
-  const directory = model => join(root, 'models', model.id);
-  const runtimeDirectory = model => join(root, 'runtimes', model.python);
+  const directory = model => join(root, 'models', model.assetFolder || model.id);
+  const runtimeDirectory = model => join(root, 'runtimes', model.python || model.runtimeFolder);
   const pythonExecutable = model => join(runtimeDirectory(model), 'Scripts', 'python.exe');
+  const runtimeReady = new Set();
+  const refreshRuntime = async model => {
+    if (!model.executable) return;
+    const folder = runtimeDirectory(model);
+    runtimeReady.delete(model.id);
+    try {
+      const manifest = JSON.parse(await readFile(join(folder, 'installation.json'), 'utf8'));
+      if (manifest.revision === model.runtimeRevision && manifest.files.some(([filename]) => filename === model.executable)
+        && (await Promise.all(manifest.files.map(asset => checkAsset(folder, asset)))).every(Boolean)) runtimeReady.add(model.id);
+    } catch (error) {
+      if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+    }
+  };
+  const assetsFor = model => model.reference ? [...model.assets, model.reference[1]] : model.assets;
   const sizeOf = async folder => {
     let bytes = 0;
     for (const entry of await readdir(folder, { recursive: true, withFileTypes: true })) {
@@ -134,13 +152,51 @@ export function makeHosts(root, ledger) {
     }
     return bytes;
   };
+  const bundleReady = async model => {
+    if (!model.bundle) return true;
+    const folder = join(directory(model), 'unpacked');
+    try {
+      const manifest = JSON.parse(await readFile(join(folder, 'manifest.json'), 'utf8'));
+      return manifest.digest === model.assets[0][2] && Array.isArray(manifest.files)
+        && manifest.files.reduce((total, [, size]) => total + size, 0) === model.bundle.expandedBytes
+        && (await Promise.all(manifest.files.map(file => checkAsset(folder, file)))).every(Boolean);
+    } catch (error) {
+      if (error.code === 'ENOENT' || error instanceof SyntaxError) return false;
+      throw error;
+    }
+  };
   const refresh = async model => {
-    if (model.assets && (await Promise.all(model.assets.map(asset => checkAsset(directory(model), asset)))).every(Boolean)) installed.add(model.id);
-    else if (model.assets) installed.delete(model.id);
+    await refreshRuntime(model);
+    if (!model.assets) return;
+    if ((await Promise.all(assetsFor(model).map(asset => checkAsset(directory(model), asset)))).every(Boolean)
+        && await bundleReady(model)) installed.add(model.id);
+    else installed.delete(model.id);
+  };
+  const unpack = async model => {
+    const folder = directory(model);
+    const stage = await mkdtemp(join(folder, 'stage-'));
+    try {
+      const worker = lineSession(pythonExecutable(model), ['-I', nearby('./unpack-model.py'),
+        join(folder, model.assets[0][0]), stage, model.bundle.name, String(model.bundle.expandedBytes)], root);
+      try {
+        if (!(await worker.read()).ready) throw Error('Archive extraction failed.');
+      } finally { worker.close(); }
+      const files = [];
+      for (const entry of await readdir(stage, { recursive: true, withFileTypes: true })) {
+        if (!entry.isFile()) continue;
+        const path = join(entry.parentPath, entry.name);
+        files.push([path.slice(stage.length + 1).replaceAll('\\', '/'), (await stat(path)).size, await fileDigest(path)]);
+      }
+      await writeFile(join(stage, 'manifest.json'), JSON.stringify({ digest: model.assets[0][2], files }));
+      const target = join(folder, 'unpacked');
+      await rm(target, { recursive: true, force: true });
+      await rename(stage, target);
+    } finally { await rm(stage, { recursive: true, force: true }); }
   };
   const status = model => {
     if (model.blocked) return { installed: null, loaded: false, reason: model.blocked };
     if (model.assets && !installed.has(model.id)) return { installed: false, loaded: false, reason: 'Explicit verified model install required.' };
+    if (model.executable && !runtimeReady.has(model.id)) return { installed: false, loaded: false, reason: 'Build the pinned isolated runtime and verify its installation manifest.' };
     if (model.id === 'windows-hazel' && process.platform !== 'win32') return { installed: false, loaded: false, reason: 'Requires Windows SAPI.' };
     return { installed: model.assets ? true : null, loaded: current?.id === model.id,
       reason: null };
@@ -152,13 +208,29 @@ export function makeHosts(root, ledger) {
     try {
       const folder = directory(model);
       await mkdir(folder, { recursive: true });
-      for (const asset of model.assets) await getModelAsset(folder, model, asset, AbortSignal.timeout(90000));
+      const files = assetsFor(model);
+      let required = 0;
+      for (const file of files) if (!await checkAsset(folder, file)) required += file[1];
+      const needsUnpack = model.bundle && !await bundleReady(model);
+      if (needsUnpack) required += model.bundle.expandedBytes;
+      const disk = await statfs(root);
+      if (required && required + 20 * 1024 ** 3 > disk.bavail * disk.bsize) throw Error('This acquisition would cross the local 20 GiB free-space reserve.');
+      for (const asset of model.assets) {
+        await getModelAsset(folder, model, asset, AbortSignal.timeout(asset[1] > 512 * 1024 ** 2 ? 900000 : 90000));
+      }
+      if (model.reference) await getModelAsset(folder, { assetRoot: model.reference[0] }, model.reference[1], AbortSignal.timeout(90000));
+      if (needsUnpack) await unpack(model);
       await refresh(model);
       if (!installed.has(model.id)) throw Error('Model verification failed.');
-      const runtime = model.python ? JSON.parse(await readFile(join(runtimeDirectory(model), 'installation.json'), 'utf8')) : null;
+      if (model.executable && !runtimeReady.has(model.id)) throw Error('The pinned native runtime is unavailable.');
+      const runtime = model.python || model.executable
+        ? JSON.parse(await readFile(join(runtimeDirectory(model), 'installation.json'), 'utf8')) : null;
+      const runtimeBytes = runtime && (runtime.runtimeBytes ?? runtime.installedBytes ?? await sizeOf(runtimeDirectory(model)));
       return ledger.event('installation', { model: model.id, startedAt, state: 'verified', wallMs: timed(start),
-        footprintBytes: model.assets.reduce((sum, [, size]) => sum + size, 0), files: model.assets,
-        fullFootprintBytes: runtime ? await sizeOf(folder) + await sizeOf(runtimeDirectory(model)) : null,
+        footprintBytes: files.reduce((sum, [, size]) => sum + size, 0), files,
+        installedModelBytes: await sizeOf(folder),
+        fullFootprintBytes: runtime ? await sizeOf(folder) + runtimeBytes : null,
+        runtime: model.executable ? runtime : null,
         runtimePackages: runtime?.install?.map(item => ({ name: item.metadata.name, version: item.metadata.version,
           digest: item.download_info?.archive_info?.hashes?.sha256 })) ?? null });
     } catch (error) {
@@ -173,9 +245,10 @@ export function makeHosts(root, ledger) {
   const remove = async model => {
     if (!model?.assets || loading) throw Error('No managed installation can be removed.');
     if (current?.id === model.id) unload();
-    for (const [file] of model.assets) await unlink(join(directory(model), file)).catch(error => {
+    for (const [file] of assetsFor(model)) await unlink(join(directory(model), file)).catch(error => {
       if (error.code !== 'ENOENT') throw error;
     });
+    if (model.bundle) await rm(join(directory(model), 'unpacked'), { recursive: true, force: true });
     installed.delete(model.id);
     return ledger.event('installation', { model: model.id, state: 'removed' });
   };
@@ -203,6 +276,8 @@ export function makeHosts(root, ledger) {
         const session = model.id === 'windows-hazel'
           ? lineSession('powershell.exe', ['-NoProfile','-NonInteractive','-File',nearby('./native-win.ps1')], root)
           : model.python ? lineSession(pythonExecutable(model), ['-I', nearby('./py-worker.py'), model.id, directory(model)], root)
+            : model.worker ? lineSession(process.execPath, [nearby(model.worker), directory(model),
+              ...(model.executable ? [join(runtimeDirectory(model), model.executable)] : [])], root)
             : lineSession(process.execPath, [nearby('./arbo-worker.mjs'), directory(model), ...model.assets.map(([filename]) => filename)], root);
         current = { id: model.id, run: item.run, session, generated: 0 };
         if (!(await session.read(signal)).ready) throw Error('Native host failed to initialise.');

@@ -1,8 +1,10 @@
 const finite = Number.isFinite;
 const sum = values => values.reduce((total, value) => total + value, 0);
-const p95 = values => [...values].sort((a, b) => a - b)[Math.ceil(values.length * .95) - 1];
+const percentile = (values, fraction) => [...values].sort((a, b) => a - b)[Math.ceil(values.length * fraction) - 1];
+export const listeningMetrics = [['quality', 'Voice quality'], ['pronunciation', 'Pronunciation and accent'],
+  ['naturalness', 'Naturalness'], ['clarity', 'Clarity']];
 export const metrics = [
-  ['quality', 'Voice quality'], ['speed', 'Generation speed'], ['cpu', 'CPU efficiency'],
+  ...listeningMetrics, ['speed', 'Generation speed'], ['cpu', 'CPU efficiency'],
   ['memory', 'Memory'], ['footprint', 'Installation footprint']
 ];
 
@@ -31,10 +33,11 @@ export function comparisonRows(state, language, host, representation, weights, r
       const audio = rows.map(row => row.metrics.durationMs);
       const rss = rows.map(row => row.metrics.sampledRssBytes);
       const voices = new Set(rows.map(row => row.request.voice));
+      const comparedClips = new Set(rows.map(row => row.clip));
       const heard = new Map();
       for (const judgment of state.judgments) {
         if (!judgment.imported && judgment.model === model.id && judgment.fixture === state.fixtureHash && judgment.language === language
-          && judgment.representation === representation && voices.has(judgment.voice)) heard.set(`${judgment.voice}:${judgment.target}`, judgment);
+          && judgment.representation === representation && comparedClips.has(judgment.clip)) heard.set(`${judgment.voice}:${judgment.target}`, judgment);
       }
       const latest = [...heard.values()];
       const accepts = new Map(state.dispositions.filter(row => !row.imported && row.model === model.id && row.language === language
@@ -46,9 +49,15 @@ export function comparisonRows(state, language, host, representation, weights, r
       const qualified = complete && qualityPass && (language !== 'en' || model.britishProvenance !== false)
         && [...voices].every(voice => accepts.get(voice) === 'accepted');
       const install = state.installations.findLast(record => record.model === model.id && finite(record.fullFootprintBytes));
+      const ratings = Object.fromEntries(listeningMetrics.map(([key]) => {
+        const scored = latest.map(row => row[key]).filter(finite);
+        return [key, qualityPass && scored.length ? sum(scored) / scored.length : null];
+      }));
+      const sameTiming = timed.length >= 4 && timed.every(finite);
       return { id: model.id, host: model.host, runtime: model.runtime, cover: rows.length, coverage, qualified, complete,
-        cohort: chosenRun?.fingerprint ?? null, quality: qualityPass ? sum(latest.map(row => row.quality)) / latest.length : null,
-        speed: timed.length >= 4 && timed.every(finite) ? p95(timed) : null,
+        cohort: chosenRun?.fingerprint ?? null, ...ratings,
+        speed: sameTiming ? percentile(timed, .95) : null, median: sameTiming ? percentile(timed, .5) : null,
+        rtf: sameTiming && audio.every(finite) ? sum(timed) / sum(audio) : null,
         cpu: audio.length && audio.every(finite) && cpu.every(finite) ? sum(cpu) / sum(audio) : null,
         memory: rss.length && rss.every(finite) ? Math.max(...rss) : null, footprint: install?.fullFootprintBytes ?? null };
     }).map(row => {
@@ -62,7 +71,7 @@ export function comparisonRows(state, language, host, representation, weights, r
         && (!row.active.some(([key]) => key === 'memory' || key === 'cpu') || peer.host === row.host));
       if (!row.rankEligible || cohort.length < 2) return { ...row, score: null };
       const values = row.active.map(([key]) => {
-        const higher = key === 'quality';
+        const higher = listeningMetrics.some(([metric]) => metric === key);
         const best = Math[higher ? 'max' : 'min'](...cohort.map(peer => peer[key]));
         const ratio = row[key] === best ? 1 : higher ? row[key] / best : best / row[key];
         const weight = ['balanced', 'mobile'].includes(ranking) ? weights[key] : 1;

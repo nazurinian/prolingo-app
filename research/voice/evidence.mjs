@@ -17,7 +17,14 @@ const textBlob = (text, type = 'text/plain') => new Blob([text], { type });
 const clipPath = clip => `audio/${clip.digest}.${clip.identity.codec}`;
 const isHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 
-export async function exportEvidence(ledger, selection) {
+const privateReviewLeads = new Set(['18', '20', '10', '22', '24']);
+const exportAllowed = (clip, privateReview) => {
+  const model = configurations.find(row => row.id === clip.identity.config);
+  return Boolean(model && (clip.redistribution && model.redistribution
+    || privateReview && (model.privateReview || privateReviewLeads.has(model.lead))));
+};
+
+export async function exportEvidence(ledger, selection, { privateReview = false } = {}) {
   const chooseRun = ledger.get('run', selection);
   const chooseClip = ledger.get('clip', selection);
   const selectedConfig = configurations.find(row => row.id === selection);
@@ -38,7 +45,7 @@ export async function exportEvidence(ledger, selection) {
   const audio = [], paths = new Set();
   const listening = [];
   for (const clip of records.clip) {
-    const bytes = clip.redistribution && ledger.original(clip.digest);
+    const bytes = exportAllowed(clip, privateReview) && ledger.original(clip.digest);
     if (!bytes) continue;
     const path = clipPath(clip);
     listening.push(`<tr><th>${escape(clip.identity.target?.id)}</th><td>${escape(clip.identity.target?.text)}</td><td>${escape(clip.identity.config)} / ${escape(clip.identity.voice)}</td><td><audio controls preload="none" src="${path}"></audio></td></tr>`);
@@ -47,13 +54,14 @@ export async function exportEvidence(ledger, selection) {
     audio.push({ filename: path, blob: new Blob([bytes]) });
   }
   const manifest = { schema: 'prolingo-voice-evidence-v1', fixture: fixtureHash, candidates, configurations,
+    scope: privateReview ? 'private-owner-review' : 'export-cleared',
     audioPaths: [...paths], records };
   const csvHeader = ['run', 'configuration', 'target', 'language', 'state', 'attempt', 'local inference ms', 'network wall ms', 'audio ms', 'reason'];
   const csvRows = records.attempt.map(row => [row.run, row.model, row.target?.id, row.target?.language, row.state,
     row.attempt, row.metrics?.inferenceMs, row.metrics?.onlineWallMs, row.metrics?.durationMs, row.reason]);
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>ProLingo Voice Evidence</title><style>body{margin:2rem;font:16px system-ui;color:#16253c}table{border-collapse:collapse}th,td{padding:.6rem;text-align:left;border-bottom:1px solid #ddd}</style>
-<h1>ProLingo Voice Evidence</h1><p>Original clips. Play matching targets to compare. Assets without export clearance are omitted.</p>
+<h1>ProLingo Voice Evidence</h1><p>${privateReview ? 'Private Owner review. Keep this package local. Assets with unverified local export rights are omitted.' : 'Original clips. Play matching targets to compare. Assets without export clearance are omitted.'}</p>
 <table><thead><tr><th>Target</th><th>Text</th><th>Configuration and voice</th><th>Audio</th></tr></thead><tbody>${listening.join('')}</tbody></table></html>`;
   return buildStoredZipBlob([
     { filename: 'manifest.json', blob: textBlob(JSON.stringify(manifest, null, 2), 'application/json') },
@@ -82,7 +90,7 @@ export async function importEvidence(ledger, payload, validate) {
       || clip.id !== audioKey([clip.key, clip.digest]) || !['wav','mp3'].includes(clip.identity?.codec)) throw Error('Invalid immutable clip identity.');
     const path = clipPath(clip);
     if (!doc.audioPaths.includes(path)) continue;
-    if (!clip.redistribution || !configurations.find(row => row.id === clip.identity.config)?.redistribution) {
+    if (!exportAllowed(clip, doc.scope === 'private-owner-review')) {
       throw Error('Imported clip has no export clearance in the registry.');
     }
     if (!bytesByHash.has(clip.digest)) {

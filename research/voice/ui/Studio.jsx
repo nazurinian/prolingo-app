@@ -1,7 +1,7 @@
 import { createElement, useCallback, useEffect, useMemo, useState } from 'react';
 import { AudioLines, BookOpen, ChartNoAxesCombined, ClipboardCheck } from 'lucide-react';
 import { api, cachedModels, createRunner, installBrowser, removeBrowser } from './runner.js';
-import { comparisonRows, metrics } from './statistics.js';
+import { comparisonRows, listeningMetrics, metrics } from './statistics.js';
 
 const tabs = [
   ['studio', 'Voice Testing Studio', AudioLines], ['library', 'Research Library', BookOpen],
@@ -174,8 +174,12 @@ function Library({ data, action, review }) {
   const targets = [...new Set(data.clips.filter(clip => !run || runClips.has(clip.id)).map(clip => clip.identity.target.id))];
   const [card, setCard] = useState('');
   const [unit, setUnit] = useState('');
+  const [compositionModel, setCompositionModel] = useState('');
   const [composition, setComposition] = useState(null);
-  const plan = active?.items.filter(item => !card || item.target.card === card) ?? [];
+  const compositionModels = [...new Set(active?.items.map(item => item.model) ?? [])];
+  const activeModel = compositionModel || compositionModels[0];
+  const plan = active?.items.filter(item => item.model === activeModel && (!card || item.target.card === card)
+    && (!unit || item.target.unit === unit)) ?? [];
   const sequence = plan.map(item => data.clips.find(clip => clip.id === item.clip && clip.available));
   const compatibleSequence = sequence.length > 0 && sequence.every(Boolean) && new Set(plan.map(item => item.model)).size === 1;
   return <>
@@ -183,11 +187,12 @@ function Library({ data, action, review }) {
       <div className="row"><label className="file-button">Import ZIP<input type="file" accept=".zip,application/zip" onChange={event => {
         const file = event.target.files[0]; if (file) action(() => api('/import', file, { raw: true }), 'Imported evidence reviewed and indexed.');
         event.target.value = '';
-      }} /></label><a className="button" href={toLink(run)}>Export {run ? 'campaign' : 'evidence'}</a></div>
+      }} /></label><a className="button" href={toLink(run)}>Export {run ? 'campaign' : 'evidence'}</a>
+      <a className="button secondary" href={toLink(run) + '&private=1'} title="Local Owner review only. This package can contain research-only audio.">Private review ZIP</a></div>
     </div>
     <section className="panel">
       <div className="form-grid">
-        <label>Campaign<select value={run} onChange={event => { setRun(event.target.value); setTarget(''); setPlaying(false); setCard(''); setUnit(''); setComposition(null); }}>
+        <label>Campaign<select value={run} onChange={event => { setRun(event.target.value); setTarget(''); setPlaying(false); setCard(''); setUnit(''); setCompositionModel(''); setComposition(null); }}>
           <option value="">All campaigns</option>{[...data.runs].reverse().map(row => <option key={row.id} value={row.id}>{row.label} · {row.language.toUpperCase()} · {row.id.slice(0, 8)}</option>)}</select></label>
         <label>Language<select value={language} onChange={event => setLanguage(event.target.value)}><option value="">All languages</option>
           {Object.entries(languageNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
@@ -196,13 +201,16 @@ function Library({ data, action, review }) {
       </div>
       {active && <><Campaign run={active} />
         {active.fixture === data.fixtureHash && <div className="row compact">
+          {compositionModels.length > 1 && <label>Composition configuration<select value={activeModel}
+            onChange={event => { setCompositionModel(event.target.value); setPlaying(false); setComposition(null); }}>
+            {compositionModels.map(id => <option key={id}>{id}</option>)}</select></label>}
           <label>Saved scope<select value={card} onChange={event => { setCard(event.target.value); setUnit(''); setPlaying(false); setComposition(null); }}>
             <option value="">Entire selected scope</option>{[...new Set(active.items.map(item => item.target.card))].filter(Boolean).map(id => <option key={id}>{id}</option>)}</select></label>
-          {card && <label>Unit<select value={unit} onChange={event => { setUnit(event.target.value); setComposition(null); }}><option value="">Whole card</option>
+          {card && <label>Unit<select value={unit} onChange={event => { setUnit(event.target.value); setPlaying(false); setComposition(null); }}><option value="">Whole card</option>
             {[...new Set(active.items.filter(item => item.target.card === card).map(item => item.target.unit))].map(id => <option key={id}>{id}</option>)}</select></label>}
           <button className="secondary" disabled={!compatibleSequence} onClick={() => { setPlayIndex(0); setPlaying(true); }}>Play saved sequence</button>
-          <button className="secondary" disabled={!compatibleSequence} onClick={() => action(async () => {
-            const saved = await api('/compose', { runId: run, card: card || null, unit: unit || null });
+          <button className="secondary" disabled={!compatibleSequence || active.scope === 'quick' && Boolean(card)} onClick={() => action(async () => {
+            const saved = await api('/compose', { runId: run, model: activeModel, card: card || null, unit: unit || null });
             setComposition(saved.id);
           }, 'Saved composition is ready to replay.')}>Save composed WAV</button>
           <small>Requires one configuration with complete saved coverage. Composition preserves authored order and recorded voices.</small></div>}
@@ -224,7 +232,7 @@ function Library({ data, action, review }) {
 
 function ListeningForm({ clip, data, action }) {
   const [value, setValue] = useState('pending');
-  const [quality, setQuality] = useState('');
+  const [ratings, setRatings] = useState({});
   const [notes, setNotes] = useState('');
   const { config: model, voice, target } = clip.identity;
   const previous = data.judgments.filter(row => row.clip === clip.id);
@@ -234,13 +242,14 @@ function ListeningForm({ clip, data, action }) {
     <div className="form-grid">
       <label>Listening verdict<select value={value} onChange={event => setValue(event.target.value)}>
         {['pending','pass','concern','fail','not-applicable'].map(name => <option key={name} value={name}>{displayState(name)}</option>)}</select></label>
-      <label>Voice quality<select value={quality} onChange={event => setQuality(event.target.value)}><option value="">Unscored</option>
-        {[1,2,3,4,5].map(score => <option key={score}>{score}</option>)}</select></label>
+      {listeningMetrics.map(([key, label]) => <label key={key}>{label}<select value={ratings[key] ?? ''}
+        onChange={event => setRatings({ ...ratings, [key]: Number(event.target.value) || null })}><option value="">Unscored</option>
+        {[1,2,3,4,5].map(score => <option key={score}>{score}</option>)}</select></label>)}
     </div>
     <label>Listening notes<textarea rows="3" value={notes} onChange={event => setNotes(event.target.value)}
       placeholder="Pronunciation, accent, clarity, stress, intonation or missing speech" /></label>
     <button onClick={() => action(() => api('/judgments', { model, voice, target: target.id, language: target.language,
-      clip: clip.id, value, quality: quality === '' ? null : Number(quality), notes }), 'Listening judgment saved.')}>Save listening judgment</button>
+      clip: clip.id, value, ...Object.fromEntries(listeningMetrics.map(([key]) => [key, ratings[key] ?? null])), notes }), 'Listening judgment saved.')}>Save listening judgment</button>
     {previous.length > 0 && <ul>{previous.map(row => <li key={row.id}>{displayState(row.value)} · {row.quality ?? 'unscored'} · {row.notes}</li>)}</ul>}
   </div>;
 }
@@ -264,7 +273,7 @@ function Acceptance({ data, recentClip, setRecentClip, installed, action }) {
   const [reviewModel, setReviewModel] = useState('');
   const [reviewVoice, setReviewVoice] = useState('');
   const chosenModel = data.configurations.find(model => model.id === reviewModel);
-  const selectedVoice = chosenModel?.voices.find(row => row[0] === reviewVoice);
+  const selectedVoice = chosenModel?.voices.find(row => row[0] + ':' + row[2] === reviewVoice);
   const configs = lead => data.configurations.filter(model => model.lead === lead);
   const leadAttempts = lead => data.attempts.filter(item => configs(lead).some(model => model.id === item.model));
   const leadClips = lead => data.clips.filter(item => configs(lead).some(model => model.id === item.identity.config) && item.available);
@@ -281,13 +290,21 @@ function Acceptance({ data, recentClip, setRecentClip, installed, action }) {
     const models = configs(lead.id), attempts = leadAttempts(lead.id);
     const values = data.judgments.filter(row => models.some(model => model.id === row.model)).map(row => row.value);
     const decisions = data.dispositions.filter(row => models.some(model => model.id === row.model)).map(row => row.value);
-    const london = new Set(leadClips(lead.id).filter(item => item.identity.target.fixture === data.fixtureHash).map(item => item.identity.target.id));
+    const coverageByConfig = new Map();
+    for (const item of leadClips(lead.id)) {
+      const target = item.identity.target;
+      if (target.fixture !== data.fixtureHash || target.representation === 'composition' || language && target.language !== language) continue;
+      const key = item.identity.config + ':' + target.language;
+      if (!coverageByConfig.has(key)) coverageByConfig.set(key, new Set());
+      coverageByConfig.get(key).add(target.id);
+    }
+    const maximumCoverage = Math.max(0, ...[...coverageByConfig.values()].map(positions => positions.size));
     const valid = attempts.some(item => item.state === 'valid');
     return (!search || (lead.name + lead.family + models.map(model => model.runtime).join(' ')).toLowerCase().includes(search.toLowerCase()))
       && (!language || lead.languages.includes(language)) && (!gate || lead.gate === gate)
       && (!host || models.some(model => model.host === host))
       && (!license || (license === 'review' ? !models.some(model => model.redistribution) : models.some(model => model.redistribution)))
-      && (!coverageFilter || (coverageFilter === 'partial' ? london.size > 0 && london.size < 48 : coverageFilter === 'full' ? london.size === 48 : london.size === 0))
+      && (!coverageFilter || (coverageFilter === 'partial' ? maximumCoverage > 0 && maximumCoverage < 48 : coverageFilter === 'full' ? maximumCoverage === 48 : maximumCoverage === 0))
       && (!test || (test === 'untested' ? !attempts.length : test === 'valid' ? valid : attempts.some(item => item.state === test)))
       && (!owner || (owner === 'pending' ? !values.length || values.includes('pending') : values.includes(owner)))
       && (!decisionFilter || (decisionFilter === 'unreviewed' ? !decisions.length : decisions.includes(decisionFilter)));
@@ -302,7 +319,7 @@ function Acceptance({ data, recentClip, setRecentClip, installed, action }) {
         <div className="form-grid filters">
           <label>Language<select value={language} onChange={event => setLanguage(event.target.value)}><option value="">All</option><option value="en">English</option><option value="id">Indonesian</option></select></label>
           <label>Host<select value={host} onChange={event => setHost(event.target.value)}><option value="">All</option>{Object.entries(labelHost).map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>
-          <label>Preflight<select value={gate} onChange={event => setGate(event.target.value)}><option value="">All</option>{['available','budget','rights','adapter','deferred','unresolved'].map(id => <option key={id}>{id}</option>)}</select></label>
+          <label>Preflight<select value={gate} onChange={event => setGate(event.target.value)}><option value="">All</option>{[...new Set(data.candidates.map(lead => lead.gate))].map(id => <option key={id}>{id}</option>)}</select></label>
           <label>Engineering<select value={test} onChange={event => setTest(event.target.value)}><option value="">All</option>{['untested','valid','failed','interrupted'].map(id => <option key={id}>{id}</option>)}</select></label>
           <label>Coverage<select value={coverageFilter} onChange={event => setCoverageFilter(event.target.value)}><option value="">All</option><option value="empty">No London clips</option><option value="partial">Some London clips</option><option value="full">All target positions</option></select></label>
           <label>Export rights<select value={license} onChange={event => setLicense(event.target.value)}><option value="">All</option><option value="cleared">Cleared</option><option value="review">Limited or unclear</option></select></label>
@@ -342,14 +359,14 @@ function Acceptance({ data, recentClip, setRecentClip, installed, action }) {
               <label>Configuration<select value={reviewModel} onChange={event => { setReviewModel(event.target.value); setReviewVoice(''); }}>
                 <option value="">Select</option>{selected.map(model => <option key={model.id}>{model.id}</option>)}</select></label>
               <label>Voice<select value={reviewVoice} onChange={event => setReviewVoice(event.target.value)}><option value="">Select</option>
-                {chosenModel?.voices.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+                {chosenModel?.voices.map(([id, name, lang]) => <option key={id + ':' + lang} value={id + ':' + lang}>{name} · {lang.toUpperCase()}</option>)}</select></label>
               <label>Decision<select value={disposition} onChange={event => setDisposition(event.target.value)}>
                 {['unreviewed','shortlisted','accepted','rejected','deferred','blocked'].map(id => <option key={id}>{id}</option>)}</select></label>
               <label>Usage scope<select value={scope} onChange={event => setScope(event.target.value)}><option>Limited comparison</option><option>London full</option><option>PC local generation</option><option>Potential mobile</option><option>Potential PC server</option><option>Imported playback</option></select></label>
             </div>
             <label>Reason<textarea value={reason} onChange={event => setReason(event.target.value)} /></label>
             <button disabled={!selectedVoice || !reason.trim()} onClick={() => action(() => api('/dispositions', {
-              model: reviewModel, language: selectedVoice[2], voice: reviewVoice, scope, value: disposition, reason
+              model: reviewModel, language: selectedVoice[2], voice: selectedVoice[0], scope, value: disposition, reason
             }), 'Disposition recorded.')}>Save disposition</button>
           </details>}
           {selected.length > 0 && <div className="row compact"><label>Comparison language<select value={clip?.identity.target.language || compareLanguage}
@@ -376,7 +393,7 @@ function Statistics({ data }) {
   const [host, setHost] = useState('local');
   const [representation, setRepresentation] = useState('split');
   const [ranking, setRanking] = useState('speed');
-  const [weights, setWeights] = useState({ quality: 4, speed: 2, cpu: 1, memory: 2, footprint: 1 });
+  const [weights, setWeights] = useState({ quality: 4, pronunciation: 0, naturalness: 0, clarity: 0, speed: 2, cpu: 1, memory: 2, footprint: 1 });
   const rows = comparisonRows(data, language, host, representation, weights, ranking);
   return <>
     <div className="section-heading"><div><h2>Statistics & leaderboard</h2><p>Comparable London results from the research ledger</p></div></div>
@@ -394,9 +411,12 @@ function Statistics({ data }) {
           <input type="range" min="0" max="10" value={weights[key]} onChange={event => setWeights({ ...weights, [key]: Number(event.target.value) })} /></label>)}
       </div></details>
       <p className="muted">A rank requires full like-for-like coverage, scored Owner listening, accepted voice scope, and all selected metrics. CPU and memory compare within host type. Mobile remains a desktop proxy until physical testing.</p>
-      <div className="table-scroll"><table><thead><tr><th>Configuration</th><th>Coverage</th><th>{host === 'online' ? 'Network p95' : 'Inference p95'}</th><th>CPU ms / audio ms</th><th>Sampled RSS</th><th>Install footprint</th><th>Quality</th><th>Score</th></tr></thead>
-        <tbody>{rows.map(row => <tr key={row.id}><th>{row.id}</th><td>{row.cover}/{row.coverage}</td><td>{ms(row.speed)}</td>
-          <td>{fmt(row.cpu)}</td><td>{mb(row.memory)}</td><td>{mb(row.footprint)}</td><td>{fmt(row.quality)}</td>
+      <div className="table-scroll"><table><thead><tr><th>Configuration</th><th>Coverage</th><th>{host === 'online' ? 'Network p50 / p95' : 'Inference p50 / p95'}</th><th>RTF</th>
+        {host === 'local' && <><th>CPU ms / audio ms</th><th>Sampled RSS</th><th>Install footprint</th></>}
+        <th>{listeningMetrics.find(([key]) => key === ranking)?.[1] ?? 'Voice quality'}</th><th>Score</th></tr></thead>
+        <tbody>{rows.map(row => <tr key={row.id}><th>{row.id}</th><td>{row.cover}/{row.coverage}</td><td>{ms(row.median)} / {ms(row.speed)}</td><td>{fmt(row.rtf)}</td>
+          {host === 'local' && <><td>{fmt(row.cpu)}</td><td>{mb(row.memory)}</td><td>{mb(row.footprint)}</td></>}
+          <td>{fmt(row[listeningMetrics.some(([key]) => key === ranking) ? ranking : 'quality'])}</td>
           <td>{row.score === null ? row.complete ? 'Unqualified' : 'Incomplete' : fmt(row.score)}</td></tr>)}</tbody></table></div>
     </section>
   </>;

@@ -33,7 +33,7 @@ send({ ready: true });
 try {
   for await (const line of createInterface({ input: process.stdin })) {
     try {
-      const { text } = JSON.parse(line);
+      const { text, voice } = JSON.parse(line);
       const start = performance.now();
       const cpu = process.cpuUsage();
       const ipa = phonemes(text);
@@ -47,7 +47,11 @@ try {
         input: token, input_lengths: new Tensor('int64', BigInt64Array.of(BigInt(tokens.length)), [1]),
         scales: new Tensor('float32', Float32Array.of(config.inference.noise_scale, 1, config.inference.noise_w), [3])
       } : { input_ids: token, speed: new Tensor('float32', Float32Array.of(1), [1]) };
-      if (model.inputNames.includes('sid')) inputs.sid = new Tensor('int64', BigInt64Array.of(0n), [1]);
+      if (model.inputNames.includes('sid')) {
+        const speaker = config.speaker_id_map?.[voice];
+        if (config.num_speakers > 1 && !Number.isInteger(speaker)) throw Error('Voice is missing from the pinned speaker map.');
+        inputs.sid = new Tensor('int64', BigInt64Array.of(BigInt(speaker ?? 0)), [1]);
+      }
       const output = await model.run(inputs);
       const waveform = output[vits ? 'output' : 'waveform'].data;
       const pcm = Buffer.alloc(waveform.length * 2);

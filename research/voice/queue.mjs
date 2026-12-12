@@ -68,16 +68,18 @@ export function makeQueue(ledger, configurationStatus) {
   const next = () => ledger.atom(() => {
     interrupt(false);
     if (active()) return null;
-    const item = ledger.list('item').find(row => !row.archived && row.state === 'queued');
-    if (!item) return null;
-    const run = ledger.get('run', item.run);
-    const cached = run.mode === 'reuse' && findCache(item.request);
-    if (cached) {
-      ledger.save('item', { ...item, state: 'cached', clip: cached.id });
-      return null;
+    for (const item of ledger.list('item').filter(row => !row.archived && row.state === 'queued')) {
+      const run = ledger.get('run', item.run);
+      const cached = run.mode === 'reuse' && findCache(item.request);
+      if (cached) {
+        ledger.save('item', { ...item, state: 'cached', clip: cached.id });
+        continue;
+      }
+      const leaseMs = (config(item.model).executeTimeoutMs ?? 60000) + 30000;
+      return ledger.save('item', { ...item, state: 'running', startedAt: now(), lease: randomUUID(),
+        expires: Date.now() + leaseMs, attempt: (item.attempt || 0) + 1 });
     }
-    return ledger.save('item', { ...item, state: 'running', startedAt: now(), lease: randomUUID(),
-      expires: Date.now() + 90000, attempt: (item.attempt || 0) + 1 });
+    return null;
   });
   const claimed = (id, lease) => {
     const item = ledger.get('item', id);
@@ -86,7 +88,8 @@ export function makeQueue(ledger, configurationStatus) {
   };
   const touch = (id, lease, session) => {
     const item = claimed(id, lease);
-    return ledger.save('item', { ...item, expires: Date.now() + 90000, session: session ?? item.session });
+    const leaseMs = (config(item.model).executeTimeoutMs ?? 60000) + 30000;
+    return ledger.save('item', { ...item, expires: Date.now() + leaseMs, session: session ?? item.session });
   };
   const publish = (id, lease, bytes, metrics) => ledger.atom(() => {
     const item = claimed(id, lease);

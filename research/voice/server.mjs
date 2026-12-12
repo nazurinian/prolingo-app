@@ -95,7 +95,7 @@ if (process.argv.includes('--import-b1a')) {
     if (!['native', 'online'].includes(model?.host) || runningNative) throw Error('Execution host is unavailable.');
     const controller = new AbortController();
     runningNative = { run: item.run, controller };
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(model.executeTimeoutMs ?? 60000)]);
     try {
       const generated = await hosts.generate(model, item, signal);
       const validation = await validate(generated.audio, model.codec, signal);
@@ -134,15 +134,17 @@ if (process.argv.includes('--import-b1a')) {
       scope: 'Browser weight cache for this origin' }));
   });
   app.post('/voice-api/judgments', (req, res) => {
-    const { model, language, voice, target, value, quality, notes, clip } = req.body;
+    const { model, language, voice, target, value, quality, pronunciation = null, naturalness = null,
+      clarity = null, notes, clip } = req.body;
     const selected = ledger.get('clip', clip);
     if (!selected || !ledger.original(selected.digest) || selected.identity.config !== model
       || selected.identity.voice !== voice || selected.identity.target.id !== target || selected.identity.target.language !== language
       || !['pending','pass','concern','fail','not-applicable'].includes(value)
-      || (quality !== null && ![1,2,3,4,5].includes(quality)) || typeof notes !== 'string' || notes.length > 3000
+      || ![quality, pronunciation, naturalness, clarity].every(rating => rating === null || [1,2,3,4,5].includes(rating))
+      || typeof notes !== 'string' || notes.length > 3000
       || value === 'not-applicable' && !notes.trim()) throw Error('Invalid listening record.');
     return res.status(201).json(ledger.event('judgment', { model, language, voice, target, fixture: selected.identity.target.fixture,
-      representation: selected.identity.target.representation, value, quality, notes, clip }));
+      representation: selected.identity.target.representation, value, quality, pronunciation, naturalness, clarity, notes, clip }));
   });
   app.post('/voice-api/dispositions', (req, res) => {
     const { model, language, scope, value, reason, voice } = req.body;
@@ -165,7 +167,7 @@ if (process.argv.includes('--import-b1a')) {
     return res.send(audio);
   });
   app.get('/voice-api/export', async (req, res) => {
-    const archive = await exportEvidence(ledger, req.query.selection);
+    const archive = await exportEvidence(ledger, req.query.selection, { privateReview: req.query.private === '1' });
     res.setHeader('Content-Disposition', 'attachment; filename="prolingo-voice-evidence.zip"');
     return res.type('application/zip').send(Buffer.from(await archive.arrayBuffer()));
   });
