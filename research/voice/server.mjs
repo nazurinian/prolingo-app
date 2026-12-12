@@ -110,9 +110,9 @@ if (process.argv.includes('--import-b1a')) {
     if (req.body.action === 'cancel' && runningNative?.run === req.params.id) runningNative.controller.abort();
     return res.json({ ok: true });
   });
-  app.post('/voice-api/unload', (_req, res) => {
+  app.post('/voice-api/unload', async (_req, res) => {
     if (runningNative) throw Error('Wait for or cancel the current target before unloading.');
-    hosts.unload();
+    await hosts.unload();
     return res.json({ ok: true });
   });
   app.post('/voice-api/models/:id/install', async (req, res) => {
@@ -184,7 +184,7 @@ if (process.argv.includes('--import-b1a')) {
   const server = app.listen(port, '127.0.0.1', () => console.log(`Voice Research Studio at ${origin} · ${root}`));
   const stop = async () => {
     runningNative?.controller.abort();
-    hosts.unload();
+    await hosts.unload();
     queue.interrupt(true);
     server.closeAllConnections();
     server.close();

@@ -45,8 +45,24 @@ function lineSession(command, args, cwd) {
     if (json.error) throw Error(json.error);
     return json;
   };
-  return { child, read, send: value => child.stdin.write(JSON.stringify(value) + '\n'),
-    close: () => { child.stdin.end(); child.kill(); } };
+  let closing;
+  const close = () => {
+    if (closing) return closing;
+    child.stdin.end();
+    if (process.platform === 'win32' && child.pid && child.exitCode === null) {
+      // The Windows venv launcher starts a second Python process.
+      closing = new Promise(resolve => {
+        const kill = spawn('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' });
+        kill.once('error', () => { child.kill(); resolve(); });
+        kill.once('close', () => resolve());
+      });
+    } else {
+      child.kill();
+      closing = Promise.resolve();
+    }
+    return closing;
+  };
+  return { read, close, send: value => child.stdin.write(JSON.stringify(value) + '\n') };
 }
 
 async function fileDigest(path) {
@@ -128,6 +144,7 @@ export async function verifyAudio(bytes, codec, root, signal) {
 
 export function makeHosts(root, ledger) {
   let current, loading = false;
+  let closing = Promise.resolve();
   const installed = new Set();
   const directory = model => join(root, 'models', model.assetFolder || model.id);
   const runtimeDirectory = model => join(root, 'runtimes', model.python || model.runtimeFolder);
@@ -186,7 +203,7 @@ export function makeHosts(root, ledger) {
         join(folder, model.assets[0][0]), stage, model.bundle.name, String(model.bundle.expandedBytes)], root);
       try {
         if (!(await worker.read()).ready) throw Error('Archive extraction failed.');
-      } finally { worker.close(); }
+      } finally { await worker.close(); }
       const files = [];
       for (const entry of await readdir(stage, { recursive: true, withFileTypes: true })) {
         if (!entry.isFile()) continue;
@@ -247,12 +264,13 @@ export function makeHosts(root, ledger) {
     } finally { loading = false; }
   };
   const unload = () => {
-    current?.session.close();
+    if (current) closing = current.session.close();
     current = null;
+    return closing;
   };
   const remove = async model => {
     if (!model?.assets || loading) throw Error('No managed installation can be removed.');
-    if (current?.id === model.id) unload();
+    if (current?.id === model.id) await unload();
     for (const [file] of assetsFor(model)) await unlink(join(directory(model), file)).catch(error => {
       if (error.code !== 'ENOENT') throw error;
     });
@@ -270,12 +288,12 @@ export function makeHosts(root, ledger) {
   };
   const generate = async (model, item, signal) => {
     if (model.host === 'online') {
-      unload();
+      await unload();
       return generateOnline(item, signal);
     }
     if (model.host !== 'native' || status(model).reason || loading) throw Error('Native model is unavailable.');
     if (model.executable) {
-      unload();
+      await unload();
       return renderLaras(directory(model), join(runtimeDirectory(model), model.executable), item, signal);
     }
     let sessionLoadMs = null;
@@ -283,7 +301,8 @@ export function makeHosts(root, ledger) {
     signal.addEventListener('abort', abort, { once: true });
     try {
       if (current?.id !== model.id || current.run !== item.run) {
-        unload();
+        await unload();
+        signal.throwIfAborted();
         const start = performance.now();
         const session = model.id === 'windows-hazel'
           ? lineSession('powershell.exe', ['-NoProfile','-NonInteractive','-File',nearby('./native-win.ps1')], root)
@@ -302,7 +321,7 @@ export function makeHosts(root, ledger) {
       return { audio: Buffer.from(bytes, 'base64'), metrics: {
         ...metrics, wallMs: timed(start), sessionLoadMs, inferenceOrdinal: worker.generated
       } };
-    } catch (error) { unload(); throw error; }
+    } catch (error) { await unload(); throw error; }
     finally { signal.removeEventListener('abort', abort); }
   };
   return { refresh, status, install, remove, unload, generate, busy: () => loading };
