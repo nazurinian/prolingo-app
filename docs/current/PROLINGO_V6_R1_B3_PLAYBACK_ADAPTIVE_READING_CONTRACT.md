@@ -3,7 +3,7 @@
 **Owner design decision:** 2026-12-11  
 **Branch:** `v6-beta`  
 **Reference implementation:** `e45f5f71d52333813c0c61875463436027d8cac4` (R1-B)  
-**Status:** R1-B3-HF1 is the final scoped Owner correction before R1-C. Full Owner UAT, including Focus and Segment, is scheduled for R2 after Neon. R1-C remains separately authorized. [Implementation evidence and UAT](../milestones/book/R1/PROLINGO_V6_R1_B3_ADAPTIVE_READING.md#r1-b3-hf1)
+**Status:** R1-B3-HF2 refines Contextual interaction before R1-C. Consolidate any remaining Owner findings after R1-C. Full Owner UAT, including Focus and Segment, is scheduled for R2 after Neon. R1-C remains separately authorized. [Implementation evidence and UAT](../milestones/book/R1/PROLINGO_V6_R1_B3_ADAPTIVE_READING.md#r1-b3-hf2)
 
 ## 1. Why R1 was interrupted
 
@@ -70,7 +70,7 @@ Split audio stays granular even in Unit/Card grouping. Full Unit serves coherent
 | Logical Next/Previous | Sentence | Unit | Card | Unit | Card |
 | Actual highlight precision | Sentence | Sentence | Sentence | Unit | Card** |
 
-In Contextual, Tap to Play remains available only at Split Sentence. Tapping the same direct Sentence/channel toggles that target, and tapping another Sentence replaces it. Grouped Contextual text clicks inspect the counterpart language without changing the audio owner. Explicit permitted Unit/Card actions remain.
+In Contextual, Tap to Play remains available only at Split Sentence. Tapping the same direct Sentence/channel toggles that target, and tapping another Sentence replaces it. Split Contextual text clicks look up translations while idle or paused. Full Contextual text clicks can also look up translations during playback. A second tap on the same text closes a manual lookup. These lookup actions leave the audio owner unchanged. Explicit permitted Unit/Card actions remain.
 ** Card may expose verified intra-Card Unit timing only when trustworthy; otherwise truthful Card-level highlight. No duration guessing or fabricated Sentence/Unit cursor.
 
 A button's target scope is separate from the configured grouping. Play Card in Full Unit means sequence all eligible Units within that Card, not silently revert to Full Card. Play All uses configured level across Cards. Disabled interactions must be genuinely guarded, not just visually grey. Apply equivalent rules to shortcuts, Start From Here, transport, selection/focus and native MediaSession where applicable; map existing semantics before changing them. Do not silently invent a partial Full Card from a Sentence. Preserve applicable headings, Title/Heading Read/Show policies, blank-channel skipping, repeat/custom count, delay, rate, shuffle, pause/resume, seeking, interruption, ownership across navigation and late-callback protections. Logical navigation/repeat grouping must be consistent with selected level; preserve existing accepted default behavior and confirm any ambiguous existing repeat semantics with evidence.
@@ -84,13 +84,13 @@ Playback progress and actual precision come from actual runtime, not UI preferen
 | Separated | Existing | Existing | Existing | Unit grouping | Card grouping |
 | Interlinear | Existing | Existing | Existing | Unavailable | Unavailable |
 | Notebook | Existing | Existing | Existing | Supported | Unavailable |
-| Contextual | Original Sentence reveal | Grouped Unit + automatic Sentence lookup | Grouped Card + automatic Sentence lookup | Grouped Unit + manual lookup | Grouped Card + manual lookup |
+| Contextual | Original Sentence reveal | Grouped Unit + automatic Sentence lookup | Grouped Unit + automatic Sentence lookup | Grouped Unit + manual lookup | Grouped Card + manual lookup |
 
 **Owner correction:** Notebook is appropriate for Full Unit, not Full Card. Interlinear is Split-only. Earlier contradictory draft proposals are superseded.
 
 Split styles retain accepted designs and behavior regardless of language grouping; only level-dependent controls and visibility adapt. Full Unit Separated places primary Unit followed by corresponding secondary Unit; Full Card Separated places all primary Units of a Card together, followed by all secondary Units of that Card, preserving Section/Turn labels and speaker identity. Do not place individual translations between primary Units in Full Card. No concatenation of whole Book EN followed by whole Book ID.
 
-Split Sentence keeps the original Contextual stream and automatically reveals the current Sentence's translation during bilingual playback. Translation Visibility is temporarily locked to Active Sentence without writing over the saved choice. Split Unit and Split Card use Separated grouping plus automatic lookup for the actual audible Sentence. Lookup reverses language when the audible channel changes. Full Unit and Full Card use Separated grouping with optional manual lookup from either EN or ID text. Grouped text lookup leaves playback running. Grouped lookups use the existing in-flow callout. The Inline setting places that callout below the Unit to keep the separated language blocks intact. Full Contextual remains the default for new Full settings.
+Split Sentence keeps the original Contextual stream and automatically reveals the current Sentence's translation during bilingual playback. Translation Visibility is temporarily locked to Active Sentence without writing over the saved choice. Split Unit and Split Card both place the primary and secondary text together within each Unit. Their playback grouping stays distinct. All Split Contextual modes use a single lookup target. During playback it follows the actual audible Sentence, including after Resume. Pause allows manual lookup, and Stop clears the automatic lookup. In Split Unit/Card the lookup reverses language when the audible channel changes. Full Unit and Full Card retain their respective Unit and Card layouts and use optional manual lookup from either EN or ID, including during playback and Split fallback. Tapping the same text closes its manual lookup. Tapping the other language looks up the counterpart. Grouped lookups use the existing in-flow callout. The Inline setting places that callout below the Unit to keep the separated language blocks intact. Full Contextual remains the default for new Full settings.
 
 ## 7. Translation Visibility
 

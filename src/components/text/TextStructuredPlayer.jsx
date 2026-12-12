@@ -982,6 +982,7 @@ export const TextStructuredPlayer = ({
     : (documentTree?.id ? `${documentTree.id}:${documentTree.uid || ''}` : 'default');
   const sharedSelectionStore = useSharedReaderSelectionStore(sharedWorkspaceKey);
 
+  const contextualRepresentation = bookInteraction?.reading?.contextual ? bookInteraction.reading.representation : null;
   const sharedWorkspaceContextualState = useMemo(() => resolveWorkspaceContextualTarget({
     cards: sharedPresentation?.cards || [],
     cursor: effectiveBookPlaybackCursor,
@@ -990,7 +991,8 @@ export const TextStructuredPlayer = ({
     workspaceKey: sharedWorkspaceKey,
     activeContextualSelection: sharedSelectionStore.activeContextualTarget,
     dismissedFocusNonce: sharedSelectionStore.dismissedContextualFocusNonce,
-    followPlayback: bookInteraction?.reading?.contextual || bookInteraction?.follow !== false
+    followPlayback: bookInteraction?.follow !== false,
+    contextualRepresentation
   }), [
     sharedPresentation?.cards,
     effectiveBookPlaybackCursor,
@@ -1001,7 +1003,7 @@ export const TextStructuredPlayer = ({
     sharedSelectionStore.activeContextualTarget,
     sharedSelectionStore.dismissedContextualFocusNonce,
     bookInteraction?.follow,
-    bookInteraction?.reading?.contextual
+    contextualRepresentation
   ]);
 
   const onEnsureCardExpanded = useCallback((blockId) => {
@@ -1066,12 +1068,13 @@ export const TextStructuredPlayer = ({
   });
 
   const handleSelectSharedContextualSegment = useCallback((targetCard, segmentId, channel) => {
-    if (!targetCard?.id || !segmentId) return;
+    if (!targetCard?.id || !segmentId || sharedWorkspaceContextualState.manualLookupLocked) return;
     sharedSelectionStore.selectCardSegment({
       card: targetCard,
       lookup: buildCardUnitLookup(targetCard),
       segmentId,
       channel,
+      toggleContextual: Boolean(contextualRepresentation),
       focusTarget,
       workspaceId: sharedPresentation?.workspace?.id || documentTree?.id || null,
       activePlaybackSessionId: effectiveBookPlaybackCursor?.sessionId ?? null
@@ -1083,6 +1086,8 @@ export const TextStructuredPlayer = ({
     sharedPresentation?.workspace?.id,
     documentTree?.id,
     effectiveBookPlaybackCursor?.sessionId,
+    sharedWorkspaceContextualState.manualLookupLocked,
+    contextualRepresentation,
     markSharedUserNavigation
   ]);
   const readerBookInteraction = bookInteraction && {
@@ -1093,12 +1098,22 @@ export const TextStructuredPlayer = ({
     activate(segmentId, channel, options) {
       const cardId = sharedPresentation?.locationBySegmentId?.[segmentId]?.cardId;
       const card = sharedPresentation?.cards?.find(row => row.id === cardId);
-      if (card && (!bookInteraction.reading || bookInteraction.reading.contextual || options?.selectOnly)) {
+      const lookupOnly = bookInteraction.reading?.lookupOnly;
+      const selectOnly = options?.selectOnly || !bookInteraction.tap;
+      if (card && (!bookInteraction.reading || options?.selectOnly || (contextualRepresentation && (lookupOnly || selectOnly)))) {
         handleSelectSharedContextualSegment(card, segmentId, channel);
       }
-      if (!bookInteraction.reading?.lookupOnly) bookInteraction.activate(segmentId, channel, options);
+      if (!lookupOnly && !(selectOnly && sharedWorkspaceContextualState.manualLookupLocked)) {
+        bookInteraction.activate(segmentId, channel, options);
+      }
     }
   };
+
+  const { manualLookupLocked } = sharedWorkspaceContextualState;
+  const { activeContextualTarget, clearCardManualSelection } = sharedSelectionStore;
+  useEffect(() => {
+    if (manualLookupLocked && activeContextualTarget) clearCardManualSelection(activeContextualTarget.cardId);
+  }, [manualLookupLocked, activeContextualTarget, clearCardManualSelection]);
 
   const handleFollowSharedContextualAudible = useCallback(() => {
     sharedSelectionStore.clearContextualSelection();

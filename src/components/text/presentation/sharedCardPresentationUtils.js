@@ -1213,6 +1213,7 @@ export const resolveSegmentCoverageStatuses = ({ segment, audioCoverageMap = nul
  *    when focusTarget is consumed, prior manual target restores intact),
  * 2) Validated explicit manual Contextual selection (`activeContextualSelection`),
  * 3) Authoritative playing or paused Segment cursor (`cursor.precision === 'segment'`).
+ * Book Contextual uses the audible Sentence only while Split is playing. Full uses manual selection.
  * Untimed Full Audio (`cursor.precision === 'card'`) NEVER fabricates an active Segment.
  */
 export const resolveWorkspaceContextualTarget = ({
@@ -1223,7 +1224,8 @@ export const resolveWorkspaceContextualTarget = ({
   workspaceKey = null,
   activeContextualSelection = null,
   dismissedFocusNonce = null,
-  followPlayback = true
+  followPlayback = true,
+  contextualRepresentation = null
 } = {}) => {
   const safeCards = Array.isArray(cards) ? cards : [];
   const locateSegment = (cardId, segmentId) => {
@@ -1291,13 +1293,17 @@ export const resolveWorkspaceContextualTarget = ({
   let resolved = null;
   let source = 'none';
 
-  if (searchLocation) {
+  const manualLookupLocked = contextualRepresentation === 'split' && isSpeakingWorkspace && cursor.state === 'playing';
+  if (manualLookupLocked) {
+    resolved = audibleLocation;
+    if (resolved) source = 'audible';
+  } else if (searchLocation && contextualRepresentation !== 'full') {
     resolved = searchLocation;
     source = 'search';
   } else if (manualLocation) {
     resolved = manualLocation;
     source = 'manual';
-  } else if (followPlayback && audibleLocation) {
+  } else if (!contextualRepresentation && followPlayback && audibleLocation) {
     resolved = audibleLocation;
     source = cursor?.state === 'paused' ? 'paused-cursor' : 'audible';
   }
@@ -1339,6 +1345,7 @@ export const resolveWorkspaceContextualTarget = ({
         }
       : null,
     divergedFromAudible,
+    manualLookupLocked,
     isCardPrecisionPlaying,
     hasManualOverride: Boolean(manualLocation)
   };

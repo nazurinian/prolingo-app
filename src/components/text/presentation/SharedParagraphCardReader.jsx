@@ -666,7 +666,9 @@ export const SharedCardReadingSurface = ({
 
   const standaloneSelectionStore = useSharedReaderSelectionStore(workspaceKey);
   const bookInteraction = useContext(BookReaderInteractionContext);
-  const followPlayback = bookInteraction?.follow !== false;
+  const contextualFollow = bookInteraction?.contextualState?.source === 'audible'
+    && bookInteraction.contextualState.target?.cardId === card?.id;
+  const followPlayback = contextualFollow || bookInteraction?.follow !== false;
   const bookCoverageDetails = bookInteraction ? describeBookSplitCoverage(coverage) : '';
   const usesExternalSelectionOwner = Boolean(
     cardSelectionState !== null
@@ -804,9 +806,9 @@ export const SharedCardReadingSurface = ({
     standaloneSelectionStore.dismissedContextualFocusNonce
   ]);
 
-  const handleEffectiveSelectContextualSegment = useCallback((targetCard, segmentId) => {
+  const handleEffectiveSelectContextualSegment = useCallback((targetCard, segmentId, channel) => {
     if (typeof onSelectContextualSegment === 'function') {
-      onSelectContextualSegment(targetCard, segmentId);
+      onSelectContextualSegment(targetCard, segmentId, channel);
       return;
     }
     handleSelectSegment(segmentId);

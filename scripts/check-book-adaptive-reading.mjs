@@ -6,8 +6,39 @@ import { resolveBookPlaybackIntent } from '../src/domain/text/bookPlaybackDomain
 import { readBookTransportTarget } from '../src/services/playback/textStructuredPlaybackSessionService.js';
 import { BOOK_DISPLAY_LANGUAGES, BOOK_AUDIO_LANGUAGES, normalizeBookReading, resolveBookReading,
   shouldShowBookTranslation, isBookReading, oppositeBookChannel, resolveBookStructuralFocus } from '../src/domain/text/bookReadingPreferencesDomain.js';
+import { resolveWorkspaceContextualTarget } from '../src/components/text/presentation/sharedCardPresentationUtils.js';
 import { resolveTextReaderModeFromState } from '../src/domain/text/textCardPresentationStateDomain.js';
 import { resolveStructuredTextPlaybackChannelOrder } from '../src/domain/text/textStructuredPlaybackPreferenceDomain.js';
+
+test('HF2 uses one contextual target and resumes Split at the actual Sentence', () => {
+  const cards = [{ id: 'card', units: [{ id: 'section', viewKey: 'section', segments: [{ id: 'one' }, { id: 'two' }] }] }];
+  const cursor = { workspaceId: 'book', cardId: 'card', segmentId: 'one', precision: 'segment', state: 'playing', channel: 'meaning' };
+  const manual = { workspaceKey: 'book:uid', cardId: 'card', segmentId: 'two', channel: 'text' };
+  const resolve = (contextualRepresentation, current, activeContextualSelection = manual) => resolveWorkspaceContextualTarget({
+    cards, workspaceId: 'book', workspaceKey: 'book:uid', cursor: current, activeContextualSelection, contextualRepresentation,
+    followPlayback: false
+  });
+  const active = resolve('split', cursor);
+  assert.equal(active.manualLookupLocked, true);
+  assert.equal(active.target.source, 'audible');
+  assert.equal(active.target.segmentId, 'one');
+  assert.equal(active.target.channel, 'meaning');
+
+  const paused = resolve('split', { ...cursor, state: 'paused' });
+  assert.equal(paused.manualLookupLocked, false);
+  assert.equal(paused.target.source, 'manual');
+  assert.equal(paused.target.segmentId, 'two');
+  assert.equal(resolve('split', { ...cursor, state: 'paused' }, null).target, null);
+  assert.equal(resolve('split', { ...cursor, channel: 'text' }).target.channel, 'text');
+  assert.equal(resolve('split', null, null).target, null);
+  assert.equal(resolve('split', { ...cursor, precision: 'heading' }).target, null);
+
+  const full = resolve('full', cursor);
+  assert.equal(full.manualLookupLocked, false);
+  assert.equal(full.target.source, 'manual');
+  assert.equal(full.target.segmentId, 'two');
+  assert.equal(resolve('full', cursor, null).target, null);
+});
 
 const fixture = createJourneyToLondonFixture();
 const tree = resolveTextLibraryDocumentTree(fixture.snapshot, fixture.ids.documentId);

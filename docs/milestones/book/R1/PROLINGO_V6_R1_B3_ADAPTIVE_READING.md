@@ -41,3 +41,11 @@ Existing blue EN and purple ID treatments show the playback cursor's actual prec
 - Full Card showed channel-wide rendering with Card precision and manual lookup in both directions. Full Unit played two verified synthetic recordings as a Local Audio Full Section, with an emphasized Section label and no outline box.
 - Segment auto-revealed translation without a separate Study Box translation block. Focus followed actual ID and EN audio using the existing Speaker label and rail. The Segment to Full to Split transition preserved the selected Conversation Turn. Full Structured and Full Clear both retained the spoken highlight and collapsed inactive translation. Full Clear fit a 360 px viewport.
 - Browser speech used a deterministic adapter. The Local route used actual playback of a synthetic recording fixture. Earlier transfer, recovery and preset evidence was reused for those unchanged paths. Full Owner UAT, physical devices and live provider checks remain with R2. [Current design contract](../../../current/PROLINGO_V6_R1_B3_PLAYBACK_ADAPTIVE_READING_CONTRACT.md)
+
+## R1-B3-HF2
+
+Split Contextual now uses one shared lookup target across the Reader. It follows actual audio while playing, allows manual lookup while idle or paused, and returns to the audible Sentence on Resume. Stop clears the automatic lookup. Repeating a tap on the same text closes its manual lookup. Tap to Play retains its direct Sentence behavior when enabled. Split Unit and Split Card keep both language blocks with their Unit while retaining distinct playback grouping. Full lookup stays optional and manual during playback and fallback.
+
+Focused verification used synthetic Mixed content and deterministic Browser TTS in disposable Edge. Card, Focus, Segment, Full Structured and Full Clear were exercised. Checks covered both language directions, same-tap dismissal, Split Sentence Tap to Play, active/paused/resumed/stopped lookup, per-Turn placement, and manual Full Card and Full Unit lookup during playback. The adaptive-reading checks passed 7/7, and the production build and scoped lint passed.
+
+Consolidate remaining Owner findings after R1-C. Full Owner UAT remains with R2 after Neon. [Current design contract](../../../current/PROLINGO_V6_R1_B3_PLAYBACK_ADAPTIVE_READING_CONTRACT.md)

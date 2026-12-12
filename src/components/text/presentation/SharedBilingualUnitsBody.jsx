@@ -481,9 +481,7 @@ const UnitChannelStream = ({
     : (isTitleRole ? 'font-medium tracking-[-0.01em] text-slate-900 dark:text-slate-50' : appearancePres.primaryTextClass);
 
   const handleSegmentActivate = segmentId => {
-    if (lookupOnly) {
-      onSelectContextualSegment?.(card, segmentId);
-    } else if (selectionOnly) {
+    if (selectionOnly) {
       onSelectSegment?.(segmentId);
     } else if (book?.reading) {
       book.activate(segmentId, channel);
@@ -574,7 +572,7 @@ const UnitChannelStream = ({
                 segmentId={segment.id}
                 channel={channel}
                 interactive={book?.reading?.level !== 'card' || lookupOnly || selectionOnly}
-                disabled={flags.segmentDisabled}
+                disabled={flags.segmentDisabled || (book?.contextualState?.manualLookupLocked && (lookupOnly || selectionOnly || !book.tap))}
                 active={flags.active}
                 speaking={flags.speaking}
                 paused={flags.paused || (flags.fullChannelHighlighted && cursor?.state === 'paused')}
@@ -605,6 +603,7 @@ const UnitChannelStream = ({
               <button
                 type="button"
                 aria-pressed={isContextualTarget}
+                disabled={book?.contextualState?.manualLookupLocked}
                 aria-label={`Show ${secMeta.name} translation for sentence ${localIndex + 1} without playing audio`}
                 title={`Inspect ${secMeta.code} translation for sentence ${localIndex + 1} (select only, does not play audio)`}
                 data-shared-contextual-select={segment.id}
@@ -916,7 +915,7 @@ export const SharedBilingualUnitsBody = ({
   const secondaryChannel = effectiveBilingual.secondaryChannel;
   const adaptive = book?.reading;
   const groupedContextual = Boolean(adaptive?.lookupOnly && effectiveBilingual.isBilingual);
-  const cardGrouping = adaptive?.level === 'card' && (adaptive.representation === 'full' || groupedContextual);
+  const cardGrouping = adaptive?.level === 'card' && adaptive.representation === 'full';
   const autoVisibility = adaptive?.visibility ?? 'always';
   const renderMode = !effectiveBilingual.isBilingual ? effectiveBilingual.effectiveRenderMode
     : groupedContextual || cardGrouping ? 'separated'
@@ -1039,11 +1038,9 @@ export const SharedBilingualUnitsBody = ({
     && (cursor.precision === 'card' || cursor.precision === 'unit' && cursor.unitId === unit.id);
   const sharedContextual = contextualState ?? book?.contextualState;
   const contextualTarget = sharedContextual?.target;
-  const audibleTarget = adaptive?.representation === 'split' ? sharedContextual?.audibleTarget : null;
   const selectContextual = onSelectContextualSegment ?? book?.selectContextual;
   const dismissContextual = onDismissContextualTarget ?? book?.dismissContextual;
-  const activeContextualTarget = renderMode === 'contextual'
-    ? (adaptive?.sentenceContextual ? audibleTarget ?? contextualTarget : contextualTarget) : null;
+  const activeContextualTarget = renderMode === 'contextual' ? contextualTarget : null;
   const structuralFocus = unit => resolveBookStructuralFocus(adaptive, cursor, card.id, unit.id);
   const secondaryVisible = (unit, segment) => shouldShowBookTranslation(autoVisibility, cursor,
     { cardId: card.id, unitId: unit.id, segmentId: segment?.id });
@@ -1326,21 +1323,19 @@ export const SharedBilingualUnitsBody = ({
             ? appearancePres.appearance.secondaryFontSize : appearancePres.appearance.primaryFontSize}
           workspace={workspace} onPlaySegment={onPlaySegment} onSelectSegment={onSelectSegment}
           translationVisibility={secondary ? autoVisibility : null}
-          lookupOnly={groupedContextual} onSelectContextualSegment={selectContextual} />
+          lookupOnly={groupedContextual} />
       </div>
     );
     const showUnitTranslation = unit => unit.segments.some(segment => secondaryVisible(unit, segment));
-    const manual = contextualTarget?.source === 'manual' ? contextualTarget : null;
-    const contextualTargets = groupedContextual ? [audibleTarget,
-      manual?.segmentId !== audibleTarget?.segmentId || manual?.channel !== audibleTarget?.channel ? manual : null].filter(Boolean) : [];
+    const target = groupedContextual ? contextualTarget : null;
     const renderUnit = (unit, unitIndex, secondaryOnly = false) => {
       const meta = resolveUnitMeta(unit, unitIndex);
-      const callouts = !secondaryOnly && contextualTargets.filter(target => target.cardId === card.id && target.unitViewKey === unit.viewKey)
-        .map(target => <ContextualBlockCallout key={target.source === 'manual' ? 'manual' : 'audible'} cursor={cursor}
-          placement={contextualPlacement === 'above' ? 'above' : 'below'} target={target}
-          secondaryChannel={oppositeBookChannel(target.channel) ?? secondaryChannel} workspace={workspace}
-          bodyStyle={meta.isTurn ? conversationSecondaryStyle : paragraphNoIndentSecondaryStyle}
-          appearancePres={appearancePres} onDismissContextualTarget={dismissContextual} disabled />);
+      const callout = !secondaryOnly && target?.cardId === card.id && target.unitViewKey === unit.viewKey
+        ? <ContextualBlockCallout cursor={cursor} placement={contextualPlacement === 'above' ? 'above' : 'below'} target={target}
+            secondaryChannel={oppositeBookChannel(target.channel) ?? secondaryChannel} workspace={workspace}
+            bodyStyle={meta.isTurn ? conversationSecondaryStyle : paragraphNoIndentSecondaryStyle}
+            appearancePres={appearancePres} onDismissContextualTarget={dismissContextual} disabled />
+        : null;
       return <SharedAuthoredUnitShell key={unit.viewKey} unit={unit} authoredUnitIndex={meta.authoredUnitIndex}
         speakerInfo={meta.speakerInfo} isRepeatedSpeaker={meta.isRepeatedSpeaker}
         isAudibleTurn={!secondaryOnly && meta.isAudibleTurn} structuralFocus={structuralFocus(unit)} cursorState={cursor.waitingForAudio ? 'waiting' : cursor.state}
@@ -1348,11 +1343,11 @@ export const SharedBilingualUnitsBody = ({
         workspaceStylePresentation={workspaceStylePresentation} isTitleRole={isTitleRole}
         unitPlayButton={secondaryOnly ? null : renderUnitPlay(unit)} allowInlineLeadIn
         renderBody={({ inlineLeadIn }) => <div data-shared-unit-separated={unit.viewKey}>
-          {contextualPlacement === 'above' && callouts}
+          {contextualPlacement === 'above' && callout}
           {secondaryOnly ? renderChannel(unit, meta, secondaryChannel, true, inlineLeadIn)
             : renderChannel(unit, meta, primaryChannel, false, inlineLeadIn)}
           {!secondaryOnly && !cardGrouping && showUnitTranslation(unit) && renderChannel(unit, meta, secondaryChannel, true, null)}
-          {contextualPlacement !== 'above' && callouts}
+          {contextualPlacement !== 'above' && callout}
         </div>} />;
     };
     const translatedUnits = cardGrouping ? units.filter(showUnitTranslation) : [];

@@ -163,7 +163,7 @@ export const useSharedReaderSelectionStore = workspaceKey => {
         workspaceKey: normalizedKey
       });
       const shouldUpdateContextual = Boolean(options?.updateContextual && nextCardState?.manualAnchor?.segmentId);
-      const nextContextualTarget = shouldUpdateContextual
+      const lookupTarget = shouldUpdateContextual
         ? {
             workspaceKey: normalizedKey,
             cardId,
@@ -173,12 +173,11 @@ export const useSharedReaderSelectionStore = workspaceKey => {
             pinnedManual: true
           }
         : previous.activeContextualTarget;
-      const contextualChanged = shouldUpdateContextual && (
-        previous.activeContextualTarget?.cardId !== nextContextualTarget?.cardId
-        || previous.activeContextualTarget?.unitViewKey !== nextContextualTarget?.unitViewKey
-        || previous.activeContextualTarget?.segmentId !== nextContextualTarget?.segmentId
-        || previous.activeContextualTarget?.channel !== nextContextualTarget?.channel
-      );
+      const sameLookup = lookupTarget?.cardId === previous.activeContextualTarget?.cardId
+        && lookupTarget?.segmentId === previous.activeContextualTarget?.segmentId
+        && lookupTarget?.channel === previous.activeContextualTarget?.channel;
+      const nextContextualTarget = shouldUpdateContextual && payload.toggleContextual && sameLookup ? null : lookupTarget;
+      const contextualChanged = shouldUpdateContextual && (!sameLookup || nextContextualTarget === null);
       const shouldDismissContextualFocus = Boolean(
         shouldUpdateContextual
         && focusTarget
