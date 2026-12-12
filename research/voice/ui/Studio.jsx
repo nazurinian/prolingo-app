@@ -256,6 +256,7 @@ function ListeningForm({ clip, data, action }) {
 
 function Acceptance({ data, recentClip, setRecentClip, installed, action }) {
   const [search, setSearch] = useState('');
+  const [family, setFamily] = useState('');
   const [language, setLanguage] = useState('');
   const [gate, setGate] = useState('');
   const [host, setHost] = useState('');
@@ -301,13 +302,19 @@ function Acceptance({ data, recentClip, setRecentClip, installed, action }) {
     const maximumCoverage = Math.max(0, ...[...coverageByConfig.values()].map(positions => positions.size));
     const valid = attempts.some(item => item.state === 'valid');
     return (!search || (lead.name + lead.family + models.map(model => model.runtime).join(' ')).toLowerCase().includes(search.toLowerCase()))
-      && (!language || lead.languages.includes(language)) && (!gate || lead.gate === gate)
+      && (!family || lead.family === family) && (!language || lead.languages.includes(language)) && (!gate || lead.gate === gate)
       && (!host || models.some(model => model.host === host))
       && (!license || (license === 'review' ? !models.some(model => model.redistribution) : models.some(model => model.redistribution)))
       && (!coverageFilter || (coverageFilter === 'partial' ? maximumCoverage > 0 && maximumCoverage < 48 : coverageFilter === 'full' ? maximumCoverage === 48 : maximumCoverage === 0))
       && (!test || (test === 'untested' ? !attempts.length : test === 'valid' ? valid : attempts.some(item => item.state === test)))
       && (!owner || (owner === 'pending' ? !values.length || values.includes('pending') : values.includes(owner)))
       && (!decisionFilter || (decisionFilter === 'unreviewed' ? !decisions.length : decisions.includes(decisionFilter)));
+  });
+  const familySummaries = [...new Set(data.candidates.map(lead => lead.family))].map(name => {
+    const leads = data.candidates.filter(lead => lead.family === name);
+    const originals = leads.flatMap(lead => leadClips(lead.id))
+      .filter(clip => clip.identity.fixture === data.fixtureHash && clip.identity.target.representation !== 'composition');
+    return [name, leads.length, originals.length];
   });
   return <>
     <div className="section-heading"><div><h2>Acceptance Center</h2><p>{data.candidates.length} leads · {data.configurations.length} registered configurations · {data.judgments.length} listening judgments</p></div>
@@ -317,6 +324,8 @@ function Acceptance({ data, recentClip, setRecentClip, installed, action }) {
         <h3>Candidate registry</h3>
         <label>Search family, model or runtime<input value={search} onChange={event => setSearch(event.target.value)} /></label>
         <div className="form-grid filters">
+          <label>Engine family<select value={family} onChange={event => setFamily(event.target.value)}><option value="">All</option>
+            {familySummaries.map(([name, leads, originals]) => <option key={name} value={name}>{name} · {leads} leads · {originals} London clips</option>)}</select></label>
           <label>Language<select value={language} onChange={event => setLanguage(event.target.value)}><option value="">All</option><option value="en">English</option><option value="id">Indonesian</option></select></label>
           <label>Host<select value={host} onChange={event => setHost(event.target.value)}><option value="">All</option>{Object.entries(labelHost).map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>
           <label>Preflight<select value={gate} onChange={event => setGate(event.target.value)}><option value="">All</option>{[...new Set(data.candidates.map(lead => lead.gate))].map(id => <option key={id}>{id}</option>)}</select></label>
@@ -337,12 +346,15 @@ function Acceptance({ data, recentClip, setRecentClip, installed, action }) {
           <p>{candidate.reason}</p><p>{candidate.license} · <a href={candidate.source} target="_blank" rel="noreferrer">Upstream source</a></p>
           {selected.map(model => {
             const outputs = data.clips.filter(item => item.available && item.identity.config === model.id && item.identity.target.fixture === data.fixtureHash);
+            const installation = data.installations.findLast(row => row.model === model.id && row.state === 'verified');
             const installedText = model.host === 'browser' ? installed.includes(model.id) ? 'Weights cached in this browser' : 'Weights absent in this browser'
               : model.availability.installed === true ? 'Verified installation' : model.availability.installed === false ? 'Unavailable' : 'Provider or system-managed';
             return <article className="campaign" key={model.id}><strong>{model.id}</strong><small>{model.runtime} · {model.revision} · {mb(model.modelBytes)}</small>
               <small>{installedText}{model.availability.loaded ? ' · session loaded' : ''}</small>
+              {installation && <small>Model assets {mb(installation.installedModelBytes ?? installation.footprintBytes)} · with isolated runtime {mb(installation.fullFootprintBytes)}</small>}
               <small>{model.blocked || ['en','id'].map(lang => `${lang.toUpperCase()} ${new Set(outputs.filter(item => item.identity.target.language === lang && item.identity.target.representation === 'split').map(item => item.identity.target.id)).size}/37 split, ${new Set(outputs.filter(item => item.identity.target.language === lang && item.identity.target.representation === 'unit').map(item => item.identity.target.id)).size}/11 units`).join(' · ')}</small>
               <div className="row"><a href={toLink(model.id)}>Export configuration</a>
+                {model.privateReview && <a href={toLink(model.id) + '&private=1'}>Private review ZIP</a>}
                 {(model.host === 'browser' && installed.includes(model.id) || model.assets && model.availability.installed) &&
                   <button className="secondary" onClick={() => {
                     if (!window.confirm('Remove these model weights? Saved audio and reviews remain.')) return;

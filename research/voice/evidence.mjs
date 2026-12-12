@@ -17,11 +17,9 @@ const textBlob = (text, type = 'text/plain') => new Blob([text], { type });
 const clipPath = clip => `audio/${clip.digest}.${clip.identity.codec}`;
 const isHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 
-const privateReviewLeads = new Set(['18', '20', '10', '22', '24']);
 const exportAllowed = (clip, privateReview) => {
   const model = configurations.find(row => row.id === clip.identity.config);
-  return Boolean(model && (clip.redistribution && model.redistribution
-    || privateReview && (model.privateReview || privateReviewLeads.has(model.lead))));
+  return Boolean(model && (clip.redistribution && model.redistribution || privateReview && model.privateReview));
 };
 
 export async function exportEvidence(ledger, selection, { privateReview = false } = {}) {

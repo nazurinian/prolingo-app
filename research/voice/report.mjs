@@ -18,7 +18,8 @@ const comparisons = Object.fromEntries(['en','id'].flatMap(language => ['split',
   ['local','online'].map(host => [`${language}/${representation}/${host}`,
     comparisonRows(state, language, host, representation, {}, 'speed').map(({ active: _active, ...entry }) => entry)]))));
 const candidates = state.candidates.map(lead => ({
-  ...lead, configurations: state.configurations.filter(model => model.lead === lead.id).map(model => {
+  ...lead, acquisitions: state.installations.filter(row => row.lead === lead.id && row.state === 'acquired'),
+  configurations: state.configurations.filter(model => model.lead === lead.id).map(model => {
     const clips = london.filter(clip => clip.identity.config === model.id);
     const attempts = state.attempts.filter(row => row.model === model.id);
     const latestInstall = state.installations.findLast(row => row.model === model.id && row.state === 'verified');
@@ -36,9 +37,10 @@ const candidates = state.candidates.map(lead => ({
     return { id: model.id, host: model.host, revision: model.revision, runtime: model.runtime,
       precision: model.precision ?? null, modelBytes: model.modelBytes ?? null, voices: model.voices,
       installed: model.availability.installed, installedReason: model.availability.reason,
-      redistribution: model.redistribution ?? false, britishProvenance: model.britishProvenance ?? null,
+      redistribution: model.redistribution ?? false, privateReview: model.privateReview ?? false, britishProvenance: model.britishProvenance ?? null,
       declaredAssetBytes: model.assets ? sum([...model.assets, ...(model.reference ? [model.reference[1]] : [])].map(([,size]) => size)) : null,
-      latestInstall: latestInstall ?? null, coverage: languages, engineering, attempts: counts(attempts),
+      latestInstall: latestInstall ?? null, acquisitions: state.installations.filter(row => row.model === model.id && row.state === 'acquired'),
+      coverage: languages, engineering, attempts: counts(attempts),
       historicalOutputs: state.clips.filter(clip => clip.available && clip.identity.config === model.id && clip.identity.fixture !== state.fixtureHash).length,
       distinctLondonOriginals: clips.filter(clip => clip.identity.target.representation !== 'composition').length,
       listening: state.judgments.filter(row => row.model === model.id), dispositions: state.dispositions.filter(row => row.model === model.id) };

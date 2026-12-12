@@ -149,7 +149,7 @@ export const configurations = [
   { id: 'windows-hazel', lead: 'sapi', host: 'native', runtime: 'Windows System.Speech', revision: 'Windows 10 • SAPI Desktop', voices: [['Microsoft Hazel Desktop', 'Hazel', 'en']], maxText: 2400, redistribution: false },
   { id: 'arbo-paradee-int8', lead: '18', host: 'native', runtime: 'ONNX Runtime Node 1.21.0 • CPU (2 threads)',
     revision: 'ARBO-TEAM/arboTTS v2.4.0', release: 'v2.4.0', precision: 'int8', voices: [['ardi', 'Ardi', 'id']], maxText: 450,
-    frontend: 'prolingo-paradee-id-g2p-v1', redistribution: false,
+    frontend: 'prolingo-paradee-id-g2p-v1', redistribution: false, privateReview: true,
     assets: [
       ['arbo_paradee_8m.onnx', 9037971, '0a858866e77923cc2f8f18dbcad2c398db4c99d60d39725ffd544f5f829d418c'],
       ['vocab.json', 1489, '2f463e209782e9a97c84c29bb7e6267a5eb9569db525e6b83d170d4a5ff73721']
@@ -157,7 +157,7 @@ export const configurations = [
   { id: 'arbo-nina-int8', lead: '20', host: 'native', runtime: 'ONNX Runtime Node 1.21.0 • CPU (2 threads)',
     revision: 'ARBO-TEAM/arboTTS v2.6.0 • deba3d8a779f290ce141ebdcfe9c1396e251f1b9', release: 'v2.6.0',
     precision: 'int8', voices: [['nina', 'Nina', 'id']], maxText: 450, modelBytes: 19329003,
-    frontend: 'prolingo-vits-id-g2p-v1', redistribution: false,
+    frontend: 'prolingo-vits-id-g2p-v1', redistribution: false, privateReview: true,
     assets: [
       ['arbotts_v2_nina_int8.onnx', 19329003, '0415d4d6802ff1447e3edda36375045405f52e86cc56ab04e242a8e5f75280ab'],
       ['arbotts_v2_nina_int8.onnx.json', 5716, '3f28b90e42f8bfde45b00f189708c9b08d51f9b921330e185908945d38ff54ad']
@@ -174,7 +174,7 @@ export const configurations = [
     revision: '3cadd1ee6394adea1bd021217a0e650ede09a323', python: 'supertonic-1.3.1', maxText: 650, modelBytes: 398075273,
     frontend: 'supertonic-8-steps-300-char-chunks-300ms-pause',
     voices: [['F1', 'F1', 'id'], ['M1', 'M1', 'id'], ['F1', 'F1 · English comparison', 'en'], ['M1', 'M1 · English comparison', 'en']],
-    britishProvenance: false, redistribution: false,
+    britishProvenance: false, redistribution: false, privateReview: true,
     assetRoot: 'https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/',
     assets: [
       ['onnx/duration_predictor.onnx', 3700147, 'c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db'],
