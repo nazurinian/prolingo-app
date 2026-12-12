@@ -61,6 +61,7 @@ const runs = state.runs.map(run => {
       networkWallMs: total(successful.map(row => row.metrics.onlineWallMs)),
       cpuMs: total(successful.map(row => row.metrics.cpuMs)),
       peakSampledRssBytes: maximum(successful.map(row => row.metrics.sampledRssBytes)),
+      peakProcessRssBytes: maximum(successful.map(row => row.metrics.peakProcessRssBytes)),
       peakSampledVramBytes: maximum(successful.map(row => row.metrics.sampledVramBytes)),
       audioMs: total(successful.map(row => row.metrics.durationMs))
     },

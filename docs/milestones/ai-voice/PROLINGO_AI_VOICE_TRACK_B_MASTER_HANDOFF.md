@@ -1,6 +1,16 @@
 # ProLingo AI Voice Track B Master Handoff
 
-**Checkpoint:** B0, 2026-12-12 (Asia/Jakarta)
+## Current research checkpoint
+
+The [Universal AI Voice Research Contract v2.1](PROLINGO_AI_VOICE_UNIVERSAL_RESEARCH_CONTRACT_v2.md) governs current work. It was committed at `dc91b6ffce3fa9abb274110c48f7af81a19bdf9e`. The Owner accepted B1-A as an engineering checkpoint at `bf896b999b87448ee221616809704db7eb0b9c7c`. Its original measurements and known FP16 failure remain [available](b1-a-evidence/measurements.json).
+
+For the Universal Voice Studio, start with the [R1/R2 campaign and R3 Owner handoff](PROLINGO_AI_VOICE_UNIVERSAL_R1_R2_CAMPAIGN.md) and the [ledger-derived campaign snapshot](universal-r1-r2-summary.json). That handoff records the active adapter inventory, actual London evidence, candidate disposition, launch and recovery instructions. Run `node research/voice/server.mjs` from `prolingo-ai` and open [Voice Testing Studio](http://127.0.0.1:5221/ai-voice-studio.html).
+
+Track B is at the R3 evaluation gate. The Owner owns listening acceptance and final selection. Track A still owns the Beta and release schedule. Device qualification and product integration have separate gates.
+
+## Historical B0 checkpoint
+
+**Checkpoint date:** 2026-12-12 (Asia/Jakarta)
 **Research worktree:** `prolingo-ai`, branch `feature/ai-voice`
 **Application baseline:** ProLingo `6.0.3-beta.10-rc.1`, `v6-beta` at `e1070f872620e8602d438a03c406728c3a38d1f4`
 **B0 scope:** Baseline synchronisation, isolated lab verification and research handoff. Owner review is the B0 acceptance gate.
