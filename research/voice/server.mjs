@@ -56,6 +56,8 @@ if (process.argv.includes('--import-b1a')) {
   });
   app.use('/voice-api', express.json({ limit: '6mb' }));
   app.get('/', (_req, res) => res.redirect('/ai-voice-studio.html'));
+  app.get('/ai-voice-studio.html', (_req, res) => res.sendFile(join(repository, 'ai-voice-studio.html')));
+  app.get('/research/voice/ui/studio.css', (_req, res) => res.sendFile(join(repository, 'research/voice/ui/studio.css')));
   const state = async () => {
     queue.interrupt(false);
     const disk = await statfs(root);
