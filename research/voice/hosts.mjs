@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { createEdgeTtsStream } from '../../server/edgeTtsService.js';
 import { inspectPcmWav } from './audio.mjs';
+import { renderLaras } from './laras-worker.mjs';
 
 const cap = 4 * 1024 * 1024;
 const nearby = path => fileURLToPath(new URL(path, import.meta.url));
@@ -138,7 +139,8 @@ export function makeHosts(root, ledger) {
     runtimeReady.delete(model.id);
     try {
       const manifest = JSON.parse(await readFile(join(folder, 'installation.json'), 'utf8'));
-      if (manifest.revision === model.runtimeRevision && manifest.files.some(([filename]) => filename === model.executable)
+      if (manifest.revision === model.runtimeRevision && Array.isArray(manifest.files)
+        && manifest.files.some(([filename]) => filename === model.executable)
         && (await Promise.all(manifest.files.map(asset => checkAsset(folder, asset)))).every(Boolean)) runtimeReady.add(model.id);
     } catch (error) {
       if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
@@ -266,6 +268,10 @@ export function makeHosts(root, ledger) {
       return generateOnline(item, signal);
     }
     if (model.host !== 'native' || status(model).reason || loading) throw Error('Native model is unavailable.');
+    if (model.executable) {
+      unload();
+      return renderLaras(directory(model), join(runtimeDirectory(model), model.executable), item, signal);
+    }
     let sessionLoadMs = null;
     const abort = () => unload();
     signal.addEventListener('abort', abort, { once: true });
@@ -276,8 +282,7 @@ export function makeHosts(root, ledger) {
         const session = model.id === 'windows-hazel'
           ? lineSession('powershell.exe', ['-NoProfile','-NonInteractive','-File',nearby('./native-win.ps1')], root)
           : model.python ? lineSession(pythonExecutable(model), ['-I', nearby('./py-worker.py'), model.id, directory(model)], root)
-            : model.worker ? lineSession(process.execPath, [nearby(model.worker), directory(model),
-              ...(model.executable ? [join(runtimeDirectory(model), model.executable)] : [])], root)
+            : model.worker ? lineSession(process.execPath, [nearby(model.worker), directory(model)], root)
             : lineSession(process.execPath, [nearby('./arbo-worker.mjs'), directory(model), ...model.assets.map(([filename]) => filename)], root);
         current = { id: model.id, run: item.run, session, generated: 0 };
         if (!(await session.read(signal)).ready) throw Error('Native host failed to initialise.');

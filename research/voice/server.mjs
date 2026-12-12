@@ -176,7 +176,7 @@ if (process.argv.includes('--import-b1a')) {
   app.use('/voice-api', (_req, res) => res.status(404).json({ error: 'Unknown research API path.' }));
   const vite = await createViteServer({ root: repository, envDir: root, configFile: false, plugins: [react()],
     cacheDir: join(root, 'vite-cache'), optimizeDeps: { entries: ['ai-voice-studio.html'], include: ['kokoro-js'] },
-    server: { middlewareMode: true, hmr: false, host: '127.0.0.1', cors: false,
+    server: { middlewareMode: true, hmr: false, ws: false, host: '127.0.0.1', cors: false,
       fs: { strict: true, allow: [repository], deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**'] } },
     appType: 'mpa' });
   app.use(vite.middlewares);

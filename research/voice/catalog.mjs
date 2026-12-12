@@ -89,7 +89,7 @@ export const configurations = [
       ['tokenizer.json', 11423986, '408f669b7e2b045fdf54201d815bd364e6667dbd845115da81239c40bc6dcfd1'],
       ['tokenizer_config.json', 533, '49f78845596a82bf15c83673794bdf9f76f812b11f60ab6a2239d9be65b00676']
     ] },
-  { id: 'laras-id-int8', lead: '21', host: 'native', worker: 'laras-worker.mjs',
+  { id: 'laras-id-int8', lead: '21', host: 'native',
     runtime: 'Laras ONNX v0.2.1 · Rust CPU CLI (2 threads)', revision: `${larasRevision} / Pocket ID @${pocketIdRevision}`,
     runtimeRevision: larasRevision, runtimeFolder: 'laras-0.2.1', executable: 'bin/laras_onnx.exe',
     precision: 'mixed-int8', maxText: 500, modelBytes: 164066504, assetFolder: 'pocket-sherpa-id',
