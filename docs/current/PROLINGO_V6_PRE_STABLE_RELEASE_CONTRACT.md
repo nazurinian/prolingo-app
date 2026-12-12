@@ -5,7 +5,7 @@
 - **Isolated Book UAT branch** `test/text-v2-uat`
 - **Accepted Book UI baseline** `605264035f16bbdc68136d2fcc86e49709eb0152`
 - **Book feature/UI development** Frozen except the explicitly scoped R1-B2/R1-B3 design and pre-Stable polish below.
-- **Authorized stage** R1-B3 on local `v6-beta` after R1-B2 acceptance. The Owner authorized publishing the accepted R1-B2 checkpoint to `v6-beta`. R1-B3 publication and R1-C require separate approval. Worktree consolidation remains in R1-D.
+- **Authorized stage** The Owner acknowledged R1-B3-HF2 engineering results and authorized R1-C at `6c14463c1facea98017751357819762d954a9ee3`. [R1-C closure](../milestones/book/R1/PROLINGO_V6_R1_C_MIGRATION_CLOSURE.md) gives a technical GO for R1-D. R1-D requires separate Owner approval. Full Owner UAT remains in R2 after Neon.
 
 This contract supersedes outdated F6 status and pre-release scope in the current master roadmap, handoff and Book data/audio contract. It does not replace their accepted functional and data-safety requirements.
 
@@ -34,7 +34,7 @@ This contract supersedes outdated F6 status and pre-release scope in the current
 | R1-B — Book Database Management (Full Backup & Restore) | Separate pre-Stable milestone after R0 safety closure and R1 integration acceptance, subject to explicit implementation authorization. Reuse verified recovery primitives for a user-facing, exact Book-only full-library archive and candidate-based restore. See section 3.1. |
 | R1-B2 — Database Information, Data Templates & User Documentation | Owner-approved addition after R1-B acceptance. See section 3.2. |
 | R1-B3 — Playback Granularity & Adaptive Reading | Owner-approved design after R1-B2; see the [locked contract](PROLINGO_V6_R1_B3_PLAYBACK_ADAPTIVE_READING_CONTRACT.md). Scope-limited exception to the Reader freeze. |
-| R1-C — Migration Closure & Architecture Audit | Separately gated after R1-B, R1-B2 and R1-B3 acceptance. Reconcile migration and rollback evidence, review active and archived storage and writer ownership across environments, and audit compatibility and remaining architecture risks. Deliver a consolidated closure report and R2 readiness decision. Production cutover and source deletion require separate authorization. |
+| R1-C — Migration Closure & Architecture Audit | Separately authorized after R1-B and R1-B2 acceptance and acknowledgment of R1-B3-HF2 engineering results. Reconcile migration and rollback evidence, review active and archived storage and writer ownership across environments, and audit compatibility and remaining architecture risks. The [closure report](../milestones/book/R1/PROLINGO_V6_R1_C_MIGRATION_CLOSURE.md) reconciles accepted evidence, defines the R2/R3 follow-ups and records technical GO for R1-D. Production cutover and source deletion require separate authorization. |
 | R1-D — Project & Repository Consolidation | After R1-C, safely consolidate official worktree, branches, docs and artifacts. See section 3.3. |
 | Pre-Stable Application Shell Polish — Neon | Separate scoped design/copy milestone after integration and before final R2 sign-off. See section 4. Owner reviews landing-page direction before implementation. |
 | R2 — Release Hardening & Integrated Verification | Cross-environment regressions, data/recording/preset/ZIP integrity, recovery, production build, realistic library performance, physical Android playback and background-media/lock-screen qualification, live provider smoke checks, responsive and startup behaviour, PWA/manifest where applicable. Reuse valid evidence. Documentation accurate and owner sign-off required. |
@@ -129,6 +129,10 @@ Owner screenshot of A Journey to London in Shared Reader / Full Structured at a 
 - N-B02: Restore confirmation popup appears at top rather than centered in viewport. Center consistently with accepted modal behavior; preserve focus, accessibility and explicit confirmation.
 - N-B03: successful `Book backup restored` notice requires manual Dismiss. Prefer auto-dismiss after approximately 4–5 seconds, retaining manual close; errors and consequential warnings remain persistent until acknowledged. Preserve operation outcome and accessibility.
 - N-B04: Refine Contextual paragraph indentation and the remaining R1-B3 presentation details using existing Reader styles. Full Owner UAT, particularly Focus and Segment, is scheduled for R2 after Neon. [R1-B3 behavior contract](./PROLINGO_V6_R1_B3_PLAYBACK_ADAPTIVE_READING_CONTRACT.md)
+
+### 4.5 Global Player sizing across Book and Table
+
+- Align the shared compact player's geometry and spacing across Book and Table. Preserve the Book context line through Ready, Waiting and playback, and keep source information readable. Compare both environments in Ready, Waiting, Playing and Paused, plus expanded details, at desktop, intermediate width and 360 px. Use the measured baseline in the [R1-C closure](../milestones/book/R1/PROLINGO_V6_R1_C_MIGRATION_CLOSURE.md#consolidated-owner-and-neon-queue).
 
 ## 5. Workflow and protections
 
