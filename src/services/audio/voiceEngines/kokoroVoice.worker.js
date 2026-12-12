@@ -1,14 +1,12 @@
 // ProLingo AI Voice v0.2 — dedicated experimental Web Worker.
 // Do not import this worker from App.jsx or the P9 player.
-const MODEL_ID = 'onnx-community/Kokoro-82M-v1.0-ONNX';
+import { KOKORO_MODEL_ID, KOKORO_PROFILES } from './kokoroLabProfiles.js';
+
 let tts = null;
 let loader = null;
 let kokoro = null;
 let loadedProfile = null;
-const PROFILES = Object.freeze({
-  'wasm-q8': { device: 'wasm', dtype: 'q8' },
-  'webgpu-fp32': { device: 'webgpu', dtype: 'fp32' }
-});
+let loadCount = 0;
 const cancelled = new Set();
 
 const notify = (message, transfer = []) => self.postMessage(message, transfer);
@@ -38,12 +36,18 @@ async function probeWebGPU() {
     reason: 'WebGPU adapter tersedia di Worker; belum menguji memori/model.',
     shaderF16: Boolean(adapter.features?.has?.('shader-f16')),
     maxBufferMB: Number.isFinite(adapter.limits?.maxBufferSize)
-      ? Math.round(adapter.limits.maxBufferSize / 1048576) : null
+      ? Math.round(adapter.limits.maxBufferSize / 1048576) : null,
+    adapterInfo: adapter.info ? {
+      vendor: adapter.info.vendor,
+      architecture: adapter.info.architecture,
+      description: adapter.info.description,
+      isFallbackAdapter: adapter.info.isFallbackAdapter
+    } : null
   };
 }
 
 async function loadModel(id, profile = 'wasm-q8') {
-  const selected = PROFILES[profile];
+  const selected = Object.hasOwn(KOKORO_PROFILES, profile) ? KOKORO_PROFILES[profile] : null;
   if (!selected) throw new Error('Profil Kokoro tidak tersedia.');
   if (loader && loadedProfile !== profile) {
     throw new Error('Model lain sedang dimuat. Ganti profil melalui tombol pilihan di lab.');
@@ -55,13 +59,20 @@ async function loadModel(id, profile = 'wasm-q8') {
         const check = await probeWebGPU();
         if (!check.supported) throw new Error(check.reason);
       }
+      const importStart = performance.now();
       kokoro = await import('kokoro-js');
-      tts = await kokoro.KokoroTTS.from_pretrained(MODEL_ID, {
+      const sessionStart = performance.now();
+      loadCount += 1;
+      tts = await kokoro.KokoroTTS.from_pretrained(KOKORO_MODEL_ID, {
         dtype: selected.dtype,
         device: selected.device,
         progress_callback: detail => notify({ type: 'progress', id, detail })
       });
-      return tts;
+      return {
+        loadCount,
+        runtimeImportMs: Math.round(sessionStart - importStart),
+        sessionInitMs: Math.round(performance.now() - sessionStart)
+      };
     })().catch(error => {
       loader = null;
       tts = null;
@@ -69,7 +80,7 @@ async function loadModel(id, profile = 'wasm-q8') {
       throw error;
     });
   }
-  await loader;
+  return loader;
 }
 
 function emitAudio(id, text, rawAudio, generationMs) {
@@ -94,8 +105,8 @@ async function processMessage(message) {
       return;
     }
     if (type === 'load') {
-      await loadModel(id, profile);
-      notify({ type: 'ready', id, profile });
+      const metrics = await loadModel(id, profile);
+      notify({ type: 'ready', id, profile, metrics });
       return;
     }
     if (type !== 'generate' && type !== 'stream') return;

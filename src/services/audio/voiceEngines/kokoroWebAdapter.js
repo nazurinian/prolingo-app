@@ -1,8 +1,9 @@
 // ProLingo AI Voice v0.2 — Web Kokoro adapter with an isolated worker.
 // Never route the established P9 player through this experimental engine yet.
 import { VOICE_OUTPUT } from './voiceEngineRegistry.js';
+import { KOKORO_PROFILES } from './kokoroLabProfiles.js';
 
-export const KOKORO_MODEL_ID = 'onnx-community/Kokoro-82M-v1.0-ONNX';
+export { KOKORO_MODEL_ID } from './kokoroLabProfiles.js';
 export const KOKORO_BRITISH_VOICES = Object.freeze([
   { id: 'bf_emma', name: 'Emma', locale: 'en-GB' },
   { id: 'bf_isabella', name: 'Isabella', locale: 'en-GB' },
@@ -15,8 +16,8 @@ export const KOKORO_BRITISH_VOICES = Object.freeze([
 ]);
 export const KOKORO_MAX_LAB_TEXT = 450;
 export const KOKORO_LAB_PROFILES = Object.freeze([
-  { id: 'wasm-q8', label: 'WASM / CPU · Q8 (~92 MB)', device: 'wasm', dtype: 'q8' },
-  { id: 'webgpu-fp32', label: 'WebGPU / GPU · FP32 (~326 MB)', device: 'webgpu', dtype: 'fp32' }
+  KOKORO_PROFILES['wasm-q8'],
+  KOKORO_PROFILES['webgpu-fp32']
 ]);
 
 export function validateKokoroLabText(text) {
@@ -76,7 +77,7 @@ export function createKokoroWebAdapter({
   profile = 'wasm-q8',
   workerFactory = () => new Worker(new URL('./kokoroVoice.worker.js', import.meta.url), { type: 'module' })
 } = {}) {
-  if (!KOKORO_LAB_PROFILES.some(item => item.id === profile)) {
+  if (!Object.hasOwn(KOKORO_PROFILES, profile)) {
     throw new TypeError('Profil Kokoro tidak dikenal.');
   }
   let worker = null;
@@ -113,7 +114,7 @@ export function createKokoroWebAdapter({
       } else if (data.type === 'ready' && request.kind === 'load') {
         requests.delete(data.id);
         ready = true;
-        request.resolve();
+        request.resolve(data.metrics);
       } else if (data.type === 'chunk' && request.kind === 'stream') {
         request.queue.push({
           text: data.text,

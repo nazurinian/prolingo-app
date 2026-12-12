@@ -34,7 +34,9 @@ const mockWorker = {
       if (payload.type === 'probe-webgpu') this.onmessage({ data: {
         type: 'probe', id: payload.id, detail: { supported: true, reason: 'mock adapter', shaderF16: false, maxBufferMB: 128 }
       } });
-      if (payload.type === 'load') this.onmessage({ data: { type: 'ready', id: payload.id } });
+      if (payload.type === 'load') this.onmessage({ data: {
+        type: 'ready', id: payload.id, metrics: { loadCount: 1, runtimeImportMs: 10, sessionInitMs: 20 }
+      } });
       if (payload.type === 'generate' || payload.type === 'stream') {
         this.onmessage({
           data: {
@@ -53,8 +55,9 @@ const kokoro = createKokoroWebAdapter({ workerFactory: () => mockWorker });
 const gpuProbe = await kokoro.probeWebGPU();
 assert.equal(gpuProbe.supported, true);
 assert.equal(gpuProbe.maxBufferMB, 128);
-await kokoro.load();
+assert.deepEqual(await kokoro.load(), { loadCount: 1, runtimeImportMs: 10, sessionInitMs: 20 });
 assert.equal(kokoro.isLoaded(), true);
+assert.equal(await kokoro.load(), undefined);
 let result = [];
 for await (const chunk of kokoro.stream({ text: 'Hello!', voiceId: 'bf_emma' })) result.push(chunk);
 assert.equal(result.length, 1);
@@ -68,4 +71,5 @@ await assert.rejects(async () => {
   for await (const _ of kokoro.stream({ text: 'Hello!', voiceId: 'not-real' })) { /* no-op */ }
 }, /tidak dikenal/);
 kokoro.dispose();
+assert.equal(kokoro.isLoaded(), false);
 console.log('PASS: Kokoro lab text, asynchronous queue, worker load, generate and streaming contracts.');
