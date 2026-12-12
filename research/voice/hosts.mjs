@@ -1,0 +1,223 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { readFile, mkdir, rename, unlink, open, readdir, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+import { createEdgeTtsStream } from '../../server/edgeTtsService.js';
+import { inspectPcmWav } from './audio.mjs';
+
+const cap = 4 * 1024 * 1024;
+const nearby = path => fileURLToPath(new URL(path, import.meta.url));
+const timed = start => Math.round(performance.now() - start);
+
+async function collect(input, signal) {
+  const chunks = [];
+  let size = 0;
+  for await (const piece of input) {
+    signal?.throwIfAborted();
+    const bytes = Buffer.from(piece);
+    size += bytes.length;
+    if (size > cap) throw Error('Audio exceeds per-target byte limit.');
+    chunks.push(bytes);
+  }
+  return Buffer.concat(chunks);
+}
+
+function lineSession(command, args, cwd) {
+  const child = spawn(command, args, { cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  let errorText = '';
+  child.stderr.on('data', bytes => { errorText = (errorText + bytes.toString()).slice(-1500); });
+  const ended = new Promise(resolve => {
+    child.once('error', error => resolve(error.message));
+    child.once('close', () => resolve(errorText || 'Native host exited.'));
+  });
+  child.stdin.on('error', () => {});
+  const read = async signal => {
+    const result = await Promise.race([lines.next(), ended.then(error => ({ error }))]);
+    signal?.throwIfAborted();
+    if (result.error || result.done) throw Error(result.error || 'Native host closed its result stream.');
+    const json = JSON.parse(result.value);
+    if (json.error) throw Error(json.error);
+    return json;
+  };
+  return { child, read, send: value => child.stdin.write(JSON.stringify(value) + '\n'),
+    close: () => { child.stdin.end(); child.kill(); } };
+}
+
+const checkAsset = async (directory, [filename, size, digest]) => {
+  try {
+    const path = join(directory, filename);
+    if ((await stat(path)).size !== size) return false;
+    const hash = createHash('sha256');
+    for await (const bytes of createReadStream(path)) hash.update(bytes);
+    return hash.digest('hex') === digest;
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+};
+
+const getModelAsset = async (directory, model, asset, signal) => {
+  if (await checkAsset(directory, asset)) return;
+  const [filename, expectedBytes, digest] = asset;
+  const url = (model.assetRoot || `https://github.com/ARBO-TEAM/arboTTS/releases/download/${model.release}/`) + filename;
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw Error(`Arbo asset download returned HTTP ${response.status}.`);
+  const target = join(directory, filename), partial = target + '.partial';
+  await mkdir(dirname(target), { recursive: true });
+  try {
+    const file = await open(partial, 'w');
+    try {
+      let size = 0;
+      const hash = createHash('sha256');
+      for await (const chunk of response.body) {
+        size += chunk.byteLength;
+        if (size > expectedBytes) throw Error('Model download exceeds its reviewed size.');
+        hash.update(chunk);
+        await file.writeFile(chunk);
+      }
+      await file.sync();
+      if (size !== expectedBytes || hash.digest('hex') !== digest) throw Error('Model size or SHA-256 differs from release metadata.');
+    } finally { await file.close(); }
+    await rename(partial, target);
+  } finally { await unlink(partial).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
+};
+
+// Online MP3 stays original. FFmpeg's decoded PCM is used only to validate it.
+export async function decodePcm24k(bytes, codec, root, signal) {
+  if (!['wav', 'mp3'].includes(codec)) throw Error('Unrecognised input audio format.');
+  if (codec === 'wav') {
+    const parsed = inspectPcmWav(bytes);
+    if (parsed.rate === 24000) return parsed.pcm;
+  }
+  const child = spawn('ffmpeg', ['-hide_banner', '-v', 'error', '-xerror', '-f', codec, '-i', 'pipe:0',
+    '-f', 's16le', '-ac', '1', '-ar', '24000', 'pipe:1'], { cwd: root, windowsHide: true, signal });
+  child.stderr.resume();
+  child.stdin.on('error', () => {});
+  const exit = once(child, 'close');
+  child.stdin.end(bytes);
+  const [pcm, [code]] = await Promise.all([collect(child.stdout, signal), exit]);
+  if (code || !pcm.length || pcm.length % 2) throw Error('Audio decode failed or returned incomplete frames.');
+  return pcm;
+}
+
+export async function verifyAudio(bytes, codec, root, signal) {
+  if (!bytes.length || bytes.length > (codec === 'wav' ? 24 * 1024 * 1024 : cap)) throw Error('Audio outside the allowed size.');
+  if (codec === 'wav') {
+    const { pcm: _pcm, ...metrics } = inspectPcmWav(bytes);
+    return metrics;
+  }
+  if (codec !== 'mp3' || !((bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0) || bytes.subarray(0, 3).toString() === 'ID3')) {
+    throw Error('Expected valid MP3 bytes.');
+  }
+  const pcm = await decodePcm24k(bytes, codec, root, signal);
+  let peak = 0;
+  for (let offset = 0; offset < pcm.length; offset += 2) peak = Math.max(peak, Math.abs(pcm.readInt16LE(offset)));
+  if (!peak) throw Error('Silent MP3 output.');
+  return { codec: 'mp3', durationMs: pcm.length / 48, validationDecodeRate: 24000, peak: peak / 32768 };
+}
+
+export function makeHosts(root, ledger) {
+  let current, loading = false;
+  const installed = new Set();
+  const directory = model => join(root, 'models', model.id);
+  const runtimeDirectory = model => join(root, 'runtimes', model.python);
+  const pythonExecutable = model => join(runtimeDirectory(model), 'Scripts', 'python.exe');
+  const sizeOf = async folder => {
+    let bytes = 0;
+    for (const entry of await readdir(folder, { recursive: true, withFileTypes: true })) {
+      if (entry.isFile()) bytes += (await stat(join(entry.parentPath, entry.name))).size;
+    }
+    return bytes;
+  };
+  const refresh = async model => {
+    if (model.assets && (await Promise.all(model.assets.map(asset => checkAsset(directory(model), asset)))).every(Boolean)) installed.add(model.id);
+    else if (model.assets) installed.delete(model.id);
+  };
+  const status = model => {
+    if (model.blocked) return { installed: null, loaded: false, reason: model.blocked };
+    if (model.assets && !installed.has(model.id)) return { installed: false, loaded: false, reason: 'Explicit verified model install required.' };
+    if (model.id === 'windows-hazel' && process.platform !== 'win32') return { installed: false, loaded: false, reason: 'Requires Windows SAPI.' };
+    return { installed: model.assets ? true : null, loaded: current?.id === model.id,
+      reason: null };
+  };
+  const install = async model => {
+    if (!model?.assets || loading) throw Error('No reviewed acquisition for this configuration or a task is active.');
+    loading = true;
+    const startedAt = new Date().toISOString(), start = performance.now();
+    try {
+      const folder = directory(model);
+      await mkdir(folder, { recursive: true });
+      for (const asset of model.assets) await getModelAsset(folder, model, asset, AbortSignal.timeout(90000));
+      await refresh(model);
+      if (!installed.has(model.id)) throw Error('Model verification failed.');
+      const runtime = model.python ? JSON.parse(await readFile(join(runtimeDirectory(model), 'installation.json'), 'utf8')) : null;
+      return ledger.event('installation', { model: model.id, startedAt, state: 'verified', wallMs: timed(start),
+        footprintBytes: model.assets.reduce((sum, [, size]) => sum + size, 0), files: model.assets,
+        fullFootprintBytes: runtime ? await sizeOf(folder) + await sizeOf(runtimeDirectory(model)) : null,
+        runtimePackages: runtime?.install?.map(item => ({ name: item.metadata.name, version: item.metadata.version,
+          digest: item.download_info?.archive_info?.hashes?.sha256 })) ?? null });
+    } catch (error) {
+      ledger.event('installation', { model: model.id, startedAt, state: 'failed', reason: error.message });
+      throw error;
+    } finally { loading = false; }
+  };
+  const unload = () => {
+    current?.session.close();
+    current = null;
+  };
+  const remove = async model => {
+    if (!model?.assets || loading) throw Error('No managed installation can be removed.');
+    if (current?.id === model.id) unload();
+    for (const [file] of model.assets) await unlink(join(directory(model), file)).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    installed.delete(model.id);
+    return ledger.event('installation', { model: model.id, state: 'removed' });
+  };
+  const generateOnline = async (item, signal) => {
+    const start = performance.now();
+    const stream = await createEdgeTtsStream({ text: item.target.text, voice: item.request.voice });
+    // The production library owns this WebSocket; continue draining on cancellation.
+    const audio = await collect(stream);
+    signal.throwIfAborted();
+    return { audio, metrics: { onlineWallMs: timed(start) } };
+  };
+  const generate = async (model, item, signal) => {
+    if (model.host === 'online') {
+      unload();
+      return generateOnline(item, signal);
+    }
+    if (model.host !== 'native' || status(model).reason || loading) throw Error('Native model is unavailable.');
+    let sessionLoadMs = null;
+    const abort = () => unload();
+    signal.addEventListener('abort', abort, { once: true });
+    try {
+      if (current?.id !== model.id || current.run !== item.run) {
+        unload();
+        const start = performance.now();
+        const session = model.id === 'windows-hazel'
+          ? lineSession('powershell.exe', ['-NoProfile','-NonInteractive','-File',nearby('./native-win.ps1')], root)
+          : model.python ? lineSession(pythonExecutable(model), ['-I', nearby('./py-worker.py'), model.id, directory(model)], root)
+            : lineSession(process.execPath, [nearby('./arbo-worker.mjs'), directory(model), ...model.assets.map(([filename]) => filename)], root);
+        current = { id: model.id, run: item.run, session, generated: 0 };
+        if (!(await session.read(signal)).ready) throw Error('Native host failed to initialise.');
+        sessionLoadMs = timed(start);
+      }
+      const start = performance.now();
+      const worker = current;
+      worker.session.send({ text: item.target.text, voice: item.request.voice, language: item.target.language });
+      const { bytes, ...metrics } = await worker.session.read(signal);
+      worker.generated += 1;
+      return { audio: Buffer.from(bytes, 'base64'), metrics: {
+        ...metrics, wallMs: timed(start), sessionLoadMs, inferenceOrdinal: worker.generated
+      } };
+    } catch (error) { unload(); throw error; }
+    finally { signal.removeEventListener('abort', abort); }
+  };
+  return { refresh, status, install, remove, unload, generate, busy: () => loading };
+}
