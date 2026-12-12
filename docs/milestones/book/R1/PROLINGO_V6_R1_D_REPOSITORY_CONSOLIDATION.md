@@ -4,7 +4,7 @@
 
 ## Git and worktree inventory
 
-All five worktrees had clean tracked and untracked Git status before the switch. Git detached the temporary candidate at the exact accepted commit and then switched the original folder from `feature/p12-shared-card-ui` to `v6-beta`. Both switches protected ignored files from overwrite. Git retains the original feature branch and every recorded history. No folders moved. No stash entries were present.
+All five worktrees had clean tracked and untracked Git status before the switch. Git detached the temporary candidate at the exact accepted commit and then switched the original folder from `feature/p12-shared-card-ui` to `v6-beta`. Both switches protected ignored files from overwrite. At consolidation, Git retained the original feature branch and every recorded history. No folders moved. No stash entries were present.
 
 | Worktree | Retained checkout and role |
 | --- | --- |
@@ -34,7 +34,7 @@ Local `main` remains one commit behind the local `origin/main` ref, `d0e5f01`. N
 
 ## Durable recovery evidence
 
-The private recovery destination is `Documents/ProLingo Recovery/R1-D-2026-12-12`, outside the repository and Temp. The original files remain in place.
+The private recovery destination is `Documents/ProLingo Recovery/R1-D-2026-12-12`, outside the repository and Temp. At consolidation, the original files remained in place. The [cleanup record](#post-consolidation-cleanup-and-branch-archival) records the later removals.
 
 | Item | Verification |
 | --- | --- |
@@ -51,7 +51,7 @@ The verification read archive files and used in-memory validation. No applicatio
 - The existing dependency tree lacked `swiper@14.4.0`. A lockfile-preserving offline install added it. All 20 direct dependencies matched the lockfile, and the official normal loopback Vite root, manifest, Book host and Focus module returned HTTP 200.
 - The [Master Handoff](../../../current/PROLINGO_V6_MASTER_HANDOFF.md), [Master Roadmap](../../../current/PROLINGO_V6_MASTER_ROADMAP.md), and [workspace instructions](../../../../AGENTS.md) now route active work here. Open this existing folder directly in Antigravity or another editor. The [Neon queue](PROLINGO_V6_R1_C_MIGRATION_CLOSURE.md#consolidated-owner-and-neon-queue) and [R2 recovery-build requirements](PROLINGO_V6_R1_C_MIGRATION_CLOSURE.md#new-evidence-and-remaining-risks) carry forward. The full Owner UAT remains scheduled for R2 after Neon.
 
-## Cleanup inventory for Owner approval
+## Original cleanup inventory for Owner approval
 
 | Candidate | Proposed treatment after separate approval |
 | --- | --- |
@@ -62,3 +62,39 @@ The verification read archive files and used in-memory validation. No applicatio
 | `prolingo-p12-integration-qa`, `prolingo-ai`, `main`, `v6-beta` | Keep. The UAT configuration, unique AI Voice history and release branch roles still have explicit purposes. |
 
 This consolidation changed project documentation and workspace ownership. Neon implementation, R2 qualification and R3 activation remain separate stages.
+
+## Post-consolidation cleanup and branch archival
+
+**12 December 2026 (Jakarta).** The Owner approved removal of the two temporary worktrees, verified disposable assets and fully merged historical branches. The original `prolingo-app`, `prolingo-ai` and `prolingo-p12-integration-qa` worktrees remain. The only branch refs now present locally and on `origin` are `main`, `v6-beta`, `feature/ai-voice` and `test/text-v2-uat`. Their tips were unchanged by archival. The local documentation commit records this operation.
+
+### Archived branch tips
+
+Every archived tip matched its original ref in the verified R1-D bundle and was an ancestor of accepted `v6-beta` at `052d7d59d4f236dbc1f81858978e78f968755202`. The six existing remote historical refs matched their local tips. The backup branch existed locally only. Every annotation and peeled commit was verified on GitHub before deleting the matching remote refs under exact-tip leases. Local refs were removed using Git's merged-branch check. The GitHub deployment feed showed no archive-tag deployment.
+
+| Historical branch | Exact commit | Annotated archive tag | Removed from |
+| --- | --- | --- | --- |
+| `backup/p12-conversation-before-shared-a5` | `a85bb63be2dcb2fad69f31e6ea7654ef9fcf35bd` | `archive/r1d/backup/p12-conversation-before-shared-a5` | Local |
+| `feature/p12-a6-main-text-dual-view` | `7f3769f0d042bac93a9dd3ddd2f1630ac25b7c02` | `archive/r1d/feature/p12-a6-main-text-dual-view` | Local and origin |
+| `feature/p12-conversation-only` | `4a7ecffacc54bc972129e5dcd54737f08e7ddd9a` | `archive/r1d/feature/p12-conversation-only` | Local and origin |
+| `feature/p12-shared-card-ui` | `dc3722c173793aed124ae4bee98092377d62b795` | `archive/r1d/feature/p12-shared-card-ui` | Local and origin |
+| `feature/p13-mixed-workspace` | `6d481cd3fcf8cad580661552a10c0203ffd30419` | `archive/r1d/feature/p13-mixed-workspace` | Local and origin |
+| `feature/p15-structured-data-management` | `8166ac68daa2adea693a99fdf551cf8e1e64149f` | `archive/r1d/feature/p15-structured-data-management` | Local and origin |
+| `fix/text-data-system-boundaries` | `c29d9c7b8510a186924ede7616c5080a98d45251` | `archive/r1d/fix/text-data-system-boundaries` | Local and origin |
+
+### Restore a historical branch
+
+Fetch the exact tag if your checkout does not have it. Compare the peeled commit with the table before creating the local branch. This example recreates the original shared-card branch name locally.
+
+```powershell
+git fetch origin refs/tags/archive/r1d/feature/p12-shared-card-ui:refs/tags/archive/r1d/feature/p12-shared-card-ui
+git rev-parse 'refs/tags/archive/r1d/feature/p12-shared-card-ui^{commit}'
+git branch feature/p12-shared-card-ui 'refs/tags/archive/r1d/feature/p12-shared-card-ui^{commit}'
+```
+
+If the tag is unavailable, use `git bundle verify` and `git bundle list-heads` with the private `prolingo-pre-consolidation.bundle`. Fetch the original full branch ref from the bundle into the same absent local branch name after confirming its commit. Publishing a restored branch requires separate approval.
+
+### Temporary storage after cleanup
+
+- Removed both detached worktrees through Git after verifying clean status, ancestry, generated-only ignored files, and absence of matching processes or preview sockets. Removed the duplicate authoritative ZIP, the ten copied exports, reviewed R0 safety and R1 probe profiles, V1 CSS/preflight profiles, and verified duplicate V1 preparation files. Rechecked the original 21-file manifest, both R1-A source archives and bundle. An additional 73 evidence files were copied and SHA-256 verified in `Documents/ProLingo Recovery/R1-D-2026-12-12/Post-Cleanup-Evidence`.
+- Retained `%TEMP%\ProLingo-R0-V1-20261211\owner-edge` and `%TEMP%\prolingo-r1b-owner-uat-b927eb367b8e48f79054788f735476a5` for the original Owner browser state. Earlier closing/final audit materials, 114 A4.1 profiles and seven HF3 build/lint paths remain outside the verified cleanup set. The durable `Post-Cleanup-Evidence/retained-temp-paths.json` lists the exact paths, including four older audit image/lint files.
+- **General Temp cleanup is unsafe for ProLingo.** The two retained Owner profiles and earlier audit evidence still live under Temp. Durable recovery archives remain outside Temp and Git.

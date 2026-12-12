@@ -72,7 +72,7 @@ Maintain a coherent user collection of Markdown guides (general, Table data, Boo
 
 ### 3.3 R1-D — Project & Repository Consolidation
 
-Use the original `prolingo-app` folder on `v6-beta` for development. The `prolingo-p12-integration-qa` checkout remains isolated on `test/text-v2-uat`. The temporary candidate retains its accepted checkout. R1-D verified the external authoritative Book checkpoint, retained source/recovery evidence, and recorded the exact branch and worktree inventory. Review the cleanup inventory and obtain separate Owner authorization before deleting any branch, worktree, profile or temporary recovery asset. [R1-D report and cleanup inventory](../milestones/book/R1/PROLINGO_V6_R1_D_REPOSITORY_CONSOLIDATION.md)
+Use the original `prolingo-app` folder on `v6-beta` for development. The `prolingo-p12-integration-qa` checkout remains isolated on `test/text-v2-uat`. The Owner-approved cleanup removed the two obsolete worktrees and archived seven historical branches under annotated tags. The four active branches are `main`, `v6-beta`, `feature/ai-voice` and `test/text-v2-uat`. Keep the verified recovery archives and any remaining Temp evidence. Further cleanup requires separate Owner approval. [R1-D report and cleanup inventory](../milestones/book/R1/PROLINGO_V6_R1_D_REPOSITORY_CONSOLIDATION.md)
 
 ## 4. Neon — Application Shell Polish (before Stable)
 
