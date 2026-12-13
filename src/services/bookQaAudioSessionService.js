@@ -1128,6 +1128,7 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
       invalidateCoverage();
       return { status: 'repaired' };
     }),
+    planIdleRecordings: urls.planIdle,
     usage: () => ({ recordings: urls.usage(), units: unitCache.usage() }),
     getPlaybackReadStamp() {
       assertCurrent();

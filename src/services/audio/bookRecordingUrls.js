@@ -57,6 +57,24 @@ export function createRecordingUrls({ entries = 16, bytes = 32 * 1024 ** 2 } = {
     },
     // Compatibility for disposable QA probes requesting a raw URL.
     get: (id, blob) => materialize(id, blob)?.url,
+    planIdle() {
+      const candidates = [...live.values()].filter(row => !row.users);
+      return {
+        count: candidates.length, bytes: candidates.reduce((n, row) => n + row.bytes, 0),
+        blocked: resident.size - candidates.length,
+        release() {
+          let released = 0, bytes = 0, leased = 0, replaced = 0;
+          for (const row of candidates) {
+            if (disposed || live.get(row.id) !== row) { replaced++; continue; }
+            if (row.users) { leased++; continue; }
+            retire(row);
+            bytes += row.bytes;
+            released++;
+          }
+          return { released, bytes, skipped: { leased, replaced } };
+        }
+      };
+    },
     invalidate,
     dispose() { disposed = true; invalidate(); },
     usage() {

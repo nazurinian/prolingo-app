@@ -242,3 +242,30 @@ import { inspectProLingoStorage } from '../src/services/persistence/storageSafet
   assert.equal(counts.activeAudio, 0);
   console.log('C8a partial, denied, no credentials, stale scan, unknown size and retained classification passed');
 }
+
+{
+  const pool = createRecordingUrls();
+  const prepare = pool.prepare('x', new Blob(['12']));
+  prepare().release();
+  pool.prepare('y', new Blob(['abc']))().release();
+  const monitor = createStorageMonitor({ storage: () => assert.fail('no storage during trim') });
+  const owner = { session: { subscribe() {} }, audio: { subscribeCoverage() {}, planIdleRecordings: pool.planIdle,
+    usage: () => ({ recordings: pool.usage() }) } };
+  const unbind = monitor.bindBook({ connection: owner });
+  const fresh = await monitor.refresh('book');
+  const plan = monitor.planTrim('book', ['recordings', 'units', 'user data'], fresh.epoch);
+  assert.equal(plan.blocked.protectedIds, 2);
+  assert.equal(plan.reclaimableBytes, 5);
+  const active = prepare();
+  const report = await monitor.trimIdle(plan);
+  assert.deepEqual([report.released, report.bytes, report.skipped.leased], [1, 3, 1]);
+  assert.equal(await (await fetch(active.url)).text(), '12');
+  assert.equal((await monitor.trimIdle(plan)).status, 'invalid');
+  active.release();
+  const stale = monitor.planTrim('book', ['recordings'], report.snapshot.epoch);
+  unbind();
+  assert.equal((await monitor.trimIdle(stale)).status, 'stale');
+  assert.equal(pool.usage().entries, 1);
+  pool.dispose();
+  console.log('C8b one-use plan, protected IDs, acquired after plan, stale connection and no storage passed');
+}

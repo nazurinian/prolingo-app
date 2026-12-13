@@ -19,6 +19,7 @@ export function createStorageMonitor({ storage = () => globalThis.localStorage,
   estimate = () => estimateBrowserOriginStorage({ navigatorObject: navigator }),
   staging = inspectTableStaging, retained = () => inspectBookStorage() } = {}) {
   let serial = 0, book, activeRows;
+  const plans = new WeakMap();
   const states = new Map(scopes.map(scope => [scope, { listeners: new Set(), snapshot: blank(scope, ++serial) }]));
   const state = scope => {
     if (!states.has(scope)) throw TypeError('Invalid storage scope');
@@ -77,7 +78,8 @@ export function createStorageMonitor({ storage = () => globalThis.localStorage,
         if (connection) {
           for (const [id, usage] of Object.entries(connection.audio.usage())) {
             const { entries, ...metrics } = usage;
-            add(id, entries, { ...tab, role: 'cache', measurement: 'resident-payload', ...metrics });
+            add(id, entries, { ...tab, role: 'cache', measurement: 'resident-payload', ...metrics,
+              ...(id === 'recordings' && !connection.pendingWrites ? { action: 'trim-idle', blockedReason: null } : {}) });
           }
           add('preset-drafts', connection.presetDrafts?.dirtyCount ?? null, tab);
           add('writers-busy', null, { ...tab, inFlight: connection.pendingWrites });
@@ -141,6 +143,41 @@ export function createStorageMonitor({ storage = () => globalThis.localStorage,
       return () => listeners.delete(listener);
     },
     refresh, invalidate,
+    planTrim(scope, cacheIds, expectedEpoch) {
+      const snapshot = state(scope).snapshot;
+      const connection = book?.connection;
+      const available = snapshot.epoch === expectedEpoch && snapshot.status === 'ok' && !snapshot.refreshing;
+      const requested = new Set(cacheIds);
+      const allowed = scope === 'book' && requested.delete('recordings');
+      const ready = available && allowed && connection && !connection.pendingWrites && !connection.requiresRefresh;
+      const idle = ready ? connection.audio.planIdleRecordings() : null;
+      const plan = freeze({ scope, eligible: idle?.count ? ['recordings'] : [], count: idle?.count ?? 0,
+        reclaimableBytes: idle?.bytes ?? 0, expires: Date.now() + 15000, blocked: {
+          protectedIds: requested.size, leased: idle?.blocked ?? 0, unavailable: Number(allowed && !ready) } });
+      // The public token contains no callbacks, identifiers or bytes. Expire
+      // the private references even when a panel keeps an abandoned token.
+      const timer = setTimeout(() => plans.delete(plan), 15000);
+      timer.unref?.();
+      plans.set(plan, { timer, idle, expectedEpoch, connection: ready ? connection : null });
+      return plan;
+    },
+    async trimIdle(plan) {
+      const item = plans.get(plan);
+      if (!item) return { status: 'invalid', released: 0, bytes: 0, skipped: { invalidPlan: 1 } };
+      plans.delete(plan);
+      clearTimeout(item.timer);
+      const { scope } = plan;
+      const { snapshot } = state(scope);
+      const { connection, idle, expectedEpoch } = item;
+      if (!idle) return { status: 'blocked', released: 0, bytes: 0, skipped: plan.blocked, snapshot };
+      if (snapshot.epoch !== expectedEpoch || snapshot.refreshing || plan.expires <= Date.now()
+        || book?.connection !== connection || connection.pendingWrites || connection.requiresRefresh) {
+        return { status: 'stale', released: 0, bytes: 0, skipped: { stale: plan.count }, snapshot };
+      }
+      // No await between validating ownership and releasing idle identities.
+      const changes = idle.release();
+      return { status: 'ok', ...changes, snapshot: await refresh(scope) };
+    },
     setActiveRows(count) {
       if (activeRows === count) return;
       activeRows = count;
