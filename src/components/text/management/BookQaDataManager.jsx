@@ -160,14 +160,16 @@ const isPointerOutsideRect = (event, rect) => (
   || event.clientY > rect.bottom
 );
 
-export default function BookQaDataManager({ connection, onClose, onRefresh, refreshing, databaseManagement, onDatabasePublished, peerWarning }) {
+export default function BookQaDataManager({ connection, initialTab = 'library', onClose, onRefresh, refreshing, databaseManagement, onDatabasePublished, peerWarning }) {
   const { session } = connection;
   const dialog = useRef(null);
   const openerRef = useRef(null);
   const pointerDownBackdropRef = useRef(false);
   const trackedDraftKeysRef = useRef(new Map());
   const state = useSyncExternalStore(session.subscribe, session.getState);
-  const [tab, setTab] = useState('library');
+  const [tab, setTab] = useState(() => (
+    ['library', 'cards', 'json', 'backup', 'information'].includes(initialTab) ? initialTab : 'library'
+  ));
   const [query, setQuery] = useState('');
   const [actionError, setActionError] = useState(null);
   const [confirm, setConfirm] = useState(null);

@@ -48,6 +48,10 @@ export default function DesktopSystemControls({
   const textSystemSummary = getTextSystemBoundarySummary({ mode, activeTextEditorModel });
   return (
     <>
+              <div className="rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-900/55 p-3">
+                <StartupPreferenceControl compact />
+              </div>
+
               {tableGeneratorSupported ? (
               <div className="space-y-3 bg-slate-50 dark:bg-slate-700 p-3 rounded-lg border border-slate-100 dark:border-slate-600">
               {/* --- NEW: GENERATOR ENGINE SWITCHER --- */}
@@ -203,10 +207,6 @@ export default function DesktopSystemControls({
                   className={`w-full px-2 py-2 rounded border text-[10px] font-bold transition-colors ${showLogs ? 'bg-slate-800 border-slate-800 text-white dark:bg-slate-600 dark:border-slate-500' : 'border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300'}`}
                 ><Terminal className="w-3 h-3 inline mr-1"/>Logs</button>
                 {showLogs && <div ref={logContainerRef} className="max-h-36 overflow-y-auto rounded bg-slate-900 p-2 font-mono text-[8px] text-slate-300 space-y-1">{systemLogs.length ? systemLogs.slice(-12).map((log, i) => <div key={`${log.time}-${i}`}><span className="text-slate-500">[{log.time}]</span> <span className={log.type === 'Error' ? 'text-red-400' : log.type === 'Warn' ? 'text-yellow-400' : 'text-blue-400'}>{log.type}</span>: {log.message}</div>) : <div className="text-slate-500 italic">No logs available.</div>}</div>}
-              </div>
-
-              <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/40 p-2.5">
-                <StartupPreferenceControl compact />
               </div>
 
               {tableStorageSupported ? (

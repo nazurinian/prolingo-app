@@ -9357,36 +9357,136 @@ const MainApp = ({
         </div>
       </section>
     );
-    if (productionBook && mode === 'text' && !bookQaMode) return <section className="p-4" data-book-startup={bookStartupStatus}>
-      <h2 className="text-lg font-semibold">Book</h2>
-      <p role="status" className="text-sm">{bookStartupStatus === 'migration-required'
-        ? 'Legacy Text data was detected. Keep this browser data intact and use the approved migration and backup process before opening Book.'
+    if (productionBook && mode === 'text' && !bookQaMode) {
+      const startupMeta = bookStartupStatus === 'migration-required'
+        ? {
+            badge: 'Migration required',
+            tone: 'border-amber-200/90 dark:border-amber-800/80 bg-amber-50/90 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200',
+            title: 'Legacy Text library detected',
+            body: 'Existing Text library data is safely preserved in this browser. Keep this data intact and run the approved migration and backup process before opening Book.'
+          }
         : bookStartupStatus === 'source-review'
-          ? 'Older Book storage is incomplete or cannot be verified. Keep the existing browser data intact and request a recovery review before setup.'
-        : bookStartupStatus === 'maintenance' ? 'Book storage maintenance is pending.'
-        : bookStartupStatus === 'error' ? 'Book storage could not be opened. Reload to retry.' : 'Opening Book storage…'}</p>
-    </section>;
+          ? {
+              badge: 'Recovery review',
+              tone: 'border-amber-200/90 dark:border-amber-800/80 bg-amber-50/90 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200',
+              title: 'Existing Book storage needs review',
+              body: 'Incomplete or unverified legacy storage markers were found. ProLingo kept your browser data untouched—request a safe recovery review rather than overwriting it.'
+            }
+          : bookStartupStatus === 'maintenance'
+            ? {
+                badge: 'Maintenance',
+                tone: 'border-sky-200/90 dark:border-sky-800/80 bg-sky-50/90 dark:bg-sky-950/50 text-sky-800 dark:text-sky-200',
+                title: 'Book storage maintenance pending',
+                body: 'A storage recovery or cutover checkpoint is currently pending. Reload once maintenance completes or continue using Table safely.'
+              }
+            : bookStartupStatus === 'error'
+              ? {
+                  badge: 'Storage error',
+                  tone: 'border-rose-200/90 dark:border-rose-800/80 bg-rose-50/90 dark:bg-rose-950/50 text-rose-800 dark:text-rose-200',
+                  title: 'Book storage could not be opened',
+                  body: 'Browser storage was unavailable or locked. Reload to retry, or switch to Table while checking browser storage permissions.'
+                }
+              : {
+                  badge: 'Loading',
+                  tone: 'border-indigo-200/90 dark:border-indigo-800/80 bg-indigo-50/90 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-200',
+                  title: 'Opening Book storage…',
+                  body: 'Verifying your local Book library route and preferences.'
+                };
+      return (
+        <section
+          data-book-startup={bookStartupStatus}
+          className="flex h-full min-h-[55vh] items-center justify-center p-4 sm:p-6"
+        >
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900/90 p-6 text-center shadow-xs space-y-4">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-indigo-600 dark:text-indigo-300">
+              <BookOpen aria-hidden="true" className="h-6 w-6" />
+            </div>
+            <div className="space-y-1.5">
+              <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${startupMeta.tone}`}>
+                {startupMeta.badge}
+              </span>
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">{startupMeta.title}</h2>
+              <p role="status" className="text-xs sm:text-[13px] leading-relaxed text-slate-600 dark:text-slate-300">
+                {startupMeta.body}
+              </p>
+            </div>
+            {bookStartupStatus !== 'opening' && (
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                {bookStartupStatus === 'error' && (
+                  <button
+                    type="button"
+                    onClick={() => window.location.reload()}
+                    className="min-h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-bold text-white shadow-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 transition-colors"
+                  >
+                    Reload to retry
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleModeSwitch('table')}
+                  className="min-h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-indigo-300 dark:hover:border-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 transition-colors"
+                >
+                  Open Table
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+      );
+    }
     if (productionBook && mode === 'text' && activeTextDocumentId) {
       return sharedTextReaderActive ? renderPlaylistContent() : <p role="status" className="p-4 text-sm">This Workspace cannot be opened in Book.</p>;
     }
     if (bookQaMode && !activeTextDocumentId) return (
-      <section data-book-empty-state="true" className="flex h-full min-h-[50vh] items-center justify-center p-6">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200/90 bg-white p-6 text-center shadow-xs dark:border-slate-700/80 dark:bg-slate-800/80 space-y-3">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300">
+      <section data-book-empty-state="true" className="flex h-full min-h-[55vh] items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-lg rounded-2xl border border-slate-200/90 bg-white p-6 text-center shadow-xs dark:border-slate-700/80 dark:bg-slate-900/90 space-y-4">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-indigo-200/80 dark:border-indigo-800/70 bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300">
             <BookOpen aria-hidden="true" className="h-6 w-6" />
           </div>
-          <div className="space-y-1">
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">No Book Workspaces yet</h2>
-            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              Create a bilingual Paragraph, Conversation, or Mixed Workspace, or import a Book JSON file in Book Data to start reading and listening.
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center rounded-full border border-indigo-200/80 dark:border-indigo-800/70 bg-indigo-50/80 dark:bg-indigo-950/50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+              Empty Book Library
+            </span>
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">Start your first Book Workspace</h2>
+            <p className="text-xs sm:text-[13px] leading-relaxed text-slate-600 dark:text-slate-300">
+              Build structured bilingual Paragraphs, Conversations, or Mixed Books with Full, Card, Focus, and Segment views, synchronized Split/Full playback, and portable ZIP backups.
             </p>
           </div>
+          <ul className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-left">
+            {[
+              ['Adaptive Views', 'Full, Card, Focus & Segment reading'],
+              ['Flexible Audio', 'Browser TTS, Local Audio & Presets'],
+              ['Portable Data', 'JSON import and verified ZIP backup']
+            ].map(([heading, note]) => (
+              <li key={heading} className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 px-3 py-2">
+                <p className="text-[11px] font-bold text-slate-800 dark:text-slate-100">{heading}</p>
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">{note}</p>
+              </li>
+            ))}
+          </ul>
           {typeof onOpenBookQaData === 'function' && (
-            <div className="pt-1">
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
               <button
                 type="button"
-                onClick={onOpenBookQaData}
+                data-book-empty-create="true"
+                onClick={() => onOpenBookQaData('library')}
                 className="min-h-10 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 transition-colors"
+              >
+                Create Workspace
+              </button>
+              <button
+                type="button"
+                data-book-empty-import="true"
+                onClick={() => onOpenBookQaData('json')}
+                className="min-h-10 rounded-xl border border-indigo-200 dark:border-indigo-700/80 bg-indigo-50/80 dark:bg-indigo-950/40 px-4 py-2 text-xs font-bold text-indigo-700 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 transition-colors"
+              >
+                Import Book JSON
+              </button>
+              <button
+                type="button"
+                data-book-empty-open-data="true"
+                onClick={() => onOpenBookQaData('library')}
+                className="min-h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 transition-colors"
               >
                 Open Book Data
               </button>

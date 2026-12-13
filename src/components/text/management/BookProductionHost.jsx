@@ -21,6 +21,7 @@ export default function BookProductionHost() {
   const reconnect = useRef(null);
   const [startup, setStartup] = useState({ status: 'opening' });
   const [dataOpen, setDataOpen] = useState(false);
+  const [dataInitialTab, setDataInitialTab] = useState('library');
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const [databaseNotice, setDatabaseNotice] = useState('');
@@ -135,10 +136,14 @@ export default function BookProductionHost() {
     <App productionBook requestBook={requestBook} bookStartupStatus={startup.status}
       bookQaConnection={connection} BookQaSidebarComponent={BookQaSidebar} BookQaMobileDrawerComponent={BookQaMobileDrawer}
       BookQaQuickAudioPopoverComponent={BookQaQuickAudioPopover} BookQaAudioStudioComponent={BookQaAudioStudio}
-      onBookQaRefresh={refresh} onOpenBookQaData={() => { if (prepareDeparture('replace-studio')?.()) setDataOpen(true); }}
+      onBookQaRefresh={refresh} onOpenBookQaData={(initialTab = 'library') => {
+        if (!prepareDeparture('replace-studio')?.()) return;
+        setDataInitialTab(typeof initialTab === 'string' ? initialTab : 'library');
+        setDataOpen(true);
+      }}
       bookQaRefreshing={refreshing} bookQaRefreshError={error}
     />
-    {dataOpen && connection && <BookQaDataManager connection={connection} onClose={() => setDataOpen(false)}
+    {dataOpen && connection && <BookQaDataManager connection={connection} initialTab={dataInitialTab} onClose={() => setDataOpen(false)}
       onRefresh={refresh} refreshing={refreshing} databaseManagement={startup.databaseManagement}
       peerWarning={error?.message}
       onDatabasePublished={message => { setDatabaseNotice(message); reconnect.current(); }} />}
