@@ -34,16 +34,26 @@ export default function BookPlaybackInfo({ snapshot = {}, workspaceUid, reader =
     ? (overrideFallback ? info.label : warning || info.label)
     : (bookOutcomeMessage || (buffering ? `${warning} · ${info.label}` : info.label));
   const detail = bookControlCenter ? [warning, info.title].filter(Boolean).join(' ') : info.title;
+  const isPlaying = visible && transport?.phase === 'playing' && !buffering;
+  const isPaused = visible && transport?.phase === 'paused';
+  const dotClass = warning
+    ? 'bg-amber-500 dark:bg-amber-400'
+    : isPlaying
+      ? 'bg-indigo-500 dark:bg-indigo-400'
+      : isPaused
+        ? 'bg-amber-500 dark:bg-amber-400'
+        : 'bg-slate-300 dark:bg-slate-600';
   return <p role="status"
     data-reader-book-status={reader ? '' : undefined}
     data-player-book-status={reader ? undefined : ''}
     data-book-playback-outcome={!reader && bookOutcomeMessage ? bookOutcome?.status : undefined}
     title={detail || undefined}
-    className={`flex min-w-0 items-center text-[11px] leading-4
-      ${bookControlCenter ? 'h-12 sm:h-8' : 'min-h-12 break-words [overflow-wrap:anywhere] sm:min-h-8'}
-      ${reader ? 'px-2.5' : 'mt-1'}
-      ${warning ? 'font-medium text-amber-900 dark:text-amber-200' : 'text-slate-600 dark:text-slate-300'}`}>
-    <span className={bookControlCenter ? 'truncate' : undefined}>{label}</span>
+    className={`flex min-w-0 items-center gap-1.5 text-[11px] leading-4
+      ${bookControlCenter ? 'h-12 sm:h-8' : 'min-h-8 break-words [overflow-wrap:anywhere]'}
+      ${reader ? 'border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-950/35 px-2.5 py-1.5' : 'mt-1'}
+      ${warning ? 'font-medium text-amber-800 dark:text-amber-200' : 'text-slate-600 dark:text-slate-300'}`}>
+    {reader && <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />}
+    <span className={bookControlCenter || reader ? 'truncate' : undefined}>{label}</span>
     {overrideFallback && <span className="sr-only"> {bookOutcomeMessage}</span>}
   </p>;
 }

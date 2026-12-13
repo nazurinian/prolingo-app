@@ -1153,7 +1153,7 @@ export const SharedBilingualUnitsBody = ({
                         key={segment.id}
                         data-shared-card-segment-index={logicalIndex + 1}
                         data-shared-interlinear-segment={segment.id}
-                        className={`py-2 sm:py-2.5 px-2 -mx-2 rounded-lg first:pt-1 transition-colors duration-150 motion-reduce:transition-none ${
+                        className={`py-2 sm:py-2.5 ${readerMode === 'focus' ? 'px-2 mx-0' : 'px-2 -mx-2'} rounded-lg first:pt-1 transition-colors duration-150 motion-reduce:transition-none ${
                           isRowPaused
                             ? SHARED_SEMANTIC_COLORS.paused.rowActive
                             : isRowActive

@@ -45,12 +45,15 @@ export function BookSystemSummary({ system, state, readiness, edgeVoices }) {
   </div>;
 }
 
-export function BookRepresentationChoice({ value = 'split', onChange, disabled, compact = false }) {
+export function BookRepresentationChoice({ value = 'split', onChange, disabled, compact = false, bare = false }) {
   return <div className={compact
-    ? 'flex w-full items-center justify-between gap-2 rounded-xl bg-slate-50/80 px-2.5 py-1 ring-1 ring-inset ring-slate-200/80 dark:bg-slate-800/60 dark:ring-slate-700/80' : ''}>
+    ? (bare
+        ? 'flex w-full items-center justify-between gap-2'
+        : 'flex w-full items-center justify-between gap-2 rounded-xl bg-slate-50/80 px-2.5 py-1 ring-1 ring-inset ring-slate-200/80 dark:bg-slate-800/60 dark:ring-slate-700/80')
+    : ''}>
     <span className={`${compact ? 'whitespace-nowrap ' : ''}text-[11px] font-semibold text-slate-600 dark:text-slate-300`}>{compact ? 'Representation' : 'Audio Representation'}</span>
     <div role="group" aria-label="Audio Representation" className={compact
-      ? 'inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-white/80 p-0.5 ring-1 ring-inset ring-slate-200 dark:bg-slate-900/80 dark:ring-slate-700'
+      ? 'inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-white/90 p-0.5 ring-1 ring-inset ring-slate-200 dark:bg-slate-900/90 dark:ring-slate-700'
       : 'mt-1 flex w-fit gap-1 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800'}>
       {['split', 'full'].map(option => <button key={option} type="button" aria-pressed={value === option} disabled={disabled}
         data-hf4-representation={option} onClick={() => onChange?.({ playbackRepresentationMode: option })}

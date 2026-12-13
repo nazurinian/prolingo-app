@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import DataFormatGuide from '../../controls/DataFormatGuide.jsx';
+import StorageMonitorSection from '../../common/StorageMonitorSection.jsx';
 
 const numeric = new Intl.NumberFormat();
 const exactBytes = number => Number.isFinite(number) ? `${numeric.format(number)} bytes` : 'Unavailable';
@@ -57,7 +58,7 @@ export default function BookDataInformation({ management }) {
           {data && <span className="rounded-md border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-200">Book schema V2</span>}
         </div>
         <button type="button" disabled={pending} className="min-h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-indigo-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-45 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-indigo-500"
-          onClick={() => { setResult(previous => ({ ...previous, pending: true, error: null })); setRefresh(value => value + 1); }}>{pending && data ? 'Refreshing?' : 'Refresh counts'}</button>
+          onClick={() => { setResult(previous => ({ ...previous, pending: true, error: null })); setRefresh(value => value + 1); }}>{pending && data ? 'Refreshing…' : 'Refresh counts'}</button>
       </div>
       {!result && <p role="status" className="text-slate-600 dark:text-slate-300">Reading library information.</p>}
       {result?.error && <p role="alert" className="text-red-700 dark:text-red-300">{data && 'Showing previous counts. '}{result.error}</p>}
@@ -97,6 +98,7 @@ export default function BookDataInformation({ management }) {
         </div>
       </>}
     </div>
+    <StorageMonitorSection scope="book" includeOrigin title="Live Book Storage & Cache Monitor" />
     <DataFormatGuide environment="book" />
   </section>;
 }

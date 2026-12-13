@@ -460,24 +460,26 @@ export const SharedSegmentStudyBox = ({
             {contextLabel}
           </span>
         </div>
-        <SharedBilingualUnitsBody
-          card={card}
-          workspace={workspace}
-          speakerAppearanceMap={speakerAppearanceMap}
-          presentationState={normalizedView}
-          bilingualPresentation={bilingualResolution}
-          readerMode="segment"
-          workspaceStyle={resolvedStyle}
-          playbackCursor={cursor}
-          focusSegmentId={focusSegmentId}
-          selectedSegmentId={segment?.id || null}
-          selectionOnly={contextSelectOnly}
-          playableSegmentIds={playableSegmentIds}
-          audioCoverageMap={audioCoverageMap}
-          disabled={disabled}
-          onPlaySegment={onPlaySegment}
-          onSelectSegment={onSelectSegment}
-        />
+        <div className="max-sm:max-h-[34dvh] max-sm:overflow-y-auto max-sm:overscroll-contain max-sm:rounded-xl max-sm:border max-sm:border-slate-200/80 dark:max-sm:border-slate-800 max-sm:bg-white/60 dark:max-sm:bg-slate-900/40 max-sm:p-2.5 custom-scrollbar">
+          <SharedBilingualUnitsBody
+            card={card}
+            workspace={workspace}
+            speakerAppearanceMap={speakerAppearanceMap}
+            presentationState={normalizedView}
+            bilingualPresentation={bilingualResolution}
+            readerMode="segment"
+            workspaceStyle={resolvedStyle}
+            playbackCursor={cursor}
+            focusSegmentId={focusSegmentId}
+            selectedSegmentId={segment?.id || null}
+            selectionOnly={contextSelectOnly}
+            playableSegmentIds={playableSegmentIds}
+            audioCoverageMap={audioCoverageMap}
+            disabled={disabled}
+            onPlaySegment={onPlaySegment}
+            onSelectSegment={onSelectSegment}
+          />
+        </div>
       </div>
 
       {/* 2. Exactly One Segment Study Box for this Card */}
@@ -543,7 +545,7 @@ export const SharedSegmentStudyBox = ({
                 {legacySegmentSpeaker}
               </span>
             )}
-            {coverageStatuses && (
+            {coverageStatuses && !book?.isBrowserTtsSystem && (
               <span className="hidden sm:inline text-[11px] text-slate-400 dark:text-slate-500" data-shared-segment-coverage="true">
                 {[
                   coverageStatuses.text ? `EN ${coverageStatuses.text}` : null,
@@ -787,8 +789,8 @@ export const SharedSegmentStudyBox = ({
               data-reader-playback-action={stopsEn ? 'stop' : 'play'}
               data-study-box-pending-callback={!supportsChannelPlay ? 'onPlaySegmentChannel' : undefined}
               title={stopsEn ? 'Stop English playback' : supportsChannelPlay
-                ? 'Play English only for this sentence (one-time Split override)'
-                : 'Play EN — awaits 4E exact-channel Split override callback'}
+                ? 'Play English only for this sentence'
+                : 'English single-channel playback is unavailable in this host'}
               className={`min-h-9 sm:min-h-8 px-1.5 sm:px-2.5 rounded-lg border text-xs font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1 disabled:opacity-45 disabled:cursor-not-allowed transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
                 stopsEn
                   ? `${SHARED_SEMANTIC_COLORS.en.solid} border-blue-600 shadow-xs`
@@ -806,8 +808,8 @@ export const SharedSegmentStudyBox = ({
               data-reader-playback-action={stopsId ? 'stop' : 'play'}
               data-study-box-pending-callback={!supportsChannelPlay ? 'onPlaySegmentChannel' : undefined}
               title={stopsId ? 'Stop Indonesian playback' : supportsChannelPlay
-                ? 'Play Indonesian only for this sentence (one-time Split override)'
-                : 'Play ID — awaits 4E exact-channel Split override callback'}
+                ? 'Play Indonesian only for this sentence'
+                : 'Indonesian single-channel playback is unavailable in this host'}
               className={`min-h-9 sm:min-h-8 px-1.5 sm:px-2.5 rounded-lg border text-xs font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1 disabled:opacity-45 disabled:cursor-not-allowed transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
                 stopsId
                   ? `${SHARED_SEMANTIC_COLORS.id.solid} border-violet-600 shadow-xs`
@@ -824,7 +826,7 @@ export const SharedSegmentStudyBox = ({
               data-shared-segment-focus-play="true"
               data-study-box-action="play-segment"
               data-reader-playback-action={stopsSegment ? 'stop' : 'play'}
-              title={stopsSegment ? 'Stop Segment playback' : 'Play this sentence using current host playback configuration'}
+              title={stopsSegment ? 'Stop sentence playback' : 'Play this sentence'}
               className={`min-h-9 sm:min-h-8 px-2 sm:px-3 rounded-lg text-xs font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1 shadow-xs disabled:opacity-40 disabled:cursor-not-allowed transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
                 stopsSegment
                   ? `${playbackTone.solid}`
@@ -832,7 +834,7 @@ export const SharedSegmentStudyBox = ({
               }`}
             >
               <SegmentIcon aria-hidden="true" className="w-3 h-3 fill-current shrink-0" />
-              <span>{stopsSegment ? 'Stop Segment' : 'Play Segment'}</span>
+              <span>{stopsSegment ? 'Stop Sentence' : 'Play Sentence'}</span>
             </BookPlaybackButton>
           </div>
 
@@ -867,8 +869,8 @@ export const SharedSegmentStudyBox = ({
               data-reader-playback-action={stopsContinue ? 'stop' : 'play'}
               data-study-box-pending-callback={!supportsContinuePlay ? 'onPlayContinueFromSegment' : undefined}
               title={stopsContinue ? 'Stop continuous playback' : supportsContinuePlay
-                ? 'Play from this sentence and continue through the configured boundary'
-                : 'Play & Continue — awaits 4E bounded Continue playback callback'}
+                ? 'Play from this sentence and continue through the selected boundary'
+                : 'Continuous playback is unavailable in this host'}
               className={`flex-1 sm:flex-none min-w-0 min-h-9 sm:min-h-8 px-2 sm:px-3 rounded-lg border text-xs font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1 sm:gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
                 stopsContinue
                   ? `${playbackTone.solid} border-transparent shadow-xs`
@@ -876,7 +878,7 @@ export const SharedSegmentStudyBox = ({
               }`}
             >
               <ContinueIcon aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{stopsContinue ? 'Stop Continue' : 'Play & Continue'}</span>
+              <span className="truncate">{stopsContinue ? 'Stop' : 'From Here'}</span>
             </BookPlaybackButton>
           </div>
 
@@ -885,7 +887,7 @@ export const SharedSegmentStudyBox = ({
               data-study-box-pending-note="true"
               className="w-full text-[11px] text-slate-400 dark:text-slate-500"
             >
-              EN/ID channel &amp; Continue scopes pending 4E playback integration
+              Single-channel and continuous playback controls are unavailable in this host.
             </span>
           )}
         </div>

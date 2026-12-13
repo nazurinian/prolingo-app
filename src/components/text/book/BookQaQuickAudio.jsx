@@ -253,10 +253,30 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
           })}
         />
       )}
-      {(anyReady || playbackPreferences?.bookReading) && <BookRepresentationChoice compact value={playbackPreferences?.playbackRepresentationMode}
-        onChange={onUpdatePlaybackBehaviour} disabled={disabled || representationLocked} />}
-      {playbackPreferences?.bookReading && <BookReadingControls compact settings={playbackPreferences.bookReading}
-        update={onUpdatePlaybackBehaviour} disabled={disabled || representationLocked} />}
+      {(anyReady || playbackPreferences?.bookReading) && (
+        <div
+          data-book-qa-granularity-group="true"
+          className="rounded-xl border border-slate-200/85 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-800/55 p-2.5 space-y-2"
+        >
+          <BookRepresentationChoice
+            compact
+            bare
+            value={playbackPreferences?.playbackRepresentationMode}
+            onChange={onUpdatePlaybackBehaviour}
+            disabled={disabled || representationLocked}
+          />
+          {playbackPreferences?.bookReading && (
+            <div className="border-t border-slate-200/75 dark:border-slate-700/70 pt-2">
+              <BookReadingControls
+                compact
+                settings={playbackPreferences.bookReading}
+                update={onUpdatePlaybackBehaviour}
+                disabled={disabled || representationLocked}
+              />
+            </div>
+          )}
+        </div>
+      )}
 
       {warning && (
         <p role="status" className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/35 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200">

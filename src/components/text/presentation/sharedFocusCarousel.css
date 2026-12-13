@@ -47,11 +47,29 @@
   }
 }
 
+/* Single-unit Focus cards use natural width/height without empty peek voids. */
+.prolingo-focus-swiper-horizontal.prolingo-focus-swiper-single-unit .swiper-slide {
+  --focus-slide-width: 100%;
+}
+
+@media (min-width: 640px) {
+  .prolingo-focus-swiper-horizontal.prolingo-focus-swiper-single-unit .swiper-slide {
+    --focus-slide-width: 92%;
+  }
+}
+
+@media (min-width: 1024px) {
+  .prolingo-focus-swiper-horizontal.prolingo-focus-swiper-single-unit .swiper-slide {
+    --focus-slide-width: 86%;
+  }
+}
+
 /* Vertical 3-slot bounded nested 3D carousel viewport:
- * Center slide occupies 64% height; 18% top = Previous peek, 18% bottom = Next peek.
+ * Mobile: 72% center share (14% top Previous peek, 14% bottom Next peek).
+ * Tablet/Desktop: 64% center share (18% top Previous peek, 18% bottom Next peek).
  */
 .prolingo-focus-swiper-vertical {
-  height: min(68dvh, 500px);
+  height: min(72dvh, 520px);
   padding-top: 0;
   padding-bottom: 0;
 }
@@ -62,17 +80,34 @@
   }
 }
 
+.prolingo-focus-swiper-vertical.prolingo-focus-swiper-single-unit {
+  height: auto !important;
+  padding-top: 4px;
+  padding-bottom: 8px;
+}
+
 .prolingo-focus-swiper-vertical .swiper-wrapper {
   align-items: stretch;
 }
 
 .prolingo-focus-swiper-vertical .swiper-slide {
   width: 100%;
-  height: 64% !important;
-  height: round(down, 64%, 1px) !important;
+  height: 72% !important;
+  height: round(down, 72%, 1px) !important;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
+}
+
+@media (min-width: 640px) {
+  .prolingo-focus-swiper-vertical .swiper-slide {
+    height: 64% !important;
+    height: round(down, 64%, 1px) !important;
+  }
+}
+
+.prolingo-focus-swiper-vertical.prolingo-focus-swiper-single-unit .swiper-slide {
+  height: auto !important;
 }
 
 .prolingo-focus-slide-inner {
@@ -91,6 +126,10 @@
   min-height: 0;
 }
 
+.prolingo-focus-swiper-vertical.prolingo-focus-swiper-single-unit .prolingo-focus-slide-inner {
+  height: auto;
+}
+
 .prolingo-focus-slide-inner[data-focus-flat-center] {
   transform-style: flat;
   backface-visibility: visible;
@@ -99,6 +138,7 @@
 
 .prolingo-focus-swiper-horizontal .prolingo-focus-inner-scroll {
   max-height: min(50dvh, 380px);
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -107,9 +147,21 @@
 .prolingo-focus-swiper-vertical .prolingo-focus-inner-scroll {
   flex: 1 1 auto;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+}
+
+.prolingo-focus-swiper-vertical.prolingo-focus-swiper-single-unit .prolingo-focus-inner-scroll {
+  max-height: min(56dvh, 420px);
+}
+
+/* Prevent narrow mobile Focus slides from forming stretched justify word rivers. */
+@media (max-width: 639px) {
+  .prolingo-focus-slide-inner [data-shared-reading-body="true"] {
+    text-align: left !important;
+  }
 }
 
 .prolingo-focus-empty-stage {

@@ -914,9 +914,16 @@ export const TextStructuredPlayer = ({
   const workspaceStatusTone = resolveGlobalPlayerSemanticTone(workspacePlayer || {}).solid;
   const revealedBookCard = bookReveal?.workspaceId === documentTree?.id ? bookReveal?.cardId : null;
   const expandedCardIds = useMemo(() => {
-    const expanded = resolveExpandedTextCardIds({ mode: expansionMode, blocks, activeBlockId, lastActiveBlockId, customExpandedIds });
+    const expanded = resolveExpandedTextCardIds({
+      mode: expansionMode,
+      blocks,
+      activeBlockId,
+      lastActiveBlockId,
+      customExpandedIds,
+      fallbackFirstWhenIdle: Boolean(useSharedCardReader)
+    });
     return revealedBookCard ? new Set([...expanded, revealedBookCard]) : expanded;
-  }, [expansionMode, blocks, activeBlockId, lastActiveBlockId, customExpandedIds, revealedBookCard]);
+  }, [expansionMode, blocks, activeBlockId, lastActiveBlockId, customExpandedIds, revealedBookCard, useSharedCardReader]);
   const generationBusy = Boolean(generationState?.running);
   const controlsBusy = structuredSessionActive || generationBusy;
   const conversationSpeakers = useMemo(() => collectTextStructuredConversationSpeakers(documentTree), [documentTree]);
@@ -1090,8 +1097,18 @@ export const TextStructuredPlayer = ({
     contextualRepresentation,
     markSharedUserNavigation
   ]);
+  const isBookBrowserTtsSystem = Boolean(
+    bookHasAudioControlCenter
+      ? (readBookPlaybackSystem(bookPackagePlaybackState?.value, bookPackagePlaybackState?.fresh) === 'browser'
+        || (readBookPlaybackSystem(bookPackagePlaybackState?.value, bookPackagePlaybackState?.fresh) === 'legacy'
+          && (bookPackagePlaybackState?.value?.source === 'tts-only' || isGlobalTtsOnly)))
+      : (bookActiveAudioPackage
+        ? bookPackagePlaybackState?.value?.source === 'tts-only'
+        : isGlobalTtsOnly)
+  );
   const readerBookInteraction = bookInteraction && {
     ...bookInteraction,
+    isBrowserTtsSystem: isBookBrowserTtsSystem,
     contextualState: sharedWorkspaceContextualState,
     selectContextual: handleSelectSharedContextualSegment,
     dismissContextual: sharedSelectionStore.clearContextualSelection,

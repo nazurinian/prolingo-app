@@ -138,6 +138,13 @@ const STYLE_BADGE_LABELS = Object.freeze({
   contextual: 'Contextual'
 });
 
+const VISIBILITY_LABELS = Object.freeze({
+  sentence: 'Active Sentence',
+  unit: 'Active Unit',
+  card: 'Active Card',
+  always: 'Always Show'
+});
+
 const adaptDescription = (text, terms) => (
   terms.label === 'Section'
     ? text
@@ -891,6 +898,11 @@ export const SharedBilingualLayoutToolbar = ({
             })}
           </div>
         )}
+        {supportsFourModes && book?.segmentAllowed === false && (
+          <p data-segment-full-mode-notice="mobile" className="text-[11px] text-slate-500 dark:text-slate-400">
+            Segment Study Box is available in Split audio mode.
+          </p>
+        )}
       </div>
 
       {!readerInteractionSlot && focusOrientationControls}
@@ -1145,6 +1157,47 @@ export const SharedBilingualLayoutToolbar = ({
             })}
           </div>
         </div>
+
+        {/* Translation Visibility (Book adaptive reading — surfaced directly beside Reading Style) */}
+        {bookReading && typeof book?.updateVisibility === 'function' && (
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-1.5 sm:gap-2.5 text-left" data-shared-translation-visibility-row="true">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0">
+              Translation Visibility
+            </span>
+            <div
+              role="group"
+              aria-label="Translation visibility"
+              className={`grid grid-cols-2 sm:inline-flex w-full sm:w-auto items-center gap-0.5 ${SHARED_SURFACE_TOKENS.segmentedTrackCompact}`}
+            >
+              {bookReading.visibilities.map(optionId => {
+                const disabledOption = !bilingualResolution.isBilingual || Boolean(bookReading.sentenceContextual);
+                const active = bookReading.visibility === optionId;
+                return (
+                  <button
+                    key={optionId}
+                    type="button"
+                    disabled={disabledOption}
+                    aria-pressed={active}
+                    data-shared-translation-visibility-option={optionId}
+                    onClick={() => book.updateVisibility(optionId)}
+                    className={`min-h-9 sm:min-h-7 px-2.5 py-0.5 rounded-md text-xs font-semibold transition-colors duration-150 motion-reduce:transition-none disabled:opacity-45 disabled:cursor-not-allowed ${SHARED_CONTROL_TOKENS.focusRing} ${
+                      active
+                        ? SHARED_CONTROL_TOKENS.segmentActiveNeutral
+                        : SHARED_CONTROL_TOKENS.segmentInactive
+                    }`}
+                  >
+                    {VISIBILITY_LABELS[optionId] || optionId}
+                  </button>
+                );
+              })}
+            </div>
+            {bookReading.sentenceContextual && bilingualResolution.isBilingual && (
+              <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                Contextual Sentence mode reveals the active sentence translation on demand.
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Mode-aware fallback notice in Segment Mode when saved style is Separated or Contextual */}
         {bilingualResolution.fallbackActive && (
@@ -1608,6 +1661,11 @@ export const SharedBilingualLayoutToolbar = ({
                   })}
                 </div>
               </div>
+            )}
+            {supportsFourModes && book?.segmentAllowed === false && readerMode === 'segment' && (
+              <p data-segment-full-mode-notice="toolbar" className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 text-left">
+                Segment Study Box redirects to Focus while Full audio mode is active. Switch Representation to Split to return to Segment.
+              </p>
             )}
             {subtitle && (
               <p className="text-[11px] text-slate-500 dark:text-slate-400 text-left">{subtitle}</p>

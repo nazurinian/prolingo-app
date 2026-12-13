@@ -28,12 +28,13 @@ export const resolveActiveTextCardId = ({
 export const resolveExpandedTextCardIds = ({
   mode = TEXT_CARD_EXPANSION_MODES.FOLLOW,
   blocks = [], activeBlockId = null, lastActiveBlockId = null,
-  customExpandedIds = new Set()
+  customExpandedIds = new Set(),
+  fallbackFirstWhenIdle = false
 } = {}) => {
   const normalized = normalizeTextCardExpansionMode(mode);
   if (normalized === TEXT_CARD_EXPANSION_MODES.ALL) return new Set((blocks || []).map(block => block.id));
   if (normalized === TEXT_CARD_EXPANSION_MODES.CUSTOM) return new Set(customExpandedIds);
-  const currentOrLast = activeBlockId || lastActiveBlockId;
+  const currentOrLast = activeBlockId || lastActiveBlockId || (fallbackFirstWhenIdle ? blocks?.[0]?.id : null);
   return new Set(currentOrLast ? [currentOrLast] : []);
 };
 

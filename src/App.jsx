@@ -9083,6 +9083,9 @@ const MainApp = ({
         bookHeadingsEnabled={bookQaMode}
         bookInteraction={bookQaMode ? { ...bookInteraction, activate: activateBookText,
           reading: visibleBookReading,
+          updateVisibility: visibleBookReading
+            ? value => updateBookReading({ [visibleBookReading.visibilityKey]: value })
+            : null,
           segmentAllowed: bookReading?.representation !== 'full',
           unitFrom: playBookFromHeader,
           togglePause() {

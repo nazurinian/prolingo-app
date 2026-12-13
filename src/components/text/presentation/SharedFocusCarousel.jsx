@@ -159,18 +159,18 @@ export const SharedNestedFocusCarousel = ({
 
       // Swiper's measured progress can leave a tiny residual tilt at rest.
       const flatCenter = i === fallbackActive && abs < 0.005;
-      const scale = 1 - Math.min(abs, 1) * 0.14;
-      const tz = reduced ? 0 : -Math.min(abs, 1.5) * 72;
+      const scale = 1 - Math.min(abs, 1) * 0.11;
+      const tz = reduced ? 0 : -Math.min(abs, 1.5) * 64;
       let transform;
       if (flatCenter) {
         transform = 'none';
       } else if (reduced) {
         transform = `scale(${scale.toFixed(3)})`;
       } else if (vertical) {
-        const rx = Math.max(-16, Math.min(16, rawProgress * 14));
+        const rx = Math.max(-14, Math.min(14, rawProgress * 12));
         transform = `perspective(1100px) translate3d(0, 0, ${tz.toFixed(1)}px) rotateX(${rx.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
       } else {
-        const ry = Math.max(-18, Math.min(18, rawProgress * -16));
+        const ry = Math.max(-16, Math.min(16, rawProgress * -14));
         transform = `perspective(1100px) translate3d(0, 0, ${tz.toFixed(1)}px) rotateY(${ry.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
       }
 
@@ -178,11 +178,11 @@ export const SharedNestedFocusCarousel = ({
       let visibility;
       let pointerEvents;
       if (abs <= 1) {
-        opacity = 1 - abs * 0.34;
+        opacity = 1 - abs * 0.28;
         visibility = 'visible';
         pointerEvents = '';
       } else if (abs < 1.35) {
-        opacity = Math.max(0, 0.66 * (1 - (abs - 1) / 0.35));
+        opacity = Math.max(0, 0.72 * (1 - (abs - 1) / 0.35));
         visibility = 'visible';
         pointerEvents = 'none';
       } else {
@@ -489,7 +489,7 @@ export const SharedNestedFocusCarousel = ({
         modules={SWIPER_MODULES}
         a11y={SWIPER_A11Y_CONFIG}
         direction={isVertical ? 'vertical' : 'horizontal'}
-        className={`prolingo-focus-swiper ${isVertical ? 'prolingo-focus-swiper-vertical' : 'prolingo-focus-swiper-horizontal'}`}
+        className={`prolingo-focus-swiper ${isVertical ? 'prolingo-focus-swiper-vertical' : 'prolingo-focus-swiper-horizontal'} ${unitCount === 1 ? 'prolingo-focus-swiper-single-unit' : ''}`}
         initialSlide={activeIndex}
         runCallbacksOnInit={false}
         centeredSlides
@@ -594,9 +594,11 @@ export const SharedNestedFocusCarousel = ({
                     ? ((isAudible || selection?.isCardPrecisionPlaying) && !groupedPlayback
                         ? `${playbackTone.cardActive} bg-white dark:bg-slate-900 shadow-md p-3.5 sm:p-5`
                         : `${focusSurface} bg-white dark:bg-slate-900 shadow-sm p-3.5 sm:p-5`)
-                    : (isAudible
-                        ? `${playbackTone.border} ${playbackTone.bgSoft} p-3 sm:p-4 cursor-pointer select-none`
-                        : 'border-slate-200/85 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/60 p-3 sm:p-4 cursor-pointer select-none')
+                    : `${isVertical && slot === 'previous' ? 'justify-end' : ''} ${
+                        isAudible
+                          ? `${playbackTone.border} ${playbackTone.bgSoft} p-3 sm:p-4 cursor-pointer select-none`
+                          : 'border-slate-200/85 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/60 p-3 sm:p-4 cursor-pointer select-none'
+                      }`
                 }`}
               >
                 {isSelected ? (
@@ -651,9 +653,9 @@ export const SharedNestedFocusCarousel = ({
                     data-shared-part-focus={unit.viewKey}
                     data-shared-part-focus-unit-id={unit.id || undefined}
                     data-shared-focus-peek="true"
-                    className="w-full text-left space-y-2 rounded-xl overflow-hidden"
+                    className={`w-full text-left space-y-1.5 rounded-xl overflow-hidden ${isVertical && slot === 'previous' ? 'mt-auto' : ''}`}
                   >
-                    <div className="pb-1.5 border-b border-slate-200/70 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="pb-1 border-b border-slate-200/70 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-1.5">
                       {renderUnitHeader({
                         unit,
                         unitIndex,
@@ -669,7 +671,7 @@ export const SharedNestedFocusCarousel = ({
                         Focus
                       </span>
                     </div>
-                    <p className={`text-xs sm:text-[13px] leading-relaxed text-slate-600 dark:text-slate-400 whitespace-pre-line break-words ${isVertical ? 'line-clamp-3' : 'line-clamp-4'}`}>
+                    <p className={`text-xs sm:text-[13px] leading-relaxed text-slate-600 dark:text-slate-300 whitespace-pre-line break-words ${isVertical ? 'line-clamp-2' : 'line-clamp-4'}`}>
                       {excerpt || `Empty ${getSharedUnitTerms(unit).lower} — no sentences yet.`}
                     </p>
                   </div>

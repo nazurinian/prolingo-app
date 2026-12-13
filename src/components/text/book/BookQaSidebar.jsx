@@ -9,6 +9,7 @@ import { SHARED_CONTROL_TOKENS } from '../presentation/sharedDesignTokens.js';
 import BookQaQuickAudio, { BookAudioControlCenterButton } from './BookQaQuickAudio.jsx';
 import BookSplitCoverageIndicator from './BookSplitCoverageIndicator.jsx';
 import StartupPreferenceControl from '../../common/StartupPreferenceControl.jsx';
+import StorageMonitorSection from '../../common/StorageMonitorSection.jsx';
 import {
   summarizeActiveWorkspaceSplitCoverage
 } from './bookQaAudioUiUtils.js';
@@ -351,6 +352,11 @@ export function BookQaNavigationContent({
                 <StartupPreferenceControl compact />
               </div>
 
+              {/* Book Storage Monitor */}
+              <div className="border-t border-slate-200/70 dark:border-slate-800 pt-2">
+                <StorageMonitorSection scope="book" includeOrigin compact title="Book Storage Monitor" />
+              </div>
+
               {/* Edge Backend Health (Explicit User Action Only — Zero Auto-Ping on Mount) */}
               <div className="space-y-1 border-t border-slate-200/70 dark:border-slate-800 pt-2">
                 <div className="flex items-center justify-between gap-2">
@@ -482,7 +488,7 @@ export default function BookQaSidebar(props) {
     <aside
       aria-label="Book navigation and quick audio"
       data-book-qa-sidebar="true"
-      className="flex flex-col h-full min-w-0 w-72 overflow-y-auto overscroll-contain custom-scrollbar bg-white dark:bg-slate-800"
+      className="flex flex-col h-full min-w-0 w-72 overflow-y-auto overscroll-contain custom-scrollbar bg-white dark:bg-slate-900"
       style={{ scrollbarGutter: 'stable' }}
     >
       <BookQaNavigationContent {...props} compact />
