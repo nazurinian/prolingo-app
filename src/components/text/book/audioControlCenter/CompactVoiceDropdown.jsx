@@ -83,9 +83,13 @@ export default function CompactVoiceDropdown({
       }
     };
     document.addEventListener('mousedown', handleOutside);
+    // Keyboard focus can move to another channel without a pointer event.
+    // Retire this listbox before its sibling can claim the voice layer.
+    document.addEventListener('focusin', handleOutside);
     document.addEventListener('keydown', handleEsc);
     return () => {
       document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('focusin', handleOutside);
       document.removeEventListener('keydown', handleEsc);
     };
   }, [open]);
