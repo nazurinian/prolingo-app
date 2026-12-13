@@ -16,8 +16,13 @@ import {
   Monitor, Cpu, CheckSquare, Square, ChevronRight, MoreHorizontal, ArrowRightToLine,
   Languages, Eye, EyeOff, Brain, BookOpen, Plus, Send, ListPlus, MinusCircle, Eraser,
   ChevronsUp, MoreVertical, LayoutTemplate, ArrowRight, Server, CloudLightning,
-  Edit3, FileDown, Search, History
+  Edit3, FileDown, Search, History, AlignLeft
 } from 'lucide-react';
+import {
+  recordStartupEnvironmentActivity,
+  resolveInitialStartupState,
+  writeSessionNavigation
+} from './services/persistence/startupPreferenceService.js';
 import { GroupedVoiceSelect } from './components/common/GroupedVoiceSelect';
 import { HighlightedText } from './components/common/HighlightedText';
 import { LandingPage } from './components/landing/LandingPage';
@@ -291,6 +296,7 @@ const rejectBookQaLocalSnapshotWrite = () => {
 // --- MAIN COMPONENT ---
 const MainApp = ({
   goHome, theme, setTheme,
+  initialMode = null,
   bookQaConnection = null,
   BookQaSidebarComponent = null,
   BookQaMobileDrawerComponent = null,
@@ -356,7 +362,12 @@ const MainApp = ({
     setScrollTop, containerHeight, setContainerHeight, rowHeights, setRowHeights, isMobile,
     setIsMobile, showAppBar, setShowAppBar, lastScrollY, isAutoScrolling, isSystemBusy,
     silentAudioRef, silentWavUrlRef,
-  } = useMainAppPrimaryState({ initialMode: isolatedBook ? 'text' : 'table', sessionOnly: isolatedBook, skipText: skipLegacyText });
+  } = useMainAppPrimaryState({ initialMode: isolatedBook ? 'text' : (initialMode || 'table'), sessionOnly: isolatedBook, skipText: skipLegacyText });
+  useEffect(() => {
+    if (isolatedBook || uatTable) return;
+    writeSessionNavigation({ view: 'app', mode });
+    if (mode === 'table' || mode === 'text') recordStartupEnvironmentActivity(mode);
+  }, [isolatedBook, uatTable, mode]);
   const bookQaMode = isolatedBook || (productionBook && mode === 'text' && Boolean(bookQaConnection?.session));
 
   const activeTextDocumentId = bookQaMode ? (bookQaSessionState?.view?.selection?.workspaceId || null) : localActiveTextDocumentId;
@@ -9193,10 +9204,40 @@ const MainApp = ({
   };
 
   const renderPlaylist = () => {
-    if (productionBook && mode === 'legacy') return <section className="p-4" data-legacy-placeholder>
-      <h2 className="text-lg font-semibold">Legacy</h2>
-      <p className="text-sm">Coming soon. This space is reserved for the earlier line-based pronunciation workflow. Use Table for vocabulary practice or Book for structured bilingual reading.</p>
-    </section>;
+    if (productionBook && mode === 'legacy') return (
+      <section data-legacy-placeholder="true" className="flex h-full min-h-[50vh] items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200/90 bg-white p-6 text-center shadow-xs dark:border-slate-700/80 dark:bg-slate-800/80 space-y-4">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-slate-200/90 bg-slate-100 text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+            <AlignLeft aria-hidden="true" className="h-6 w-6" />
+          </div>
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+              Coming soon
+            </span>
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">Legacy Pronunciation</h2>
+            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              This space is reserved for the earlier line-based pronunciation workflow. Existing Legacy archives remain safely preserved while Table and Book lead ProLingo V6.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => handleModeSwitch('table')}
+              className="min-h-10 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 transition-colors"
+            >
+              Open Table
+            </button>
+            <button
+              type="button"
+              onClick={() => handleModeSwitch('text')}
+              className="min-h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-indigo-300 dark:hover:border-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 transition-colors"
+            >
+              Open Book
+            </button>
+          </div>
+        </div>
+      </section>
+    );
     if (productionBook && mode === 'text' && !bookQaMode) return <section className="p-4" data-book-startup={bookStartupStatus}>
       <h2 className="text-lg font-semibold">Book</h2>
       <p role="status" className="text-sm">{bookStartupStatus === 'migration-required'
@@ -9251,8 +9292,13 @@ const MainApp = ({
     );
   };
 
+  const handleGoHome = typeof goHome === 'function' ? () => {
+    if (playbackContextRef.current || isPlaying || independentPlayingId) forceStopAll();
+    goHome();
+  } : null;
+
   return <NowPlayingContext.Provider value={readNowPlaying}>{renderMainAppShellView({
-    isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome,
+    isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome: handleGoHome,
     bookQaMode, productionBook, handleCreateBookQaSample: requestBookQaSample, bookQaRefreshError, onOpenBookQaData: bookQaMode ? onOpenBookQaData : null, uatTabSlot, uatTable,
     bookQaDatabaseName: productionBook ? '' : bookQaConnection?.dbName || '',
     bookQaRefreshing,
@@ -9380,9 +9426,7 @@ const MainApp = ({
   </NowPlayingContext.Provider>;
 };
 
-// --- APP WRAPPER (Theme & View Logic) ---
-const APP_VIEW_SESSION_KEY = 'prolingo:view:v1';
-
+// --- APP WRAPPER (Theme, Startup Preferences & View Logic) ---
 const App = ({
   bookQaConnection = null,
   BookQaSidebarComponent = null,
@@ -9399,28 +9443,28 @@ const App = ({
   bookStartupStatus = null
 }) => {
     const bookQaMode = !productionBook && Boolean(bookQaConnection?.session);
-    // Keep the current root view across same-tab reloads/HMR fallbacks.
-    // A new browser session still starts on Landing by default.
-    const [view, setView] = useState(() => {
-        if (bookQaMode || uatTable) return 'app';
-        if (typeof window === 'undefined') return 'landing';
-        try {
-            return window.sessionStorage.getItem(APP_VIEW_SESSION_KEY) === 'app' ? 'app' : 'landing';
-        } catch {
-            return 'landing';
-        }
-    });
+    const [startupResolved] = useState(() => resolveInitialStartupState({
+      isolatedBook: bookQaMode,
+      uatTable
+    }));
+    const [view, setView] = useState(startupResolved.view);
+    const [initialMode, setInitialMode] = useState(startupResolved.mode);
 
-    const openAppView = () => {
+    const openAppView = (targetMode = null) => {
         if (bookQaMode) return;
+        const nextMode = typeof targetMode === 'string' && ['table', 'text', 'legacy'].includes(targetMode)
+          ? targetMode
+          : (initialMode || 'table');
+        setInitialMode(nextMode);
         setView('app');
-        try { window.sessionStorage.setItem(APP_VIEW_SESSION_KEY, 'app'); } catch {}
+        writeSessionNavigation({ view: 'app', mode: nextMode });
+        if (nextMode === 'table' || nextMode === 'text') recordStartupEnvironmentActivity(nextMode);
     };
 
     const openLandingView = () => {
         if (bookQaMode) return;
         setView('landing');
-        try { window.sessionStorage.removeItem(APP_VIEW_SESSION_KEY); } catch {}
+        writeSessionNavigation({ view: 'landing' });
     };
     
     // Theme State: 'light' | 'dark' | 'system'
@@ -9484,7 +9528,8 @@ const App = ({
         <div className="antialiased transition-colors duration-300">
             {view === 'app' || bookQaMode || uatTable ? (
                 <MainApp
-                    goHome={bookQaMode || uatTable ? () => {} : openLandingView}
+                    goHome={bookQaMode || uatTable ? null : openLandingView}
+                    initialMode={initialMode}
                     theme={theme}
                     setTheme={setTheme}
                     bookQaConnection={bookQaConnection}

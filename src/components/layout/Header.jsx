@@ -3,11 +3,13 @@ import { createPortal } from 'react-dom';
 import { APP_VERSION_LABEL } from '../../constants/appMetadata';
 import { getTextWorkspaceBadge } from '../../domain/text/textWorkspaceTaxonomyDomain';
 import {
-  PanelLeftClose, PanelLeftOpen, Mic, Database, Trash2, Save, FileDown,
+  PanelLeftClose, PanelLeftOpen, Database, Trash2, Save, FileDown,
   Settings, FileText, Table2, ChevronDown, ChevronUp, ListPlus,
   MoreVertical, Sun, Moon, Monitor, Home, SlidersHorizontal, X, RefreshCcw,
   Volume2, Library
 } from 'lucide-react';
+import ProLingoLogo from '../common/ProLingoLogo.jsx';
+import ThemeToggle from '../common/ThemeToggle.jsx';
 import {
   OVERLAY_SOURCES,
   announcePresentationOverlayOpen,
@@ -189,16 +191,35 @@ const Header = ({
               )}
             </div>
           )}
-          <div className="flex items-center gap-2 min-w-0" title="ProLingo">
-            <div className={`bg-indigo-600 text-white flex-shrink-0 inline-flex items-center justify-center ${isMobile ? 'h-7 w-7 rounded-lg shadow-xs' : 'p-2 rounded-lg'}`}>
-              <Mic aria-hidden="true" className={isMobile ? 'w-4 h-4' : 'w-5 h-5'} />
+          {typeof goHome === 'function' ? (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOverflowOpen(false);
+                goHome();
+              }}
+              aria-label="Go to ProLingo Home"
+              title="ProLingo Home"
+              data-appbar-home="true"
+              className={`flex items-center gap-2 min-w-0 rounded-lg px-1 py-0.5 text-left hover:bg-slate-100/80 dark:hover:bg-slate-800/80 transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
+            >
+              <ProLingoLogo className={isMobile ? 'h-7 w-7 rounded-lg shadow-xs' : 'h-9 w-9 rounded-lg shadow-xs'} />
+              <div className={`min-w-0 ${isMobile && (bookQaMode || productionBook) ? 'hidden sm:block' : ''}`}>
+                <h1 className={`font-bold text-slate-900 dark:text-white leading-tight truncate ${isMobile ? 'text-sm tracking-tight' : ''}`}>
+                  ProLingo <span className="hidden md:inline text-xs font-semibold text-indigo-500 dark:text-indigo-400">{APP_VERSION_LABEL}</span>
+                </h1>
+              </div>
+            </button>
+          ) : (
+            <div className="flex items-center gap-2 min-w-0" title="ProLingo">
+              <ProLingoLogo className={isMobile ? 'h-7 w-7 rounded-lg shadow-xs' : 'h-9 w-9 rounded-lg shadow-xs'} />
+              <div className={`min-w-0 ${isMobile && (bookQaMode || productionBook) ? 'hidden sm:block' : ''}`}>
+                <h1 className={`font-bold text-slate-900 dark:text-white leading-tight truncate ${isMobile ? 'text-sm tracking-tight' : ''}`}>
+                  ProLingo <span className="hidden md:inline text-xs font-semibold text-indigo-500 dark:text-indigo-400">{APP_VERSION_LABEL}</span>
+                </h1>
+              </div>
             </div>
-            <div className={`min-w-0 ${isMobile && (bookQaMode || productionBook) ? 'hidden sm:block' : ''}`}>
-              <h1 className={`font-bold text-slate-900 dark:text-white leading-tight truncate ${isMobile ? 'text-sm tracking-tight' : ''}`}>
-                ProLingo <span className="hidden md:inline text-xs font-semibold text-indigo-500 dark:text-indigo-400">{APP_VERSION_LABEL}</span>
-              </h1>
-            </div>
-          </div>
+          )}
         </div>
 
         {productionBook && <nav aria-label="Environments" className="flex shrink-0 gap-0.5 rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-900">
@@ -256,6 +277,11 @@ const Header = ({
               </div>
             </>
           ) : null}
+        </div>
+
+        {/* Desktop Shell Utilities: Consistent Theme across Table, Book, and Legacy */}
+        <div className="hidden md:flex items-center gap-1.5 shrink-0" data-desktop-appbar-utilities="true">
+          <ThemeToggle compact theme={theme} setTheme={setTheme} />
         </div>
 
         {/* v5.11.6: technical controls moved to SYSTEM. Keep file pickers mounted for all layouts. */}

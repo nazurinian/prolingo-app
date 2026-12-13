@@ -8,6 +8,7 @@ import { readBookPlaybackSystem } from '../../../domain/text/bookQaOrdinaryPlayb
 import { SHARED_CONTROL_TOKENS } from '../presentation/sharedDesignTokens.js';
 import BookQaQuickAudio, { BookAudioControlCenterButton } from './BookQaQuickAudio.jsx';
 import BookSplitCoverageIndicator from './BookSplitCoverageIndicator.jsx';
+import StartupPreferenceControl from '../../common/StartupPreferenceControl.jsx';
 import {
   countWorkspaceAuthoredItems,
   summarizeActiveWorkspaceSplitCoverage
@@ -332,6 +333,11 @@ export function BookQaNavigationContent({
                   </div>
                 </div>
               )}
+
+              {/* Startup Preference */}
+              <div className="border-t border-slate-200/70 dark:border-slate-800 pt-2">
+                <StartupPreferenceControl compact />
+              </div>
 
               {/* Edge Backend Health (Explicit User Action Only — Zero Auto-Ping on Mount) */}
               <div className="space-y-1 border-t border-slate-200/70 dark:border-slate-800 pt-2">

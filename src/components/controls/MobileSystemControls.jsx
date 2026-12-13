@@ -14,6 +14,7 @@ import {
   isTableStorageSystemSupported
 } from '../../domain/view/dataSystemBoundaryDomain';
 import { TextSystemAudioCard, TextSystemStorageCard } from './TextSystemBoundaryInfo';
+import StartupPreferenceControl from '../common/StartupPreferenceControl.jsx';
 
 export default function MobileSystemControls({
   generatorEngine, setGeneratorEngine, isSystemBusy, aiVoiceName, setAiVoiceName, aiVoices,
@@ -86,6 +87,10 @@ export default function MobileSystemControls({
                     <p className="mt-1.5 text-[8px] text-slate-400">Folder stays active; ZIP is indexed and read lazily per audio.</p>
                   </div>}
                   {mode === 'table' && <div className="mt-2 grid grid-cols-2 gap-2"><button disabled={isSystemBusy} onClick={() => setResetCoverageConfirmOpen(true)} title="Reset Audio Coverage Memory" aria-label="Reset Audio Coverage Memory" className="flex items-center justify-center gap-1 rounded border border-sky-200 dark:border-sky-800 px-1.5 py-2 text-[9px] font-bold text-sky-700 dark:text-sky-300 disabled:opacity-35"><RotateCcw className="h-3 w-3"/> Coverage</button><button disabled={isSystemBusy} onClick={() => setClearGeneratedRamConfirmOpen(true)} title="Clear RAM" aria-label="Clear RAM" className="flex items-center justify-center gap-1 rounded border border-violet-200 dark:border-violet-900 px-1.5 py-2 text-[9px] font-bold text-violet-700 dark:text-violet-300 disabled:opacity-35"><X className="h-3 w-3"/> RAM</button></div>}
+              </div>
+
+              <div className="bg-white dark:bg-slate-800 p-3 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
+                <StartupPreferenceControl compact />
               </div>
 
               {tableStorageSupported ? (

@@ -8,9 +8,23 @@ Bilingual (**English ↔ Indonesian**) language-learning web application combini
 
 | Environment | Scope | Status |
 | :--- | :--- | :--- |
-| **Table (Vocabulary Study)** | Interactive vocabulary tables backed by CSV multi-source layers (`MAIN`, `SENTENCE`, `EXP`), `VOCAB_ID` identity, Memory Mode, spaced playback sequences, and batch Edge/Gemini audio generation. | **Production Stable (`main`)** (historical pre-V6 tag `v5.14.17`) |
-| **Book (Structured Text V2)** | English–Indonesian Paragraph, Conversation and Mixed Workspaces with the Shared Reader, named audio presets, transfers and full Book database backup. | Integrated on `v6-beta`. R1-A through R1-C evidence is accepted within the documented scope. |
-| **Legacy** | Placeholder for the earlier freeform pronunciation workflow. Existing Legacy records are preserved. | Coming soon on `v6-beta`. |
+| **Table (Vocabulary Study)** | Interactive vocabulary tables backed by CSV multi-source layers (`MAIN`, `SENTENCE`, `EXP`), `VOCAB_ID` identity, Memory Mode, spaced playback sequences, and batch AI Voice audio generation. | **Production Stable (`main`)** (historical pre-V6 tag `v5.14.17`) |
+| **Book (Structured Text V2)** | English–Indonesian Paragraph, Conversation and Mixed Workspaces with the Shared Reader, Browser TTS, Local Audio, named Presets, transfers and full Book database backup. | Integrated on `v6-beta`. R1-A through R1-C and Neon pre-Stable polish completed locally. |
+| **Legacy** | Placeholder for the earlier line-based pronunciation workflow. Existing Legacy archives remain preserved. | Coming soon on `v6-beta`. |
+
+---
+
+## Landing, Navigation & Startup Preferences
+
+- **Landing Experience:** Presents **Table** and **Book** as primary learning environments alongside a **Legacy (Coming soon)** status card, official ProLingo brand artwork, and provider-neutral AI Voice & Browser TTS positioning. Starter Books remain optional and subject to Owner approval.
+- **Consistent Shell Navigation:** Accessible **Home** navigation (AppBar brand control on desktop, overflow menu on mobile) and unified **Theme** controls (`Light`, `Auto`, `Dark`) are available across Table, Book, and Legacy.
+- **Startup Preferences:** Configurable on Landing and inside Table/Book System settings (`prolingo:startup-preferences:v1`):
+  - **Landing Page** *(default)*
+  - **Smart Resume** — opens Landing on first visit or after 7 days of inactivity; otherwise resumes the last supported environment
+  - **Always open Table**
+  - **Always open Book**
+  - **Last Environment** — resumes the last supported environment (Table or Book)
+- **Brand & Search Indexing Safeguards:** Normal builds use the official ProLingo SVG/PNG artwork across Landing, AppBar, favicon, PWA manifest, and MediaSession while preserving isolated UAT artwork strictly on `--mode text-uat`. Non-production (Beta/Preview/UAT) builds automatically emit `noindex, nofollow, noarchive` and `Disallow: /` in `robots.txt` so search indexing stays restricted to Production `main`.
 
 ---
 
@@ -73,12 +87,12 @@ Start here for active project state, architecture, and the next authorized phase
 
 Open the original `prolingo-app` worktree on `v6-beta` for active development. The separate `prolingo-p12-integration-qa` worktree keeps isolated UAT configuration. [Workspace instructions](AGENTS.md)
 
-### 1. Install & Start Local TTS Proxy
+### 1. Install & Start Local AI Voice Proxy
 ```powershell
 npm install
 npm run server
 ```
-*Local Express TTS/Gemini proxy listens on **`http://127.0.0.1:3001`** (proxied from Vite `/api`).*
+*Local Express AI Voice / TTS proxy listens on **`http://127.0.0.1:3001`** (proxied from Vite `/api`).*
 
 ### 2. Start Frontend
 ```powershell

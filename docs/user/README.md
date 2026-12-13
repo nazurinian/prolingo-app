@@ -1,6 +1,8 @@
 # ProLingo V6 user guides
 
-Use **Table** to study English vocabulary and example sentences, or **Book** to read structured English–Indonesian material. **Legacy** is reserved for the earlier line-based pronunciation workflow and is coming soon.
+Use **Table** to study English vocabulary and example sentences, or **Book** to read structured English–Indonesian material with synchronized Browser TTS, Local Audio, and AI Voice recordings. **Legacy** is reserved for the earlier line-based pronunciation workflow and is coming soon.
+
+Select the ProLingo logo in the top bar (or **Home** in the mobile menu) to return to the Landing Page at any time, and switch between **Light**, **Auto**, and **Dark** themes consistently across Table, Book, and Legacy. You can also set your **Startup** preference on the Landing Page or inside System controls (**Landing Page**, **Smart Resume** with a 7-day inactivity reset, **Always open Table**, **Always open Book**, or **Last Environment**).
 
 Start with the data guide for your environment. Table and Book store their libraries in the current browser profile and site. Download an export when you want a file you can carry to another device or keep independently of the browser.
 

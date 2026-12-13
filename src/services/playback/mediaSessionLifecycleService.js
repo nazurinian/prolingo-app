@@ -1,3 +1,4 @@
+/* global __TEXT_UAT_ENABLED__ */
 import { describeAuthoredPlayback, describeBookMedia } from '../../domain/playback/globalPlayerPresentationDomain.js';
 import { readNowPlayingMediaTimeline, readOwnedNowPlaying, readOwnedNowPlayingMedia, seekOwnedNowPlayingMedia } from '../../domain/playback/nowPlayingDomain.js';
 import { capitalizeDisplayText } from '../../utils/displayTextUtils.js';
@@ -6,9 +7,16 @@ import { BOOK_HEADING_LABELS } from '../../domain/text/bookQaHeadingAudioDomain.
 
 const join = (...parts) => parts.filter(Boolean).join(' · ');
 const channels = { text: 'EN', meaning: 'ID' };
-const artwork = [{
-  src: '/text-uat-icon-512.png', sizes: '512x512', type: 'image/png'
-}];
+const isIsolatedUatBuild = typeof __TEXT_UAT_ENABLED__ !== 'undefined' && Boolean(__TEXT_UAT_ENABLED__);
+const artwork = isIsolatedUatBuild
+  ? [
+      { src: '/text-uat-icon-192.png', sizes: '192x192', type: 'image/png' },
+      { src: '/text-uat-icon-512.png', sizes: '512x512', type: 'image/png' }
+    ]
+  : [
+      { src: '/prolingo-icon-192.png', sizes: '192x192', type: 'image/png' },
+      { src: '/prolingo-icon-512.png', sizes: '512x512', type: 'image/png' }
+    ];
 const transportActions = ['play', 'pause', 'previoustrack', 'nexttrack', 'stop'];
 const seekActions = ['seekto', 'seekbackward', 'seekforward'];
 const positionEvents = ['loadedmetadata', 'durationchange', 'timeupdate', 'ratechange', 'seeking', 'seeked', 'progress', 'emptied'];
