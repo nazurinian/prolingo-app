@@ -20,6 +20,39 @@ const Summary = ({ review }) => <dl className="grid grid-cols-2 gap-2 text-xs sm
     </div>)}
 </dl>;
 
+const formatBackupError = raw => {
+  const detail = String(raw || '').trim();
+  if (/end-of-central-directory|zip|archive|corrupt|invalid signature/i.test(detail)) {
+    return {
+      summary: 'This file is not a valid ProLingo Book backup ZIP. Choose an unmodified backup ZIP exported from Backup & Restore.',
+      detail
+    };
+  }
+  return { summary: detail || 'The Book database operation failed.', detail: '' };
+};
+
+const ScopedFeedback = ({ feedback }) => {
+  if (!feedback) return null;
+  return (
+    <div
+      role={feedback.error ? 'alert' : 'status'}
+      className={`rounded-lg border px-3 py-2 text-xs ${
+        feedback.error
+          ? 'border-red-300 bg-red-50 text-red-800 dark:border-red-800/80 dark:bg-red-950/40 dark:text-red-200'
+          : 'border-emerald-300/80 bg-emerald-50/80 text-emerald-900 dark:border-emerald-800/80 dark:bg-emerald-950/35 dark:text-emerald-200'
+      }`}
+    >
+      <p className="font-medium">{feedback.message}</p>
+      {feedback.detail && feedback.detail !== feedback.message && (
+        <details className="mt-1 text-[11px] opacity-85">
+          <summary className="cursor-pointer font-semibold">Technical detail</summary>
+          <p className="mt-1 break-words font-mono">{feedback.detail}</p>
+        </details>
+      )}
+    </div>
+  );
+};
+
 export default function BookDatabaseManagementPanel({ management, blocked, onBusy, beforeReplace, onPublished }) {
   const [includePreferences, setIncludePreferences] = useState(true);
   const [incoming, setIncoming] = useState(null);
@@ -30,45 +63,51 @@ export default function BookDatabaseManagementPanel({ management, blocked, onBus
   const inFlight = useRef(false);
   const safetyPicker = useRef(null);
   const busy = blocked || Boolean(working);
-  const pendingLabel = working && <p role="status" className="text-sm">{working}</p>;
-  const run = async (label, task) => {
+  const pendingLabel = working && <p role="status" className="text-sm font-medium text-indigo-700 dark:text-indigo-300">{working}</p>;
+  const run = async (scope, label, task) => {
     if (blocked || inFlight.current) return;
     inFlight.current = true;
     onBusy(true);
     setWorking(label);
     setStatus(null);
     try { await task(); }
-    catch (error) { setStatus({ error: true, message: error.message || 'The Book database operation failed.' }); }
+    catch (error) {
+      const formatted = formatBackupError(error?.message);
+      setStatus({ scope, error: true, message: formatted.summary, detail: formatted.detail });
+    }
     finally {
       inFlight.current = false;
       onBusy(false);
       setWorking('');
     }
   };
-  const exportFile = (preferences, isSafety) => run('Verifying and preparing the Book backup.', async () => {
+  const exportFile = (preferences, isSafety) => run(isSafety ? 'restore' : 'backup', 'Verifying and preparing the Book backup.', async () => {
     download(await management.exportBackup({ includePreferences: preferences }));
     if (isSafety) {
       setSafety(null);
       if (safetyPicker.current) safetyPicker.current.value = '';
     }
-    setStatus({ message: isSafety
-      ? 'Download requested. Choose the saved current-library backup below to verify it.'
-      : 'Download requested. Keep the ZIP file for recovery.' });
+    setStatus({
+      scope: isSafety ? 'restore' : 'backup',
+      message: isSafety
+        ? 'Download requested. Choose the saved current-library backup below to verify it.'
+        : 'Download requested. Keep the ZIP file for recovery.'
+    });
   });
   const selectRestore = event => {
     const file = event.target.files[0];
     if (!file) return;
     event.target.value = '';
     setIncoming(null);
-    void run('Validating the selected Book backup.', async () => {
+    void run('restore', 'Validating the selected Book backup.', async () => {
       setIncoming({ mode: 'restore', review: await management.inspectRestore(file) });
     });
   };
   const selectPrevious = () => {
     setIncoming(null);
-    void run('Checking the previous Book library.', async () => {
+    void run('restore', 'Checking the previous Book library.', async () => {
       const review = await management.inspectPrevious();
-      if (!review) return setStatus({ message: 'There is no previous Book library on this device.' });
+      if (!review) return setStatus({ scope: 'restore', message: 'There is no previous Book library on this device.' });
       setIncoming({ mode: 'rollback', review });
     });
   };
@@ -77,15 +116,15 @@ export default function BookDatabaseManagementPanel({ management, blocked, onBus
     if (!file) return;
     event.target.value = '';
     setSafety(null);
-    void run('Checking the saved backup against the current Book library.', async () => {
+    void run('restore', 'Checking the saved backup against the current Book library.', async () => {
       await management.verifySafetyFile(file);
       setSafety(file);
-      setStatus({ message: 'The saved backup matches the current Book library.' });
+      setStatus({ scope: 'restore', message: 'The saved backup matches the current Book library.' });
     });
   };
   const publish = () => {
     setConfirm(false);
-    void run('Verifying and switching the active Book library.', async () => {
+    void run('restore', 'Verifying and switching the active Book library.', async () => {
       if (!beforeReplace()) throw Error('Finish or discard your unsaved Book Data changes before switching libraries.');
       // Confirmed operations consume the approved file. A rejected proof must be selected again.
       setSafety(null);
@@ -97,32 +136,34 @@ export default function BookDatabaseManagementPanel({ management, blocked, onBus
   };
   const rollback = incoming?.mode === 'rollback';
   const confirmLabel = rollback ? 'Switch to previous library' : 'Restore and replace Book library';
+  const backupFeedback = status?.scope === 'backup' ? status : null;
+  const restoreFeedback = status?.scope === 'restore' ? status : null;
 
   return <section className="space-y-4" data-book-database-management aria-label="Full Database Backup & Restore">
     <div className="space-y-1">
-      <h3 className="text-base font-bold">Full Database Backup &amp; Restore</h3>
+      <h3 className="text-base font-bold text-slate-900 dark:text-white">Full Database Backup &amp; Restore</h3>
       <p className="text-sm text-slate-600 dark:text-slate-300">Save or replace the entire Book library, including its presets and recorded audio. Table and Legacy stay outside the backup.</p>
     </div>
     {pendingLabel}
-    {status && <p className={status.error ? 'text-sm text-red-700 dark:text-red-300' : 'text-sm text-slate-700 dark:text-slate-200'}
-      role={status.error ? 'alert' : 'status'}>{status.message}</p>}
     <div className="grid gap-3 lg:grid-cols-2">
       <div className={panel}>
-        <h4 className="font-semibold">Back up Book</h4>
-        <label className="flex items-center gap-2 text-sm">
+        <h4 className="font-semibold text-slate-900 dark:text-white">Back up Book</h4>
+        <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
           <input type="checkbox" checked={includePreferences} disabled={busy} onChange={event => setIncludePreferences(event.target.checked)} />
           Include saved Book playback preferences
         </label>
         <p className="text-xs text-slate-600 dark:text-slate-300">Browser voices are checked again on the device that restores the backup.</p>
         <button className={button} type="button" disabled={busy} onClick={() => void exportFile(includePreferences, false)}>Download Book backup</button>
+        <ScopedFeedback feedback={backupFeedback} />
       </div>
       <div className={panel}>
-        <h4 className="font-semibold">Restore Book</h4>
-        <label className="block space-y-1 text-sm">
+        <h4 className="font-semibold text-slate-900 dark:text-white">Restore Book</h4>
+        <label className="block space-y-1 text-sm text-slate-700 dark:text-slate-200">
           <span>Choose a full Book backup ZIP</span>
           <input className={input} type="file" accept=".zip,application/zip" disabled={busy} onChange={selectRestore} />
         </label>
         <button className={button} type="button" disabled={busy} onClick={selectPrevious}>Review previous library</button>
+        <ScopedFeedback feedback={restoreFeedback} />
         {incoming && <div className="space-y-3 border-t border-slate-200 pt-3 dark:border-slate-700">
           <h5 className="break-all text-sm font-semibold">{rollback ? 'Previous Book library' : incoming.review.filename}</h5>
           <Summary review={incoming.review} />

@@ -33,7 +33,9 @@ const resolveQuickMissingId = policy => {
 
 export default function BookQaQuickAudio(props) {
   if (props.connection?.presetAudio) {
-    return props.activeDocumentTree?.uid ? <BookQuickPlayback key={props.activeDocumentTree.uid} {...props} /> : <p>Choose a Book to use Quick Audio.</p>;
+    return props.activeDocumentTree?.uid
+      ? <BookQuickPlayback key={props.activeDocumentTree.uid} {...props} />
+      : <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">Open or create a Book Workspace to configure Quick Audio.</p>;
   }
   return <LegacyQuickAudio {...props} />;
 }

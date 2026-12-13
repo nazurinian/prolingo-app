@@ -14,6 +14,13 @@ export default function BookProductionHost() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const [databaseNotice, setDatabaseNotice] = useState('');
+  const [noticePaused, setNoticePaused] = useState(false);
+
+  useEffect(() => {
+    if (!databaseNotice || noticePaused) return undefined;
+    const timer = window.setTimeout(() => setDatabaseNotice(''), 4500);
+    return () => window.clearTimeout(timer);
+  }, [databaseNotice, noticePaused]);
   useEffect(() => {
     let epoch = 0;
     let owned;
@@ -86,9 +93,12 @@ export default function BookProductionHost() {
     {dataOpen && connection && <BookQaDataManager connection={connection} onClose={() => setDataOpen(false)}
       onRefresh={refresh} refreshing={refreshing} databaseManagement={startup.databaseManagement}
       onDatabasePublished={setDatabaseNotice} />}
-    {databaseNotice && <div role="status" className="fixed bottom-24 left-3 right-3 z-[60] mx-auto flex max-w-sm items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-900 shadow-md dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
-      {databaseNotice}
-      <button type="button" className="shrink-0 rounded-md border px-2 py-1" onClick={() => setDatabaseNotice('')}>Dismiss</button>
+    {databaseNotice && <div role="status" data-book-database-notice="true"
+      onMouseEnter={() => setNoticePaused(true)} onMouseLeave={() => setNoticePaused(false)}
+      onFocus={() => setNoticePaused(true)} onBlur={() => setNoticePaused(false)}
+      className="fixed bottom-24 left-3 right-3 z-[60] mx-auto flex max-w-sm items-center justify-between gap-3 rounded-xl border border-emerald-300/90 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 shadow-lg dark:border-emerald-700/80 dark:bg-slate-900 dark:text-slate-100">
+      <span className="min-w-0 flex-1">{databaseNotice}</span>
+      <button type="button" className="shrink-0 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700" onClick={() => setDatabaseNotice('')}>Dismiss</button>
     </div>}
   </>;
 }

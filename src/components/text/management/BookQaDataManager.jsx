@@ -33,6 +33,8 @@ const saveJson = (data, scope) => {
   try { link.click(); } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
 };
 
+const pluralize = (count, singular, plural = `${singular}s`) => `${count} ${count === 1 ? singular : plural}`;
+
 function BookJsonTransfer({ session, selection, catalog, dispatch, blocked, onImportStateChange }) {
   const fileToken = useRef(0);
   const [reading, setReading] = useState(false);
@@ -84,7 +86,7 @@ function BookJsonTransfer({ session, selection, catalog, dispatch, blocked, onIm
     if (result.ok) {
       const { documentIds, collectionIds } = result.result;
       resetPreview();
-      setStatus({ message: 'Imported ' + documentIds.length + ' Workspace copies and ' + collectionIds.length + ' new Collections.' });
+      setStatus({ message: `Imported ${pluralize(documentIds.length, 'Workspace copy', 'Workspace copies')} and ${pluralize(collectionIds.length, 'new Collection')}.` });
     }
   };
   const exportJson = scope => {
@@ -99,7 +101,7 @@ function BookJsonTransfer({ session, selection, catalog, dispatch, blocked, onIm
   const stale = preview && preview.revision !== session.getState().revision;
 
   return <section className="space-y-4" aria-label="Book JSON Transfer">
-    <p className="text-sm">JSON backups contain authored data, identities and recording reference metadata. Use Portable Audio ZIP for recording bytes.</p>
+    <p className="text-sm text-slate-600 dark:text-slate-300">JSON files export authored content, identities and recording reference metadata without audio bytes. Use <strong>Audio Import &amp; Export → Portable Audio</strong> for recordings, or <strong>Backup &amp; Restore</strong> for exact full-library recovery.</p>
     <div className="flex flex-wrap gap-2">
       {[['workspace', 'Workspace', !selection.workspaceId], ['collection', 'Custom Collection', !selection.collectionId],
         ['root', 'Root', false], ['library', 'Full Library', false]].map(([scope, label, unavailable]) =>
@@ -107,17 +109,20 @@ function BookJsonTransfer({ session, selection, catalog, dispatch, blocked, onIm
           title={unavailable ? 'Select a ' + label + ' in Library first.' : undefined}
           onClick={() => exportJson(scope)}>Export {label} JSON</button>)}
     </div>
-    <form className="space-y-3 border-t border-slate-300 pt-4 dark:border-slate-700" onSubmit={importCopy}>
-      <p className="text-sm">Import adds new copies with fresh local identities and source lineage. Existing Workspaces stay in place. Attach, sync and replace restore are unavailable here.</p>
-      <label className="block max-w-lg space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-sm font-semibold dark:border-slate-700 dark:bg-slate-900">Choose Book JSON
+    <form className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-700" onSubmit={importCopy}>
+      <p className="text-sm text-slate-600 dark:text-slate-300">Import adds new copies with fresh local identities and source lineage. Existing Workspaces stay in place. Attach, sync and replace restore are unavailable here.</p>
+      <label className="block max-w-lg space-y-2 rounded-xl border border-slate-200 bg-white p-3.5 text-sm font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100">
+        <span>{preview ? 'Choose a different Book JSON file' : 'Choose Book JSON'}</span>
         <input type="file" accept=".json,application/json" onChange={readFile} disabled={blocked}
           className={DM_INPUT_CLASS + ' block w-full min-w-0 file:mr-3 file:rounded-md file:border-0 file:bg-slate-200 file:px-2.5 file:py-1.5 file:text-slate-800 dark:file:bg-slate-700 dark:file:text-slate-100'} />
       </label>
-      {reading && <p role="status">Reading the file…</p>}
-      {preview && <>
-        <p data-book-json-preview className="break-all text-sm">{preview.filename} · {preview.workspaceCount} Workspaces · {preview.collectionCount} Collections</p>
-        <label className="block text-sm font-semibold">Import destination
-          <select className={DM_INPUT_CLASS + ' mt-1 w-full max-w-lg'} value={destination} disabled={blocked}
+      {reading && <p role="status" className="text-sm text-slate-600 dark:text-slate-300">Reading the file…</p>}
+      {preview && <div className="max-w-lg space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5 dark:border-indigo-800/80 dark:bg-indigo-950/30">
+        <p data-book-json-preview className="break-all text-sm font-semibold text-slate-900 dark:text-white">
+          Reviewed file: {preview.filename} · {pluralize(preview.workspaceCount, 'Workspace')} · {pluralize(preview.collectionCount, 'Collection')}
+        </p>
+        <label className="block text-sm font-semibold text-slate-800 dark:text-slate-100">Import destination
+          <select className={DM_INPUT_CLASS + ' mt-1 w-full'} value={destination} disabled={blocked}
             onChange={event => setDestination(event.target.value)}>
             {canPreserve && <option value="preserve">{preview.scope === 'library' ? 'Preserve Root and Custom Collections' : 'Preserve as a new Collection'}</option>}
             {preview.scope !== 'library' && preview.workspaceCount > 0 && <>
@@ -127,17 +132,20 @@ function BookJsonTransfer({ session, selection, catalog, dispatch, blocked, onIm
             </>}
           </select>
         </label>
-        {destination === 'new' && <label className="block text-sm font-semibold">New destination Collection name
+        {destination === 'new' && <label className="block text-sm font-semibold text-slate-800 dark:text-slate-100">New destination Collection name
           <input required maxLength={160} value={name} onChange={event => setName(event.target.value)} disabled={blocked}
-            className={DM_INPUT_CLASS + ' mt-1 w-full max-w-lg'} />
+            className={DM_INPUT_CLASS + ' mt-1 w-full'} />
         </label>}
-        {preview.scope === 'collection' && destination !== 'preserve' && <p className="text-sm">Only the Workspaces will be copied into this destination.</p>}
-        {stale && <p role="status" className="text-sm">The library changed. Choose the file again to review the latest destination.</p>}
-        <button type="submit" className={button} disabled={blocked || stale || (!preview.workspaceCount && !canPreserve)}>Import as new copy</button>
-      </>}
-      {(reading || preview) && <button type="button" className={button + ' ml-2'} disabled={blocked} onClick={resetPreview}>Cancel import</button>}
+        {preview.scope === 'collection' && destination !== 'preserve' && <p className="text-xs text-slate-600 dark:text-slate-300">Only the Workspaces will be copied into this destination.</p>}
+        {stale && <p role="status" className="text-xs font-medium text-amber-800 dark:text-amber-200">The library changed. Choose the file again to review the latest destination.</p>}
+        <div className="flex flex-wrap gap-2 pt-1">
+          <button type="submit" className={DM_CONTROL_BTN + ' border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700'} disabled={blocked || stale || (!preview.workspaceCount && !canPreserve)}>Import as new copy</button>
+          <button type="button" className={button} disabled={blocked} onClick={resetPreview}>Cancel import</button>
+        </div>
+      </div>}
+      {reading && !preview && <button type="button" className={button} disabled={blocked} onClick={resetPreview}>Cancel import</button>}
     </form>
-    {status && <p role={status.error ? 'alert' : 'status'} className="text-sm">{status.message}</p>}
+    {status && <p role={status.error ? 'alert' : 'status'} className={`text-sm font-medium ${status.error ? 'text-red-700 dark:text-red-300' : 'text-emerald-700 dark:text-emerald-300'}`}>{status.message}</p>}
   </section>;
 }
 
@@ -292,19 +300,24 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
       }
     }}
     className="prolingo-modal-dialog max-h-[92dvh] w-[min(96vw,72rem)] max-w-none overflow-auto overscroll-contain custom-scrollbar [scrollbar-gutter:stable] rounded-2xl border border-slate-300 dark:border-slate-600/90 bg-slate-50 dark:bg-slate-900 p-0 text-slate-900 dark:text-slate-100 shadow-2xl ring-1 ring-slate-900/10 dark:ring-white/10">
-    <header className="sticky top-0 z-10 space-y-2 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/95 p-3.5 shadow-xs">
+    <header className="sticky top-0 z-20 space-y-2 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 sm:p-3.5 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="book-data-title" className="text-lg font-bold text-slate-900 dark:text-white">Book Data</h2>
-        <div className="flex flex-wrap gap-2">
+        <h2 id="book-data-title" className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">Book Data</h2>
+        <div className="flex flex-wrap gap-1.5 sm:gap-2">
           <button type="button" className={button} disabled={blocked || Boolean(confirm)} onClick={refresh}>Refresh library</button>
           <button type="button" className={button} disabled={blocked} onClick={() => requestClose('button')}>Back to Reader</button>
         </div>
       </div>
-      <nav aria-label="Book Data sections" className="flex flex-wrap gap-1">
-        {availableTabs.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} className={button + (tab === id ? ' bg-indigo-100 dark:bg-indigo-900' : '')}
+      <nav aria-label="Book Data sections" className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap gap-1.5 -mx-0.5 px-0.5 py-0.5">
+        {availableTabs.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id}
+          className={`${DM_CONTROL_BTN} shrink-0 whitespace-nowrap ${
+            tab === id
+              ? 'border-indigo-500 bg-indigo-50 text-indigo-800 dark:border-indigo-400 dark:bg-indigo-950/75 dark:text-indigo-100'
+              : 'border-slate-300 bg-white text-slate-700 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-indigo-600'
+          }`}
           disabled={blocked || Boolean(confirm)} onClick={() => setTab(id)}>{label}</button>)}
       </nav>
-      {view.workspace && <p className="break-words text-xs font-semibold" data-book-data-parent={tab === 'cards' ? '' : undefined}>
+      {view.workspace && <p className="truncate sm:whitespace-normal sm:break-words text-xs font-semibold text-slate-600 dark:text-slate-300" title={tab === 'cards' ? parentPath : view.workspace.document.title} data-book-data-parent={tab === 'cards' ? '' : undefined}>
         {tab === 'cards' ? parentPath : view.workspace.document.title}
       </p>}
       {shownError && <p role="alert" data-book-data-error={shownError.code}
