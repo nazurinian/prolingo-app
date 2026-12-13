@@ -1,3 +1,4 @@
+import { useTableDeckWriter } from './hooks/useTableDeckWriter.js';
 /* ProLingo - Modular Application Shell */
 /* eslint-disable no-control-regex */
 // eslint-disable-next-line no-unused-vars
@@ -129,7 +130,7 @@ import { executeMobileHeaderScroll, executePendingScrollRestoration } from './se
 import { executeActiveRowAutoFollowEffect, executeBodyScrollLockEffect, executeBodyThemeBackgroundEffect, executeForegroundPlaybackVisibilityEffect, executeLogAutoScrollEffect, executeMobileHeaderScrollListenerEffect, executeMobileWindowScrollEffect, executeResponsiveViewportLifecycleEffect, executeSidebarHeaderVisibilityEffect, executeUnsavedCsvBeforeUnloadEffect } from './services/navigation/appWindowLifecycleService';
 import { executeApplyChangeRevert, executeBatchRangeBlur, executeConfirmDeleteStructuredItem, executeRevertAllChanges, executeSaveManualVocabulary, executeStudyRangeAdd, executeToggleCellReveal, executeUndoLastDataChange } from './services/dataset/datasetInteractionService';
 import { executePlaylistContentSyncEffect, executeResetFullState, executeResetTextState, executeSystemLogAppend } from './services/app/mainAppStateLifecycleService';
-import { executeAddTextItem, executeClearStudyQueue, executeCloseManualEditor, executeDeleteStructuredItemPrompt, executeDeleteTextItem, executeInsertTab, executeMenuToggle, executeOpenManualAdd, executeOpenManualEdit, executeToggleStudyItem } from './services/dataset/manualTextStudyInteractionService';
+import { executeAddTextItem, executeCloseManualEditor, executeDeleteStructuredItemPrompt, executeDeleteTextItem, executeInsertTab, executeMenuToggle, executeOpenManualAdd, executeOpenManualEdit, executeToggleStudyItem } from './services/dataset/manualTextStudyInteractionService';
 import { executePausePlayback, executeResumePlayback, executeSafePlayTransition, executeSettlePlaybackPromise, executeWaitPlaybackDelay, executeWaitWhilePaused, navigateOwnedPlayback, readOwnedPlaybackSession } from './services/playback/playbackRuntimeControlService';
 import { createManagedBookSampleAuditionHost, INITIAL_SAMPLE_AUDITION_STATE } from './services/playback/bookSampleAuditionService.js';
 import { getBookContentStamp, getBookUnitSettingsStamp, normalizeBookInteraction, normalizeBookTiming, presentBookPlaybackOutcome, resolveBookPlaybackIntent, resolveBookTextClick } from './domain/text/bookPlaybackDomain.js';
@@ -634,6 +635,9 @@ const MainApp = ({
       [csvBaselineContent, tableContent]
   );
   const isCsvDirty = csvChangeSummary.isDirty;
+  const { commitDeck, selectDeck, needsDraftSave } = useTableDeckWriter({
+    enabled: !isolatedBook, selectedDeckId, currentDeckName, tableContent, sourcePack, savedDecks, setSavedDecks, isCsvDirty
+  });
   const isMultiSourceMode = Boolean(sourcePack.main?.baselineContent);
   const sourceDiagnostics = useMemo(() => getSourceDiagnostics(sourcePack), [sourcePack]);
   const sourceChangeSummaries = useMemo(() => resolveSourceChangeSummaries({
@@ -663,9 +667,9 @@ const MainApp = ({
   useEffect(() => executeUnsavedCsvBeforeUnloadEffect({ isCsvDirty }), [isCsvDirty]);
 
   // v5.8.3: debounce-save the WORKING COPY to ProLingo cache. This never marks the CSV clean.
-  useEffect(() => bookQaMode ? undefined : executeDraftAutosaveEffect({
-      isCsvDirty,
-      mode,
+  useEffect(() => isolatedBook ? undefined : executeDraftAutosaveEffect({
+      isCsvDirty: needsDraftSave(),
+      selectedDeckId,
       currentDeckName,
       tableContent,
       csvBaselineContent,
@@ -673,11 +677,11 @@ const MainApp = ({
       sequenceHighWater,
       manualIdHighWater,
       importedRowCount,
-      setSavedDecks,
+      commitDeck,
       setSelectedDeckId,
       setLastDraftAutoSaveAt,
       addLog
-  }), [bookQaMode, isCsvDirty, mode, currentDeckName, tableContent, csvBaselineContent, sourcePack, sequenceHighWater, manualIdHighWater, importedRowCount]);
+  }), [isolatedBook, isCsvDirty, selectedDeckId, currentDeckName, tableContent, csvBaselineContent, sourcePack, sequenceHighWater, manualIdHighWater, importedRowCount]);
 
   const aiVoices = [
     { id: "Kore", label: "Kore (F)", gender: "Female" },
@@ -2083,7 +2087,7 @@ const MainApp = ({
       manualIdHighWater,
       importedRowCount,
       savedDecks,
-      setSavedDecks,
+      commitDeck,
       setSelectedDeckId,
       setTableContent,
       setCsvBaselineContent,
@@ -2114,7 +2118,13 @@ const MainApp = ({
       rangeInput, playlist, setStudyQueue, setRangeInput, addLog
   });
 
-  const clearStudyQueue = () => executeClearStudyQueue({ setStudyQueue, addLog });
+  const visibleQueue = useMemo(() => playlist.filter(row => studyQueueSet.has(row.id)).map(row => row.id),
+    [playlist, studyQueueSet]);
+  const clearStudyQueue = () => {
+    const visible = new Set(visibleQueue);
+    setStudyQueue(previous => previous.filter(id => !visible.has(id)));
+    addLog('Info', 'Study queue cleared for the current deck.');
+  };
 
   const toggleCellReveal = (e, cellKey) => executeToggleCellReveal({
       e, cellKey, isMemoryMode, revealedCells, setRevealedCells
@@ -7226,7 +7236,7 @@ const MainApp = ({
       setSelectedDeckId,
       setLockedStates,
       handleModeSwitch,
-      setSavedDecks,
+      commitDeck,
       addLog
     });
   };
@@ -7268,7 +7278,7 @@ const MainApp = ({
       setCurrentDeckName,
       setLockedStates,
       handleModeSwitch,
-      setSavedDecks,
+      commitDeck,
       setSelectedDeckId,
       addLog
     });
@@ -7288,7 +7298,7 @@ const MainApp = ({
       setTableContent,
       setCsvBaselineContent,
       setUndoStack,
-      setSavedDecks,
+      commitDeck,
       addLog
     });
   };
@@ -7305,7 +7315,7 @@ const MainApp = ({
       importedRowCount,
       setSourcePack,
       setCsvBaselineContent,
-      setSavedDecks,
+      commitDeck,
       setSelectedDeckId,
       addLog
     });
@@ -7337,7 +7347,7 @@ const MainApp = ({
       importedRowCount,
       savedDecks,
       csvChangeSummary,
-      setSavedDecks,
+      commitDeck,
       setSelectedDeckId,
       addLog
     });
@@ -7345,9 +7355,11 @@ const MainApp = ({
 
   const handleLoadDeck = (e) => {
     if (bookQaMode) return null;
+    const latest = selectDeck(e.target.value);
+    if (!latest) return;
     return executeLoadDeckCacheService({
       e,
-      savedDecks,
+      savedDecks: latest,
       setSequenceHighWater,
       setManualIdHighWater,
       setImportedRowCount,
@@ -7382,7 +7394,7 @@ const MainApp = ({
     return executeDeleteDeckCacheService({
       selectedDeckId,
       savedDecks,
-      setSavedDecks,
+      commitDeck,
       setSelectedDeckId,
       setCurrentDeckName,
       setTableContent,
@@ -8061,7 +8073,7 @@ const MainApp = ({
       handleModeSwitch,
       setCurrentDeckName,
       setLockedStates,
-      setSavedDecks,
+      commitDeck,
       setSelectedDeckId,
       resetFullState,
       addLog
@@ -8920,7 +8932,7 @@ const MainApp = ({
   });
 
   const renderWorkspaceTabs = (mobileContext = false) => renderWorkspaceTabsView({
-    mobileContext, handleTabSwitch, tableViewMode, studyQueue, clearStudyQueue
+    mobileContext, handleTabSwitch, tableViewMode, studyQueue: visibleQueue, clearStudyQueue
   });
 
   const renderMasterDataToolbar = (extraClass = '') => renderMasterDataToolbarView({

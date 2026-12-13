@@ -49,8 +49,7 @@ export const executeSaveUpdatedCsvService = async ({
   sequenceHighWater,
   manualIdHighWater,
   importedRowCount,
-  savedDecks,
-  setSavedDecks,
+  commitDeck,
   setSelectedDeckId,
   setTableContent,
   setCsvBaselineContent,
@@ -113,10 +112,9 @@ ${validation.errors.slice(0, 10).join('\n')}`);
           importedRowCount
       );
       const entry = { content: canonicalContent, baselineContent: canonicalContent, sources: createEmptySourcePack(), meta };
-      const newDecks = { ...savedDecks, [currentDeckName]: entry };
-      setSavedDecks(newDecks);
-      localStorage.setItem('pronunciation_decks', JSON.stringify(newDecks));
-      localStorage.setItem(`prolingo_csv_meta:${currentDeckName}`, JSON.stringify(meta));
+      if (!await commitDeck(currentDeckName, entry)) return;
+      try { localStorage.setItem(`prolingo_csv_meta:${currentDeckName}`, JSON.stringify(meta)); }
+      catch { addLog('Warn', 'CSV saved. Additional metadata could not be cached.'); }
       setSelectedDeckId(currentDeckName);
       setTableContent(canonicalContent);
       setCsvBaselineContent(canonicalContent);
@@ -126,7 +124,7 @@ ${validation.errors.slice(0, 10).join('\n')}`);
       addLog('Success', `Updated CSV saved: ${filename}. Change markers reset.`);
 };
 
-export const executeRemoveSourceLayerService = ({
+export const executeRemoveSourceLayerService = async ({
   key,
   isCsvDirty,
   sourcePack,
@@ -138,7 +136,7 @@ export const executeRemoveSourceLayerService = ({
   setTableContent,
   setCsvBaselineContent,
   setUndoStack,
-  setSavedDecks,
+  commitDeck,
   addLog
 }) => {
       if (key === 'main') {
@@ -152,17 +150,15 @@ export const executeRemoveSourceLayerService = ({
       const nextPack = { ...sourcePack, [key]: null };
       const mergedRecords = mergeSourcePackBaselines(nextPack);
       const mergedContent = serializeTableRecords(mergedRecords);
+      const records = parseTableRecords(mergedContent);
+      const meta = resolveExportSourceMetadata(records, sequenceHighWater, manualIdHighWater, importedRowCount);
+
+      const entry = { content: mergedContent, baselineContent: mergedContent, sources: nextPack, meta };
+      if (!await commitDeck(currentDeckName, entry)) return;
       setSourcePack(nextPack);
       setTableContent(mergedContent);
       setCsvBaselineContent(mergedContent);
       setUndoStack([]);
-      const records = parseTableRecords(mergedContent);
-      const meta = resolveExportSourceMetadata(records, sequenceHighWater, manualIdHighWater, importedRowCount);
-      setSavedDecks(prev => {
-          const next = { ...prev, [currentDeckName]: { content: mergedContent, baselineContent: mergedContent, sources: nextPack, meta } };
-          try { localStorage.setItem('pronunciation_decks', JSON.stringify(next)); } catch (err) { console.warn('Deck cache quota:', err); }
-          return next;
-      });
       addLog('Source', `${V510_SOURCE_LABELS[key]} detached.`);
 };
 
@@ -176,7 +172,7 @@ export const executeSaveUpdatedSourceService = async ({
   importedRowCount,
   setSourcePack,
   setCsvBaselineContent,
-  setSavedDecks,
+  commitDeck,
   setSelectedDeckId,
   addLog
 }) => {
@@ -209,16 +205,13 @@ export const executeSaveUpdatedSourceService = async ({
       const nextPack = { ...sourcePack, [key]: { ...entry, baselineContent: content, filename: suggestedName, loadedAt: Date.now() } };
       const mergedBaselineRecords = mergeSourcePackBaselines(nextPack);
       const mergedBaselineContent = serializeTableRecords(mergedBaselineRecords);
-      setSourcePack(nextPack);
-      setCsvBaselineContent(mergedBaselineContent);
+
       const meta = resolveSavedSourceMetadata(records, sequenceHighWater, manualIdHighWater, importedRowCount);
       const deckEntry = { content: tableContent, baselineContent: mergedBaselineContent, sources: nextPack, meta };
-      setSavedDecks(prev => {
-          const next = { ...prev, [currentDeckName]: deckEntry };
-          try { localStorage.setItem('pronunciation_decks', JSON.stringify(next)); }
-          catch (err) { console.warn('Source save cache quota exceeded:', err); addLog('Warn', 'Source file saved, but the full source pack could not be cached locally.'); }
-          return next;
-      });
+
+      if (!await commitDeck(currentDeckName, deckEntry)) return;
+      setSourcePack(nextPack);
+      setCsvBaselineContent(mergedBaselineContent);
       setSelectedDeckId(currentDeckName);
       addLog('Success', `${V510_SOURCE_LABELS[key]} saved. Only this source baseline was updated.`);
 };

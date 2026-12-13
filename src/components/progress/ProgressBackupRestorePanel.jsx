@@ -1,3 +1,6 @@
+import { withTableWriter } from '../../services/persistence/tableWriter.js';
+import { loadMasteryStateFromStorage } from '../../services/progress/masteryPersistenceService.js';
+import { loadStudyTrackingFromStorage } from '../../services/progress/studyTrackingPersistenceService.js';
 import React, { useMemo, useRef, useState } from 'react';
 import { Download, FileJson2, Merge, RefreshCcw, Upload } from 'lucide-react';
 import { APP_VERSION } from '../../constants/appMetadata.js';
@@ -70,12 +73,22 @@ export default function ProgressBackupRestorePanel({
       : statusMessage(parsed.status));
   };
 
-  const applyRestore = async () => {
+  const applyRestore = () => withTableWriter(async () => {
     if (!pendingApply) {
       setPendingApply(true);
       return;
     }
 
+    const storage = resolveBrowserStorage();
+    const mastery = loadMasteryStateFromStorage({ storage });
+    const tracking = loadStudyTrackingFromStorage({ storage });
+    if (![mastery, tracking].every(row => ['ok', 'empty'].includes(row.status))
+      || JSON.stringify(mastery.masteryByVocabId) !== JSON.stringify(masteryByVocabId)
+      || JSON.stringify(tracking.activityByVocabId) !== JSON.stringify(activityByVocabId)) {
+      setPendingApply(false);
+      setMessage('Progress changed. Refresh and review the backup again.');
+      return;
+    }
     const result = prepareProgressRestore({
       parsedBackupResult: parsedBackup,
       currentMasteryByVocabId: masteryByVocabId,
@@ -113,7 +126,7 @@ export default function ProgressBackupRestorePanel({
     setPendingApply(false);
     setMessage(`${result.mode === 'replace' ? 'Replace' : 'Merge'} restore applied${result.changed ? '.' : ' — no progress values changed.'}`);
     await onStorageRefresh?.();
-  };
+  }).catch(error => setMessage(error.message));
 
   return (
     <div className="space-y-2 border-t border-slate-100 dark:border-slate-700 pt-3">

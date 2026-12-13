@@ -13,7 +13,7 @@ MASTER_0003,3,ability,noun,"kemampuan, bakat, kecakapan ",,His ability to solve 
 MASTER_0004,4,abnormal,adjective,"aneh, luar biasa, abnormal ",,The doctor noticed an abnormal heartbeat during the check-up.,Dokter memperhatikan detak jantung yang tidak normal/aneh selama pemeriksaan.,It's highly abnormal for it to snow in this region.,Sangatlah tidak wajar jika turun salju di wilayah ini.,The blood test showed some abnormal results.,Tes darah menunjukkan beberapa hasil yang abnormal.,His behavior has been quite abnormal lately.,Tingkah lakunya cukup aneh akhir-akhir ini.,The machine is making an abnormal buzzing sound.,Mesin itu mengeluarkan suara dengung yang tidak biasa.,Experiencing a bit of anxiety before a speech isn't abnormal.,Merasa sedikit cemas sebelum pidato bukanlah hal yang aneh.
 MASTER_0005,5,abolish,verb,"menghapuskan, meniadakan, mengakhiri ",,The government decided to abolish the old tax law next year.,Pemerintah memutuskan untuk menghapuskan undang-undang pajak lama tahun depan.,The government plans to abolish the old tax law.,Pemerintah berencana menghapuskan undang-undang pajak yang lama.,Slavery was abolished in that country centuries ago.,Perbudakan telah dihapuskan di negara itu berabad-abad yang lalu.,They are campaigning to abolish single-use plastics.,Mereka berkampanye untuk meniadakan plastik sekali pakai.,Some argue we should abolish homework for primary students.,Beberapa orang berpendapat kita harus mengakhiri PR untuk siswa SD.,Abolishing the rule caused a lot of confusion.,Menghapus aturan tersebut menyebabkan banyak kebingungan.`;
 
-const buildProLingoDemoDeckEntry = () => ({
+export const buildProLingoDemoDeckEntry = () => ({
   content: PROLINGO_DEMO_MASTER_CSV,
   baselineContent: canonicalizeTableContent(PROLINGO_DEMO_MASTER_CSV),
   sources: createEmptySourcePack(),
@@ -25,7 +25,7 @@ const buildProLingoDemoDeckEntry = () => ({
 
 export const executeDraftAutosaveEffect = ({
   isCsvDirty,
-  mode,
+  selectedDeckId,
   currentDeckName,
   tableContent,
   csvBaselineContent,
@@ -33,13 +33,13 @@ export const executeDraftAutosaveEffect = ({
   sequenceHighWater,
   manualIdHighWater,
   importedRowCount,
-  setSavedDecks,
+  commitDeck,
   setSelectedDeckId,
   setLastDraftAutoSaveAt,
   addLog
 }) => {
-      if (!isCsvDirty || mode !== 'table' || !currentDeckName.trim() || currentDeckName === PROLINGO_DEMO_DECK_NAME) return undefined;
-      const timer = window.setTimeout(() => {
+      if (!isCsvDirty || currentDeckName !== selectedDeckId || !currentDeckName.trim() || currentDeckName === PROLINGO_DEMO_DECK_NAME) return undefined;
+      const timer = window.setTimeout(async () => {
           const records = parseTableRecords(tableContent);
           const entry = {
               content: tableContent,
@@ -54,12 +54,7 @@ export const executeDraftAutosaveEffect = ({
                   getMaxManualIdFromRecords
               )
           };
-          setSavedDecks(prev => {
-              const next = { ...prev, [currentDeckName]: entry };
-              try { localStorage.setItem('pronunciation_decks', JSON.stringify(next)); }
-              catch (err) { console.warn('Draft cache quota exceeded:', err); addLog('Warn', 'Autosave draft could not persist because browser cache is full.'); }
-              return next;
-          });
+          if (!await commitDeck(currentDeckName, entry)) return;
           setSelectedDeckId(currentDeckName);
           setLastDraftAutoSaveAt(Date.now());
       }, 700);
@@ -96,25 +91,26 @@ export const executeStartupRestoreEffect = ({
     // user deck with the same label. User decks remain untouched.
     const demoEntry = buildProLingoDemoDeckEntry();
     setSavedDecks({ ...persistedDecks, [PROLINGO_DEMO_DECK_NAME]: demoEntry });
-    setTableContent(demoEntry.content);
-    setCsvBaselineContent(demoEntry.baselineContent);
-    setSourcePack?.(normalizeSourcePack(demoEntry.sources));
-    setSequenceHighWater(5);
-    setManualIdHighWater(0);
-    setImportedRowCount(5);
-    setSelectedDeckId?.(PROLINGO_DEMO_DECK_NAME);
-    setCurrentDeckName?.(PROLINGO_DEMO_DECK_NAME);
-
-    if (demoEntry.content.trim().length > 0) {
-      setLockedStates(prev => ({ ...prev, table: true }));
-    }
+    const last = localStorage.getItem('prolingo_active_deck');
+    const restore = last && last !== PROLINGO_DEMO_DECK_NAME && Object.hasOwn(persistedDecks, last);
+    const name = restore ? last : PROLINGO_DEMO_DECK_NAME;
+    const entry = restore ? normalizeDeckEntry(persistedDecks[name]) : demoEntry;
+    setTableContent(entry.content);
+    setCsvBaselineContent(entry.baselineContent || canonicalizeTableContent(entry.content));
+    setSourcePack?.(normalizeSourcePack(entry.sources));
+    setSequenceHighWater(entry.meta.maxAssignedNo);
+    setManualIdHighWater(entry.meta.maxManualId || 0);
+    setImportedRowCount(entry.meta.importedRowCount);
+    setSelectedDeckId?.(name);
+    setCurrentDeckName?.(name);
+    if (entry.content.trim()) setLockedStates(prev => ({ ...prev, table: true }));
 
     addLog('System', APP_READY_LOG);
 
     return () => forceStopAll();
 };
 
-export const executeSaveDeckCacheService = ({
+export const executeSaveDeckCacheService = async ({
   currentDeckName,
   tableContent,
   csvBaselineContent,
@@ -122,9 +118,7 @@ export const executeSaveDeckCacheService = ({
   sequenceHighWater,
   manualIdHighWater,
   importedRowCount,
-  savedDecks,
-  csvChangeSummary,
-  setSavedDecks,
+  commitDeck,
   setSelectedDeckId,
   addLog
 }) => {
@@ -148,17 +142,10 @@ export const executeSaveDeckCacheService = ({
               getMaxManualIdFromRecords
           )
       };
-      const newDecks = {...savedDecks, [currentDeckName]: entry};
-      setSavedDecks(newDecks);
-      try {
-          localStorage.setItem('pronunciation_decks', JSON.stringify(newDecks));
-          addLog("Success", `Draft "${currentDeckName}" saved to cache. CSV status: ${csvChangeSummary.isDirty ? 'UNSAVED CHANGES' : 'SYNCED'}.`);
-      } catch (err) {
-          console.warn('Draft cache quota exceeded:', err);
-          addLog('Warn', 'Draft remains in this session, but browser cache is full. Delete unused cached decks or export source files.');
-          alert('Browser cache penuh. Draft masih aman untuk sesi ini, tetapi belum tersimpan permanen di cache.');
-      }
+      if (!await commitDeck(currentDeckName, entry, { confirmReplace: true })) return;
       setSelectedDeckId(currentDeckName);
+      addLog('Success', 'Draft saved to cache.');
+
 };
 
 export const executeLoadDeckCacheService = ({
@@ -216,10 +203,9 @@ export const executeLoadDeckCacheService = ({
       }
 };
 
-export const executeDeleteDeckCacheService = ({
+export const executeDeleteDeckCacheService = async ({
   selectedDeckId,
-  savedDecks,
-  setSavedDecks,
+  commitDeck,
   setSelectedDeckId,
   setCurrentDeckName,
   setTableContent,
@@ -239,10 +225,7 @@ export const executeDeleteDeckCacheService = ({
           setIsDeleteDialogOpen(false);
           return;
       }
-      const newDecks = { ...savedDecks };
-      delete newDecks[selectedDeckId];
-      setSavedDecks(newDecks);
-      localStorage.setItem('pronunciation_decks', JSON.stringify(newDecks));
+      if (!await commitDeck(selectedDeckId, undefined)) return;
       setSelectedDeckId("");
       setCurrentDeckName("Untitled Sheet");
       setTableContent("");

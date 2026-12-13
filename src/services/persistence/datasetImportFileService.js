@@ -20,7 +20,7 @@ export const executeCsvImportFileService = ({
   handleModeSwitch,
   setCurrentDeckName,
   setLockedStates,
-  setSavedDecks,
+  commitDeck,
   setSelectedDeckId,
   resetFullState,
   addLog
@@ -28,7 +28,7 @@ export const executeCsvImportFileService = ({
     const file = e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (evt) => {
+    reader.onload = async (evt) => {
       const content = evt.target.result;
       const fileName = file.name.replace(/\.(csv|tsv|txt)$/i, '');
       const importedRecords = parseTableRecords(content);
@@ -45,6 +45,9 @@ export const executeCsvImportFileService = ({
           previousEntry,
           localExportMeta
       });
+      const entry = { content, baselineContent: importedBaseline, sources: createEmptySourcePack(),
+        meta: { maxAssignedNo: initialMaxNo, maxManualId: initialManualMax, importedRowCount: restoredImportedCount } };
+      if (!await commitDeck(fileName, entry, { importing: true })) return;
       setSequenceHighWater(initialMaxNo);
       setManualIdHighWater(initialManualMax);
       setImportedRowCount(restoredImportedCount);
@@ -58,12 +61,6 @@ export const executeCsvImportFileService = ({
       handleModeSwitch('table');
       setCurrentDeckName(fileName);
       setLockedStates(prev => ({ ...prev, table: true }));
-      const newDecks = {
-          ...savedDecks,
-          [fileName]: { content, baselineContent: importedBaseline, sources: createEmptySourcePack(), meta: { maxAssignedNo: initialMaxNo, maxManualId: initialManualMax, importedRowCount: restoredImportedCount } }
-      };
-      setSavedDecks(newDecks);
-      localStorage.setItem('pronunciation_decks', JSON.stringify(newDecks));
       setSelectedDeckId(fileName);
       resetFullState(); 
       addLog("Info", `CSV Imported: ${fileName}.`);
@@ -89,7 +86,7 @@ export const executeFullPackImportService = async ({
   setSelectedDeckId,
   setLockedStates,
   handleModeSwitch,
-  setSavedDecks,
+  commitDeck,
   addLog
 }) => {
       const files = Array.from(e.target.files || []);
@@ -127,6 +124,8 @@ export const executeFullPackImportService = async ({
           if (!mergedRecords.length) throw new Error('Full Pack gagal menghasilkan merged dataset.');
           const { mergedContent, maxNo, manualMax, deckName, meta } = fullPackState;
 
+          const entry = { content: mergedContent, baselineContent: mergedContent, sources: nextPack, meta };
+          if (!await commitDeck(deckName, entry, { importing: true })) return;
           setSourcePack(nextPack);
           setTableContent(mergedContent);
           setCsvBaselineContent(mergedContent);
@@ -142,12 +141,7 @@ export const executeFullPackImportService = async ({
           setLockedStates(prev => ({ ...prev, table: true }));
           handleModeSwitch('table');
 
-          setSavedDecks(prev => {
-              const next = { ...prev, [deckName]: { content: mergedContent, baselineContent: mergedContent, sources: nextPack, meta } };
-              try { localStorage.setItem('pronunciation_decks', JSON.stringify(next)); }
-              catch (err) { console.warn('Full Pack cache quota exceeded:', err); addLog('Warn', 'Full Pack loaded, tetapi cache browser penuh.'); }
-              return next;
-          });
+
 
           const diagnostics = getSourceDiagnostics(nextPack);
           const loaded = V510_SOURCE_KEYS.filter(key => diagnostics[key].loaded);
@@ -188,7 +182,7 @@ export const executeSourceLayerImportService = ({
   setCurrentDeckName,
   setLockedStates,
   handleModeSwitch,
-  setSavedDecks,
+  commitDeck,
   setSelectedDeckId,
   addLog
 }) => {
@@ -196,7 +190,7 @@ export const executeSourceLayerImportService = ({
       if (!file) return;
       const key = sourceUploadKeyRef.current || sourceUploadKey;
       const reader = new FileReader();
-      reader.onload = (evt) => {
+      reader.onload = async (evt) => {
           const content = String(evt.target?.result || '');
           const parsed = key === 'main' ? parseTableRecords(content) : parseLayerSourceRecords(content, key);
           if (!parsed.length) {
@@ -223,6 +217,8 @@ export const executeSourceLayerImportService = ({
               return;
           }
           const { mergedContent, maxNo, manualMax, deckName, meta } = sourceImportState;
+          const entry = { content: mergedContent, baselineContent: mergedContent, sources: nextPack, meta };
+          if (!await commitDeck(deckName, entry, { importing: key === 'main' })) return;
           setSourcePack(nextPack);
           setTableContent(mergedContent);
           setCsvBaselineContent(mergedContent);
@@ -238,12 +234,7 @@ export const executeSourceLayerImportService = ({
               setLockedStates(prev => ({ ...prev, table: true }));
               handleModeSwitch('table');
           }
-          setSavedDecks(prev => {
-              const next = { ...prev, [deckName]: { content: mergedContent, baselineContent: mergedContent, sources: nextPack, meta } };
-              try { localStorage.setItem('pronunciation_decks', JSON.stringify(next)); }
-              catch (err) { console.warn('Source pack cache quota exceeded:', err); addLog('Warn', 'Source pack loaded, but browser cache quota was exceeded. Use Save Draft after reducing cached decks.'); }
-              return next;
-          });
+
           setSelectedDeckId(deckName);
           addLog('Source', `${V510_SOURCE_LABELS[key]} loaded: ${parsed.length} rows. Joined by VOCAB_ID.`);
       };

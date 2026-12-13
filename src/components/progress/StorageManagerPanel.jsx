@@ -1,3 +1,4 @@
+import { withTableWriter } from '../../services/persistence/tableWriter.js';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, Brain, Database, FileKey2, HardDrive, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 import { formatStorageBytes, LOCAL_STORAGE_SAFETY_REFERENCE_BYTES } from '../../domain/progress/storageSafetyDomain.js';
@@ -64,7 +65,7 @@ export default function StorageManagerPanel({
     setPendingAction(prev => prev === action ? null : action);
   };
 
-  const executeAction = async (action) => {
+  const executeAction = action => withTableWriter(() => {
     const storage = resolveBrowserStorage();
     let result;
     if (action === 'cache') {
@@ -84,8 +85,8 @@ export default function StorageManagerPanel({
       setMessage(result.cleared ? `${result.removedKeys.length} CSV metadata key(s) cleared.` : 'Unable to clear CSV metadata.');
     }
     setPendingAction(null);
-    await refresh();
-  };
+    return refresh();
+  }).catch(error => setMessage(error.message));
 
   if (!snapshot) {
     return <div className="rounded-lg border border-slate-200 dark:border-slate-600 p-3 text-[10px] text-slate-500">Reading browser storage…</div>;
