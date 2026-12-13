@@ -1,3 +1,4 @@
+import { createRecordingUrls } from './audio/bookRecordingUrls.js';
 import { canonicalJsonStringify } from '../domain/text/textCanonicalFingerprintDomain.js';
 import { freezeTextManagementView } from '../domain/text/textDataManagementDomain.js';
 import { BOOK_AUDIO_MAX_BYTES, BOOK_AUDIO_MAX_ITEMS, assertBookAudioCompatibleBytes, assertBookAudioProvisionalUnbound, assertBookAudioReferenceCapacity, bookAudioCommitKey, bookAudioError,
@@ -44,7 +45,7 @@ const targetFailure = (error, entry, reason, signal) => {
 export const createBookQaAudioSession = ({ library, loadState, readCurrent, getSnapshot, getMetaRecords, getRevision, publish, blockWrites, assertWritable, assertReadable, createPackage, isDestinationCurrent,
   runWrite = run => run(), createAudioCommitter = createDisposableBookAudioCommitter, presetIntent = isBookPresetIntentLibrary(library) }) => {
   const connectionId = crypto.randomUUID();
-  const urls = new Map();
+  const urls = createRecordingUrls();
   const lifetime = new AbortController();
   const unitCache = createBookUnitCompositionCache();
   let preparingUnit = false;
@@ -1115,8 +1116,7 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
       assertReadable();
       const { binding, result } = await readVerifiedBinding(entry, getSnapshot(), readBookAudioBinding, true);
       if (result.status !== 'ready') return result;
-      if (withUrl && !urls.has(result.id)) urls.set(result.id, URL.createObjectURL(result.blob));
-      return { status: 'ready', ...(withUrl ? { url: urls.get(result.id) } : {}), binary: binding.binary, id: result.id,
+      return { status: 'ready', ...(withUrl ? { url: urls.get(result.id, result.blob) } : {}), binary: binding.binary, id: result.id,
         variantId: binding.variantId, trustedComposition: binding.trustedComposition };
     },
     dispose() {
@@ -1124,8 +1124,7 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
       lifetime.abort();
       unitCache.dispose();
       coverageListeners.clear();
-      for (const url of urls.values()) URL.revokeObjectURL(url);
-      urls.clear();
+      urls.dispose();
     }
   };
 };

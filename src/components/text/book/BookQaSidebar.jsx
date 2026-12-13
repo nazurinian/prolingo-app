@@ -10,7 +10,6 @@ import BookQaQuickAudio, { BookAudioControlCenterButton } from './BookQaQuickAud
 import BookSplitCoverageIndicator from './BookSplitCoverageIndicator.jsx';
 import StartupPreferenceControl from '../../common/StartupPreferenceControl.jsx';
 import {
-  countWorkspaceAuthoredItems,
   summarizeActiveWorkspaceSplitCoverage
 } from './bookQaAudioUiUtils.js';
 
@@ -93,9 +92,22 @@ export function BookQaNavigationContent({
     onAfterNavigate?.();
   };
 
+  const countsByDocument = useMemo(() => {
+    const counts = new Map();
+    function count(rows, field) {
+      for (const row of rows ?? []) {
+        if (!counts.has(row.documentId)) counts.set(row.documentId, { cards: 0, sentences: 0 });
+        counts.get(row.documentId)[field]++;
+      }
+    }
+    count(textLibrarySnapshot?.blocks, 'cards');
+    count(textLibrarySnapshot?.segments, 'sentences');
+    return counts;
+  }, [textLibrarySnapshot]);
+
   const renderWorkspaceRow = doc => {
     const active = doc.id === activeTextDocumentId;
-    const counts = countWorkspaceAuthoredItems(doc.id, textLibrarySnapshot);
+    const counts = countsByDocument.get(doc.id) ?? { cards: 0, sentences: 0 };
     const badge = getTextWorkspaceBadge(doc);
     return (
       <button

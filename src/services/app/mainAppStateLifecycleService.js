@@ -13,7 +13,7 @@ export const executeSystemLogAppend = ({ type, message, setSystemLogs }) => {
 };
 
 export const executePlaylistContentSyncEffect = ({
-  mode, textIdentityState, textDatabaseStatus, setTextDatabaseStatus, setPlaylist, setBatchConfig, tableContent, sequenceHighWater,
+  tableProjection, mode, textIdentityState, textDatabaseStatus, setTextDatabaseStatus, setPlaylist, setBatchConfig, tableContent, sequenceHighWater,
   setSequenceHighWater, setManualIdHighWater, addLog
 }) => {
     try {
@@ -34,8 +34,12 @@ export const executePlaylistContentSyncEffect = ({
             return;
         }
 
-        const parsed = parseTableRecords(tableContent)
-          .sort((a, b) => (getRecordAudioNo(a) || 0) - (getRecordAudioNo(b) || 0));
+        let parsed = tableProjection?.current?.content === tableContent ? tableProjection.current.rows : null;
+        if (!parsed) {
+          parsed = parseTableRecords(tableContent)
+            .sort((a, b) => (getRecordAudioNo(a) || 0) - (getRecordAudioNo(b) || 0));
+          if (tableProjection) tableProjection.current = { content: tableContent, rows: parsed };
+        }
         const currentMaxNo = getMaxAssignedNoFromRecords(parsed);
         setPlaylist(parsed);
         // Raw/manual edits may introduce a higher NO, but deletion must never lower the counter.

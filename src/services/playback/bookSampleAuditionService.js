@@ -1,3 +1,4 @@
+import { retainRecordingUrl } from '../audio/bookRecordingUrls.js';
 import { collectBookPortableReferences, listBookPortableTargets } from '../../domain/text/bookPortableAudioDomain.js';
 import {
   getBookRecordedProfileFromDescriptor,
@@ -116,8 +117,10 @@ export const createManagedBookSampleAuditionHost = ({
     onStateChange?.(state);
   };
 
+  const releaseByAudio = new WeakMap();
   const detachAudio = audio => {
     if (!audio) return;
+    releaseByAudio.get(audio)?.();
     audio.onended = null;
     audio.onerror = null;
     audio.onpause = null;
@@ -244,6 +247,7 @@ export const createManagedBookSampleAuditionHost = ({
     }
 
     const audio = new Audio(runtime.url);
+    releaseByAudio.set(audio, retainRecordingUrl(runtime.url));
     audio.preload = 'auto';
     currentAudio = audio;
 

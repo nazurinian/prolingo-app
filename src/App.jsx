@@ -1,3 +1,4 @@
+import { retainRecordingUrl } from './services/audio/bookRecordingUrls.js';
 import { useTableDeckWriter } from './hooks/useTableDeckWriter.js';
 /* ProLingo - Modular Application Shell */
 /* eslint-disable no-control-regex */
@@ -1983,8 +1984,9 @@ const MainApp = ({
     });
   }, [skipLegacyText, textDatabaseStatus, activeTextDocumentId, activeTextEditorModel, textIdentityState, setTextLibrarySnapshot, setTextDatabaseError, addLog]);
 
+  const tableProjection = useRef(null);
   useEffect(() => executePlaylistContentSyncEffect({
-    mode, textIdentityState, textDatabaseStatus, setTextDatabaseStatus, setPlaylist, setBatchConfig, tableContent, sequenceHighWater,
+    tableProjection, mode, textIdentityState, textDatabaseStatus, setTextDatabaseStatus, setPlaylist, setBatchConfig, tableContent, sequenceHighWater,
     setSequenceHighWater, setManualIdHighWater, addLog
   }), [tableContent, textIdentityState, textDatabaseStatus, mode, sequenceHighWater, setTextDatabaseStatus]);
 
@@ -4437,10 +4439,11 @@ const MainApp = ({
 
   const playStructuredRecording = async options => {
     const token = playbackSessionRef.current;
+    const release = retainRecordingUrl(options.url);
     const result = await executeStructuredTextRuntimeAudioPlaybackService({
       ...options,
       onInterrupted: bookQaMode ? () => pausePlayback() : null
-    });
+    }).finally(release);
     if (result.status === 'error') noteBookPlaybackIssue(token, playbackContextRef.current?.book?.attempt?.step.channel, 'media-error', true);
     return result;
   };

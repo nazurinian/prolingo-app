@@ -21,9 +21,13 @@ export const createTextDataManagementSession = ({ snapshot: initial, selection: 
   let authoritativeMetaRecords = Array.isArray(metaRecords) ? structuredClone(metaRecords) : null;
   const access = { boundary, permissions: [...permissions], bookAuthoring };
   const drafts = new Map(), listeners = new Set();
+  let projectedRevision;
   const emit = () => {
     let view = null;
-    if (snapshot) {
+    if (revision === projectedRevision && state?.view) {
+      view = state.view;
+    } else if (snapshot) {
+      projectedRevision = revision;
       try { view = selectTextDataManagementState(snapshot, { selection, ...access, ...sidecars, audio }); }
       catch (e) { error = { code: e.code || 'INVALID_SNAPSHOT', message: e.message }; }
     }
