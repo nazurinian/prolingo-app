@@ -15,7 +15,7 @@ export const SafetyConfirmDialog = ({
   onConfirm
 }) => {
   const panelRef = React.useRef(null);
-  usePresentationOverlayFocus({ open, panelRef, onClose: onCancel, priority: 60 });
+  usePresentationOverlayFocus({ open, panelRef, onClose: onCancel, kind: 'confirmation' });
   if (!open || typeof document === 'undefined') return null;
   const confirmClass = tone === 'indigo'
     ? 'bg-indigo-600 hover:bg-indigo-700'

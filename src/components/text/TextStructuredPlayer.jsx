@@ -934,7 +934,7 @@ export const TextStructuredPlayer = ({
   const playbackSettingsRef = useRef(null);
   const bookSettingsOpenerRef = useRef(null);
   usePresentationOverlayFocus({
-    open: controlsWorkspaceOpen, panelRef: playbackSettingsRef, onClose: onCloseControlsWorkspace,
+    open: controlsWorkspaceOpen, kind: 'playback', panelRef: playbackSettingsRef, onClose: onCloseControlsWorkspace,
     returnFocus: () => {
       const opener = bookSettingsOpenerRef.current;
       bookSettingsOpenerRef.current = null;

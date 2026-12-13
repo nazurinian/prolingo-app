@@ -1,10 +1,13 @@
-import { useNavigationLayer } from '../../services/navigation/appNavigation.js';
+import { usePresentationOverlayFocus } from '../text/presentation/usePresentationOverlayFocus.js';
+import { useWorkOwner } from '../../hooks/useWorkOwner.js';
+import { useUnloadGuard } from '../../services/navigation/appNavigation.js';
 import React from 'react';
 import { APP_MANUAL_EDITOR_RELEASE_LABEL } from '../../constants/appMetadata';
 import { X, ChevronDown, Save } from 'lucide-react';
 
-export const ManualEditorModal = ({
-  isManualEditorOpen,
+export const ManualEditorModal = props => props.isManualEditorOpen ? <Editor {...props} /> : null;
+
+const Editor = ({
   closeManualEditor,
   manualEditingId,
   importedRowCount,
@@ -15,18 +18,24 @@ export const ManualEditorModal = ({
   setManualAdvancedOpen,
   saveManualVocabulary
 }) => {
-  useNavigationLayer(isManualEditorOpen, closeManualEditor, 'editor', 30);
-  if (!isManualEditorOpen) return null;
+  const panelRef = React.useRef(null);
+  const [initial] = React.useState(() => JSON.stringify(manualForm));
+  const dirty = initial !== JSON.stringify(manualForm);
+  const question = dirty ? 'Discard unapplied vocabulary changes?' : null;
+  const dismiss = () => { if (!question || window.confirm(question)) closeManualEditor(); };
+  useWorkOwner(reason => reason === 'environment' ? { question, token: manualForm, commit: closeManualEditor } : null);
+  useUnloadGuard(dirty);
+  usePresentationOverlayFocus({ open: true, onClose: dismiss, kind: 'editor', panelRef });
 
   return (
-        <div className="fixed inset-0 bg-black/55 z-[120] flex items-center justify-center p-3 md:p-6 backdrop-blur-sm animate-in fade-in duration-150" onClick={closeManualEditor}>
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92dvh] overflow-hidden flex flex-col overscroll-contain animate-in fade-in zoom-in-95 duration-200" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 bg-black/55 z-[120] flex items-center justify-center p-3 md:p-6 backdrop-blur-sm animate-in fade-in duration-150" onClick={dismiss}>
+          <div ref={panelRef} role="dialog" aria-modal="true" aria-label="Vocabulary editor" tabIndex={-1} className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92dvh] overflow-hidden flex flex-col overscroll-contain animate-in fade-in zoom-in-95 duration-200" onClick={(e) => e.stopPropagation()}>
             <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-slate-800 dark:text-white">{manualEditingId ? 'Edit Vocabulary' : 'Add Manual Vocabulary'}</h3>
                 <p className="text-[10px] text-slate-400">{APP_MANUAL_EDITOR_RELEASE_LABEL} • Imported baseline: {importedRowCount} • Max audio NO: #{sequenceHighWater} • Next: #{sequenceHighWater + 1}</p>
               </div>
-              <button onClick={closeManualEditor} className="p-2 rounded hover:bg-slate-100 dark:hover:bg-slate-700"><X className="w-4 h-4"/></button>
+              <button onClick={dismiss} className="p-2 rounded hover:bg-slate-100 dark:hover:bg-slate-700"><X className="w-4 h-4"/></button>
             </div>
 
             <div className="p-4 overflow-y-auto space-y-4">
@@ -86,7 +95,7 @@ export const ManualEditorModal = ({
             </div>
 
             <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-700 flex justify-end gap-2 bg-slate-50 dark:bg-slate-900/50">
-              <button onClick={closeManualEditor} className="px-4 py-2 rounded border border-slate-200 dark:border-slate-600 text-sm dark:text-slate-300">Cancel</button>
+              <button onClick={dismiss} className="px-4 py-2 rounded border border-slate-200 dark:border-slate-600 text-sm dark:text-slate-300">Cancel</button>
               <button onClick={saveManualVocabulary} className="px-4 py-2 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold flex items-center gap-2"><Save className="w-4 h-4"/>{manualEditingId ? 'Save Changes' : 'Add Vocabulary'}</button>
             </div>
           </div>

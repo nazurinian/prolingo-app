@@ -1,5 +1,6 @@
 import { useWorkOwner } from '../../../../hooks/useWorkOwner.js';
-import { useNavigationLayer, useUnloadGuard } from '../../../../services/navigation/appNavigation.js';
+import { usePresentationOverlayFocus } from '../../presentation/usePresentationOverlayFocus.js';
+import { dismissTop, useNavigationLayer, useUnloadGuard } from '../../../../services/navigation/appNavigation.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getCompatibleBookBrowserVoices } from '../../../../domain/text/bookQaAudioPackageDomain.js';
 import { bookAudioLanguage } from '../../../../domain/text/bookQaAudioOverrideDomain.js';
@@ -300,9 +301,17 @@ export default function BookAudioControlCenter({
     onClose?.();
   };
 
+  const returnToParent = () => requestAreaSwitch(returnContext.fromArea, {
+    restoreFocusSelector: returnContext.focusSelector || null
+  });
+  const leaveRef = useRef(null);
+  const conflictRef = useRef(null);
   useNavigationLayer(open, requestClose, 'studio');
-  useNavigationLayer(open && Boolean(leaveGuard), () => setLeaveGuard(null), 'confirmation', 60);
-  useNavigationLayer(open && Boolean(draftGuard), () => setDraftGuard(null), 'confirmation', 60);
+  useNavigationLayer(open && Boolean(returnContext), returnToParent, 'context');
+  usePresentationOverlayFocus({ open: open && Boolean(leaveGuard), panelRef: leaveRef,
+    onClose: () => setLeaveGuard(null), kind: 'confirmation' });
+  usePresentationOverlayFocus({ open: open && Boolean(draftGuard), panelRef: conflictRef,
+    onClose: () => setDraftGuard(null), kind: 'confirmation' });
 
   const resumeDownload = () => {
     if (!requestAreaSwitch('download')) return;
@@ -403,14 +412,14 @@ export default function BookAudioControlCenter({
       onCancel={e => {
         if (e.target !== e.currentTarget) return;
         e.preventDefault();
-        requestClose();
+        dismissTop();
       }}
       onClose={e => {
         if (e.target !== e.currentTarget) return;
         if (open && !e.currentTarget.open) {
           // close is non-cancelable. Restore modality before asking the owner.
           e.currentTarget.showModal();
-          requestClose();
+          dismissTop();
         }
       }}
       className="prolingo-modal-dialog open:flex open:flex-col m-0 sm:m-auto h-[100dvh] w-screen max-h-[100dvh] max-w-none sm:h-[min(92dvh,880px)] sm:w-[min(96vw,1120px)] sm:max-h-[92dvh] sm:rounded-2xl border-0 sm:border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 text-slate-900 dark:text-slate-100 p-0 shadow-2xl overflow-hidden"
@@ -623,13 +632,7 @@ export default function BookAudioControlCenter({
             <button
               type="button"
               data-c4-return-back-btn="true"
-              onClick={() => {
-                requestAreaSwitch(returnContext.fromArea, {
-                  nextReturnContext: null,
-                  nextTransferArrival: null,
-                  restoreFocusSelector: returnContext.focusSelector || null
-                });
-              }}
+              onClick={returnToParent}
               className="min-h-7 px-2.5 rounded-lg bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-700 font-bold text-indigo-700 dark:text-indigo-200 inline-flex items-center gap-1"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
@@ -638,7 +641,7 @@ export default function BookAudioControlCenter({
           </div>
         )}
 
-        {area === 'player' && (
+        {open && area === 'player' && (
           <PlayerSettingsArea
             connection={connection}
             workspace={workspace}
@@ -690,7 +693,7 @@ export default function BookAudioControlCenter({
           />
         )}
 
-        {area === 'tts' && (
+        {open && area === 'tts' && (
           <AudioTtsArea
             connection={connection}
             workspace={workspace}
@@ -780,7 +783,7 @@ export default function BookAudioControlCenter({
       {/* One-Draft-Per-Book Guard */}
       {draftGuard && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-          <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-2xl text-xs">
+          <div ref={conflictRef} tabIndex={-1} role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-2xl text-xs">
             <h4 className="text-sm font-black text-slate-900 dark:text-white">Preset Draft Already Open</h4>
             <p className="text-slate-600 dark:text-slate-300">{draftGuard.message}</p>
             <div className="flex flex-wrap justify-end gap-2">
@@ -798,7 +801,7 @@ export default function BookAudioControlCenter({
       {/* Unsaved Leave Guard */}
       {leaveGuard && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-          <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-2xl text-xs">
+          <div ref={leaveRef} tabIndex={-1} role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-2xl text-xs">
             <h4 className="text-sm font-black text-slate-900 dark:text-white">{leaveGuard.title || 'Unsaved Changes'}</h4>
             <p className="text-slate-600 dark:text-slate-300">{leaveGuard.message}</p>
             <div className="flex justify-end gap-2">

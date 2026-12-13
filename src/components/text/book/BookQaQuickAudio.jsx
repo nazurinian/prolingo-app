@@ -53,7 +53,7 @@ export function BookAudioControlCenterButton({ onClick, disabled }) {
 }
 
 function QuickPresetReview({ review, pending, pickerRef, onCancel, onConfirm }) {
-  useNavigationLayer(true, () => { if (!pending) onCancel(); }, 'review', 40);
+  useNavigationLayer(true, () => { if (!pending) onCancel(); }, 'review');
   const dialogRef = useRef(null);
   useLayoutEffect(() => {
     const dialog = dialogRef.current;

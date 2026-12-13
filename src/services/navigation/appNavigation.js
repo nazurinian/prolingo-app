@@ -3,6 +3,20 @@ import { flushSync } from 'react-dom';
 import { createNavigationAdapter, resolvePath } from './navigationPath.js';
 
 const surfaces = new Map();
+const destinations = new Map();
+
+// Register only inert view-openers. Never retain a callback in history.
+export function useViewDestination(kind, openView, available = true) {
+  const ref = useRef(null);
+  useLayoutEffect(() => { ref.current = openView; });
+  useLayoutEffect(() => {
+    if (!available) return;
+    const open = () => ref.current();
+    destinations.set(kind, open);
+    return () => { if (destinations.get(kind) === open) destinations.delete(kind); };
+  }, [kind, available]);
+}
+
 let owner, restoring, queued = false;
 const path = () => resolvePath([...surfaces.values()]);
 const top = () => path().at(-1);
@@ -79,7 +93,7 @@ export function useAppNavigation(enabled, route) {
       reopen(kind, scope, id) {
         if (current.current.scope?.(kind) !== scope) return false;
         restoring = { kind, id };
-        try { flushSync(() => current.current.reopen(kind)); }
+        try { flushSync(() => destinations.has(kind) ? destinations.get(kind)() : current.current.reopen(kind)); }
         finally { restoring = null; }
         return top()?.id === id;
       },

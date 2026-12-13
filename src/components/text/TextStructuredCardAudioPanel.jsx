@@ -354,7 +354,7 @@ export const TextStructuredCardAudioPanel = memoComponent(({
   const includeMissingFullAudio = Boolean(block?.id && includeMissingFullByBlockId[block.id]);
   const overlayRef = useLiveOverlayViewportRef(true);
   const dialogRef = useRef(null);
-  usePresentationOverlayFocus({ open: true, panelRef: dialogRef, onClose });
+  usePresentationOverlayFocus({ open: true, kind: 'card', panelRef: dialogRef, onClose });
   useEffect(() => subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.CARD_AUDIO, () => onClose?.()), [onClose]);
   const segments = useMemo(() => (Array.isArray(block?.segments) ? block.segments : []), [block?.segments]);
   const savedPlayerBaseline = useMemo(() => buildInitialPlayerDraft(block, segments), [block, segments]);

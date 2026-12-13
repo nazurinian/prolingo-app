@@ -1,4 +1,4 @@
-import { useNavigationLayer } from '../../services/navigation/appNavigation.js';
+import { useNavigationLayer, useViewDestination } from '../../services/navigation/appNavigation.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { APP_VERSION_LABEL } from '../../constants/appMetadata';
@@ -88,7 +88,9 @@ const Header = ({
   const studyQueueDrawerOpen = Boolean(
     isMobile && mode === 'table' && tableViewMode === 'study' && mobileTab === 'player' && mobileStudyQueueExpanded
   );
-  useNavigationLayer(studyQueueDrawerOpen, () => setMobileStudyQueueExpanded(false), 'study', 10);
+  useViewDestination('study', () => setMobileStudyQueueExpanded(true),
+    isMobile && mode === 'table' && tableViewMode === 'study' && mobileTab === 'player');
+  useNavigationLayer(studyQueueDrawerOpen, () => setMobileStudyQueueExpanded(false), 'study');
   const overflowMenuOpen = Boolean(isMobile && mobileOverflowOpen);
   const workspaceControls = !productionBook || mode === 'table' || bookQaMode;
 
@@ -100,7 +102,7 @@ const Header = ({
 
   useEffect(() => { if (!isMobile) setMobileOverflowOpen(false); }, [isMobile]);
   usePresentationOverlayFocus({
-    open: overflowMenuOpen, panelRef: overflowPanelRef,
+    open: overflowMenuOpen, kind: 'overflow', panelRef: overflowPanelRef,
     onClose: () => setMobileOverflowOpen(false), returnFocus: () => overflowTriggerRef.current
   });
 

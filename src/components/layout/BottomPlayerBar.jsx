@@ -1,3 +1,4 @@
+import { useViewDestination } from '../../services/navigation/appNavigation.js';
 import React, { useEffect, useId, useReducer, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -218,6 +219,7 @@ export default function BottomPlayerBar({
   onTextPlaybackRepresentationModeChange, onOpenTextPlayer, bookQaMode = false
 }) {
   const [expanded, setExpanded] = useState(false);
+  useViewDestination('details', () => setExpanded(true));
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [bufferingMedia, setBufferingMedia] = useState(null);
   const [, refresh] = useReducer(revision => revision + 1, 0);
@@ -322,12 +324,12 @@ export default function BottomPlayerBar({
   }), []);
 
   usePresentationOverlayFocus({
-    open: expanded, panelRef: detailsRef, onClose: () => setExpanded(false),
+    open: expanded, kind: 'details', panelRef: detailsRef, onClose: () => setExpanded(false),
     contain: false, returnFocus: () => toggleRef.current
   });
 
   usePresentationOverlayFocus({
-    open: isNoticePopoverVisible, panelRef: noticePanelRef, onClose: () => setNoticeOpen(false),
+    open: isNoticePopoverVisible, kind: 'notice', panelRef: noticePanelRef, onClose: () => setNoticeOpen(false),
     contain: false, returnFocus: () => noticeTriggerRef.current
   });
 

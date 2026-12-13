@@ -411,8 +411,8 @@ export default function PlayerSettingsArea({
     if (!modalBusy) { setModal(null); setErrorMsg(''); }
   };
   const reviewingPlayback = ['override', 'activate', 'reset'].includes(modal?.type);
-  useNavigationLayer(Boolean(modal && !reviewingPlayback), closePlayerReview, 'preset', 35);
-  usePresentationOverlayFocus({ open: reviewingPlayback, priority: 35, panelRef: overrideDialogRef, onClose: closePlayerReview });
+  useNavigationLayer(Boolean(modal && !reviewingPlayback), closePlayerReview, 'preset');
+  usePresentationOverlayFocus({ open: reviewingPlayback, kind: 'review', panelRef: overrideDialogRef, onClose: closePlayerReview });
   const overrideRoles = roleList.filter(role => role.key !== 'narratorFull').map(role => role.key === 'narratorSplit'
     ? { key: 'narrator', shortLabel: 'Narrator' } : role);
   const overrideBank = activePresetRow?.recipe.recipeVersion === 2

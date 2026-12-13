@@ -575,9 +575,9 @@ export default function AudioDownloadArea({
     setConfirmDialog(null);
   };
 
-  useNavigationLayer(active && editorOpen && !running, handleReturnToLanding, 'download', 25);
-  useNavigationLayer(active && editorOpen && !running && Boolean(previewState), invalidatePreview, 'preview', 30);
-  useNavigationLayer(active && Boolean(confirmDialog), () => setConfirmDialog(null), 'confirmation', 60);
+  useNavigationLayer(active && editorOpen && !running, handleReturnToLanding, 'download');
+  useNavigationLayer(active && editorOpen && !running && Boolean(previewState), invalidatePreview, 'preview');
+  useNavigationLayer(active && Boolean(confirmDialog), () => setConfirmDialog(null), 'confirmation');
 
   const openDefaultDownload = () => {
     if (!defaultDirty) {

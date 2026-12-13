@@ -766,7 +766,7 @@ export default function BookQaGenerateModal({
     onClose?.();
   };
 
-  useNavigationLayer(open, handleClose, 'generate', 40);
+  useNavigationLayer(open, handleClose, 'generate');
 
   const totalPlannedOps = visiblePreview
     ? visiblePreview.jobs.reduce((sum, j) => sum + (j.summary?.edgeBindings ?? 0) + (j.summary?.compositions ?? 0), 0)

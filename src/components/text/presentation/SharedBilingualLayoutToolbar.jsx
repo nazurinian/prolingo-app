@@ -1,4 +1,4 @@
-import { useNavigationLayer } from '../../../services/navigation/appNavigation.js';
+import { useNavigationLayer, useViewDestination } from '../../../services/navigation/appNavigation.js';
 import React, { useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BookReaderInteractionContext } from './BookReaderInteractionContext.js';
@@ -640,12 +640,12 @@ export const SharedBilingualLayoutToolbar = ({
   }, []);
 
   useEffect(() => subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.READING_VIEW, closeSettings), [closeSettings]);
-  useNavigationLayer(settingsOpen && !isCompactViewport, () => {
+  const readingTop = useNavigationLayer(settingsOpen, () => {
     closeSettings();
     toggleBtnRef.current?.focus({ preventScroll: true });
-  });
+  }, 'reading');
   const returnToToggle = useCallback(() => toggleBtnRef.current, []);
-  usePresentationOverlayFocus({ open: settingsOpen && isCompactViewport, panelRef: overlayPanelRef, onClose: closeSettings, returnFocus: returnToToggle });
+  usePresentationOverlayFocus({ open: settingsOpen && isCompactViewport, focusOnly: readingTop, panelRef: overlayPanelRef, onClose: closeSettings, returnFocus: returnToToggle });
 
   useEffect(() => {
     if (!settingsOpen) return undefined;
@@ -742,6 +742,10 @@ export const SharedBilingualLayoutToolbar = ({
     onChangePresentationState?.(resetTextCardAppearanceInPresentationState(activeState));
   };
 
+  useViewDestination('reading', () => {
+    if (isCompactViewport) measureOverlayAnchor();
+    setSettingsOpen(true);
+  });
   const handleToggleReadingSettings = () => {
     if (settingsOpen) {
       closeSettings();

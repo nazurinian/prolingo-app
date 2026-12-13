@@ -1,4 +1,3 @@
-import { useNavigationLayer } from '../../../../services/navigation/appNavigation.js';
 import React, { useMemo, useRef, useState } from 'react';
 import { bookBrowserVoiceIdentity, bookBrowserVoiceKey } from '../../../../domain/text/bookQaAudioPackageDomain.js';
 import { X, Save, CopyPlus, Trash2, AlertTriangle } from 'lucide-react';
@@ -114,9 +113,11 @@ export default function SharedPresetEditorModal({
     else if (draftHandle?.dirty) onCloseKeepDraft?.();
     else handleDiscard();
   };
-  usePresentationOverlayFocus({ open: Boolean(draftHandle && workspace), panelRef: naming ? namingRef : editorRef,
-    returnFocus, onClose: handleClose, priority: 35 });
-  useNavigationLayer(Boolean(naming), handleClose, 'naming', 45);
+  const saveAsRef = useRef(null);
+  usePresentationOverlayFocus({ open: Boolean(draftHandle && workspace), panelRef: editorRef,
+    returnFocus, onClose: handleClose, kind: 'preset' });
+  usePresentationOverlayFocus({ open: Boolean(naming), panelRef: namingRef, kind: 'naming',
+    onClose: handleClose, returnFocus: () => saveAsRef.current });
 
   if (!draftHandle || !workspace) return null;
   const recipe = draftHandle.recipe;
@@ -554,7 +555,7 @@ export default function SharedPresetEditorModal({
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => setNaming({ name: '', error: '' })}
+                  ref={saveAsRef} onClick={() => setNaming({ name: '', error: '' })}
                   className="min-h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold inline-flex items-center gap-1"
                 >
                   <CopyPlus className="w-3.5 h-3.5" /> Save As New

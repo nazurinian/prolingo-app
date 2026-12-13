@@ -66,7 +66,7 @@ export default function CompactVoiceDropdown({
   useNavigationLayer(open, () => {
     closeMenu();
     triggerRef.current?.focus({ preventScroll: true });
-  }, 'voice', 50);
+  }, 'voice');
 
   useEffect(() => {
     if (!open) return undefined;

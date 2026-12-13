@@ -9389,9 +9389,9 @@ const MainApp = ({
   useLayoutEffect(() => {
     if (resumeMode) resumeMode.current = handleModeSwitch;
   });
-  useNavigationLayer(appVisible && effectiveIsBatchOpen, () => setBatchOpenGuarded(false));
-  useNavigationLayer(appVisible && isChangeReviewOpen, () => setIsChangeReviewOpen(false));
-  useNavigationLayer(appVisible && activeMenuId != null, () => setActiveMenuId(null), 'menu', 40);
+  useNavigationLayer(appVisible && effectiveIsBatchOpen, () => setBatchOpenGuarded(false), 'batch');
+  useNavigationLayer(appVisible && isChangeReviewOpen, () => setIsChangeReviewOpen(false), 'changes');
+  useNavigationLayer(appVisible && activeMenuId != null, () => setActiveMenuId(null), 'menu');
   useUnloadGuard(Boolean(productionBook && (isSystemBusy || bookQaSessionState?.pending
     || textLibraryCommandBusy || structuredTextZipImportBusy || isPlaying || isPaused || independentPlayingId)));
   useAppNavigation(productionBook && !uatTable, {

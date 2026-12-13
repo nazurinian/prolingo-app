@@ -6,8 +6,9 @@ const canFocus = element => element?.isConnected && element.getClientRects().len
   && !element.matches(':disabled') && !element.closest('[inert]');
 let mostRecentOpening = 0;
 
-export const usePresentationOverlayFocus = ({ open, panelRef, onClose, contain = true, returnFocus, kind, priority }) => {
-  const isTop = useNavigationLayer(open, onClose, kind, priority);
+export const usePresentationOverlayFocus = ({ open, panelRef, onClose, contain = true, returnFocus, kind, focusOnly = false }) => {
+  const registeredTop = useNavigationLayer(open && !focusOnly, onClose, kind);
+  const isTop = focusOnly || registeredTop;
   const closeRef = useRef(onClose);
   const returnFocusRef = useRef(returnFocus);
   useLayoutEffect(() => {
@@ -54,7 +55,7 @@ export const usePresentationOverlayFocus = ({ open, panelRef, onClose, contain =
       window.removeEventListener('wheel', preventBackgroundScroll);
       window.removeEventListener('touchmove', preventBackgroundScroll);
       requestAnimationFrame(() => {
-        if (opening !== mostRecentOpening) return;
+        if (opening !== mostRecentOpening && document.activeElement !== document.body) return;
         if (document.activeElement !== document.body && !panel.contains(document.activeElement)) return;
         const preferred = returnFocusRef.current?.();
         const target = canFocus(preferred) ? preferred : opener !== document.body ? opener : null;

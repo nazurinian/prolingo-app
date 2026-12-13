@@ -269,7 +269,7 @@ export default function BookQaExactProfilePicker({
     onClose?.();
   };
 
-  useNavigationLayer(open, dismiss, 'picker', 45);
+  useNavigationLayer(open, dismiss, 'picker');
   if (!open) return null;
 
   const toggleTech = key => setExpandedTechKeys(prev => ({ ...prev, [key]: !prev[key] }));

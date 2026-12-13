@@ -3,7 +3,7 @@ import React, { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
 export default function BookConfirmationDialog({ title, children, onCancel, onConfirm, confirmLabel, destructive = false }) {
-  useNavigationLayer(true, onCancel, 'confirmation', 60);
+  useNavigationLayer(true, onCancel, 'confirmation');
   const dialog = useRef(null);
   const cancel = useRef(null);
   const titleId = useId();
