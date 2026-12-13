@@ -15,6 +15,20 @@ const schedule = () => {
   });
 };
 
+// Ask the browser for its native warning only while work is at risk.
+// This never adds a fake history entry at the root of the application.
+export function useUnloadGuard(atRisk) {
+  useLayoutEffect(() => {
+    if (!atRisk) return;
+    const guard = event => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', guard);
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [atRisk]);
+}
+
 export function useNavigationLayer(open, dismiss, kind = 'temporary', priority = 20) {
   const ref = useRef(null);
   useLayoutEffect(() => { ref.current = dismiss; });

@@ -1,4 +1,4 @@
-import { useNavigationLayer } from '../../../services/navigation/appNavigation.js';
+import { useNavigationLayer, useUnloadGuard } from '../../../services/navigation/appNavigation.js';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { isBookQaDestructiveCommand } from '../../../domain/text/bookQaCapabilities.js';
 import { BOOK_JSON_MAX_BYTES, inspectBookJson } from '../../../domain/text/bookQaTransferDomain.js';
@@ -172,6 +172,7 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
   const [jsonImportActive, setJsonImportActive] = useState(false);
   const [databaseBusy, setDatabaseBusy] = useState(false);
   const blocked = state.pending || refreshing || databaseBusy;
+  useUnloadGuard(Boolean(blocked || jsonImportActive || state.draftCount));
   const availableTabs = databaseManagement ? [...tabs, ['backup', 'Backup & Restore'], ['information', 'Information']] : tabs;
   const { view } = state;
   const reloadRequired = actionError?.reloadRequired || state.error?.reloadRequired;
@@ -255,6 +256,7 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
     return session.navigate(selection);
   };
   const refresh = async () => {
+    if (hasUnsavedWork() && !window.confirm('Refreshing may invalidate pending edits or your import preview. Copy any work you need before continuing. Refresh now?')) return;
     try {
       await onRefresh();
       setActionError(null);

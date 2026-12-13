@@ -1,4 +1,4 @@
-import { useAppNavigation, useNavigationLayer } from './services/navigation/appNavigation.js';
+import { useAppNavigation, useNavigationLayer, useUnloadGuard } from './services/navigation/appNavigation.js';
 import { retainRecordingUrl } from './services/audio/bookRecordingUrls.js';
 import { useTableDeckWriter } from './hooks/useTableDeckWriter.js';
 /* ProLingo - Modular Application Shell */
@@ -9387,6 +9387,8 @@ const MainApp = ({
   useNavigationLayer(appVisible && effectiveIsBatchOpen, () => setBatchOpenGuarded(false));
   useNavigationLayer(appVisible && isChangeReviewOpen, () => setIsChangeReviewOpen(false));
   useNavigationLayer(appVisible && activeMenuId != null, () => setActiveMenuId(null), 'menu', 40);
+  useUnloadGuard(Boolean(productionBook && (isSystemBusy || bookQaSessionState?.pending
+    || textLibraryCommandBusy || structuredTextZipImportBusy || isPlaying || isPaused || independentPlayingId)));
   useAppNavigation(productionBook && !uatTable, {
     mode: appVisible ? mode : 'landing',
     navigate(target) {

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Archive, Headphones, Upload, Download, CheckCircle2, AlertTriangle, RefreshCcw, XCircle, Loader2, ShieldCheck, Package, FileJson
 } from 'lucide-react';
@@ -63,6 +63,7 @@ export default function BookQaTransferSection({
   bookQaRefreshing = false,
   arrivalTarget = null,
   onConsumeArrivalTarget,
+  onTransferState,
   onInventoryChanged
 }) {
   const workspacePackages = useMemo(() => (workspace ? readBookAudioPackages(workspace) : []), [workspace]);
@@ -199,6 +200,11 @@ export default function BookQaTransferSection({
     : null;
   const unavailableProfile = !selectedListeningPackage && !['current', 'alternate'].includes(listeningProfile) && !exactProfile;
   const busy = Boolean(busyMode);
+  const reviewingImport = Boolean(files.length || pkgImportPreview || pkgImportFile);
+  useLayoutEffect(() => {
+    onTransferState?.({ busy, reviewingImport });
+    return () => onTransferState?.(null);
+  }, [busy, reviewingImport, onTransferState]);
   const controlsDisabled = Boolean(busy || sessionState?.pending || sessionState?.disposed);
 
   const handleExportPackagePortable = async () => {

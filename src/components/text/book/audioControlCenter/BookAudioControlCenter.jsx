@@ -1,4 +1,4 @@
-import { useNavigationLayer } from '../../../../services/navigation/appNavigation.js';
+import { useNavigationLayer, useUnloadGuard } from '../../../../services/navigation/appNavigation.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getCompatibleBookBrowserVoices } from '../../../../domain/text/bookQaAudioPackageDomain.js';
 import { bookAudioLanguage } from '../../../../domain/text/bookQaAudioOverrideDomain.js';
@@ -87,6 +87,7 @@ export default function BookAudioControlCenter({
   }, [connection]);
   const downloadActivity = downloadOwner.books.get(workspace?.uid);
   const [downloadCommand, setDownloadCommand] = useState(null);
+  const [transferState, setTransferState] = useState(null);
   const [transferArrivalTarget, setTransferArrivalTarget] = useState(null);
 
   // Persisted per-Book UI state across contextual area switches (C4 Section A)
@@ -243,11 +244,21 @@ export default function BookAudioControlCenter({
     setArea(nextArea);
   };
 
+  useUnloadGuard(Boolean(openDraft || transferState?.busy || transferState?.reviewingImport
+    || [...downloadOwner.books.values()].some(row => row.draft || row.running)));
+
+  const canLeaveTransfer = () => {
+    if (area !== 'transfer') return true;
+    if (transferState?.busy) return false;
+    return !transferState?.reviewingImport || window.confirm('Leave Audio Import & Export and release the selected files and preview?');
+  };
   const requestAreaSwitch = (nextArea, options = {}) => {
+    if (nextArea !== area && !canLeaveTransfer()) return;
     if (nextArea !== area) commitAreaChange(nextArea, options);
   };
 
   const requestClose = () => {
+    if (!canLeaveTransfer()) return;
     if (currentDraft && !currentDraft.dirty) handleDiscardOpenDraft();
     if (openDraft) {
       const draftName = openDraft.recipe.name?.trim() || 'Untitled Preset';
@@ -419,7 +430,7 @@ export default function BookAudioControlCenter({
             {typeof onBookQaRefresh === 'function' && (
               <button
                 type="button"
-                disabled={bookQaRefreshing || Boolean(sessionState?.pending)}
+                disabled={bookQaRefreshing || Boolean(sessionState?.pending || transferState?.busy)}
                 aria-label={connection?.production ? 'Refresh Book library' : 'Refresh Book QA library'}
                 onClick={() => { void onBookQaRefresh().catch(() => {}); }}
                 className={`h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 inline-flex items-center gap-1.5 text-xs font-semibold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
@@ -430,6 +441,7 @@ export default function BookAudioControlCenter({
             )}
             <button
               type="button"
+              disabled={Boolean(transferState?.busy)}
               onClick={requestClose}
               aria-label="Close Book Audio Control Center"
               data-book-qa-studio-close="true"
@@ -477,6 +489,7 @@ export default function BookAudioControlCenter({
                 type="button"
                 role="tab"
                 tabIndex={active ? 0 : -1}
+                disabled={Boolean(transferState?.busy)}
                 aria-selected={active}
                 data-b7-area-tab={tab.id}
                 onClick={() => {
@@ -698,8 +711,9 @@ export default function BookAudioControlCenter({
           })}
         </div>
 
-        {area === 'transfer' && (
+        {open && area === 'transfer' && (
           <BookQaTransferSection
+            onTransferState={setTransferState}
             connection={connection}
             workspace={workspace}
             sessionState={sessionState}
