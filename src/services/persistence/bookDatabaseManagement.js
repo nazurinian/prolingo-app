@@ -1,3 +1,4 @@
+import { inspectBookStorage } from './storageInspection.js';
 import { openBookChannel, bookWindowId } from './bookChannel.js';
 import { decodeBookRecoveryArchive, encodeBookRecoveryArchive } from './bookRecoveryArchive.js';
 import { BOOK_ROUTE_CHANNEL, newProductionBookLibrary } from './bookProductionNames.js';
@@ -31,9 +32,9 @@ export const createBookDatabaseManagement = ({ route, authority, capture, prefer
   };
 
   return {
-    async readInformation() {
+    async readInformation(signal) {
       const [counts, storage] = await Promise.all([
-        authority.checkpoint(route, state => readBookLibraryInformation(state, preferences)),
+        inspectBookStorage(route, readBookLibraryInformation, signal),
         navigator.storage?.estimate?.().catch(() => null) ?? null
       ]);
       return { ...counts, storage };

@@ -2,38 +2,44 @@
 // Granular actions intentionally avoid broad origin-wide reset operations.
 
 import {
-  CSV_METADATA_STORAGE_PREFIX,
+  CSV_METADATA_STORAGE_PREFIX, classifyProLingoStorageKey,
   DECK_CACHE_STORAGE_KEY,
   resolveLocalStorageSnapshot
 } from '../../domain/progress/storageSafetyDomain.js';
 import { clearMasteryStateStorage } from '../progress/masteryPersistenceService.js';
 import { clearStudyTrackingStorage } from '../progress/studyTrackingPersistenceService.js';
 
-export const readStorageEntries = (storage) => {
-  if (!storage || typeof storage.length !== 'number' || typeof storage.key !== 'function') return [];
+// Only read explicitly owned values. Unknown keys and secrets never enter a snapshot.
+const additional = new Set(['prolingo_audio_download_history_v1', 'prolingo_text_identity_v1']);
+const secret = new Set(['gemini_api_key', 'prolingo_gemini_byok_key_v1']);
+const scan = storage => {
   const entries = [];
+  let incomplete = false;
   try {
-    for (let index = 0; index < storage.length; index += 1) {
-      const key = storage.key(index);
-      if (key === null || key === undefined) continue;
-      entries.push({ key, value: storage.getItem(key) ?? '' });
+    const length = storage.length;
+    if (!Number.isSafeInteger(length) || typeof storage.key !== 'function') throw Error();
+    for (let i = 0; i < length; i++) {
+      const key = storage.key(i);
+      if (key == null) { incomplete = true; continue; }
+      const category = classifyProLingoStorageKey(key);
+      if (category === 'otherOrigin' || secret.has(key) || (category === 'otherProLingo' && !additional.has(key))) continue;
+      const value = storage.getItem(key);
+      if (value === null) incomplete = true;
+      else entries.push({ key, value });
     }
+    return { status: incomplete || length !== storage.length ? 'partial' : 'ok', entries };
   } catch {
-    return entries;
+    return { status: entries.length ? 'partial' : 'storage_unavailable', entries };
   }
-  return entries;
 };
 
+export const readStorageEntries = storage => scan(storage).entries;
+
 export const inspectProLingoStorage = ({ storage } = {}) => {
-  if (!storage) return { status: 'storage_unavailable', snapshot: resolveLocalStorageSnapshot() };
-  try {
-    return {
-      status: 'ok',
-      snapshot: resolveLocalStorageSnapshot({ entries: readStorageEntries(storage) })
-    };
-  } catch (error) {
-    return { status: 'storage_error', error, snapshot: resolveLocalStorageSnapshot() };
-  }
+  const { status, entries } = scan(storage);
+  const snapshot = resolveLocalStorageSnapshot({ entries });
+  if (status !== 'ok') snapshot.safety = null;
+  return { status, snapshot };
 };
 
 export const estimateBrowserOriginStorage = async ({ navigatorObject } = {}) => {
@@ -67,7 +73,9 @@ export const clearCsvMetadataStorage = ({ storage } = {}) => {
   if (!storage || typeof storage.removeItem !== 'function') {
     return { status: 'storage_unavailable', cleared: false, removedKeys: [] };
   }
-  const keys = readStorageEntries(storage)
+  const { status, entries } = scan(storage);
+  if (status !== 'ok') return { status, cleared: false, removedKeys: [] };
+  const keys = entries
     .map(entry => entry.key)
     .filter(key => key.startsWith(CSV_METADATA_STORAGE_PREFIX));
   try {

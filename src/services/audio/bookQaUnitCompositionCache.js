@@ -4,12 +4,14 @@ export const createBookUnitCompositionCache = ({ limits = BOOK_UNIT_CACHE_LIMITS
   createUrl = blob => URL.createObjectURL(blob), revokeUrl = url => URL.revokeObjectURL(url) } = {}) => {
   const entries = new Map();
   const resident = new Set(); // Retired, leased entries still count against both limits.
+  let hits = 0, misses = 0, evictions = 0;
   let bytes = 0, disposed = false, job = null;
 
   const retire = entry => {
     if (entries.get(entry.key) === entry) entries.delete(entry.key);
     if (!entry.leases && resident.delete(entry)) {
       bytes -= entry.size;
+      evictions++;
       if (entry.url) revokeUrl(entry.url);
     }
   };
@@ -43,7 +45,8 @@ export const createBookUnitCompositionCache = ({ limits = BOOK_UNIT_CACHE_LIMITS
     async prepare(key, budget, build, signal) {
       if (disposed || signal?.aborted) return { status: 'discarded' };
       const hit = entries.get(key);
-      if (hit) return handle(hit);
+      if (hit) { hits++; return handle(hit); }
+      misses++;
       if (job || budget > limits.bytes) return { status: 'resource-limit' };
       for (const entry of entries.values()) {
         if (fits(budget)) break;
@@ -70,6 +73,15 @@ export const createBookUnitCompositionCache = ({ limits = BOOK_UNIT_CACHE_LIMITS
     cancelPending() { job?.controller.abort(); },
     invalidate: clear,
     dispose() { disposed = true; clear(); },
-    usage() { return { entries: resident.size, bytes, inFlight: Boolean(job), reservedBytes: job?.budget ?? 0 }; }
+    usage() {
+      let leases = 0, leasedBytes = 0, retiredBytes = 0;
+      for (const entry of resident) {
+        leases += entry.leases;
+        if (entry.leases) leasedBytes += entry.size;
+        if (entries.get(entry.key) !== entry) retiredBytes += entry.size;
+      }
+      return { entries: resident.size, bytes, capacity: { ...limits }, hits, misses, evictions, leases,
+        leasedBytes, retiredBytes, inFlight: Boolean(job), reservedBytes: job?.budget ?? 0 };
+    }
   };
 };

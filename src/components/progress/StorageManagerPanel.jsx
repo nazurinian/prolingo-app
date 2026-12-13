@@ -64,7 +64,8 @@ export default function StorageManagerPanel({
   const refresh = useCallback(async () => {
     const storage = resolveBrowserStorage();
     const inspected = inspectProLingoStorage({ storage });
-    setSnapshot(inspected.snapshot);
+    setSnapshot({ ...inspected.snapshot, inspection: inspected.status });
+    if (inspected.status !== 'ok') setReset(null);
     if (typeof navigator !== 'undefined') {
       setOriginEstimate(await estimateBrowserOriginStorage({ navigatorObject: navigator }));
     }
@@ -92,7 +93,7 @@ export default function StorageManagerPanel({
     if (action === 'cache') {
       result = clearDatasetCacheStorage({ storage });
       if (result.cleared) onDatasetCacheCleared?.();
-      setMessage(result.cleared ? 'Cached decks cleared. Active sheet and Mastery were preserved.' : 'Unable to clear dataset cache.');
+      setMessage(result.cleared ? 'Saved local deck copies cleared. Mastery was preserved.' : 'Unable to clear dataset cache.');
     } else if (action === 'mastery') {
       result = clearMasteryProgressStorage({ storage });
       if (result.cleared) onMasteryReset?.();
@@ -113,16 +114,21 @@ export default function StorageManagerPanel({
     return <div className="rounded-lg border border-slate-200 dark:border-slate-600 p-3 text-[10px] text-slate-500">Reading browser storage…</div>;
   }
 
+  if (snapshot.inspection !== 'ok') return <div role="alert" className="p-3 text-xs">
+    Storage inspection {snapshot.inspection === 'partial' ? 'incomplete' : 'unavailable'}. Usage and resets are unavailable.
+    <button type="button" className="ml-2 underline" onClick={refresh}>Retry</button>
+  </div>;
+
   const ratioPercent = Math.min(999, snapshot.referenceRatio * 100);
   const rows = categoryRows(snapshot);
-  const originHasEstimate = originEstimate?.status === 'ok' && originEstimate.quota;
+  const originHasEstimate = originEstimate?.status === 'ok' && Number.isFinite(originEstimate.usage) && Number.isFinite(originEstimate.quota);
 
   return (
     <div className="space-y-3 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 p-3">
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-[10px] font-black uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1"><ShieldCheck className="w-3.5 h-3.5"/> Storage Safety</p>
-          <p className="text-[9px] text-slate-400 mt-0.5">LocalStorage is measured; the {referenceLabel} value is a safety reference, not a guaranteed browser quota.</p>
+          <p className="text-[9px] text-slate-400 mt-0.5">Known Table and shared keys use UTF-8 estimates. The {referenceLabel} reference is approximate.</p>
         </div>
         <button type="button" onClick={refresh} className="shrink-0 p-1.5 rounded border border-slate-200 dark:border-slate-600 text-slate-500" title="Refresh storage usage"><RefreshCw className="w-3.5 h-3.5"/></button>
       </div>
@@ -153,7 +159,7 @@ export default function StorageManagerPanel({
 
       <div className="space-y-1.5 border-t border-slate-100 dark:border-slate-700 pt-2">
         <p className="text-[9px] font-bold text-slate-500 dark:text-slate-400">Granular reset</p>
-        <button type="button" onClick={() => pendingAction === 'cache' ? executeAction('cache') : requestAction('cache')} className={`w-full px-2 py-1.5 rounded border text-[9px] font-bold flex items-center justify-center gap-1 ${pendingAction === 'cache' ? 'border-red-300 text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20' : 'border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300'}`}><Trash2 className="w-3 h-3"/>{pendingAction === 'cache' ? 'Confirm: clear cached decks' : 'Clear Dataset Cache'}</button>
+        <button type="button" onClick={() => pendingAction === 'cache' ? executeAction('cache') : requestAction('cache')} className={`w-full px-2 py-1.5 rounded border text-[9px] font-bold flex items-center justify-center gap-1 ${pendingAction === 'cache' ? 'border-red-300 text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20' : 'border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300'}`}><Trash2 className="w-3 h-3"/>{pendingAction === 'cache' ? 'Confirm loss of all saved local decks' : 'Clear saved local decks'}</button>
         <p className="text-[8px] text-slate-400">Preserves the active sheet, Mastery, and CSV high-water metadata. Future edits may create a fresh cache again.</p>
 
         <button type="button" onClick={() => pendingAction === 'mastery' ? executeAction('mastery') : requestAction('mastery')} className={`w-full px-2 py-1.5 rounded border text-[9px] font-bold flex items-center justify-center gap-1 ${pendingAction === 'mastery' ? 'border-red-300 text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20' : 'border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300'}`}><Brain className="w-3 h-3"/>{pendingAction === 'mastery' ? 'Confirm: reset all Mastery' : 'Reset Mastery Progress'}</button>

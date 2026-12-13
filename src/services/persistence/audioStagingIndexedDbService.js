@@ -286,6 +286,7 @@ export const restoreAudioStagingSnapshotRecords = async snapshots => {
 };
 
 const objectUrlCache = new Map();
+export const sharedStagingUsage = () => ({ count: objectUrlCache.size, capacity: { entries: HOT_CACHE_LIMIT } });
 const touchCache = id => {
   const entry = objectUrlCache.get(id);
   if (!entry) return;

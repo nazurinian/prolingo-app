@@ -1,3 +1,4 @@
+import { storageMonitor } from './services/persistence/storageMonitor.js';
 import { useWorkOwner } from './hooks/useWorkOwner.js';
 import { prepareDeparture } from './services/navigation/departure.js';
 import { requestVisit, useAppNavigation, useNavigationLayer, useUnloadGuard } from './services/navigation/appNavigation.js';
@@ -2044,6 +2045,12 @@ const MainApp = ({
   }, [skipLegacyText, textDatabaseStatus, activeTextDocumentId, activeTextEditorModel, textIdentityState, setTextLibrarySnapshot, setTextDatabaseError, addLog]);
 
   const tableProjection = useRef(null);
+  useEffect(() => {
+    if (productionBook) storageMonitor.setActiveRows(mode === 'table' ? playlist.length : null);
+  }, [productionBook, mode, playlist]);
+  useEffect(() => {
+    if (productionBook) storageMonitor.invalidate('table');
+  }, [productionBook, savedDecks, masteryByVocabId, activityByVocabId]);
   useEffect(() => executePlaylistContentSyncEffect({
     tableProjection, mode, textIdentityState, textDatabaseStatus, setTextDatabaseStatus, setPlaylist, setBatchConfig, tableContent, sequenceHighWater,
     setSequenceHighWater, setManualIdHighWater, addLog

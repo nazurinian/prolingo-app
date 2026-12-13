@@ -9,7 +9,8 @@ export const STUDY_TRACKING_STORAGE_KEY_REFERENCE = 'prolingo_study_activity_v1'
 export const TEXT_IDENTITY_STORAGE_KEY_REFERENCE = 'prolingo_text_identity_v1';
 
 export const PREFERENCE_STORAGE_KEYS = Object.freeze([
-  'theme',
+  'theme', 'prolingo_active_deck',
+  'prolingo:startup-preferences:v1',
   'gemini_api_key', // legacy; startup removes this security-sensitive key
   'prolingo_gemini_byok_key_v1', // legacy plaintext BYOK; startup removes it
   'prolingo_playback_sequence_v511',

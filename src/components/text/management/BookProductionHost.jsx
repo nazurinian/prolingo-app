@@ -1,3 +1,4 @@
+import { storageMonitor } from '../../../services/persistence/storageMonitor.js';
 import { prepareDeparture } from '../../../services/navigation/departure.js';
 import { useWorkOwner } from '../../../hooks/useWorkOwner.js';
 import { openBookChannel, bookWindowId } from '../../../services/persistence/bookChannel.js';
@@ -92,6 +93,18 @@ export default function BookProductionHost() {
     };
   }, [requested]);
   const connection = startup.connection;
+  useEffect(() => storageMonitor.bindBook(startup), [startup]);
+  useEffect(() => {
+    const stale = () => ['book', 'table', 'origin'].forEach(storageMonitor.invalidate);
+    window.addEventListener('pageshow', stale);
+    window.addEventListener('storage', stale);
+    document.addEventListener('visibilitychange', stale);
+    return () => {
+      window.removeEventListener('pageshow', stale);
+      window.removeEventListener('storage', stale);
+      document.removeEventListener('visibilitychange', stale);
+    };
+  }, []);
   useWorkOwner(reason => {
     if (!connection || !['library', 'reconnect'].includes(reason)) return;
     const drafts = connection.presetDrafts?.dirtyCount ?? 0;

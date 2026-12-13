@@ -199,3 +199,46 @@ function fixture() {
   late.api.dispose();
   console.log('C5 path order, reload, veto, jump, forward, timeout, late, thrown and foreign navigation passed');
 }
+
+import { createStorageMonitor } from '../src/services/persistence/storageMonitor.js';
+import { classifyRetained } from '../src/services/persistence/storageInspection.js';
+import { inspectProLingoStorage } from '../src/services/persistence/storageSafetyService.js';
+{
+  const keys = ['other', 'gemini_api_key', 'prolingo:startup-preferences:v1', 'pronunciation_decks'];
+  const accessed = [];
+  const storage = { length: keys.length, key: i => keys[i], getItem(k) {
+    accessed.push(k);
+    if (k === keys[3]) throw Error('sensitive');
+    return 'private';
+  } };
+  const inspected = inspectProLingoStorage({ storage });
+  assert.equal(inspected.status, 'partial');
+  assert.equal(inspected.snapshot.safety, null);
+  assert.equal(inspected.snapshot.categories.preferences.keyCount, 1);
+  assert.deepEqual(accessed, keys.slice(2));
+  assert.equal(inspectProLingoStorage({ storage: { get length() { throw Error(); } } }).status, 'storage_unavailable');
+  let finish;
+  const monitor = createStorageMonitor({ storage: () => storage, estimate: async () => ({ status: 'unsupported', usage: null, quota: null }),
+    staging: () => new Promise(resolve => { finish = resolve; }) });
+  const summary = monitor.refresh('table');
+  assert.equal(monitor.refresh('table'), summary);
+  const snapshot = await summary;
+  assert.ok(Object.isFrozen(snapshot.rows[0]));
+  assert.equal(snapshot.status, 'partial');
+  assert.equal(snapshot.rows[0].bytes, null);
+  assert.doesNotMatch(JSON.stringify(snapshot), /private|sensitive|pronunciation_decks/);
+  assert.equal((await monitor.refresh('origin')).originEstimate.usage, null);
+  const scan = monitor.refresh('table', { detail: 'active-checkpoint' });
+  await Promise.resolve();
+  monitor.invalidate('table');
+  finish({});
+  assert.equal((await scan).status, 'stale');
+  assert.equal(monitor.getSnapshot('table').status, 'stale');
+  assert.equal((await monitor.refresh('book', { signal: AbortSignal.abort() })).status, 'cancelled');
+  const library = 'prolingo_book_library_v2_' + crypto.randomUUID();
+  const counts = classifyRetained(new Map([[library, 2], ['prolingo_book_library_v2_unknown', 2]]), { active: { library } });
+  assert.equal(counts.activeLibrary, 1);
+  assert.equal(counts.unclassified, 1);
+  assert.equal(counts.activeAudio, 0);
+  console.log('C8a partial, denied, no credentials, stale scan, unknown size and retained classification passed');
+}

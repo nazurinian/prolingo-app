@@ -88,10 +88,11 @@ const scopeToBook = (rows, audio) => {
     audioVariants: rows.audioVariants.filter(row => segmentIds.has(row.segmentId)) };
 };
 
-export const readBookLibraryInformation = async (state, journal) => {
+export const readBookLibraryInformation = async (state, journal, hasAudio = true) => {
   const library = state.active.library;
   const [unscoped, saved, audio] = await Promise.all([
-    createProductionBookStore(library).readRecoveryRows(), journal.read(library), readAudio(library)
+    createProductionBookStore(library).readRecoveryRows(), journal.read(library),
+    hasAudio ? readAudio(library) : { audioMeta: [], audioBlob: [], batchSessions: [] }
   ]);
   assert(Array.isArray(saved), 'Book preference records are unavailable');
   const rows = scopeToBook(unscoped, audio);
@@ -104,6 +105,7 @@ export const readBookLibraryInformation = async (state, journal) => {
     bindings: listBookRecordingBindings(rows).length,
     presets: rows.documents.reduce((count, row) => count + readBookAudioPackages(row).length, 0),
     preferences: preferences.length,
+    recordings: audio.audioBlob.length,
     audioBytes: audio.audioBlob.reduce((bytes, row) => bytes + row.blob.size, 0),
     recordBytes: new Blob([JSON.stringify({ rows, preferences, audioMeta: audio.audioMeta, batchSessions: audio.batchSessions })]).size,
     previous: Boolean(state.previous),

@@ -4,6 +4,7 @@ import { isLegacyAudioFolderSupported } from '../../domain/view/dataSystemBounda
 
 const FOLDER_OBJECT_URL_CACHE_LIMIT = 12;
 const tableFolderObjectUrlCache = new Map();
+export const tableFolderUsage = () => ({ count: tableFolderObjectUrlCache.size, capacity: { entries: FOLDER_OBJECT_URL_CACHE_LIMIT } });
 
 const folderCacheKey = variant => {
   const file = variant?.file;
