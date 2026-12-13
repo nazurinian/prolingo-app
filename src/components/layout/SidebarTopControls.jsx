@@ -17,12 +17,9 @@ const SidebarTopControls = ({
     </div>}
 
     <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-[9px] font-black uppercase tracking-[0.18em] text-indigo-600 dark:text-indigo-400">Control Center</p>
-          <p className="text-[8px] text-slate-400">{mode === 'text' ? 'AUDIO / DATA / SYSTEM • Player settings in bottom bar.' : 'Player / Learn / Data / System.'}</p>
-        </div>
-        <span className="text-[8px] font-black px-2 py-1 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400">{sidebarSection.toUpperCase()}</span>
+      <div>
+        <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">Workspace Controls</p>
+        <p className="text-[10px] text-slate-500 dark:text-slate-400">{mode === 'text' ? 'Audio, Data, and System settings.' : 'Player, Learn, Data, and System settings.'}</p>
       </div>
       {renderControlSectionTabs(true)}
     </div>

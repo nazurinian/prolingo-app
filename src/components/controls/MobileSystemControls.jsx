@@ -15,6 +15,7 @@ import {
 } from '../../domain/view/dataSystemBoundaryDomain';
 import { TextSystemAudioCard, TextSystemStorageCard } from './TextSystemBoundaryInfo';
 import StartupPreferenceControl from '../common/StartupPreferenceControl.jsx';
+import StorageMonitorSection from '../common/StorageMonitorSection.jsx';
 
 export default function MobileSystemControls({
   generatorEngine, setGeneratorEngine, isSystemBusy, aiVoiceName, setAiVoiceName, aiVoices,
@@ -50,7 +51,7 @@ export default function MobileSystemControls({
                 <StartupPreferenceControl compact />
               </div>
 
-              <div className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm transition-colors">
+              <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs transition-colors">
                   <h3 className="text-sm font-bold text-slate-800 dark:text-white mb-3 flex items-center gap-2"><Settings className="w-4 h-4"/> {tableGeneratorSupported ? 'System & TTS' : 'Text System'}</h3>
                   {tableGeneratorSupported ? (
                     <>
@@ -94,7 +95,9 @@ export default function MobileSystemControls({
               </div>
 
               {tableStorageSupported ? (
-                <StorageManagerPanel
+                <>
+                  <StorageMonitorSection scope="table" includeOrigin compact title="Table Storage Monitor" />
+                  <StorageManagerPanel
                     refreshToken={storageRefreshToken}
                     onDatasetCacheCleared={onDatasetCacheCleared}
                     onMasteryReset={onMasteryReset}
@@ -103,12 +106,13 @@ export default function MobileSystemControls({
                     activityByVocabId={activityByVocabId}
                     currentVocabIds={currentVocabIds}
                     onProgressRestored={onProgressRestored}
-                />
+                  />
+                </>
               ) : (
                 <TextSystemStorageCard summary={textSystemSummary} />
               )}
 
-              <div className="bg-white dark:bg-slate-800 p-3 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
+              <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs">
                   <button
                       type="button"
                       onClick={() => { const next = !showLogs; setShowLogs(next); if (next) setIsBatchOpen(false); }}
@@ -128,7 +132,7 @@ export default function MobileSystemControls({
       <SafetyConfirmDialog
         open={tableStorageSupported && detachFolderConfirmOpen}
         title="Detach Table audio folder?"
-        message="Melepas Audio Folder Table dari ProLingo dan menghapus daftar audio/Downloaded* Table yang tersimpan. File audio asli di folder tidak dihapus. ZIP yang masih diload tetap aktif."
+        message="Detaches the Table audio folder from ProLingo and clears cached Table audio links. Original files in your folder are never deleted. Any loaded ZIP archives remain active."
         confirmLabel="Detach Folder"
         onCancel={() => setDetachFolderConfirmOpen(false)}
         onConfirm={() => { setDetachFolderConfirmOpen(false); folderInputRef.detachAudioFolder?.(); }}
@@ -136,7 +140,7 @@ export default function MobileSystemControls({
       <SafetyConfirmDialog
         open={tableStorageSupported && clearZipConfirmOpen}
         title="Clear loaded ZIP archives?"
-        message={`Melepas ${folderInputRef?.tableAudioZipSummary?.archiveCount || 0} ZIP dari sesi ProLingo. File ZIP asli tidak dihapus, Audio Folder tetap aktif, dan status Downloaded* Table lama di-reset agar coverage dihitung ulang dari source yang masih aktif.`}
+        message={`Detaches ${folderInputRef?.tableAudioZipSummary?.archiveCount || 0} loaded ZIP archive(s) from this ProLingo session. Original ZIP files are untouched, your Audio Folder remains active, and coverage will be recalculated from active sources.`}
         confirmLabel="Clear ZIP"
         onCancel={() => setClearZipConfirmOpen(false)}
         onConfirm={() => { setClearZipConfirmOpen(false); folderInputRef.clearAudioZip?.(); }}
@@ -144,7 +148,7 @@ export default function MobileSystemControls({
       <SafetyConfirmDialog
         open={tableStorageSupported && clearGeneratedRamConfirmOpen}
         title="Clear runtime audio cache?"
-        message="Melepas hanya runtime ObjectURL/cache audio sementara (legacy generated + playback cache Staging/ZIP). Blob yang tersimpan di Audio Staging IndexedDB tidak dihapus. Folder/ZIP, CSV, IndexedDB, login, cookie, dan export history tetap aman."
+        message="Releases temporary runtime ObjectURLs and playback memory only. Blobs stored in Audio Staging IndexedDB, folders, ZIPs, CSV data, and export history remain untouched."
         confirmLabel="Clear Audio RAM"
         onCancel={() => setClearGeneratedRamConfirmOpen(false)}
         onConfirm={() => { setClearGeneratedRamConfirmOpen(false); folderInputRef.clearGeneratedAudioRam?.(); }}
@@ -152,7 +156,7 @@ export default function MobileSystemControls({
       <SafetyConfirmDialog
         open={tableStorageSupported && resetCoverageConfirmOpen}
         title="Reset Table audio coverage memory?"
-        message="Menghapus hanya riwayat Exported/Downloaded* Table dan metadata coverage legacy. Audio Staging IndexedDB tidak dihapus, Folder/ZIP tetap aktif, dan CSV/login/cookie/data situs lain tidak disentuh."
+        message="Clears Table exported/downloaded coverage history only. Audio Staging IndexedDB, loaded Folder/ZIP sources, and CSV data remain untouched."
         confirmLabel="Reset Coverage"
         onCancel={() => setResetCoverageConfirmOpen(false)}
         onConfirm={() => { setResetCoverageConfirmOpen(false); folderInputRef.resetAudioCoverageMemory?.(); }}

@@ -137,12 +137,12 @@ const Header = ({
   };
 
   return (
-    <div
+    <header
       data-app-header="true"
       className={`z-50 transition-transform duration-300 ${
         isMobile
           ? 'fixed top-0 left-0 right-0 w-full border-b border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-xs'
-          : 'sticky top-0 bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 shadow-md'
+          : 'sticky top-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/90 dark:border-slate-800 shadow-xs'
       } ${isMobile && !showAppBar ? '-translate-y-full' : 'translate-y-0'}`}
     >
 
@@ -263,22 +263,22 @@ const Header = ({
             ) : null
           ) : mode === 'table' ? (
             <>
-              <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-700 p-1 rounded-lg border border-slate-200 dark:border-slate-600 flex-shrink min-w-0 max-w-full overflow-hidden">
-                <Database className="w-4 h-4 text-slate-500 dark:text-slate-400 ml-1 flex-shrink-0" />
+              <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800/80 p-1 rounded-lg border border-slate-200/90 dark:border-slate-700/80 flex-shrink min-w-0 max-w-full overflow-hidden">
+                <Database className="w-4 h-4 text-slate-400 dark:text-slate-400 ml-1 flex-shrink-0" />
                 <div className="flex items-center flex-shrink min-w-0">
-                  <select disabled={isSystemBusy} aria-label="Load saved deck" className={`bg-transparent text-sm font-semibold text-slate-700 dark:text-slate-200 outline-none w-20 lg:w-40 xl:w-52 cursor-pointer flex-shrink min-w-0 dark:bg-slate-700 ${isSystemBusy ? 'cursor-not-allowed opacity-50' : ''}`} onChange={handleLoadDeck} value={selectedDeckId}>
+                  <select disabled={isSystemBusy} aria-label="Load saved deck" className={`bg-transparent text-xs font-semibold text-slate-700 dark:text-slate-200 outline-none w-20 lg:w-40 xl:w-52 cursor-pointer flex-shrink min-w-0 dark:bg-slate-800 ${isSystemBusy ? 'cursor-not-allowed opacity-50' : ''}`} onChange={handleLoadDeck} value={selectedDeckId}>
                     <option value="" disabled>Load Saved...</option>
                     {Object.keys(savedDecks).map(name => <option key={name} value={name}>{name}</option>)}
                   </select>
-                  {selectedDeckId && <button type="button" aria-label="Delete this deck" disabled={isSystemBusy} onClick={handleDeleteDeckInit} className={`p-1 hover:bg-red-100 dark:hover:bg-red-900/30 text-slate-400 hover:text-red-500 rounded transition flex-shrink-0 ${isSystemBusy ? 'cursor-not-allowed opacity-50 pointer-events-none' : ''}`} title="Delete this deck"><Trash2 className="w-3.5 h-3.5" /></button>}
+                  {selectedDeckId && <button type="button" aria-label="Delete this deck" disabled={isSystemBusy} onClick={handleDeleteDeckInit} className={`p-1 hover:bg-red-100 dark:hover:bg-red-900/30 text-slate-400 hover:text-red-500 rounded transition flex-shrink-0 ${SHARED_CONTROL_TOKENS.focusRing} ${isSystemBusy ? 'cursor-not-allowed opacity-50 pointer-events-none' : ''}`} title="Delete this deck"><Trash2 className="w-3.5 h-3.5" /></button>}
                 </div>
-                <div className="h-4 w-[1px] bg-slate-300 dark:bg-slate-500 mx-1 flex-shrink-0"></div>
-                <input disabled={isSystemBusy} aria-label="Deck name" className="bg-transparent text-sm w-20 lg:w-32 xl:w-44 outline-none disabled:opacity-50 flex-shrink min-w-0 dark:text-white" placeholder="Sheet Name" value={currentDeckName} onChange={(e) => setCurrentDeckName(e.target.value)} />
-                <button type="button" aria-label="Save draft to cache" disabled={isSystemBusy} onClick={handleSaveDeck} className={`p-1 hover:bg-white dark:hover:bg-slate-600 text-green-600 dark:text-green-400 rounded flex-shrink-0 ${isSystemBusy ? 'cursor-not-allowed opacity-50 pointer-events-none' : ''}`} title="Save Draft to Cache"><Save className="w-4 h-4" /></button>
+                <div className="h-4 w-[1px] bg-slate-200 dark:bg-slate-700 mx-1 flex-shrink-0"></div>
+                <input disabled={isSystemBusy} aria-label="Deck name" className="bg-transparent text-xs w-20 lg:w-32 xl:w-44 outline-none disabled:opacity-50 flex-shrink min-w-0 text-slate-800 dark:text-slate-100 placeholder:text-slate-400" placeholder="Deck name" value={currentDeckName} onChange={(e) => setCurrentDeckName(e.target.value)} />
+                <button type="button" aria-label="Save draft to cache" disabled={isSystemBusy} onClick={handleSaveDeck} className={`p-1 hover:bg-white dark:hover:bg-slate-700 text-emerald-600 dark:text-emerald-400 rounded flex-shrink-0 transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${isSystemBusy ? 'cursor-not-allowed opacity-50 pointer-events-none' : ''}`} title="Save Draft to Cache"><Save className="w-4 h-4" /></button>
               </div>
-              <div className="flex items-center gap-1 flex-shrink-0">
-                <span className={`hidden lg:inline-flex px-2 py-1 rounded text-[9px] font-bold whitespace-nowrap ${isCsvDirty ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'}`}>{isCsvDirty ? `CSV +${csvChangeSummary.added} ~${csvChangeSummary.modified} -${csvChangeSummary.deleted}` : 'CSV SAVED'}</span>
-                <button type="button" aria-label="Save updated CSV" disabled={isSystemBusy || !isCsvDirty} onClick={saveUpdatedCSV} className={`p-1.5 rounded border flex-shrink-0 ${isCsvDirty ? 'border-amber-200 text-amber-700 hover:bg-amber-50 dark:border-amber-800 dark:text-amber-300 dark:hover:bg-amber-900/20' : 'border-slate-200 text-slate-300 dark:border-slate-700 dark:text-slate-600'} ${(isSystemBusy || !isCsvDirty) ? 'cursor-not-allowed opacity-60' : ''}`} title="Save Updated CSV"><FileDown className="w-4 h-4" /></button>
+              <div className="flex items-center gap-1.5 flex-shrink-0 ml-1.5">
+                <span className={`hidden lg:inline-flex px-2 py-1 rounded-md border text-[10px] font-semibold whitespace-nowrap ${isCsvDirty ? 'border-amber-200 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300' : 'border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300'}`}>{isCsvDirty ? `CSV +${csvChangeSummary.added} ~${csvChangeSummary.modified} -${csvChangeSummary.deleted}` : 'CSV saved'}</span>
+                <button type="button" aria-label="Save updated CSV" disabled={isSystemBusy || !isCsvDirty} onClick={saveUpdatedCSV} className={`h-8 w-8 inline-flex items-center justify-center rounded-lg border flex-shrink-0 transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${isCsvDirty ? 'border-amber-200 text-amber-700 bg-amber-50/70 hover:bg-amber-100/70 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300 dark:hover:bg-amber-950/60' : 'border-slate-200 text-slate-400 dark:border-slate-800 dark:text-slate-600'} ${(isSystemBusy || !isCsvDirty) ? 'cursor-not-allowed opacity-60' : ''}`} title="Save Updated CSV"><FileDown className="w-4 h-4" /></button>
               </div>
             </>
           ) : null}
@@ -531,23 +531,23 @@ const Header = ({
         <>
           {renderWorkspaceTabs(true)}
           {tableViewMode === 'study' && (
-            <div className="border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 pb-2" data-mobile-study-anchor="true">
-              <button type="button" onClick={() => setMobileStudyQueueExpanded(value => !value)} className="w-full min-h-10 rounded-lg border border-indigo-100 dark:border-indigo-900 bg-indigo-50/60 dark:bg-indigo-950/20 px-3 flex items-center gap-2 text-indigo-700 dark:text-indigo-300" aria-expanded={studyQueueDrawerOpen}>
+            <div className="border-b border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 px-2 pb-2" data-mobile-study-anchor="true">
+              <button type="button" onClick={() => setMobileStudyQueueExpanded(value => !value)} className="w-full min-h-10 rounded-lg border border-indigo-200/80 dark:border-indigo-900/80 bg-indigo-50/60 dark:bg-indigo-950/30 px-3 flex items-center gap-2 text-indigo-700 dark:text-indigo-300" aria-expanded={studyQueueDrawerOpen}>
                 <ListPlus className="w-4 h-4" />
-                <span className="text-[10px] font-black uppercase tracking-wide flex-1 text-left">Study • Add Queue</span>
+                <span className="text-xs font-semibold flex-1 text-left">Study · Add queue</span>
                 {studyQueueDrawerOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
               </button>
               {studyQueueDrawerOpen && (
                 <div className="mt-2 flex items-center gap-2" data-mobile-study-add-queue="true">
-                  <input disabled={isSystemBusy} value={rangeInput} onChange={event => setRangeInput?.(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') handleRangeAdd?.(); }} placeholder="e.g. 1-10, 15, 22-30" className="min-h-10 flex-1 min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs text-slate-700 dark:text-slate-200 outline-none focus:border-indigo-400 disabled:opacity-50" />
-                  <button type="button" disabled={isSystemBusy || !String(rangeInput || '').trim()} onClick={() => handleRangeAdd?.()} className="min-h-10 px-3 rounded-lg bg-indigo-600 text-white text-[10px] font-black disabled:opacity-40">ADD</button>
+                  <input disabled={isSystemBusy} value={rangeInput} onChange={event => setRangeInput?.(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') handleRangeAdd?.(); }} placeholder="e.g. 1-10, 15, 22-30" className="min-h-10 flex-1 min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs text-slate-700 dark:text-slate-200 outline-none focus:border-indigo-400 disabled:opacity-50" />
+                  <button type="button" disabled={isSystemBusy || !String(rangeInput || '').trim()} onClick={() => handleRangeAdd?.()} className="min-h-10 px-3 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-40">Add</button>
                 </div>
               )}
             </div>
           )}
         </>
       )}
-    </div>
+    </header>
   );
 };
 

@@ -124,13 +124,13 @@ export default function StorageManagerPanel({
   const originHasEstimate = originEstimate?.status === 'ok' && Number.isFinite(originEstimate.usage) && Number.isFinite(originEstimate.quota);
 
   return (
-    <div className="space-y-3 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 p-3">
+    <div className="space-y-3 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="text-[10px] font-black uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1"><ShieldCheck className="w-3.5 h-3.5"/> Storage Safety</p>
-          <p className="text-[9px] text-slate-400 mt-0.5">Known Table and shared keys use UTF-8 estimates. The {referenceLabel} reference is approximate.</p>
+          <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400"/> Storage Safety &amp; Resets</p>
+          <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Known Table and shared keys use UTF-8 estimates. The {referenceLabel} reference is approximate.</p>
         </div>
-        <button type="button" onClick={refresh} className="shrink-0 p-1.5 rounded border border-slate-200 dark:border-slate-600 text-slate-500" title="Refresh storage usage"><RefreshCw className="w-3.5 h-3.5"/></button>
+        <button type="button" onClick={refresh} aria-label="Refresh storage safety" className="shrink-0 p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-300 hover:border-indigo-300 dark:hover:border-indigo-700" title="Refresh storage usage"><RefreshCw className="w-3.5 h-3.5"/></button>
       </div>
 
       <div className={`rounded-md border p-2 ${safetyClass(snapshot.safety.key)}`}>
