@@ -1,11 +1,13 @@
 import React, { useEffect, useId, useReducer, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   AlignLeft,
   BookOpen,
   ChevronDown,
   ChevronUp,
   FileText,
   Headphones,
+  Info,
   Layers,
   List,
   Loader2,
@@ -18,10 +20,10 @@ import {
   SkipForward,
   SlidersHorizontal,
   Square,
-  Table2
+  Table2,
+  X
 } from 'lucide-react';
-import { presentGlobalPlayer } from '../../domain/playback/globalPlayerPresentationDomain.js';
-import BookPlaybackInfo from '../text/presentation/BookPlaybackInfo.jsx';
+import { presentBookPlaybackInformation, presentGlobalPlayer } from '../../domain/playback/globalPlayerPresentationDomain.js';
 import {
   SHARED_CONTROL_TOKENS,
   SHARED_SEMANTIC_COLORS,
@@ -95,7 +97,7 @@ const resolveDomainIdentity = ({ domain, cardKind, phase }) => {
   };
 };
 
-const resolvePlayerAccentClasses = ({ phase, channel }, bookMode) => {
+const resolvePlayerAccentClasses = ({ phase, channel }) => {
   if (phase === 'paused') {
     return {
       topBorder: 'border-t-2 border-t-amber-500/90 dark:border-t-amber-400/85',
@@ -137,7 +139,7 @@ const resolvePlayerAccentClasses = ({ phase, channel }, bookMode) => {
     };
   }
   return {
-    topBorder: `${bookMode ? 'border-t-2' : 'border-t'} border-slate-200/95 dark:border-slate-800`,
+    topBorder: 'border-t-2 border-slate-200/95 dark:border-slate-800',
     playButton: 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm',
     statusPill: 'bg-slate-100/90 dark:bg-slate-800/80 border-slate-200/90 dark:border-slate-700 text-slate-600 dark:text-slate-300',
     dot: 'bg-slate-400 dark:bg-slate-500',
@@ -216,10 +218,15 @@ export default function BottomPlayerBar({
   onTextPlaybackRepresentationModeChange, onOpenTextPlayer, bookQaMode = false
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [noticeOpen, setNoticeOpen] = useState(false);
+  const [bufferingMedia, setBufferingMedia] = useState(null);
   const [, refresh] = useReducer(revision => revision + 1, 0);
   const detailsId = useId();
+  const noticeId = useId();
   const toggleRef = useRef(null);
   const detailsRef = useRef(null);
+  const noticeTriggerRef = useRef(null);
+  const noticePanelRef = useRef(null);
   const snapshot = readPlayer?.() ?? idle;
   const { media } = snapshot;
   const player = presentGlobalPlayer(snapshot);
@@ -231,12 +238,69 @@ export default function BottomPlayerBar({
   const fullSaved = textPlaybackRepresentationMode === 'full';
   const domainIdentity = resolveDomainIdentity(player);
   const DomainIcon = domainIdentity.Icon;
-  const accent = resolvePlayerAccentClasses(player, snapshot.bookMode);
+  const accent = resolvePlayerAccentClasses(player);
   const semanticTone = resolveGlobalPlayerSemanticTone(player);
   const localOrder = channel => {
     const profiles = textPlaybackOrder?.channels?.[channel];
     return (Array.isArray(profiles) ? profiles.map(profile => profile?.voiceId || profile).filter(Boolean).join(' → ') : '') || 'Auto';
   };
+
+  useEffect(() => {
+    if (!snapshot.bookMode || !media) return undefined;
+    const waiting = () => {
+      if (!media.paused && !media.seeking) setBufferingMedia(media);
+    };
+    const done = () => setBufferingMedia(previous => previous === media ? null : previous);
+    for (const name of ['playing', 'pause', 'ended', 'emptied', 'error']) media.addEventListener(name, done);
+    media.addEventListener('waiting', waiting);
+    return () => {
+      for (const name of ['playing', 'pause', 'ended', 'emptied', 'error']) media.removeEventListener(name, done);
+      media.removeEventListener('waiting', waiting);
+    };
+  }, [snapshot.bookMode, media]);
+
+  const buffering = Boolean(snapshot.bookMode && media && media === bufferingMedia && snapshot.transport?.phase !== 'paused');
+  const bookOutcomeMessage = snapshot.bookMode ? (snapshot.bookOutcomeMessage || '') : '';
+  const bookPlaybackInfo = snapshot.bookMode
+    ? presentBookPlaybackInformation(!snapshot.transport?.target ? snapshot.nowPlaying : null, snapshot.transport?.phase)
+    : null;
+  const bookWarning = bookOutcomeMessage || (buffering ? 'Buffering audio…' : '');
+  const notice = bookWarning
+    ? {
+        tone: ['failed', 'zero-start', 'single-unavailable'].includes(snapshot.bookOutcome?.status)
+          ? 'error'
+          : buffering && !bookOutcomeMessage
+            ? 'info'
+            : 'warn',
+        shortLabel: bookOutcomeMessage
+          ? ({
+              'override-unavailable': 'Fallback',
+              partial: 'Notice',
+              failed: 'Notice',
+              'single-unavailable': 'Notice',
+              'zero-start': 'Notice',
+              skipped: 'Notice'
+            }[snapshot.bookOutcome?.status] ?? 'Notice')
+          : 'Buffering',
+        heading: bookOutcomeMessage ? 'Playback notice' : 'Buffering audio',
+        message: bookWarning,
+        detail: bookPlaybackInfo?.label && bookPlaybackInfo.label !== bookWarning ? bookPlaybackInfo.label : null,
+        outcomeStatus: bookOutcomeMessage ? snapshot.bookOutcome?.status : undefined,
+        variationKind: undefined
+      }
+    : player.variationBadge
+      ? {
+          tone: 'warn',
+          shortLabel: player.variationBadge,
+          heading: 'Playback mode notice',
+          message: player.variation || player.variationBadge,
+          detail: bookPlaybackInfo?.label || null,
+          outcomeStatus: undefined,
+          variationKind: player.variationKind
+        }
+      : null;
+
+  const isNoticePopoverVisible = Boolean(noticeOpen && notice);
 
   useEffect(() => {
     if (!expanded || !media?.addEventListener) return undefined;
@@ -247,9 +311,10 @@ export default function BottomPlayerBar({
     };
   }, [expanded, media]);
 
-  // E4: Close expanded drawer when another presentation overlay opens (never touches playback/ownership)
+  // E4: Close expanded drawer and notice popover when another presentation overlay opens (never touches playback/ownership)
   useEffect(() => subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.GLOBAL_PLAYER, () => {
     setExpanded(false);
+    setNoticeOpen(false);
   }), []);
 
   usePresentationOverlayFocus({
@@ -257,9 +322,34 @@ export default function BottomPlayerBar({
     contain: false, returnFocus: () => toggleRef.current
   });
 
+  usePresentationOverlayFocus({
+    open: isNoticePopoverVisible, panelRef: noticePanelRef, onClose: () => setNoticeOpen(false),
+    contain: false, returnFocus: () => noticeTriggerRef.current
+  });
+
+  useEffect(() => {
+    if (!isNoticePopoverVisible) return undefined;
+    const onPointerDown = event => {
+      if (noticePanelRef.current?.contains(event.target) || noticeTriggerRef.current?.contains(event.target)) return;
+      setNoticeOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [isNoticePopoverVisible]);
+
   const toggleExpanded = () => {
+    setNoticeOpen(false);
     if (!expanded) announcePresentationOverlayOpen(OVERLAY_SOURCES.GLOBAL_PLAYER);
     setExpanded(!expanded);
+  };
+
+  const toggleNotice = () => {
+    if (!notice) return;
+    if (!noticeOpen) {
+      setExpanded(false);
+      announcePresentationOverlayOpen(OVERLAY_SOURCES.GLOBAL_PLAYER);
+    }
+    setNoticeOpen(prev => !prev);
   };
 
   const ownedDomainLabel = player.domain === 'structured-text'
@@ -280,6 +370,36 @@ export default function BottomPlayerBar({
   const secondaryControlClass = `flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200/90 dark:border-slate-700/90 bg-slate-50/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/80 transition-colors motion-reduce:transition-none disabled:opacity-35 disabled:cursor-not-allowed ${SHARED_CONTROL_TOKENS.focusRing}`;
   const playControlClass = `flex h-9 w-9 md:h-10 md:w-10 shrink-0 items-center justify-center rounded-full transition-colors motion-reduce:transition-none disabled:opacity-45 disabled:cursor-not-allowed ${SHARED_CONTROL_TOKENS.focusRing} ${accent.playButton}`;
 
+  const noticeToneClass = notice?.tone === 'error'
+    ? 'border-rose-300/90 dark:border-rose-700/80 bg-rose-50/95 dark:bg-rose-950/65 text-rose-800 dark:text-rose-200 hover:bg-rose-100/90 dark:hover:bg-rose-900/60'
+    : notice?.tone === 'info'
+      ? 'border-indigo-300/90 dark:border-indigo-700/80 bg-indigo-50/95 dark:bg-indigo-950/65 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100/90 dark:hover:bg-indigo-900/60'
+      : 'border-amber-300/90 dark:border-amber-700/80 bg-amber-50/95 dark:bg-amber-950/65 text-amber-800 dark:text-amber-200 hover:bg-amber-100/90 dark:hover:bg-amber-900/60';
+
+  const noticeIndicator = notice ? (
+    <button
+      ref={noticeTriggerRef}
+      type="button"
+      onClick={toggleNotice}
+      aria-expanded={isNoticePopoverVisible}
+      aria-haspopup="dialog"
+      aria-controls={noticeId}
+      aria-label={`${notice.shortLabel}: ${notice.message}`}
+      title={notice.message}
+      data-player-notice-trigger="true"
+      data-book-playback-outcome={notice.outcomeStatus}
+      data-player-variation-badge={notice.variationKind}
+      className={`inline-flex h-5 shrink-0 items-center justify-center gap-1 rounded-full border ${isMobile ? 'w-5 px-0' : 'px-1.5'} text-[10px] font-bold leading-none whitespace-nowrap transition-colors motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${noticeToneClass}`}
+    >
+      {notice.tone === 'info'
+        ? <Loader2 aria-hidden="true" className="h-2.5 w-2.5 shrink-0 animate-spin" />
+        : notice.tone === 'error'
+          ? <AlertTriangle aria-hidden="true" className="h-2.5 w-2.5 shrink-0" />
+          : <Info aria-hidden="true" className="h-2.5 w-2.5 shrink-0" />}
+      {!isMobile && <span>{notice.shortLabel}</span>}
+    </button>
+  ) : null;
+
   const variationPill = player.variationBadge ? (
     <span
       data-player-variation-badge={player.variationKind}
@@ -289,6 +409,17 @@ export default function BottomPlayerBar({
       {player.variationBadge}
     </span>
   ) : null;
+
+  const srBookStatusLabel = snapshot.bookMode
+    ? (snapshot.bookControlCenter
+      ? (bookOutcomeMessage && snapshot.bookOutcome?.status === 'override-unavailable' && ['playing', 'paused'].includes(snapshot.transport?.phase)
+        ? bookPlaybackInfo?.label
+        : bookWarning || bookPlaybackInfo?.label)
+      : (bookOutcomeMessage || (buffering ? `${bookWarning} · ${bookPlaybackInfo?.label}` : bookPlaybackInfo?.label)))
+    : (player.playbackStatus && player.mediaLabel ? player.playbackStatus : null);
+  const srBookStatusDetail = snapshot.bookMode
+    ? (snapshot.bookControlCenter ? [bookWarning, bookPlaybackInfo?.title].filter(Boolean).join(' ') : bookPlaybackInfo?.title)
+    : null;
 
   const hasNowPlayingBody = active && Boolean(
     player.workspaceTitle || player.cardTitle || player.context || player.speaker || player.segmentText || player.playedText || player.channelLabel
@@ -303,11 +434,49 @@ export default function BottomPlayerBar({
       data-player-domain={player.domain || 'idle'}
       data-player-channel={player.channel || undefined}
       className={`z-50 shrink-0 ${accent.topBorder} bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-[0_-8px_28px_-14px_rgba(15,23,42,0.18)] dark:shadow-[0_-8px_28px_-14px_rgba(0,0,0,0.58)] transition-colors motion-reduce:transition-none prolingo-text-bottom-player ${
-        isMobile ? 'fixed inset-x-0 bottom-0 px-3 pt-1.5 prolingo-mobile-bottom-safe' : 'px-4 py-2.5'
+        isMobile ? 'fixed inset-x-0 bottom-0 px-3 pt-1.5 prolingo-mobile-bottom-safe' : 'relative px-4 py-2'
       }`}
     >
-      <div className="mx-auto max-w-4xl">
-        {/* Compact Header Bar: Single horizontal strip on Desktop, full-width metadata + balanced transport on Mobile */}
+      <div className="relative mx-auto max-w-4xl">
+        {/* Accessible Notice Overlay Popover (anchored cleanly above the compact player bar) */}
+        {isNoticePopoverVisible && (
+          <div
+            id={noticeId}
+            ref={noticePanelRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-label={notice.heading}
+            data-player-notice-overlay="true"
+            className="absolute bottom-full left-0 right-0 sm:right-auto sm:w-full sm:max-w-md mb-2 z-[60] rounded-xl border border-slate-200/95 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 shadow-xl text-xs space-y-1.5"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${noticeToneClass}`}>
+                  {notice.shortLabel}
+                </span>
+                <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100 truncate">{notice.heading}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNoticeOpen(false)}
+                aria-label="Close playback notice"
+                className={`h-6 w-6 shrink-0 rounded-md inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 ${SHARED_CONTROL_TOKENS.focusRing}`}
+              >
+                <X aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <p className="text-xs font-medium leading-relaxed text-slate-800 dark:text-slate-100 break-words">
+              {notice.message}
+            </p>
+            {notice.detail && (
+              <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400 break-words">
+                {notice.detail}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Unified Two-Row Compact Header Bar (identical height across Table & Book, idle & active) */}
         {isMobile ? (
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 min-w-0">
@@ -318,7 +487,7 @@ export default function BottomPlayerBar({
                 <DomainIcon className="h-4 w-4" />
               </div>
               <div className="min-w-0 flex-1 space-y-0.5">
-                <div className="flex items-center gap-1.5 min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0 h-5">
                   <p
                     data-player-title
                     className="min-w-0 flex-1 truncate text-xs font-bold leading-4 text-slate-900 dark:text-slate-50"
@@ -328,27 +497,23 @@ export default function BottomPlayerBar({
                   </p>
                   <p
                     data-player-status
-                    className={`inline-flex shrink-0 max-w-[58%] items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-snug ${accent.statusPill}`}
+                    className={`inline-flex h-5 shrink-0 max-w-[52%] items-center gap-1 rounded-full border px-2 text-[10px] font-semibold leading-none ${accent.statusPill}`}
                     title={player.status}
                   >
                     <StatusGlyph phase={player.badgePhase} betweenSteps={!snapshot.bookMode && player.betweenSteps} dotClass={accent.dot} />
                     <span className="truncate" data-player-media-label={player.mediaLabel || undefined}>{player.compactStatus}</span>
                   </p>
+                  {noticeIndicator}
                 </div>
-                {(player.context || variationPill || snapshot.bookMode) && (
-                  <div className="flex items-center gap-1.5 min-w-0 min-h-4">
-                    {(player.context || snapshot.bookMode) && (
-                      <p
-                        data-player-context
-                        className="min-w-0 flex-1 truncate text-[11px] font-medium leading-4 text-slate-600 dark:text-slate-300 tabular-nums"
-                        title={player.context || undefined}
-                      >
-                        {player.context || '\u00A0'}
-                      </p>
-                    )}
-                    {variationPill}
-                  </div>
-                )}
+                <div className="flex items-center gap-1.5 min-w-0 h-4">
+                  <p
+                    data-player-context
+                    className="min-w-0 flex-1 truncate text-[11px] font-medium leading-4 text-slate-600 dark:text-slate-300 tabular-nums"
+                    title={player.context || undefined}
+                  >
+                    {player.context || '\u00A0'}
+                  </p>
+                </div>
               </div>
             </div>
 
@@ -416,7 +581,7 @@ export default function BottomPlayerBar({
                 <DomainIcon className="h-5 w-5" />
               </div>
               <div className="min-w-0 flex-1 space-y-0.5">
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-2 min-w-0 h-5">
                   <p
                     data-player-title
                     className="truncate text-sm font-bold leading-5 text-slate-900 dark:text-slate-50"
@@ -426,23 +591,21 @@ export default function BottomPlayerBar({
                   </p>
                   <p
                     data-player-status
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold leading-snug ${accent.statusPill}`}
+                    className={`inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full border px-2 text-[11px] font-semibold leading-none ${accent.statusPill}`}
                     title={player.status}
                   >
                     <StatusGlyph phase={player.badgePhase} betweenSteps={!snapshot.bookMode && player.betweenSteps} dotClass={accent.dot} />
                     <span data-player-media-label={player.mediaLabel || undefined}>{player.compactStatus}</span>
                   </p>
-                  {variationPill}
+                  {noticeIndicator}
                 </div>
-                {(player.context || snapshot.bookMode) && (
-                  <p
-                    data-player-context
-                    className="min-h-4 truncate text-xs font-medium leading-4 text-slate-600 dark:text-slate-300 tabular-nums"
-                    title={player.context || undefined}
-                  >
-                    {player.context || '\u00A0'}
-                  </p>
-                )}
+                <p
+                  data-player-context
+                  className="h-4 truncate text-xs font-medium leading-4 text-slate-600 dark:text-slate-300 tabular-nums"
+                  title={player.context || undefined}
+                >
+                  {player.context || '\u00A0'}
+                </p>
               </div>
             </div>
 
@@ -500,10 +663,15 @@ export default function BottomPlayerBar({
           </div>
         )}
 
-        {snapshot.bookMode ? <BookPlaybackInfo snapshot={snapshot} /> : player.playbackStatus && player.mediaLabel && (
-          <p role="status" data-player-book-status className="mt-0.5 text-right text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-            {player.playbackStatus}
-          </p>
+        {srBookStatusLabel && (
+          <span
+            role="status"
+            data-player-book-status
+            title={srBookStatusDetail || undefined}
+            className="sr-only"
+          >
+            {srBookStatusLabel}
+          </span>
         )}
 
         {/* Expanded Player Drawer (D3 & D4): Now Playing -> Media Timeline -> Playback Info -> Settings -> Secondary Technical Details */}
@@ -516,6 +684,24 @@ export default function BottomPlayerBar({
         >
           {expanded && (
             <div className="space-y-2.5 pb-1 text-xs">
+              {notice && (
+                <div
+                  role="status"
+                  data-player-drawer-notice="true"
+                  className={`rounded-xl border px-3 py-2 flex items-start gap-2 ${noticeToneClass}`}
+                >
+                  {notice.tone === 'info'
+                    ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 mt-0.5 shrink-0 animate-spin" />
+                    : notice.tone === 'error'
+                      ? <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                      : <Info aria-hidden="true" className="h-3.5 w-3.5 mt-0.5 shrink-0" />}
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <p className="font-semibold leading-snug break-words">{notice.message}</p>
+                    {notice.detail && <p className="text-[11px] opacity-85 break-words">{notice.detail}</p>}
+                  </div>
+                </div>
+              )}
+
               {/* 1. Now Playing Section */}
               {hasNowPlayingBody ? (
                 <div

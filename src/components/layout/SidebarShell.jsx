@@ -6,7 +6,7 @@ const SidebarShell = ({ isMobile, isSidebarOpen, bookQaMode = false, children })
   // consumed scarce viewport space, so the sidebar is desktop-only.
   if (isMobile) return null;
 
-  const openWidthClass = bookQaMode ? 'w-[264px] shadow-md' : 'w-72 shadow-lg';
+  const openWidthClass = 'w-72 shadow-md';
   // The compact Book toolbar can render before the app's resize frame updates isMobile.
   const displayClass = bookQaMode ? 'hidden md:flex' : 'flex';
 

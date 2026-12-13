@@ -2147,6 +2147,25 @@ const MainApp = ({
         identity: readBookTargetIdentity(owner.documentTree, step), channel: step.channel, last: Boolean(attempt && attempt === cursor)
       };
     }
+    if (owner && !owner.book && (owner.pending || nowPlaying.precision === 'none')) {
+      const fallbackItem = owner.activeTarget?.item ?? owner.orderedList?.[owner.queueIndex] ?? null;
+      const itemDomain = ['master', 'study'].includes(owner.context)
+        ? 'table'
+        : owner.context === 'text'
+          ? 'legacy-text'
+          : null;
+      if (fallbackItem && itemDomain) {
+        transport.itemTarget = {
+          domain: itemDomain,
+          item: {
+            id: fallbackItem.id ?? null,
+            displayNumber: fallbackItem.displayId ?? null,
+            title: itemDomain === 'table' ? fallbackItem.word : fallbackItem.text,
+            part: owner.activeTarget?.part ?? null
+          }
+        };
+      }
+    }
     if (bookQaMode && !owner) {
       transport.workspace = activeTextDocumentTree;
       const pending = getExplicitBookTarget();
@@ -7152,8 +7171,11 @@ const MainApp = ({
   const handleModeSwitch = (targetMode) => {
     if ((isolatedBook && targetMode !== 'text') || (uatTable && targetMode !== 'table')) return;
     if (productionBook && targetMode !== mode && !isSystemBusy) {
-      forceStopAll();
+      if (playbackContextRef.current || isPlaying || independentPlayingId) {
+        forceStopAll();
+      }
       setMobileTab('player');
+      setShowAppBar(true);
       setBookQaQuickAudioOpen(false);
       setBookQaAudioStudioRequest(null);
     }
@@ -8735,7 +8757,7 @@ const MainApp = ({
   }, [bookQaMode, bookQaEdgeHealth.status, structuredTextAudioGenerationPreferences.edgeTextVoiceId, defaultStructuredTextVoiceId, edgeVoices, addLog]);
 
   const bookQaQuickAudioSpeedLabel = useMemo(() => {
-    const system = packagePlayback?.ordinary?.system;
+    const system = ordinaryBookPlayback?.system ?? packagePlayback?.ordinary?.system;
     if (bookQaConnection?.presetAudio && !system && packagePlayback?.source === 'tts-only') return 'Choose audio';
     if (bookQaConnection?.presetAudio && activeAudioPackage && getBookPresetSourceType(activeAudioPackage) === 'live') return 'Preset';
     if (bookQaConnection?.presetAudio && !system && !activeAudioPackage) return 'Choose audio';
@@ -8748,7 +8770,7 @@ const MainApp = ({
     });
     const [en, id] = speeds.map(speed => Number(speed.toFixed(2)));
     return en === id ? `${en}×` : `${en}/${id}×`;
-  }, [bookQaConnection, packagePlayback, activeAudioPackage, textStructuredPreferences]);
+  }, [bookQaConnection, ordinaryBookPlayback?.system, packagePlayback, activeAudioPackage, textStructuredPreferences]);
 
   const bookPlaybackReadiness = useBookQaPlaybackReadiness({ connection: bookQaConnection, workspace: activeTextDocumentTree,
     snapshot: textLibrarySnapshot, sessionState: bookQaSessionState, playbackState: packagePlaybackState,

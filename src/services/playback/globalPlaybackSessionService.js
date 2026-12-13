@@ -105,8 +105,19 @@ export const executeGlobalPlaybackSessionService = args => {
     const startIndex = options.queueIndex ?? (requestedId === null
       ? listToPlay.findIndex(isPlayable) : resolvePlaybackStartIndex(listToPlay, requestedId));
     if (startIndex < 0) return;
+    const resolveInitialTarget = (item, queueIndex) => {
+      if (!item) return null;
+      if (!item.isStructured) return { item, part: 'full', queueIndex, playedText: item.text ?? null };
+      const expressionPairs = getAdvancedExpressionPairs(item);
+      for (const sequenceEntry of sequence) {
+        const { textToPlay, sourcePart } = resolveSequencePart(item, sequenceEntry.key, expressionPairs);
+        if (String(textToPlay || '').trim()) return { item, part: sourcePart, queueIndex, playedText: textToPlay };
+      }
+      return { item, part: null, queueIndex, playedText: null };
+    };
     const makeSession = queueIndex => ({
       context: sessionMode, kind: 'global', baseList, orderedList: listToPlay, queueIndex, sourceData, documentId,
+      activeTarget: resolveInitialTarget(listToPlay[queueIndex], queueIndex),
       restart: (item, index) => executeGlobalPlaybackSessionService({
         ...args, startItemId: item.id, forcedContext: sessionMode,
         options: { baseListOverride: baseList, orderedListOverride: listToPlay, queueIndex: index, sessionPlayOrder, sequence, delays, transport: true }
@@ -141,7 +152,10 @@ export const executeGlobalPlaybackSessionService = args => {
         // -----------------------
 
         const item = listToPlay[index];
-        if (playbackContextRef?.current?.sessionId === playbackSession) playbackContextRef.current.queueIndex = index;
+        if (playbackContextRef?.current?.sessionId === playbackSession) {
+          playbackContextRef.current.queueIndex = index;
+          playbackContextRef.current.activeTarget = resolveInitialTarget(item, index);
+        }
         setPlayingIndex(item.id); 
 
         if (sessionMode === 'master') setMasterIndex(item.id);
@@ -180,6 +194,9 @@ export const executeGlobalPlaybackSessionService = args => {
               }
 
               const repeatCount = Math.min(5, Math.max(1, Number.parseInt(sequenceEntry.repeat, 10) || 1));
+              if (playbackContextRef?.current?.sessionId === playbackSession) {
+                playbackContextRef.current.activeTarget = { item, part: sourcePart, queueIndex: index, playedText: textToPlay };
+              }
               setSpeakingPart(sourcePart);
 
               for (let repeatIndex = 0; repeatIndex < repeatCount; repeatIndex++) {

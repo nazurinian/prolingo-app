@@ -36,7 +36,7 @@ const MobileToolsSurface = ({ open, onClose, children, extraTop = 0 }) => {
       aria-label="Mobile Tools"
       data-mobile-tools-surface="true"
       hidden={!open}
-      className="absolute inset-0 z-30 overflow-y-auto overscroll-contain bg-slate-50 dark:bg-slate-900 md:hidden"
+      className="fixed inset-0 z-40 overflow-y-auto overscroll-contain bg-slate-50 dark:bg-slate-900 md:hidden"
       style={{ paddingTop: `${MOBILE_AUX_TOP_OFFSET + extraTop}px`, paddingBottom: MOBILE_BOTTOM_PLAYER_RESERVE_CSS }}
     >
       {children}

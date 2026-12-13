@@ -9,13 +9,25 @@ const EMPTY = Object.freeze({});
 const subscribeEmpty = () => () => {};
 const getEmptyRevision = () => 0;
 const MAX_RETAINED_PROOFS = 2048;
+const retainedByAudio = new WeakMap();
+const getRetainedCache = audio => {
+  if (!audio) return null;
+  let cache = retainedByAudio.get(audio);
+  if (!cache) {
+    cache = new Map();
+    retainedByAudio.set(audio, cache);
+  }
+  return cache;
+};
 
 export function useBookQaBodyCoverage(audio, snapshot, document, preferences, packageContext = null, ordinary = null) {
   const revision = useSyncExternalStore(audio?.subscribeCoverage ?? subscribeEmpty, audio?.getCoverageRevision ?? getEmptyRevision);
   const workspaceUid = document?.uid;
-  const scope = useMemo(() => ({ audio, revision, workspaceUid }), [audio, revision, workspaceUid]);
+  const scopeKey = audio && workspaceUid ? `${workspaceUid}|${revision}` : null;
+  const scope = useMemo(() => ({ audio, revision, workspaceUid, scopeKey }), [audio, revision, workspaceUid, scopeKey]);
   const [readback, setReadback] = useState(null);
-  const previousProofs = readback?.scope === scope ? readback.retained : null;
+  const cachedRetained = scopeKey ? getRetainedCache(audio)?.get(scopeKey) : null;
+  const previousProofs = readback?.scope === scope ? readback.retained : cachedRetained ?? null;
   const planned = useMemo(() => {
     if (!audio || !snapshot || !document) return null;
     const checks = [], initial = {};
@@ -73,6 +85,16 @@ export function useBookQaBodyCoverage(audio, snapshot, document, preferences, pa
         for (const key of retained.keys()) {
           if (retained.size <= MAX_RETAINED_PROOFS) break;
           retained.delete(key);
+        }
+        if (scope.scopeKey) {
+          const cache = getRetainedCache(audio);
+          if (cache) {
+            cache.set(scope.scopeKey, retained);
+            if (cache.size > 6) {
+              const oldest = cache.keys().next().value;
+              cache.delete(oldest);
+            }
+          }
         }
         setReadback({ scope, planned, proofs, retained });
       }

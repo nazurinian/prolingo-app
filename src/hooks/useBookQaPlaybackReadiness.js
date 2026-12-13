@@ -14,6 +14,16 @@ const noop = () => {};
 const subscribeNoop = () => noop;
 const noVoices = [];
 const noVerifiedRecording = () => undefined;
+const readyInventoryByApi = new WeakMap();
+const getReadyInventoryCache = api => {
+  if (!api) return null;
+  let cache = readyInventoryByApi.get(api);
+  if (!cache) {
+    cache = new Map();
+    readyInventoryByApi.set(api, cache);
+  }
+  return cache;
+};
 const inventoryKey = (uid, revision, coverage) => `${uid}|${revision}|${coverage}`;
 const recordingKey = (target, channel, fingerprint) => JSON.stringify([
   target.documentUid, target.cardUid, target.segmentUid, target.slot, channel, fingerprint
@@ -46,6 +56,12 @@ export default function useBookQaPlaybackReadiness({ connection, workspace, snap
     if (!enabled || !api || connection.session.getState().view?.selection?.workspaceId !== workspaceId) return Promise.resolve(null);
     const expectedRevision = connection.session.getState().revision;
     const key = inventoryKey(workspaceUid, expectedRevision, connection.audio.getCoverageRevision());
+    const cache = getReadyInventoryCache(api);
+    const cached = !force ? cache?.get(key) : null;
+    if (cached?.api === api) {
+      setResult(prev => (prev?.api === api && prev?.stamp === key && prev?.status === 'ready' ? prev : cached));
+      return Promise.resolve(cached.inventory);
+    }
     const work = inventoryWork.current;
     if (work?.api === api && work.stamp === key && (!force || !work.settled)) return work.promise;
     work?.controller.abort();
@@ -58,7 +74,15 @@ export default function useBookQaPlaybackReadiness({ connection, workspace, snap
         const inventory = await api.verifyInventory({ scope, expectedRevision, signal: controller.signal,
           isCurrent: () => !controller.signal.aborted && connection.session.getState().view?.selection?.workspaceId === workspaceId });
         if (controller.signal.aborted) return null;
-        setResult({ api, stamp: key, status: 'ready', inventory });
+        const readyEntry = { api, stamp: key, status: 'ready', inventory };
+        if (cache) {
+          cache.set(key, readyEntry);
+          if (cache.size > 8) {
+            const oldest = cache.keys().next().value;
+            cache.delete(oldest);
+          }
+        }
+        setResult(readyEntry);
         return inventory;
       } catch (error) {
         if (!controller.signal.aborted) setResult({ api, stamp: key, status: 'error', error });
@@ -71,19 +95,27 @@ export default function useBookQaPlaybackReadiness({ connection, workspace, snap
   }, [api, connection, enabled, scope, workspaceId, workspaceUid]);
   useEffect(() => {
     if (!enabled) return undefined;
+    if (getReadyInventoryCache(api)?.get(stamp)?.api === api) return undefined;
     const timer = setTimeout(() => { if (!connection.audio.pending) void verify(); }, 0);
     return () => clearTimeout(timer);
-  }, [connection, enabled, stamp, verify]);
+  }, [api, connection, enabled, stamp, verify]);
   useEffect(() => () => {
     inventoryWork.current?.controller.abort();
     inventoryWork.current = null;
   }, [api, scope]);
 
-  const [catalog, setCatalog] = useState(null);
+  const [catalog, setCatalog] = useState(() => {
+    if (!api || !isBrowserTtsSpeechSupported({ synth })) return null;
+    const initial = readBrowserVoices(synth);
+    return initial.length ? { synth, voices: initial } : null;
+  });
   useEffect(() => {
     if (!api || !isBrowserTtsSpeechSupported({ synth })) return undefined;
     const controller = new AbortController();
-    const publish = voices => setCatalog({ synth, voices });
+    const publish = voices => setCatalog(prev => (
+      prev?.synth === synth && prev.voices.length === voices.length
+      && prev.voices.every((v, idx) => v === voices[idx]) ? prev : { synth, voices }
+    ));
     const read = () => publish(readBrowserVoices(synth));
     const initial = readBrowserVoices(synth);
     if (initial.length) queueMicrotask(() => { if (!controller.signal.aborted) publish(initial); });
@@ -94,7 +126,9 @@ export default function useBookQaPlaybackReadiness({ connection, workspace, snap
     return () => controller.abort();
   }, [api, synth]);
 
-  const currentInventory = result?.api === api && result?.stamp === stamp && enabled ? result : null;
+  const cachedInventory = enabled ? getReadyInventoryCache(api)?.get(stamp) : null;
+  const currentInventory = (result?.api === api && result?.stamp === stamp && enabled ? result : null)
+    ?? (cachedInventory?.api === api ? cachedInventory : null);
   const inventory = currentInventory?.inventory ?? null;
   const verified = useMemo(() => {
     if (!inventory) return null;

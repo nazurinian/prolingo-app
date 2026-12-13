@@ -186,8 +186,23 @@ export const readBookOrdinaryRecorded = (runtime, document, block, segment, chan
     representation === 'full' ? 'full' : 'split', {}, { exact: true }) : null;
 };
 
+const defaultVoiceCache = new WeakMap();
 export const resolveDefaultBookBrowserVoice = (document, channel, inventory, browser) => {
   const language = bookAudioLanguage(document, channel);
+  if (browser === undefined && Array.isArray(inventory)) {
+    let byKey = defaultVoiceCache.get(inventory);
+    if (!byKey) {
+      byKey = new Map();
+      defaultVoiceCache.set(inventory, byKey);
+    }
+    const cacheKey = `${language ?? ''}|${channel ?? ''}`;
+    if (byKey.has(cacheKey)) return byKey.get(cacheKey);
+    const compatible = getCompatibleBookBrowserVoices(inventory, language, { forDefault: true });
+    const resolved = (channel === 'meaning' ? resolveDefaultIndonesianBrowserVoice(compatible, browser)
+      : resolveDefaultEnglishBrowserVoice(compatible, browser)) ?? compatible[0] ?? null;
+    byKey.set(cacheKey, resolved);
+    return resolved;
+  }
   const compatible = getCompatibleBookBrowserVoices(inventory, language, { forDefault: true });
   return (channel === 'meaning' ? resolveDefaultIndonesianBrowserVoice(compatible, browser)
     : resolveDefaultEnglishBrowserVoice(compatible, browser)) ?? compatible[0] ?? null;

@@ -117,8 +117,14 @@ export const presentBookPlaybackInformation = (nowPlaying, phase) => {
 
 export const presentGlobalPlayer = ({ nowPlaying: evidence = {}, transport, bookMode = false, bookOutcome }) => {
   const target = transport.target;
+  const itemTarget = !target ? transport.itemTarget : null;
   // Between start events, the Book target and any retained last audio describe different things.
-  const nowPlaying = target ? { domain: 'structured-text', workspace: target.identity.workspace } : evidence;
+  // For Table/Legacy pending or waiting transitions, preserve target identity without faking audible evidence.
+  const nowPlaying = target
+    ? { domain: 'structured-text', workspace: target.identity.workspace, card: target.identity.card ?? null }
+    : itemTarget
+      ? { ...evidence, domain: evidence.domain ?? itemTarget.domain, item: evidence.item ?? itemTarget.item }
+      : evidence;
   const { workspace, card, precision, item, queue, heading, unit } = nowPlaying;
   const { cardCode, cardPosition, unitCode, segmentCode, speaker, segment } = describeAuthoredPlayback(nowPlaying);
   const headingLabel = heading && BOOK_HEADING_LABELS[heading.key];
@@ -204,15 +210,26 @@ export const presentGlobalPlayer = ({ nowPlaying: evidence = {}, transport, book
     terminal ? 'Last target' : ready.completed ? 'Completed · Ready at session start' : ready.pending ? 'Selected target' : 'Ready') : null;
   const title = workspace?.title ?? ready?.identity.workspace?.title ?? (item?.title ? (table ? capitalizeDisplayText(item.title) : item.title) : null)
     ?? (bookMode ? transport.workspace?.title : null);
-  const idleContext = bookMode && transport.phase === 'idle' ? 'Idle · No playback target selected' : null;
+  const idleContext = transport.phase === 'idle'
+    ? (bookMode ? 'Idle · No playback target selected' : 'Ready to play')
+    : null;
   const context = target ? describeBookTarget(target, target.last ? 'Last target' : 'Target')
     : authored || readyContext || join(itemContext, partLabel) || idleContext;
   const badgePhase = bookMode && betweenSteps ? 'playing' : transport.phase;
+  const compactStatus = bookMode
+    ? terminal ?? bookBadgeLabels[badgePhase]
+    : book && source
+      ? join(channel, actual, source)
+      : transport.phase === 'waiting' && !source
+        ? 'Waiting'
+        : transport.phase === 'pending' && !source
+          ? 'Starting'
+          : join(state, channel, actual, labeledSource);
   return {
     title,
     context,
     status: join(state, channel, actual, labeledSource, variation),
-    compactStatus: bookMode ? terminal ?? bookBadgeLabels[badgePhase] : book && source ? join(channel, actual, source) : join(state, channel, actual, labeledSource),
+    compactStatus,
     badgePhase,
     mediaLabel: book && source ? join(channel, actual, source, voice) : null,
     playbackStatus: book ? (betweenSteps ? 'Waiting for next audio' : stateLabels[transport.phase]) : null,

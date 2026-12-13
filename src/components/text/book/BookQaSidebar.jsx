@@ -464,7 +464,7 @@ export default function BookQaSidebar(props) {
     <aside
       aria-label="Book navigation and quick audio"
       data-book-qa-sidebar="true"
-      className="flex flex-col h-full min-w-0 w-[264px] overflow-y-auto overscroll-contain custom-scrollbar bg-white dark:bg-slate-800"
+      className="flex flex-col h-full min-w-0 w-72 overflow-y-auto overscroll-contain custom-scrollbar bg-white dark:bg-slate-800"
       style={{ scrollbarGutter: 'stable' }}
     >
       <BookQaNavigationContent {...props} compact />

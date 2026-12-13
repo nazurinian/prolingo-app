@@ -22,7 +22,8 @@ export const executeIndependentPlaybackInteraction = ({
 
     const pending = {
       context: resolveIndependentPlaybackContext({ mode, tableViewMode }), kind: 'independent', uiId,
-      baseList: [item], orderedList: [item], sourceData, documentId
+      baseList: [item], orderedList: [item], sourceData, documentId,
+      activeTarget: { item, part, queueIndex: null, playedText: textToPlay }
     };
     safePlayTransition(async () => {
       const playbackSession = playbackSessionRef.current;
@@ -100,7 +101,9 @@ export const stopPlaybackStep = ({ currentAudioObjRef, currentUtteranceRef, synt
       activeAudio.onwaiting = null;
       activeAudio.onpause = null;
     }
-    synth.cancel();
+    if (synth && (synth.speaking || synth.pending || currentUtteranceRef?.current)) {
+      synth.cancel();
+    }
     settlePlaybackPromise();
     currentAudioObjRef.current = null;
     currentUtteranceRef.current = null;

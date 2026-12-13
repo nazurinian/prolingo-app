@@ -39,9 +39,17 @@ export const isBookBrowserIdentity = value => plain(value, ['voiceURI', 'name', 
 const sameLocale = (first, second) => first.toLowerCase().replaceAll('_', '-') === second.toLowerCase().replaceAll('_', '-');
 export const bookBrowserVoiceIdentity = ({ voiceURI, name, lang }) => ({ voiceURI, name, lang });
 export const bookBrowserVoiceKey = voice => voice ? JSON.stringify([voice.voiceURI, voice.name, String(voice.lang ?? '').toLowerCase().replaceAll('_', '-')]) : '';
+const localeCache = new Map();
+const MAX_LOCALE_CACHE = 512;
 const bookVoiceLocale = value => {
-  try { return new Intl.Locale(String(value ?? '').replaceAll('_', '-')); }
-  catch { return null; }
+  const key = String(value ?? '').replaceAll('_', '-');
+  if (localeCache.has(key)) return localeCache.get(key);
+  let parsed = null;
+  try { parsed = new Intl.Locale(key); }
+  catch { parsed = null; }
+  if (localeCache.size >= MAX_LOCALE_CACHE) localeCache.clear();
+  localeCache.set(key, parsed);
+  return parsed;
 };
 const matchesBookBrowserVoiceLanguage = (voiceLocale, channelLocale, allowRegional) => {
   const voice = bookVoiceLocale(voiceLocale);
@@ -304,7 +312,23 @@ export const readBookPackageBrowserVoice = (identity, inventory, { loaded = fals
   return { status: !loaded && !inventory?.length ? 'checking' : 'unavailable', voice: null };
 };
 
+const compatibleVoicesCache = new WeakMap();
 export const getCompatibleBookBrowserVoices = (inventory, language, { forDefault = false } = {}) => {
+  if (Array.isArray(inventory)) {
+    let byKey = compatibleVoicesCache.get(inventory);
+    if (!byKey) {
+      byKey = new Map();
+      compatibleVoicesCache.set(inventory, byKey);
+    }
+    const cacheKey = `${language ?? ''}|${Boolean(forDefault)}`;
+    if (byKey.has(cacheKey)) return byKey.get(cacheKey);
+    const candidates = inventory.filter(voice => voice && isBookBrowserIdentity(bookBrowserVoiceIdentity(voice))
+      && matchesBookBrowserVoiceLanguage(voice.lang, language, !forDefault));
+    const byIdentity = Map.groupBy(candidates, bookBrowserVoiceKey);
+    const result = candidates.filter(voice => byIdentity.get(bookBrowserVoiceKey(voice)).length === 1);
+    byKey.set(cacheKey, result);
+    return result;
+  }
   const candidates = (inventory ?? []).filter(voice => voice && isBookBrowserIdentity(bookBrowserVoiceIdentity(voice))
     && matchesBookBrowserVoiceLanguage(voice.lang, language, !forDefault));
   const byIdentity = Map.groupBy(candidates, bookBrowserVoiceKey);
