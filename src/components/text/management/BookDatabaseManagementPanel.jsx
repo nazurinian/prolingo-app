@@ -125,7 +125,7 @@ export default function BookDatabaseManagementPanel({ management, blocked, onBus
   const publish = () => {
     setConfirm(false);
     void run('restore', 'Verifying and switching the active Book library.', async () => {
-      if (!beforeReplace()) throw Error('Finish or discard your unsaved Book Data changes before switching libraries.');
+      if (!beforeReplace()) throw Error('Library switch cancelled or blocked. Finish active work and review unsaved drafts before switching libraries.');
       // Confirmed operations consume the approved file. A rejected proof must be selected again.
       setSafety(null);
       const { mode, review } = incoming;

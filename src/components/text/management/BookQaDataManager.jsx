@@ -1,3 +1,5 @@
+import { useWorkOwner } from '../../../hooks/useWorkOwner.js';
+import { prepareDeparture } from '../../../services/navigation/departure.js';
 import { useNavigationLayer, useUnloadGuard } from '../../../services/navigation/appNavigation.js';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { isBookQaDestructiveCommand } from '../../../domain/text/bookQaCapabilities.js';
@@ -205,6 +207,16 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
     return false;
   };
 
+  useWorkOwner(reason => {
+    if (reason === 'reconnect') return { busy: blocked, question: hasUnsavedWork() ? 'Discard unsaved Book Data and import work on reconnect?' : null };
+    if (reason !== 'environment') return;
+    return { busy: blocked || Boolean(confirm || closeGuard), token: state.revision,
+      question: hasUnsavedWork() ? 'Discard unsaved Book Data changes and leave?' : null,
+      commit: () => {
+        for (const key of trackedDraftKeysRef.current.values()) session.clearDraft(key);
+        onClose();
+      } };
+  });
   const requestClose = (origin = 'button') => {
     if (blocked) return;
     if (confirm) {
@@ -235,6 +247,9 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
 
   const execute = async (command, options) => {
     setActionError(null);
+    if (['document.delete', 'collection.delete'].includes(command.type) && !prepareDeparture({ deleting: command.payload.id })?.()) {
+      return { ok: false };
+    }
     const result = await session.dispatch(command, options);
     if (!result.ok) setActionError(result.error);
     if (result.ok && command.type === 'document.create') session.navigate({ workspaceId: result.result.id });
@@ -355,7 +370,7 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
       {tab === 'information' && databaseManagement && <BookDataInformation management={databaseManagement} />}
       {tab === 'backup' && databaseManagement && <BookDatabaseManagementPanel management={databaseManagement}
         blocked={Boolean(state.pending || refreshing || confirm)} onBusy={setDatabaseBusy}
-        beforeReplace={() => !hasUnsavedWork()} onPublished={onDatabasePublished} />}
+        beforeReplace={() => !hasUnsavedWork() && prepareDeparture('library')?.()} onPublished={onDatabasePublished} />}
     </div>
     {closeGuard && <BookConfirmationDialog
       title="Unsaved Book Data changes"

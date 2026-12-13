@@ -70,7 +70,12 @@ const prepareSource = (loaded, previous) => {
 };
 
 const connectBook = (adapter, loaded, { authorized, production = false, preferenceStorage } = {}) => {
-  const runWrite = adapter.runWrite ?? (run => run());
+  let writers = 0;
+  const runWrite = async run => {
+    writers++;
+    try { return await (adapter.runWrite ? adapter.runWrite(run) : run()); }
+    finally { writers--; }
+  };
   const presetIntent = production || isBookPresetIntentLibrary(adapter.dbName);
   const canTransfer = authorized && adapter.permissions?.includes('transfer');
   const active = production && loaded.snapshot?.documents?.find(doc => doc.id === loaded.snapshot.activeDocumentId && isBookQaWorkspace(doc));
@@ -172,6 +177,7 @@ const connectBook = (adapter, loaded, { authorized, production = false, preferen
   }) : null;
   let sourceEpoch = 0;
   const connection = {
+    get pendingWrites() { return Boolean(writers || presetDrafts?.publishing || audio?.pending || session.getState().pending); },
     get requiresRefresh() { return needsRefresh; },
     invalidateSource() {
       sourceEpoch++;
@@ -327,7 +333,7 @@ const connectBook = (adapter, loaded, { authorized, production = false, preferen
         return result;
       }
     },
-    async refresh({ recoverAudio = false } = {}) {
+    async refresh({ recoverAudio = false, beforeRemoval } = {}) {
       if (production && adapter.readCurrent && needsRefresh) await adapter.readCurrent();
       const before = session.getState();
       if (refreshing || before.pending || before.disposed || audio?.pending) {
@@ -348,6 +354,11 @@ const connectBook = (adapter, loaded, { authorized, production = false, preferen
             throw failure('REFRESH_STALE', 'The Book QA selection changed during Refresh. Retry Refresh.');
           }
         };
+        if (beforeRemoval) {
+          const retained = new Set(loaded.snapshot.documents.map(book => book.uid));
+          const removed = new Set(session.getSnapshot().documents.map(book => book.uid).filter(uid => !retained.has(uid)));
+          if (removed.size && !beforeRemoval(removed)) throw failure('REFRESH_CANCELLED', 'Refresh cancelled. Review removed Workspace drafts first.');
+        }
         if (adapter.readCurrent) await verifyBookCompletion(adapter.readCurrent, loaded.snapshotFingerprint, check);
         check();
         replace(loaded);

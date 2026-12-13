@@ -110,3 +110,23 @@ import { createRecordingUrls } from '../src/services/audio/bookRecordingUrls.js'
   await assert.rejects(fetch(sample.url));
   console.log('C3 leased, deferred, over-budget, invalidated and disposed resources passed');
 }
+
+import { registerWork, prepareDeparture } from '../src/services/navigation/departure.js';
+{
+  let stops = 0, busy = true, revision = 1;
+  const removePlayer = registerWork(() => ({ question: 'stop', commit: () => stops++ }));
+  const removeTransfer = registerWork(() => ({ busy, token: revision, question: 'files' }));
+  assert.equal(prepareDeparture('environment', () => assert.fail('busy must veto first')), null);
+  busy = false;
+  assert.equal(prepareDeparture('environment', q => q !== 'files'), null);
+  const stale = prepareDeparture('environment', () => true);
+  revision++;
+  assert.equal(stale(), false);
+  assert.equal(stops, 0);
+  const commit = prepareDeparture('environment', () => true);
+  assert.ok(commit());
+  assert.equal(commit(), false);
+  assert.equal(stops, 1);
+  removeTransfer(); removePlayer();
+  console.log('C4 coordinated busy, cancellation, stale consent and exactly-once commit passed');
+}

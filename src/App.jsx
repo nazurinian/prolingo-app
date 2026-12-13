@@ -1,3 +1,5 @@
+import { useWorkOwner } from './hooks/useWorkOwner.js';
+import { prepareDeparture } from './services/navigation/departure.js';
 import { useAppNavigation, useNavigationLayer, useUnloadGuard } from './services/navigation/appNavigation.js';
 import { useTableDeckWriter } from './hooks/useTableDeckWriter.js';
 /* ProLingo - Modular Application Shell */
@@ -7253,19 +7255,23 @@ const MainApp = ({
       setPlaybackMode(resolveNextPlaybackMode(playbackMode));
   };
 
+  useWorkOwner(reason => {
+    const environment = reason === 'environment';
+    if (!environment && !(['reconnect', 'library'].includes(reason) && bookQaMode)) return;
+    const playback = readOwnedPlaybackSession(nowPlayingRefs) || isPlaying || isPaused || independentPlayingId;
+    return { busy: isSystemBusy || textLibraryCommandBusy || structuredTextZipImportBusy
+      || structuredTextAudioGenerationState.running || bookQaRefreshing || bookQaSessionState?.pending,
+      token: playbackSessionRef.current,
+      question: playback ? 'Stop playback and leave this workspace?' : null,
+      commit: playback ? () => forceStopAll() : undefined };
+  });
   const prepareEnvironmentExit = () => {
-    if (isSystemBusy || textLibraryCommandBusy || structuredTextZipImportBusy
-      || structuredTextAudioGenerationState.running || bookQaRefreshing || bookQaSessionState?.pending) return false;
-    if (readOwnedPlaybackSession(nowPlayingRefs) || isPlaying || independentPlayingId) {
-      if (!window.confirm('Stop playback and leave this workspace?')) return false;
-      forceStopAll();
-    }
+    if (!prepareDeparture('environment')?.()) return false;
     announcePresentationOverlayOpen('environment');
     setActiveMenuId(null);
     setMobileTab('player');
     setShowAppBar(true);
     setBookQaQuickAudioOpen(false);
-    handleCloseBookQaAudioStudio();
     return true;
   };
 
@@ -8806,6 +8812,7 @@ const MainApp = ({
   }, []);
 
   const handleOpenBookQaAudioStudio = useCallback((section = 'workspace', cardTarget = null, generateRequest = null) => {
+    if (!prepareDeparture('studio-request')?.()) return;
     setBookQaQuickAudioOpen(false);
     announcePresentationOverlayOpen(OVERLAY_SOURCES.AUDIO_STUDIO);
     setBookQaAudioStudioRequest({ section, cardTarget, ...(generateRequest ? { generateRequest } : {}) });

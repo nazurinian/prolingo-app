@@ -1,3 +1,4 @@
+import { useWorkOwner } from '../../../../hooks/useWorkOwner.js';
 import { useNavigationLayer, useUnloadGuard } from '../../../../services/navigation/appNavigation.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getCompatibleBookBrowserVoices } from '../../../../domain/text/bookQaAudioPackageDomain.js';
@@ -6,10 +7,6 @@ import {
   X, SlidersHorizontal, Volume2, Download, ArrowLeftRight, RefreshCcw, ArrowLeft, Square, Play, AlertTriangle
 } from 'lucide-react';
 import { getTextWorkspaceBadge } from '../../../../domain/text/textWorkspaceTaxonomyDomain.js';
-import {
-  OVERLAY_SOURCES,
-  subscribeOtherPresentationOverlayOpen
-} from '../../presentation/sharedOverlayCoordinator.js';
 import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
 import BookQaTransferSection from '../BookQaTransferSection.jsx';
 import PlayerSettingsArea from './PlayerSettingsArea.jsx';
@@ -194,7 +191,7 @@ export default function BookAudioControlCenter({
         fallbackOpenerRef.current = fromQuickPopover ? quickTrigger : (quickTrigger || document.querySelector('[data-book-qa-open-studio]'));
         try { dialog.showModal(); } catch { /* ignore */ }
       }
-      return subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.AUDIO_STUDIO, () => onClose?.());
+      return undefined;
     }
     if (dialog.open) {
       dialog.close();
@@ -244,7 +241,32 @@ export default function BookAudioControlCenter({
     setArea(nextArea);
   };
 
-  useUnloadGuard(Boolean(openDraft || transferState?.busy || transferState?.reviewingImport
+  useWorkOwner(reason => {
+    const replacing = ['library', 'reconnect'].includes(reason);
+    const deleting = reason?.deleting;
+    const removed = reason?.removed;
+    const losing = deleting || removed;
+    const leaving = open && ['environment', 'replace-studio', 'studio-request'].includes(reason);
+    if (!replacing && !leaving && !losing) return;
+    const atRisk = book => removed ? removed.has(book.uid) : !deleting || [book.id, book.collectionId].includes(deleting);
+    const affected = [...downloadOwner.books.values()].filter(({ book }) => atRisk(book));
+    const affectedPresets = losing && connection.session.getSnapshot().documents.some(book =>
+      atRisk(book) && connection.presetDrafts?.get(book.uid)?.dirty);
+    const drafts = affected.filter(row => row.draft).length;
+    const questions = [];
+    if (affectedPresets) questions.push('Continue despite an unsaved preset in a removed Workspace?');
+    if (transferState?.reviewingImport) questions.push('Release the selected audio files and preview?');
+    if (leaving && openDraft) questions.push('Close Audio Control Center and keep the preset draft in this session?');
+    if ((replacing || losing) && drafts) questions.push('Discard ' + drafts + ' Download draft(s) affected by this change?');
+    return {
+      busy: transferState?.busy || Boolean(leaveGuard || draftGuard) || connection?.presetDrafts?.publishing
+        || ((replacing || losing) && affected.some(row => row.running)),
+      token: downloadOwner, question: questions.join(' '),
+      commit: leaving ? () => { setEditorState(null); onClose?.(); } : undefined
+    };
+  });
+
+  useUnloadGuard(Boolean(connection?.presetDrafts?.dirtyCount || openDraft || transferState?.busy || transferState?.reviewingImport
     || [...downloadOwner.books.values()].some(row => row.draft || row.running)));
 
   const canLeaveTransfer = () => {
@@ -253,12 +275,13 @@ export default function BookAudioControlCenter({
     return !transferState?.reviewingImport || window.confirm('Leave Audio Import & Export and release the selected files and preview?');
   };
   const requestAreaSwitch = (nextArea, options = {}) => {
-    if (nextArea !== area && !canLeaveTransfer()) return;
+    if (nextArea !== area && !canLeaveTransfer()) return false;
     if (nextArea !== area) commitAreaChange(nextArea, options);
+    return true;
   };
 
   const requestClose = () => {
-    if (!canLeaveTransfer()) return;
+    if (connection?.presetDrafts?.publishing || !canLeaveTransfer()) return;
     if (currentDraft && !currentDraft.dirty) handleDiscardOpenDraft();
     if (openDraft) {
       const draftName = openDraft.recipe.name?.trim() || 'Untitled Preset';
@@ -282,7 +305,7 @@ export default function BookAudioControlCenter({
   useNavigationLayer(open && Boolean(draftGuard), () => setDraftGuard(null), 'confirmation', 60);
 
   const resumeDownload = () => {
-    requestAreaSwitch('download');
+    if (!requestAreaSwitch('download')) return;
     setDownloadCommand({ action: downloadActivity?.draft && !downloadActivity.running ? 'resume' : 'show-activity' });
   };
 
@@ -384,7 +407,11 @@ export default function BookAudioControlCenter({
       }}
       onClose={e => {
         if (e.target !== e.currentTarget) return;
-        if (open) onClose?.();
+        if (open && !e.currentTarget.open) {
+          // close is non-cancelable. Restore modality before asking the owner.
+          e.currentTarget.showModal();
+          requestClose();
+        }
       }}
       className="prolingo-modal-dialog open:flex open:flex-col m-0 sm:m-auto h-[100dvh] w-screen max-h-[100dvh] max-w-none sm:h-[min(92dvh,880px)] sm:w-[min(96vw,1120px)] sm:max-h-[92dvh] sm:rounded-2xl border-0 sm:border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 text-slate-900 dark:text-slate-100 p-0 shadow-2xl overflow-hidden"
     >
@@ -473,7 +500,7 @@ export default function BookAudioControlCenter({
             if (nextIdx >= 0) {
               event.preventDefault();
               const nextTab = FOUR_AREAS[nextIdx];
-              requestAreaSwitch(nextTab.id);
+              if (!requestAreaSwitch(nextTab.id)) return;
               requestAnimationFrame(() => {
                 dialogRef.current?.querySelector(`[data-b7-area-tab="${nextTab.id}"]`)?.focus({ preventScroll: true });
               });

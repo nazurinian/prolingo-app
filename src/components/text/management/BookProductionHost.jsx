@@ -1,3 +1,5 @@
+import { prepareDeparture } from '../../../services/navigation/departure.js';
+import { useWorkOwner } from '../../../hooks/useWorkOwner.js';
 import { openBookChannel, bookWindowId } from '../../../services/persistence/bookChannel.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import App from '../../../App.jsx';
@@ -90,15 +92,23 @@ export default function BookProductionHost() {
     };
   }, [requested]);
   const connection = startup.connection;
+  useWorkOwner(reason => {
+    if (!connection || !['library', 'reconnect'].includes(reason)) return;
+    const drafts = connection.presetDrafts?.dirtyCount ?? 0;
+    return { busy: connection.pendingWrites || refreshing, token: connection,
+      question: drafts ? 'Discard ' + drafts + ' unsaved preset draft(s) across this library and end the session?' : null };
+  });
   const refresh = useCallback(async () => {
     if (!connection) return;
     if (routeChanged) {
-      if (window.confirm('Reconnect to the new library? Copy unsaved drafts first. Reconnecting ends this Book session.')) reconnect.current();
+      if (!window.confirm('Reconnect to the new library? Copy unsaved drafts first. Reconnecting ends this Book session.')) return;
+      if (!prepareDeparture('reconnect')?.()) throw Error('Reconnect cancelled or blocked by active work.');
+      reconnect.current();
       return;
     }
     setRefreshing(true);
     setError(null);
-    try { await connection.refresh({ recoverAudio: true }); }
+    try { await connection.refresh({ recoverAudio: true, beforeRemoval: removed => prepareDeparture({ removed })?.() }); }
     catch (issue) {
       setError({ code: issue.code ?? 'BOOK_REFRESH_FAILED', message: issue.message });
       throw issue;
@@ -108,7 +118,7 @@ export default function BookProductionHost() {
     <App productionBook requestBook={requestBook} bookStartupStatus={startup.status}
       bookQaConnection={connection} BookQaSidebarComponent={BookQaSidebar} BookQaMobileDrawerComponent={BookQaMobileDrawer}
       BookQaQuickAudioPopoverComponent={BookQaQuickAudioPopover} BookQaAudioStudioComponent={BookQaAudioStudio}
-      onBookQaRefresh={refresh} onOpenBookQaData={() => setDataOpen(true)}
+      onBookQaRefresh={refresh} onOpenBookQaData={() => { if (prepareDeparture('replace-studio')?.()) setDataOpen(true); }}
       bookQaRefreshing={refreshing} bookQaRefreshError={error}
     />
     {dataOpen && connection && <BookQaDataManager connection={connection} onClose={() => setDataOpen(false)}

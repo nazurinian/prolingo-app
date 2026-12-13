@@ -24,6 +24,8 @@ export const createBookQaPresetDrafts = ({ library, getWorkspace, getState, disp
   };
 
   return {
+    get dirtyCount() { return [...drafts.values()].filter(row => row.dirty).length; },
+    get publishing() { return pending.size > 0; },
     list(workspaceUid) {
       return readBookAudioPackages(getWorkspace(workspaceUid)).map(recipe => ({
         recipe, arrangement: recipe.arrangement ?? 'combination', sourceType: getBookPresetSourceType(recipe)
