@@ -1,5 +1,7 @@
 # ProLingo V6 — Master Roadmap
 
+> **Current sequencing — 2026-12-13:** See the [Final System Maturation Roadmap](./PROLINGO_V6_FINAL_MATURATION_ROADMAP.md) and [Final Maturation Handoff](./PROLINGO_V6_FINAL_MATURATION_HANDOFF.md). N1–N6 and Codex Stage 1–3 are implemented/reviewed within their recorded scopes; release blockers remain open. The addendum supersedes older scheduling and explicitly adds Owner P01–P08 (P08 navigation after main UAT). Accepted functional/data-safety contracts remain binding. No production activation or Stable authorization. Next recommended step: Neon independent gap review; no automatic Stage 4/5.
+
 **Updated 2026-12-12 · Official workspace `prolingo-app` · Integration branch `v6-beta`**
 
 Book UI Freeze and R0–R1-C are accepted within their recorded scope. R1-D consolidated the workspace at the accepted R1-C baseline `052d7d59d4f236dbc1f81858978e78f968755202`. The next stage is Owner-reviewed Neon polish, followed by R2. Full Owner UAT remains in R2 after Neon. Production cutover and Stable release remain gated. [Pre-Stable Release Contract](./PROLINGO_V6_PRE_STABLE_RELEASE_CONTRACT.md) · [R1-D consolidation](../milestones/book/R1/PROLINGO_V6_R1_D_REPOSITORY_CONSOLIDATION.md)

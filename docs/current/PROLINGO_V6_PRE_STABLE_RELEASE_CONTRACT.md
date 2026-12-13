@@ -1,5 +1,7 @@
 # ProLingo V6 — Pre-Stable Release Contract
 
+> **Current sequencing — 2026-12-13:** See the [Final System Maturation Roadmap](./PROLINGO_V6_FINAL_MATURATION_ROADMAP.md) and [Final Maturation Handoff](./PROLINGO_V6_FINAL_MATURATION_HANDOFF.md). N1–N6 and Codex Stage 1–3 are implemented/reviewed within their recorded scopes; release blockers remain open. The addendum supersedes older scheduling and explicitly adds Owner P01–P08 (P08 navigation after main UAT). Accepted functional/data-safety contracts remain binding. No production activation or Stable authorization. Next recommended step: Neon independent gap review; no automatic Stage 4/5.
+
 - **Owner decision** 2026-12-10
 - **Integration branch** `v6-beta`
 - **Isolated Book UAT branch** `test/text-v2-uat`
