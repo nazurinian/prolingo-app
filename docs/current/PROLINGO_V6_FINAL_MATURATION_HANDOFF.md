@@ -1,11 +1,12 @@
 # ProLingo V6 — Final System Maturation Handoff
 
-**Updated:** 2026-12-13 (Asia/Jakarta)  
+**Updated:** 2026-12-14 (Asia/Jakarta)
 **Repo:** `nazurinian/prolingo-app` · **Official checkout:** `prolingo-app` · **Branch:** `v6-beta`  
 **Runtime reviewed:** `ea31ffd536dc32948a166882147c9918c2f5844d` (N6)  
 **Remote audit HEAD verified before addendum:** `e62f1bbc13cf112b7497830952b6cbbf6d50bb3f` (Neon independent review, docs-only)  
-**Next task:** Astra 6.3 Medium / Standard — Final Correction Contract and consolidated engineering implementation including P08. Stage 1–3 and Neon review complete.  
-**Decision:** HOLD formal combined Owner UAT and Stable. Correction phase next; no separate Stage 4/5.
+**Current local implementation** `29f59be` on `v6-beta`. CP-01 through CP-06 are implemented with targeted engineering checks. Read the [Final Correction Contract and ledger](PROLINGO_V6_FINAL_CORRECTION_CONTRACT.md) for commit identifiers, navigation ownership, evidence and limits.
+
+**Next task** Neon CP-07 through CP-09, then CP-10 integration. Keep combined Owner UAT and Stable on hold. P02 reload precedence and P04 starter policy remain open. The N6 references below describe the audit baseline.
 
 ## 1. Read first / authority
 
@@ -39,7 +40,7 @@ The addendum updates the product/sequence decisions, not the underlying accepted
 
 Legacy Coming Soon accepted; no Legacy feature work. Do not reopen accepted FULL VIEW or unrelated presentation. Preserve official branding, provider-neutral wording without enabling engines, guide accuracy, accessibility, audio/data identity, transfer formats and recovery boundaries. See addendum for detailed acceptance and open decisions.
 
-## 4. How to continue after completed audits
+## 4. Original post-audit sequence (see current checkpoint above)
 
 1. Read Stage 1–3 and [Neon Gap & Blind Spot Review](../milestones/book/Neon/PROLINGO_V6_GAP_AND_BLIND_SPOT_REVIEW.md), the maturation roadmap, AGENTS.md, and protected contracts. Runtime remains N6 until implementation. No automatic Stage 4/5.
 2. Astra: reconcile evidence and Owner P01–P08 into a Final Correction Contract, deduplicate findings, classify defects vs risks, choose root-cause solutions and dependency order. Investigate additional material defects when warranted, not another comprehensive audit.
@@ -65,7 +66,7 @@ Legacy Coming Soon accepted; no Legacy feature work. Do not reopen accepted FULL
 - Old Book database retention/diagnostics policy and safe cleanup authorization (no automatic deletion).
 - Detailed Navigation Contract belongs to Astra's consolidated correction phase before main UAT; no broad unrelated routing refactor.
 
-**Immediate next action:** Astra reconciles and implements the approved engineering scope in one consolidated patch, with atomic checkpoints and minimum risk-appropriate verification. [Neon Gap & Blind Spot Review](../milestones/book/Neon/PROLINGO_V6_GAP_AND_BLIND_SPOT_REVIEW.md) supplies confirmed C1–C3, expanded C4, G1–G5 and visual harmonisation evidence. No Stage 4/5 audit. Neon visual work follows. Formal combined Owner UAT is deferred until the planned patch including P08 is complete.
+**Original implementation brief:** Astra reconciles and implements the approved engineering scope in one consolidated patch, with atomic checkpoints and minimum risk-appropriate verification. [Neon Gap & Blind Spot Review](../milestones/book/Neon/PROLINGO_V6_GAP_AND_BLIND_SPOT_REVIEW.md) supplies confirmed C1–C3, expanded C4, G1–G5 and visual harmonisation evidence. No Stage 4/5 audit. Neon visual work follows. Formal combined Owner UAT is deferred until the planned patch including P08 is complete.
 
 Stage 3 evidence is retained in the Owner-local `Documents/ProLingo Recovery/Stage-3-Subsystem-Audit-2026-12-13/`; raw probes and checksums were reported, not independently executed or reverified here. Keep this folder private.
 
