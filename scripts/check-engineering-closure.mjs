@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import { captureProgressBackup, persistPreparedProgressRestore, readProgressPair, noteProgressFailure } from '../src/services/progress/progressBackupService.js';
+import { withTableWriter } from '../src/services/persistence/tableWriter.js';
+import { MASTERY_STORAGE_KEY } from '../src/services/progress/masteryPersistenceService.js';
+
+let tail = Promise.resolve();
+const locks = { request(name, operation) {
+  assert.equal(name, 'prolingo-table-writer');
+  const result = tail.then(operation);
+  tail = result.catch(() => {});
+  return result;
+} };
+Object.defineProperty(globalThis.navigator, 'locks', { value: locks, configurable: true });
+function memory() {
+  const data = new Map();
+  return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), removeItem: k => data.delete(k) };
+}
+{
+  const storage = memory();
+  const pair = { masteryByVocabId: { T1: 'MASTERED' }, activityByVocabId: { OTHER: { studyCount: 2, firstStudiedAt: 1, lastStudiedAt: 3 } } };
+  const stale = readProgressPair(storage);
+  const save = withTableWriter(() => persistPreparedProgressRestore({ storage, ...pair }));
+  const exported = JSON.parse((await captureProgressBackup(storage, 'test')).content);
+  assert.ok((await save).saved);
+  assert.notDeepEqual(stale, readProgressPair(storage));
+  for (const key in pair) assert.deepEqual(exported[key], pair[key]);
+  noteProgressFailure(storage);
+  await assert.rejects(captureProgressBackup(storage), /prior progress/);
+  await assert.rejects(captureProgressBackup(null));
+  for (const raw of ['', '{', '{"schemaVersion":1,"masteryByVocabId":{"A":"bad"}}']) {
+    storage.setItem(MASTERY_STORAGE_KEY, raw);
+    await assert.rejects(captureProgressBackup(storage));
+  }
+  for (const broken of [false, true]) {
+    const db = memory();
+    db.setItem(MASTERY_STORAGE_KEY, 'original');
+    let writes = 0;
+    const write = db.setItem;
+    db.setItem = (...args) => {
+      if (++writes === 2 || (broken && writes > 2)) throw Error('quota');
+      write(...args);
+    };
+    const result = persistPreparedProgressRestore({ storage: db, ...pair });
+    assert.equal(result.rolledBack, !broken);
+    if (broken) await assert.rejects(captureProgressBackup(db), /recovery/);
+    else assert.equal(db.getItem(MASTERY_STORAGE_KEY), 'original');
+  }
+  console.log('C1a checkpoint, queue, validation and rollback passed');
+}

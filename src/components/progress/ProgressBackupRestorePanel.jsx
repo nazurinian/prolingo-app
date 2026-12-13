@@ -1,12 +1,10 @@
 import { withTableWriter } from '../../services/persistence/tableWriter.js';
-import { loadMasteryStateFromStorage } from '../../services/progress/masteryPersistenceService.js';
-import { loadStudyTrackingFromStorage } from '../../services/progress/studyTrackingPersistenceService.js';
 import React, { useMemo, useRef, useState } from 'react';
 import { Download, FileJson2, Merge, RefreshCcw, Upload } from 'lucide-react';
 import { APP_VERSION } from '../../constants/appMetadata.js';
 import { PROGRESS_RESTORE_MODES, resolveProgressBackupDiagnostics } from '../../domain/progress/progressBackupDomain.js';
 import {
-  createProgressBackupFile,
+  captureProgressBackup, readProgressPair,
   persistPreparedProgressRestore,
   prepareProgressRestore,
   readProgressBackupFile,
@@ -46,9 +44,11 @@ export default function ProgressBackupRestorePanel({
       : null
   ), [parsedBackup, currentVocabIds]);
 
-  const exportBackup = () => {
+  const exportBackup = async () => {
     setMessage('');
-    const backupFile = createProgressBackupFile({ masteryByVocabId, activityByVocabId, appVersion: APP_VERSION });
+    let backupFile;
+    try { backupFile = await captureProgressBackup(resolveBrowserStorage(), APP_VERSION); }
+    catch (error) { setMessage(error.message); return; }
     const result = triggerProgressBackupDownload({
       documentObject: typeof document !== 'undefined' ? document : null,
       urlObject: typeof URL !== 'undefined' ? URL : null,
@@ -80,20 +80,18 @@ export default function ProgressBackupRestorePanel({
     }
 
     const storage = resolveBrowserStorage();
-    const mastery = loadMasteryStateFromStorage({ storage });
-    const tracking = loadStudyTrackingFromStorage({ storage });
+    const pair = readProgressPair(storage);
     if (pendingApply.parsedBackup !== parsedBackup || pendingApply.restoreMode !== restoreMode
-      || ![mastery, tracking].every(row => ['ok', 'empty'].includes(row.status))
-      || JSON.stringify(mastery.masteryByVocabId) !== JSON.stringify(pendingApply.masteryByVocabId)
-      || JSON.stringify(tracking.activityByVocabId) !== JSON.stringify(pendingApply.activityByVocabId)) {
+      || JSON.stringify(pair.masteryByVocabId) !== JSON.stringify(pendingApply.masteryByVocabId)
+      || JSON.stringify(pair.activityByVocabId) !== JSON.stringify(pendingApply.activityByVocabId)) {
       setPendingApply(false);
       setMessage('Progress changed. Refresh and review the backup again.');
       return;
     }
     const result = prepareProgressRestore({
       parsedBackupResult: parsedBackup,
-      currentMasteryByVocabId: mastery.masteryByVocabId,
-      currentActivityByVocabId: tracking.activityByVocabId,
+      currentMasteryByVocabId: pair.masteryByVocabId,
+      currentActivityByVocabId: pair.activityByVocabId,
       currentVocabIds,
       mode: restoreMode
     });
@@ -110,7 +108,9 @@ export default function ProgressBackupRestorePanel({
       activityByVocabId: result.activityByVocabId
     });
     if (!persistence.saved) {
-      setMessage(persistence.rolledBack
+      setMessage(persistence.status === 'rollback_error'
+        ? 'Restore partially failed. Saved Mastery and activity may disagree. Keep this tab open for recovery.'
+        : persistence.rolledBack
         ? 'Restore could not be saved. Previous progress was restored safely.'
         : 'Restore could not be saved to browser storage. No in-memory progress was changed.');
       setPendingApply(false);

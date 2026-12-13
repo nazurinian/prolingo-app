@@ -1,3 +1,4 @@
+import { withTableWriter } from '../persistence/tableWriter.js';
 // ProLingo v5.12.5A — Progress backup/restore browser-file boundary.
 // Handles JSON files only. Dataset CSV/cache/high-water metadata are deliberately outside this service.
 
@@ -8,11 +9,11 @@ import {
   serializeProgressBackupPayload
 } from '../../domain/progress/progressBackupDomain.js';
 import {
-  MASTERY_STORAGE_KEY,
+  MASTERY_STORAGE_KEY, loadMasteryStateFromStorage,
   saveMasteryStateToStorage
 } from './masteryPersistenceService.js';
 import {
-  STUDY_TRACKING_STORAGE_KEY,
+  STUDY_TRACKING_STORAGE_KEY, loadStudyTrackingFromStorage,
   saveStudyTrackingToStorage
 } from './studyTrackingPersistenceService.js';
 
@@ -87,6 +88,48 @@ export const prepareProgressRestore = ({
 };
 
 
+// This fence is deliberately session-local. A failed compensating write
+// must not turn into a successful export or another destructive mutation.
+const uncertain = new WeakSet();
+const failedChanges = new WeakSet();
+export const noteProgressFailure = storage => failedChanges.add(storage);
+export function requireProgressStorage(storage) {
+  if (!storage || uncertain.has(storage)) throw Error('Progress storage needs recovery. Keep this tab open and review both progress maps before continuing.');
+}
+
+function sameValues(a, b) {
+  return a === b || (a && b && typeof a === 'object' && typeof b === 'object'
+    && Object.keys(a).length === Object.keys(b).length
+    && Object.keys(a).every(k => Object.hasOwn(b, k) && sameValues(a[k], b[k])));
+}
+
+export function readProgressMap(storage, key, field, load) {
+  requireProgressStorage(storage);
+  const raw = storage.getItem(key);
+  const row = load({ storage: { getItem: () => raw } });
+  if (raw === null && row.status === 'empty') return row[field];
+  if (row.status !== 'ok' || !sameValues(JSON.parse(raw)[field], row[field])) {
+    throw Error('Stored progress could not be read without losing values. Review the source before continuing.');
+  }
+  return row[field];
+}
+
+export function readProgressPair(storage) {
+  return {
+    masteryByVocabId: readProgressMap(storage, MASTERY_STORAGE_KEY, 'masteryByVocabId', loadMasteryStateFromStorage),
+    activityByVocabId: readProgressMap(storage, STUDY_TRACKING_STORAGE_KEY, 'activityByVocabId', loadStudyTrackingFromStorage)
+  };
+}
+
+export const captureProgressBackup = async (storage, appVersion) => {
+  const capture = await withTableWriter(() => {
+    const maps = readProgressPair(storage);
+    if (failedChanges.delete(storage)) throw Error('A prior progress change failed. Review saved progress before exporting again.');
+    return { ...maps, appVersion, now: new Date() };
+  });
+  return createProgressBackupFile(capture);
+};
+
 const restoreRawStorageValue = (storage, key, previousValue) => {
   if (previousValue === null || previousValue === undefined) storage.removeItem(key);
   else storage.setItem(key, previousValue);
@@ -101,6 +144,7 @@ export const persistPreparedProgressRestore = ({
     return { status: 'storage_unavailable', saved: false, rolledBack: false };
   }
 
+  requireProgressStorage(storage);
   let previousMasteryRaw;
   let previousTrackingRaw;
   try {
@@ -123,8 +167,11 @@ export const persistPreparedProgressRestore = ({
   try {
     restoreRawStorageValue(storage, MASTERY_STORAGE_KEY, previousMasteryRaw);
     restoreRawStorageValue(storage, STUDY_TRACKING_STORAGE_KEY, previousTrackingRaw);
+    if (storage.getItem(MASTERY_STORAGE_KEY) !== previousMasteryRaw ||
+        storage.getItem(STUDY_TRACKING_STORAGE_KEY) !== previousTrackingRaw) throw Error('Progress rollback could not be verified.');
     return { status: trackingResult.status, saved: false, rolledBack: true, error: trackingResult.error };
   } catch (rollbackError) {
+    uncertain.add(storage);
     return {
       status: 'rollback_error',
       saved: false,

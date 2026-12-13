@@ -1,3 +1,4 @@
+import { requireProgressStorage } from '../../services/progress/progressBackupService.js';
 import { withTableWriter } from '../../services/persistence/tableWriter.js';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, Brain, Database, FileKey2, HardDrive, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
@@ -81,6 +82,7 @@ export default function StorageManagerPanel({
 
   const executeAction = action => withTableWriter(() => {
     const storage = resolveBrowserStorage();
+    if (['mastery', 'tracking'].includes(action)) requireProgressStorage(storage);
     if (resetTarget(storage, action) !== reset.expected) {
       setReset(null);
       setMessage('Storage changed. Review the updated data before confirming again.');

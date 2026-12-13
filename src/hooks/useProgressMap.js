@@ -1,12 +1,9 @@
+import { noteProgressFailure, readProgressMap } from '../services/progress/progressBackupService.js';
 import { useCallback, useEffect, useState } from 'react';
 import { withTableWriter } from '../services/persistence/tableWriter.js';
 
 export function useProgressMap(sessionOnly, key, field, load, save) {
-  const read = useCallback(() => {
-    const result = load({ storage: window.localStorage });
-    if (!['ok', 'empty'].includes(result.status)) throw Error('Stored progress needs recovery.');
-    return result[field];
-  }, [field, load]);
+  const read = useCallback(() => readProgressMap(window.localStorage, key, field, load), [key, field, load]);
   const [map, setMap] = useState(() => {
     if (sessionOnly) return {};
     try { return read(); } catch { return {}; }
@@ -26,7 +23,10 @@ export function useProgressMap(sessionOnly, key, field, load, save) {
     void withTableWriter(() => {
       const next = action(read());
       const result = save({ storage: window.localStorage, [field]: next });
-      if (!result.saved) throw result.error ?? Error('Storage unavailable');
+      if (!result.saved) {
+        noteProgressFailure(window.localStorage);
+        throw result.error ?? Error('Storage unavailable');
+      }
       setMap(result[field]);
     }).catch(error => window.alert('Progress could not be saved. ' + error.message));
   }, [sessionOnly, read, save, field]);
