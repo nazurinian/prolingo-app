@@ -186,7 +186,7 @@ import {
 } from './domain/text/textStructuredResetDomain.js';
 import { executeTextStructuredPreferencePersistenceEffect, resetTextStructuredPreferences } from './services/persistence/textStructuredPreferenceService.js';
 import { executeTextStructuredAudioGenerationPreferencePersistenceEffect, loadTextStructuredAudioGenerationPreferences, resetTextStructuredAudioGenerationPreferences } from './services/persistence/textStructuredAudioGenerationPreferenceService.js';
-import { clearAudioDownloadHistoryForMode, clearPersistedAudioDownloadHistoryForMode, loadAudioDownloadHistory, persistAudioDownloadHistory, recordAudioDownloadHistory } from './services/persistence/audioDownloadHistoryService.js';
+import { AUDIO_DOWNLOAD_HISTORY_KEY, readDeliveryHistory, updateDeliveryHistory } from './services/persistence/audioDownloadHistoryService.js';
 import { executeTextStructuredAudioGenerationRequest } from './services/audio/textStructuredAudioGenerationService.js';
 import { buildCanonicalTextFullArtifactFilename } from './domain/text/textFilenameDomain.js';
 import { buildProLingoTextAudioManifest, TEXT_AUDIO_MANIFEST_FILENAME } from './domain/text/textAudioManifestDomain.js';
@@ -412,16 +412,30 @@ const MainApp = ({
   const [tableLocalAudioPlaybackPreference, setTableLocalAudioPlaybackPreference] = useState(() => bookQaMode ? { voiceMode: 'auto', voicePriority: [] } : loadTableLocalAudioPlaybackPreference());
   // C3.4: delivery history persists the fact that a browser download/package was
   // triggered even when mobile Chrome cannot re-open Downloads for verification.
-  const [audioDownloadHistory, setAudioDownloadHistory] = useState(() => bookQaMode ? {} : loadAudioDownloadHistory());
-  const audioDownloadHistoryRef = useRef(audioDownloadHistory);
-  const recordAudioDownloadHistoryDurably = useCallback((records) => {
-    if (bookQaMode) return {};
-    const next = recordAudioDownloadHistory(audioDownloadHistoryRef.current || {}, records);
-    audioDownloadHistoryRef.current = next;
-    persistAudioDownloadHistory(next);
-    setAudioDownloadHistory(next);
-    return next;
-  }, [bookQaMode]);
+  const [audioDownloadHistory, setAudioDownloadHistory] = useState({});
+  useEffect(() => {
+    if (isolatedBook) return;
+    function sync(event) {
+      if (event?.key && event.key !== AUDIO_DOWNLOAD_HISTORY_KEY) return;
+      try { setAudioDownloadHistory(readDeliveryHistory(window.localStorage)); }
+      catch (error) { console.warn('Delivery history unavailable', error); }
+    }
+    window.addEventListener('storage', sync);
+    sync();
+    return () => window.removeEventListener('storage', sync);
+  }, [isolatedBook]);
+  const changeDeliveryHistory = useCallback(async action => {
+    if (isolatedBook) return false;
+    try {
+      setAudioDownloadHistory(await updateDeliveryHistory(window.localStorage, action));
+      return true;
+    } catch (error) {
+      window.alert('Audio delivery history was not updated. ' + error.message);
+      return false;
+    }
+  }, [isolatedBook]);
+  const recordAudioDownloadHistoryDurably = useCallback(records =>
+    changeDeliveryHistory({ type: 'record', records }), [changeDeliveryHistory]);
   // v5.13.0 / R2: generated Table audio lives in a separate IndexedDB staging
   // database. React keeps metadata only; binary Blobs are resolved lazily.
   const [tableAudioStagingRecords, setTableAudioStagingRecords] = useState([]);
@@ -545,11 +559,6 @@ const MainApp = ({
     if (skipLegacyText) return undefined;
     executeTextStructuredAudioGenerationPreferencePersistenceEffect(structuredTextAudioGenerationPreferences);
   }, [structuredTextAudioGenerationPreferences, skipLegacyText]);
-
-  useEffect(() => {
-    audioDownloadHistoryRef.current = audioDownloadHistory;
-    if (!bookQaMode) persistAudioDownloadHistory(audioDownloadHistory);
-  }, [audioDownloadHistory, bookQaMode]);
 
   useEffect(() => {
     const validIds = new Set((textLibrarySnapshot?.audioVariants || []).map(item => item.id));
@@ -7646,7 +7655,7 @@ const MainApp = ({
       }
     }
     if (result?.status === 'success' && result?.deliveryStatus === 'browser-direct-triggered') {
-      recordAudioDownloadHistoryDurably({
+      await recordAudioDownloadHistoryDurably({
         mode,
         mapKey: result.mapKey,
         vocabId: mode === 'table' ? getVocabIdentity(item) : null,
@@ -7715,8 +7724,8 @@ const MainApp = ({
       missingOnly: options.missingOnly !== false,
       onBatchSessionsChanged: refreshTableAudioBatchSessions,
       onStagingChanged: refreshTableAudioStaging,
-      onBatchDelivered: (records) => {
-        recordAudioDownloadHistoryDurably(records);
+      onBatchDelivered: async (records) => {
+        await recordAudioDownloadHistoryDurably(records);
         const updates = {};
         records.forEach(record => {
           const metaKey = `${record.mode || 'table'}:${record.mapKey}`;
@@ -7780,7 +7789,7 @@ const MainApp = ({
         await markAudioStagingExported(variant.stagingId, { kind: 'mp3', filename });
         await refreshTableAudioStaging();
       }
-      recordAudioDownloadHistoryDurably({
+      await recordAudioDownloadHistoryDurably({
         mode: 'table', mapKey, part, engine: variant.engine || null, voice: variant.voiceId || null,
         vocabId: getVocabIdentity(item), bookId: resolveTableAudioBookId(item), displayId: item.displayId ?? null,
         filename, delivery: 'browser-mp3'
@@ -7857,7 +7866,7 @@ const MainApp = ({
       await Promise.all(stagedIds.map(id => markAudioStagingExported(id, { kind: 'zip', filename: zipFilename })));
       await refreshTableAudioStaging();
     }
-    if (historyRecords.length) recordAudioDownloadHistoryDurably(historyRecords.map(record => ({ ...record, filename: zipFilename })));
+    if (historyRecords.length) await recordAudioDownloadHistoryDurably(historyRecords.map(record => ({ ...record, filename: zipFilename })));
     addLog('Audio', `Card ZIP export: ${entries.length} Ready audio → ${zipFilename}.`);
     return { status: 'completed', result, filename: zipFilename, ready: entries.length, missing: Math.max(0, parts.length - entries.length) };
   }, [getTableCardExportParts, resolveSelectedTableAudioVariant, readTableAudioVariantBlob, refreshTableAudioStaging, recordAudioDownloadHistoryDurably, addLog, bookQaMode]);
@@ -7975,7 +7984,7 @@ const MainApp = ({
         await new Promise(resolve => window.setTimeout(resolve, 60));
       }
     }
-    if (historyRecords.length) recordAudioDownloadHistoryDurably(historyRecords);
+    if (historyRecords.length) await recordAudioDownloadHistoryDurably(historyRecords);
     setBatchStatusText('');
     await refreshTableAudioStaging();
     addLog('Batch', `Direct MP3 export: ${results.length}/${selected.length} Ready file • dispatched in ${totalWaves} wave(s) of max ${DIRECT_MP3_BATCH_LIMIT}.`);
@@ -8023,7 +8032,7 @@ const MainApp = ({
         if (stagingIds.length) await markAudioStagingExported(stagingIds, { kind: 'zip', sessionId, filename });
       }
     });
-    recordAudioDownloadHistoryDurably(exportRecords.map(record => ({
+    await recordAudioDownloadHistoryDurably(exportRecords.map(record => ({
       mode: 'table', mapKey: record.mapKey, part: record.part, engine: record.engine,
       voice: record.voiceId, vocabId: record.vocabId || null, bookId: record.bookId || null,
       displayId: record.displayId ?? null, filename: record.filename, delivery: 'browser-zip'
@@ -8089,7 +8098,7 @@ const MainApp = ({
         lastManualZipUnavailableCount: unavailable.length
       });
     }
-    recordAudioDownloadHistoryDurably(exportRecords.map(record => ({
+    await recordAudioDownloadHistoryDurably(exportRecords.map(record => ({
       mode: 'table', mapKey: record.mapKey, part: record.part, engine: record.engine,
       voice: record.voiceId, vocabId: record.vocabId || null, bookId: record.bookId || null,
       displayId: record.displayId ?? null, filename: record.filename, delivery: 'browser-zip'
@@ -8259,23 +8268,11 @@ const MainApp = ({
     }
   };
 
-  const clearTableAudioCoverageHistory = () => {
-    if (bookQaMode) return null;
-    // Persist synchronously as well as updating React state. This prevents stale
-    // Downloaded* records from resurrecting after an immediate browser refresh.
-    const persisted = clearPersistedAudioDownloadHistoryForMode('table');
-    const stateCleared = clearAudioDownloadHistoryForMode(audioDownloadHistoryRef.current || {}, 'table');
-    // Preserve newer non-Table records while synchronously clearing Table history
-    // from both the runtime ref and durable localStorage snapshot.
-    const next = { ...persisted, ...stateCleared };
-    audioDownloadHistoryRef.current = next;
-    persistAudioDownloadHistory(next);
-    setAudioDownloadHistory(next);
-  };
+  const clearTableAudioCoverageHistory = () => changeDeliveryHistory({ type: 'clear-table' });
 
   const resetTableAudioCoverageMemory = async () => {
+    if (bookQaMode || !await clearTableAudioCoverageHistory()) return;
     clearGeneratedAudioMetaForMode('table');
-    clearTableAudioCoverageHistory();
     const stagedExportRowsCleared = await clearAudioStagingExportHistoryForMode('table');
     await refreshTableAudioStaging();
     addLog('System', `Table Audio coverage memory reset. Downloaded*/Exported* history cleared (${stagedExportRowsCleared} staged ledger row${stagedExportRowsCleared === 1 ? '' : 's'}); attached Folder/ZIP and Staged binary availability remain active.`);
@@ -8311,8 +8308,8 @@ const MainApp = ({
     clearGeneratedAudioMetaForMode('table');
   };
 
-  const clearTableAudioZipSources = () => {
-    if (bookQaMode) return null;
+  const clearTableAudioZipSources = async () => {
+    if (bookQaMode || !await clearTableAudioCoverageHistory()) return;
     clearTableAudioZipRuntimeCache();
     setTableAudioZipVariantInventory({});
     setTableAudioZipSources([]);
@@ -8320,13 +8317,12 @@ const MainApp = ({
     // Downloaded* is intentionally reset so an old package/history cannot keep
     // slots looking covered after the ZIP itself has been detached.
     resetTableAudioTransientCoverageStatePreservingFolder();
-    clearTableAudioCoverageHistory();
     if (!Object.keys(tableAudioFolderVariantInventory || {}).length) setAudioStatusTable('idle');
     addLog('System', 'Table Audio ZIP sources detached. ZIP inventory + Table Downloaded* coverage history cleared. Audio Folder remains unchanged.');
   };
 
   const detachTableAudioFolderSource = async () => {
-    if (bookQaMode) return null;
+    if (bookQaMode || !await clearTableAudioCoverageHistory()) return;
     revokeTableFolderVariantUrls();
     setTableAudioFolderVariantInventory({});
     // Legacy Table folder scan still owns the one-URL-per-slot map. Clear it so
@@ -8336,7 +8332,6 @@ const MainApp = ({
     });
     setLocalAudioMapTable({});
     clearGeneratedAudioMetaForMode('table');
-    clearTableAudioCoverageHistory();
     try { await forgetRememberedAudioFolderHandle('table'); } catch (error) { console.warn('Unable to forget Table audio folder handle:', error); }
     const restoreState = getAudioAutoRestoreState();
     restoreState.generations.table = (restoreState.generations.table || 0) + 1;

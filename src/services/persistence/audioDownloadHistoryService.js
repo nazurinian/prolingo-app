@@ -1,23 +1,24 @@
+import { withTableWriter } from './tableWriter.js';
 export const AUDIO_DOWNLOAD_HISTORY_KEY = 'prolingo_audio_download_history_v1';
 
-export const loadAudioDownloadHistory = () => {
-  try {
-    if (typeof window === 'undefined') return {};
-    const raw = window.localStorage.getItem(AUDIO_DOWNLOAD_HISTORY_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-};
+export function readDeliveryHistory(storage) {
+  const raw = storage.getItem(AUDIO_DOWNLOAD_HISTORY_KEY);
+  if (raw === null) return {};
+  const value = JSON.parse(raw);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Invalid audio delivery history');
+  return value;
+}
 
-export const persistAudioDownloadHistory = history => {
-  try {
-    if (typeof window !== 'undefined') window.localStorage.setItem(AUDIO_DOWNLOAD_HISTORY_KEY, JSON.stringify(history || {}));
-  } catch (error) {
-    console.warn('Unable to persist audio download history:', error);
-  }
-};
+export function updateDeliveryHistory(storage, action) {
+  return withTableWriter(() => {
+    const latest = readDeliveryHistory(storage);
+    const next = action.type === 'clear-table'
+      ? clearAudioDownloadHistoryForMode(latest, 'table')
+      : recordAudioDownloadHistory(latest, action.records);
+    storage.setItem(AUDIO_DOWNLOAD_HISTORY_KEY, JSON.stringify(next));
+    return next;
+  });
+}
 
 const clean = value => String(value ?? '').trim();
 const upper = value => clean(value).toUpperCase();
@@ -82,16 +83,4 @@ export const recordAudioDownloadHistory = (history, records) => {
 export const clearAudioDownloadHistoryForMode = (history, mode = 'table') => {
   const prefix = `${mode}:`;
   return Object.fromEntries(Object.entries(history || {}).filter(([key]) => !String(key).startsWith(prefix)));
-};
-
-// C3.4.6: source detach / manual coverage reset must be durable immediately.
-// Do not rely only on React's later persistence effect because a refresh/navigation
-// can happen before that effect commits. This helper touches only ProLingo's audio
-// delivery-history key; cookies, login state, datasets and other localStorage keys
-// are intentionally untouched.
-export const clearPersistedAudioDownloadHistoryForMode = (mode = 'table') => {
-  const current = loadAudioDownloadHistory();
-  const next = clearAudioDownloadHistoryForMode(current, mode);
-  persistAudioDownloadHistory(next);
-  return next;
 };

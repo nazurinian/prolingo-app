@@ -47,3 +47,17 @@ function memory() {
   }
   console.log('C1a checkpoint, queue, validation and rollback passed');
 }
+
+import { readDeliveryHistory, updateDeliveryHistory, AUDIO_DOWNLOAD_HISTORY_KEY } from '../src/services/persistence/audioDownloadHistoryService.js';
+{
+  const storage = memory();
+  const deliver = (mapKey, mode = 'table') => updateDeliveryHistory(storage, { type: 'record', records: [{ mapKey, mode }] });
+  await Promise.all([deliver('a'), deliver('b'), deliver('c', 'text')]);
+  assert.equal(Object.keys(readDeliveryHistory(storage)).length, 3);
+  await Promise.all([updateDeliveryHistory(storage, { type: 'clear-table' }), deliver('d')]);
+  assert.deepEqual(Object.keys(readDeliveryHistory(storage)), ['text:c', 'table:d']);
+  storage.setItem(AUDIO_DOWNLOAD_HISTORY_KEY, '{');
+  await assert.rejects(deliver('e'));
+  assert.equal(storage.getItem(AUDIO_DOWNLOAD_HISTORY_KEY), '{');
+  console.log('C1b concurrent delivery and scoped reset passed');
+}
