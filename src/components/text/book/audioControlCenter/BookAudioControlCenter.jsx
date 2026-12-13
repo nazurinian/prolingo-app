@@ -401,8 +401,12 @@ export default function BookAudioControlCenter({
                 </button>
               )}
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-              {workspace?.title || 'No Book selected'} · Intended next-play settings (actual playing stays in Reader &amp; Global Player)
+            <p className="text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+              <span className="font-semibold text-slate-800 dark:text-slate-100 break-words">{workspace?.title || 'No Book selected'}</span>
+              <span className="hidden sm:inline text-slate-400 dark:text-slate-500" aria-hidden="true">·</span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Intended next-play settings (actual playing stays in Reader &amp; Global Player)
+              </span>
             </p>
           </div>
 

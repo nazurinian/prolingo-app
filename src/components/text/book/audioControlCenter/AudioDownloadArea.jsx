@@ -903,13 +903,13 @@ export default function AudioDownloadArea({
         {draftLabel && <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
           <div><h3 className="font-bold">Unfinished {draftLabel.toLowerCase()}</h3><p>{draftDetail} {'\u00b7'} This connected session</p></div>
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={resumeDraft} className="min-h-8 rounded-lg border px-2 font-bold">Resume</button>
+            <button type="button" onClick={resumeDraft} className="min-h-8 rounded-lg border border-amber-400/80 dark:border-amber-600/80 bg-white/80 dark:bg-slate-900/60 px-2.5 font-bold text-amber-950 dark:text-amber-100 hover:bg-white dark:hover:bg-slate-900">Resume</button>
             <button type="button" onClick={discardDraft} className="min-h-8 rounded-lg px-2 font-semibold underline">Discard</button>
           </div>
         </section>}
-        {execOutcome && <div className="flex flex-wrap items-center gap-2 rounded-lg border p-2.5 text-xs">
+        {execOutcome && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 p-2.5 text-xs text-slate-700 dark:text-slate-200">
           <p role="status" tabIndex={-1} ref={activityRef} data-b7-download-outcome={execOutcome.status}>{execOutcome.message}</p>
-          {execOutcome.interrupted && !execOutcome.reloadRequired && <button type="button" className="min-h-8 rounded-lg border px-2 font-semibold"
+          {execOutcome.interrupted && !execOutcome.reloadRequired && <button type="button" className="min-h-8 rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 px-2.5 font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-400"
             onClick={() => setEditorOpen(true)}>Review Remaining</button>}
           <button type="button" onClick={() => setExecOutcome(null)} className="min-h-8 px-2 font-semibold underline">Dismiss</button>
         </div>}
@@ -1037,8 +1037,8 @@ export default function AudioDownloadArea({
               {groups.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300" data-hf4-library-pages>
                 <span>{visibleGroups.length} of {groups.length} voices · Page {page} of {pageCount}</span>
                 {pageCount > 1 && <div className="flex gap-2">
-                  <button type="button" disabled={page === 1} onClick={() => changeLibrary({ page: page - 1 })} className="min-h-8 rounded-lg border px-2 disabled:opacity-45">Previous</button>
-                  <button type="button" disabled={page === pageCount} onClick={() => changeLibrary({ page: page + 1 })} className="min-h-8 rounded-lg border px-2 disabled:opacity-45">Next</button>
+                  <button type="button" disabled={page === 1} onClick={() => changeLibrary({ page: page - 1 })} className={`min-h-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}>Previous</button>
+                  <button type="button" disabled={page === pageCount} onClick={() => changeLibrary({ page: page + 1 })} className={`min-h-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}>Next</button>
                 </div>}
               </div>}
               {visibleGroups.map(group => {
@@ -1729,7 +1729,12 @@ export default function AudioDownloadArea({
               })}
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+              {holderReviewIssue && (
+                <p role="status" className="mr-auto text-xs font-medium text-amber-700 dark:text-amber-300">
+                  {holderReviewIssue}
+                </p>
+              )}
               <button
                 type="button"
                 data-b7-review-download-btn="true"
@@ -1755,7 +1760,7 @@ export default function AudioDownloadArea({
               {presetStage === 'configure' && <p className="text-xs text-slate-500 dark:text-slate-400">{chosenPresets.length} selected</p>}
             </div>
             {presetStage === 'configure' && <button type="button" data-hf4-preset-edit-selection disabled={previewLoading}
-              className={`min-h-9 rounded-lg border px-3 text-xs font-bold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
+              className={`min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-indigo-300 dark:hover:border-indigo-600 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
               onClick={() => { invalidatePreview(); setExecOutcome(null); changePresetStage('select'); }}>
               <ArrowLeft className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />Edit Selection
             </button>}
@@ -1856,10 +1861,10 @@ export default function AudioDownloadArea({
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
                   {presetPageCount > 1 && <nav aria-label="Preset catalogue pages" className="flex flex-wrap items-center gap-2">
                     <button type="button" disabled={visiblePresetPage === 1} onClick={() => setPresetPage(visiblePresetPage - 1)}
-                      className="min-h-8 rounded-lg border px-2 disabled:opacity-45">Previous</button>
+                      className={`min-h-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}>Previous</button>
                     <span>Page {visiblePresetPage} of {presetPageCount}</span>
                     <button type="button" disabled={visiblePresetPage === presetPageCount} onClick={() => setPresetPage(visiblePresetPage + 1)}
-                      className="min-h-8 rounded-lg border px-2 disabled:opacity-45">Next</button>
+                      className={`min-h-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}>Next</button>
                   </nav>}
                   <button type="button" data-hf4-preset-apply-selection disabled={!activeSelectedCount || exceedsPresetLimit}
                     onClick={() => changePresetStage('configure')}
@@ -1872,43 +1877,71 @@ export default function AudioDownloadArea({
           })())}
 
           {presetStage === 'configure' && <>
-          {currentConfig && <section aria-label="Preset download configuration" className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
-            <div role="group" aria-label="Configure selected preset" className="flex flex-wrap gap-1.5">
+          {currentConfig && <section aria-label="Preset download configuration" className="space-y-3.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-900/35 p-3.5">
+            <div role="group" aria-label="Configure selected preset" className="flex flex-wrap gap-2">
               {presetRequests.map(({ id, recipe }) => <button key={id} type="button" data-hf2-preset-config-tab={id} aria-pressed={activePresetId === id}
-                onClick={() => setFocusedPreset(id)} className="min-h-8 rounded-lg border px-3 text-xs font-bold aria-pressed:bg-indigo-600 aria-pressed:text-white">
+                onClick={() => setFocusedPreset(id)} className={`min-h-8 rounded-lg border px-3 text-xs font-bold transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
+                  activePresetId === id
+                    ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
+                    : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-indigo-300 dark:hover:border-indigo-600'
+                }`}>
                 {recipe?.name ?? 'Removed preset'}
               </button>)}
             </div>
-            {currentRoute && <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            {currentRoute && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
               <span>Download scope from the link</span>
               <button type="button" data-b7-preset-use-all onClick={() => refreshPresetConfig(true)}
-                className="min-h-8 font-bold text-indigo-700 dark:text-indigo-300">Use Book Scope</button>
+                className="min-h-8 font-bold text-indigo-700 dark:text-indigo-300 hover:underline">Use Book Scope</button>
             </div>}
             {(presetEligibility.get(activePresetId)?.staleScope || currentConfig.revision !== presetRequests.find(row => row.id === activePresetId)?.recipe?.revision)
-              ? <button type="button" onClick={() => refreshPresetConfig()} className="min-h-8 text-xs font-bold text-indigo-700 dark:text-indigo-300">
+              ? <button type="button" onClick={() => refreshPresetConfig()} className="min-h-8 text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:underline">
                   Review updated preset scope
                 </button>
               : <>
-                <div role="group" aria-label="Preset download languages" className="flex flex-wrap items-center gap-2">
-                  {['text', 'meaning'].map(channel => <label key={channel} className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2 text-xs font-semibold">
-                    <input type="checkbox" data-hf2-preset-channel={channel} checked={presetChannels.includes(channel)}
-                      disabled={Boolean(currentRoute && !currentRoute.channels.includes(channel))}
-                      onChange={() => updatePresetConfig({ channels: presetChannels.includes(channel) ? presetChannels.filter(c => c !== channel) : [...presetChannels, channel] })} />
-                    {channel === 'text' ? 'English (EN)' : 'Indonesian (ID)'}
-                  </label>)}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {['all', 'selected'].map(mode => <button key={mode} type="button" data-b7-preset-scope={mode}
-                    aria-pressed={presetScopeMode === mode} onClick={() => updatePresetConfig({ mode })}
-                    className="min-h-8 rounded-lg border px-3 text-xs font-bold aria-pressed:bg-indigo-600 aria-pressed:text-white">
-                    {mode === 'all' ? 'All Missing' : 'Selected'}
-                  </button>)}
-                  {DEFAULT_REPS.map(rep => <label key={rep} className="inline-flex items-center gap-1.5 text-xs">
-                    <input type="checkbox" data-hf2-preset-representation={rep} checked={presetReps.includes(rep)}
-                      disabled={Boolean(currentRoute && !currentRoute.representations.includes(rep))}
-                      onChange={() => updatePresetConfig({ representations: presetReps.includes(rep) ? presetReps.filter(value => value !== rep) : [...presetReps, rep] })} />
-                    {REPRESENTATION_LABELS[rep]}
-                  </label>)}
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 border-y border-slate-200/80 dark:border-slate-700/70 py-2.5">
+                  <div role="group" aria-label="Preset download languages" className="flex flex-wrap items-center gap-2">
+                    {['text', 'meaning'].map(channel => {
+                      const checked = presetChannels.includes(channel);
+                      return <label key={channel} className={`inline-flex min-h-8 cursor-pointer items-center gap-2 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+                        checked
+                          ? 'border-indigo-400/90 dark:border-indigo-600 bg-indigo-50/80 dark:bg-indigo-950/45 text-indigo-900 dark:text-indigo-100'
+                          : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-400 dark:hover:border-slate-600'
+                      }`}>
+                        <input type="checkbox" data-hf2-preset-channel={channel} checked={checked}
+                          className="h-3.5 w-3.5 rounded accent-indigo-600"
+                          disabled={Boolean(currentRoute && !currentRoute.channels.includes(channel))}
+                          onChange={() => updatePresetConfig({ channels: checked ? presetChannels.filter(c => c !== channel) : [...presetChannels, channel] })} />
+                        {channel === 'text' ? 'English (EN)' : 'Indonesian (ID)'}
+                      </label>;
+                    })}
+                  </div>
+                  <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900/80 p-0.5">
+                    {['all', 'selected'].map(mode => <button key={mode} type="button" data-b7-preset-scope={mode}
+                      aria-pressed={presetScopeMode === mode} onClick={() => updatePresetConfig({ mode })}
+                      className={`min-h-8 rounded-lg px-3 text-xs font-bold transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
+                        presetScopeMode === mode
+                          ? 'bg-indigo-600 text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}>
+                      {mode === 'all' ? 'All Missing' : 'Selected'}
+                    </button>)}
+                  </div>
+                  <div role="group" aria-label="Preset audio representations" className="flex flex-wrap items-center gap-2">
+                    {DEFAULT_REPS.map(rep => {
+                      const checked = presetReps.includes(rep);
+                      return <label key={rep} className={`inline-flex min-h-8 cursor-pointer items-center gap-2 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+                        checked
+                          ? 'border-emerald-400/90 dark:border-emerald-600 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-100'
+                          : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-400 dark:hover:border-slate-600'
+                      }`}>
+                        <input type="checkbox" data-hf2-preset-representation={rep} checked={checked}
+                          className="h-3.5 w-3.5 rounded accent-emerald-600"
+                          disabled={Boolean(currentRoute && !currentRoute.representations.includes(rep))}
+                          onChange={() => updatePresetConfig({ representations: checked ? presetReps.filter(value => value !== rep) : [...presetReps, rep] })} />
+                        {REPRESENTATION_LABELS[rep]}
+                      </label>;
+                    })}
+                  </div>
                 </div>
                 <PresetDownloadTargets key={activePresetId} config={currentConfig} rows={currentPresetRows}
                   name={presetRequests.find(row => row.id === activePresetId)?.recipe?.name}

@@ -350,7 +350,8 @@ const ContextualBlockCallout = ({
       data-shared-contextual-segment={target.segmentId}
       data-shared-contextual-source={target.source}
       data-shared-contextual-channel={secondaryChannel}
-      className={`${placement === 'above' ? 'mb-2.5' : 'mt-2.5'} rounded-xl border border-l-2 border-l-indigo-500/80 dark:border-l-indigo-400/80 px-3 py-2 sm:px-3.5 sm:py-2.5 space-y-1 text-left transition-colors motion-reduce:transition-none ${appearancePres.contextualBoxClass}`}
+      style={{ textIndent: '0' }}
+      className={`${placement === 'above' ? 'mb-2' : 'mt-2'} rounded-xl border border-l-2 border-l-indigo-500/80 dark:border-l-indigo-400/80 px-3 py-2 sm:px-3.5 sm:py-2.5 space-y-1 text-left transition-colors motion-reduce:transition-none ${appearancePres.contextualBoxClass}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 text-left">
         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -1386,7 +1387,9 @@ export const SharedBilingualUnitsBody = ({
 
       {units.map((unit, unitIndex) => {
         const meta = resolveUnitMeta(unit, unitIndex);
-        const primaryBodyStyle = meta.isTurn ? conversationPrimaryStyle : paragraphPrimaryStyle;
+        const primaryBodyStyle = meta.isTurn
+          ? conversationPrimaryStyle
+          : (isContextual && contextualPlacement === 'inline' ? paragraphNoIndentPrimaryStyle : paragraphPrimaryStyle);
         const contextualBlockBodyStyle = meta.isTurn ? conversationSecondaryStyle : paragraphNoIndentSecondaryStyle;
         const unitHasActiveContextualTarget = Boolean(
           isContextual

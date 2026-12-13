@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, AlertTriangle, Gauge, Volume2, HardDrive, Package } from 'lucide-react';
 import CommitOnReleaseRange from '../../../common/CommitOnReleaseRange.jsx';
 import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
@@ -140,9 +140,11 @@ export function PlaybackResetReview({ system, pending, onCancel, onConfirm }) {
 export function BookPlaybackSpeed({ system, connection, workspace, playback, playbackPreferences, preset, disabled = false, availableChannels, onEditPreset }) {
   const [selectedChannel, setChannel] = useState('text');
   const channel = availableChannels && !availableChannels.includes(selectedChannel) ? availableChannels[0] ?? selectedChannel : selectedChannel;
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [preview, setPreview] = useState(null);
+  const [optimistic, setOptimistic] = useState(null);
+  const inFlightRef = useRef(false);
+  const queuedActionRef = useRef(null);
   const speed = playback?.ordinary?.browser.speed;
   const inherited = {
     text: resolveTextStructuredPlaybackRate(playbackPreferences, 'text'),
@@ -157,27 +159,49 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
   const rate = browser ? liveDefaults[channel]
     : readBookScopedLocalRate(playback, null, null, channel, 'global', null) ?? (local ? inherited[channel] : 1);
   const liveRates = livePreset ? presetLiveRates(preset.recipe, channel) : [];
+  const optimisticRate = optimistic?.system === system && optimistic.channel === channel ? optimistic.rate : null;
+  const effectiveRate = optimisticRate ?? rate;
   const previewRate = preview?.system === system && preview.channel === channel ? preview.rate : null;
-  const warning = disabled || busy;
-  const run = async action => {
-    if (warning) return null;
+
+  useEffect(() => {
+    if (optimistic && optimistic.system === system && optimistic.channel === channel && optimistic.rate === rate) {
+      setOptimistic(null);
+    }
+  }, [optimistic, system, channel, rate]);
+
+  const run = async (action, nextOptimisticRate = null) => {
+    if (disabled) return null;
+    if (nextOptimisticRate != null) setOptimistic({ system, channel, rate: nextOptimisticRate });
+    if (inFlightRef.current) {
+      queuedActionRef.current = { action, nextOptimisticRate };
+      return undefined;
+    }
+    inFlightRef.current = true;
     setError('');
-    setBusy(true);
-    try { await action(); }
-    catch (err) { setError(formatBookQaError(err)?.message ?? err.message); return null; }
-    finally { setBusy(false); setPreview(null); }
+    try {
+      await action();
+    } catch (err) {
+      setOptimistic(null);
+      setError(formatBookQaError(err)?.message ?? err.message);
+      return null;
+    } finally {
+      inFlightRef.current = false;
+      const queued = queuedActionRef.current;
+      queuedActionRef.current = null;
+      if (queued) void run(queued.action, queued.nextOptimisticRate);
+    }
   };
-  const saveBrowser = value => run(() => connection.ordinaryPlayback.dispatch(workspace.uid, {
+  const saveBrowser = (value, nextOptimisticRate = null) => run(() => connection.ordinaryPlayback.dispatch(workspace.uid, {
     type: 'set-browser-speed', expected: speed ?? null, value
-  }));
+  }), nextOptimisticRate);
   const saveRate = next => {
     if (browser) return saveBrowser({ ...liveDefaults, [channel]: next,
-      ...(liveDefaults.linked ? { text: next, meaning: next } : {}) });
+      ...(liveDefaults.linked ? { text: next, meaning: next } : {}) }, next);
     return run(() => connection.packages.updatePlayback(workspace.uid, current => {
       const savedRate = values => values.rates.find(row => row.scope === 'global' && row.channel === channel)?.rate;
       if (savedRate(current) !== savedRate(playback)) throw new Error('Listening speed changed in another tab. Review the current value and retry.');
       return { rates: upsertScopedPrefEntry(current.rates, { scope: 'global', channel, rate: next }) };
-    }));
+    }), next);
   };
 
   if (!workspace || !playback || (!browser && !recorded && !livePreset)) return null;
@@ -221,9 +245,9 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
                   type="button"
                   key={value}
                   aria-pressed={active}
-                  disabled={warning || (availableChannels && !availableChannels.includes(value))}
+                  disabled={disabled || (availableChannels && !availableChannels.includes(value))}
                   data-d1-speed-channel={value}
-                  onClick={() => { setChannel(value); setPreview(null); }}
+                  onClick={() => { setChannel(value); setPreview(null); setOptimistic(null); }}
                   className={`min-h-7 px-2.5 rounded-md text-[11px] font-bold transition-colors disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${
                     active ? accentPill : 'text-slate-600 dark:text-slate-400 enabled:hover:text-slate-900 dark:enabled:hover:text-slate-200'
                   }`}
@@ -243,7 +267,7 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
               {browser ? 'Browser default' : 'Recorded listening'} ({formatChannelShort(channel)})
             </span>
             <span className={`font-mono text-xs font-bold tabular-nums ${accentText}`}>
-              {(previewRate ?? rate).toFixed(2)}×
+              {(previewRate ?? effectiveRate).toFixed(2)}×
             </span>
           </div>
           <CommitOnReleaseRange
@@ -251,8 +275,8 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
             min={0.5}
             max={2}
             step={0.05}
-            value={rate}
-            disabled={warning}
+            value={effectiveRate}
+            disabled={disabled}
             aria-label={`${browser ? 'Browser default' : 'Recorded listening'} ${formatChannelShort(channel)} speed`}
             data-d1-speed-value={channel}
             onPreview={next => setPreview(next == null ? null : { system, channel, rate: next })}
@@ -268,7 +292,7 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
             <input
               type="checkbox"
               checked={liveDefaults.linked}
-              disabled={warning}
+              disabled={disabled}
               onChange={event => saveBrowser({
                 ...liveDefaults,
                 linked: event.target.checked,

@@ -148,8 +148,8 @@ export const SharedBookPageView = ({
         data-shared-book-header="true"
         className={`${embedded ? 'pb-2 sm:pb-3.5' : 'pb-3 sm:pb-4'} border-b border-slate-100 dark:border-slate-800/90 text-left space-y-2.5`}
       >
-        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-          <div className="min-w-0 flex-1 space-y-0.5">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          <div className="min-w-[min(100%,15rem)] flex-1 space-y-0.5">
             {!embedded && !isClearMode && (
               <span className="font-bold uppercase tracking-wider text-[10px] text-indigo-700 dark:text-indigo-300 block">
                 {workspaceTypeLabel}
@@ -157,23 +157,23 @@ export const SharedBookPageView = ({
             )}
             {bookHeadings ? bookHeadings.mainTitle && (
               <div data-book-main-title="true">
-                <h2 lang="en" className={`${isClearMode ? 'text-lg sm:text-2xl' : 'text-[15px] sm:text-[1.35rem]'} font-bold leading-snug text-slate-900 dark:text-white break-words`}>
+                <h2 lang="en" className={`${isClearMode ? 'text-lg sm:text-2xl' : 'text-[15px] sm:text-[1.35rem]'} font-bold leading-snug text-slate-900 dark:text-white [overflow-wrap:break-word]`}>
                   {bookHeadings.mainTitle.en}
                 </h2>
                 {bookHeadings.mainTitle.id && (
-                  <p lang="id" className="text-sm text-slate-500 dark:text-slate-400">
+                  <p lang="id" className="text-sm text-slate-500 dark:text-slate-400 [overflow-wrap:break-word]">
                     {bookHeadings.mainTitle.id}
                   </p>
                 )}
               </div>
             ) : (
-              <h2 className={`${isClearMode ? 'text-lg sm:text-2xl' : 'text-[15px] sm:text-[1.35rem]'} font-bold tracking-tight leading-snug text-slate-900 dark:text-white break-words`}>
+              <h2 className={`${isClearMode ? 'text-lg sm:text-2xl' : 'text-[15px] sm:text-[1.35rem]'} font-bold tracking-tight leading-snug text-slate-900 dark:text-white [overflow-wrap:break-word]`}>
                 {workspace?.title || workspaceTypeLabel}
               </h2>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1.5 shrink-0">
             {!isClearMode && (
               <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 tabular-nums shrink-0 mr-1">
                 <span className="sm:hidden">{cards.length} {cards.length === 1 ? 'card' : 'cards'} · {totalUnits} {totalUnits === 1 ? 'unit' : 'units'}</span>
