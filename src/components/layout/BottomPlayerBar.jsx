@@ -149,13 +149,15 @@ const resolvePlayerAccentClasses = ({ phase, channel }) => {
   };
 };
 
+const recordingPercent = timeline => timeline?.elapsedSeconds != null && timeline.durationSeconds > 0
+  ? Math.max(0, Math.min(100, timeline.elapsedSeconds / timeline.durationSeconds * 100))
+  : 0;
+
 const PlayerTimeline = ({ timeline, progressFill, reserveSlot, phase, source, seek }) => {
   if (!timeline && !reserveSlot) return null;
   const { elapsedSeconds, durationSeconds } = timeline ?? {};
   const hasElapsed = elapsedSeconds != null;
-  const pct = hasElapsed && durationSeconds > 0
-    ? Math.max(0, Math.min(100, (elapsedSeconds / durationSeconds) * 100))
-    : 0;
+  const pct = recordingPercent(timeline);
 
   return (
     <div
@@ -233,6 +235,15 @@ export default function BottomPlayerBar({
   const { media } = snapshot;
   const player = presentGlobalPlayer(snapshot);
   const active = player.phase !== 'idle';
+  const recording = active && media && !player.betweenSteps && !snapshot.transport?.itemTarget
+    && player.phase !== 'pending' && snapshot.nowPlaying?.source !== 'tts'
+    && player.timeline?.elapsedSeconds != null ? player.timeline : null;
+  const clock = recording && (
+    <span data-player-recording-time title="Current recording" className="shrink-0 text-[11px] font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+      <span className="sr-only">Current recording </span>
+      {formatTime(recording.elapsedSeconds)} / {formatTime(recording.durationSeconds)}
+    </span>
+  );
   const pausedAction = ['playing', 'waiting'].includes(player.phase);
   const PlayIcon = pausedAction ? Pause : Play;
   const ExpandIcon = expanded ? ChevronDown : ChevronUp;
@@ -309,13 +320,13 @@ export default function BottomPlayerBar({
   }, [noticePresent]);
 
   useEffect(() => {
-    if (!expanded || !media?.addEventListener) return undefined;
+    if (!media?.addEventListener) return undefined;
     // Media events refresh this bar only. Replacing the observed source releases its listeners.
     for (const event of mediaEvents) media.addEventListener(event, refresh);
     return () => {
       for (const event of mediaEvents) media.removeEventListener(event, refresh);
     };
-  }, [expanded, media]);
+  }, [media]);
 
   // E4: Close expanded drawer and notice popover when another presentation overlay opens (never touches playback/ownership)
   useEffect(() => subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.GLOBAL_PLAYER, () => {
@@ -443,6 +454,9 @@ export default function BottomPlayerBar({
         isMobile ? 'fixed inset-x-0 bottom-0 px-3 pt-1.5 prolingo-mobile-bottom-safe' : 'relative px-4 py-2'
       }`}
     >
+      {recording && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-slate-200 dark:bg-slate-700">
+        <div className={`h-full ${accent.progressFill}`} style={{ width: `${recordingPercent(recording)}%` }} />
+      </div>}
       <div className="relative mx-auto max-w-4xl">
         {/* Accessible Notice Overlay Popover (anchored cleanly above the compact player bar) */}
         {isNoticePopoverVisible && (
@@ -519,6 +533,7 @@ export default function BottomPlayerBar({
                   >
                     {player.context || '\u00A0'}
                   </p>
+                  {clock}
                 </div>
               </div>
             </div>
@@ -605,13 +620,16 @@ export default function BottomPlayerBar({
                   </p>
                   {noticeIndicator}
                 </div>
-                <p
-                  data-player-context
-                  className="h-4 truncate text-xs font-medium leading-4 text-slate-600 dark:text-slate-300 tabular-nums"
-                  title={player.context || undefined}
-                >
-                  {player.context || '\u00A0'}
-                </p>
+                <div className="flex min-w-0 items-center gap-2 h-4">
+                  <p
+                    data-player-context
+                    className="min-w-0 flex-1 truncate text-xs font-medium leading-4 text-slate-600 dark:text-slate-300 tabular-nums"
+                    title={player.context || undefined}
+                  >
+                    {player.context || '\u00A0'}
+                  </p>
+                  {clock}
+                </div>
               </div>
             </div>
 
