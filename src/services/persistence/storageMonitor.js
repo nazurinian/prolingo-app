@@ -86,8 +86,8 @@ export function createStorageMonitor({ storage = () => globalThis.localStorage,
           add('preset-drafts', connection.presetDrafts?.dirtyCount ?? null, tab);
           add('writers-busy', null, { ...tab, inFlight: connection.pendingWrites });
           const downloads = downloadCounts.get(connection);
-          for (const id of ['running', 'draft', 'outcome']) add('downloads-' + id, downloads?.[id] ?? 0,
-            { ...tab, unit: 'workspaces', overlapGroup: 'download-owners' });
+          for (const id of ['running', 'draft', 'outcome']) add('downloads-' + id, downloads?.[id] ?? null,
+            { ...tab, unit: 'workspaces', overlapGroup: 'download-owners', status: downloads ? 'ok' : 'unavailable' });
           const counts = projections?.();
           if (counts) {
             add('inventories', counts.inventories, { ...tab, capacity: { entries: 8 } });
