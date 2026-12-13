@@ -37,7 +37,7 @@ const FilterSelects = ({ masterFilter, setMasterFilter, masteryFilter, setMaster
 
 export const MasterDataToolbar = ({
   extraClass = '', masterSearch, setMasterSearch, masterFilter, setMasterFilter,
-  masteryFilter, setMasteryFilter, masteryProgressStats, studyActivityStats, isCsvDirty,
+  masteryFilter, setMasteryFilter, masteryProgressStats, studyActivityStats, isCsvDirty, draftRequiresSave,
   setIsChangeReviewOpen, csvChangeSummary, undoStack, undoLastDataChange,
   masterFilteredPlaylist, totalStructured, lastDraftAutoSaveAt, rangeInput,
   setRangeInput, handleRangeAdd
@@ -58,6 +58,11 @@ export const MasterDataToolbar = ({
 
   return (
     <div className={`${extraClass} bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm p-1.5 md:p-2`}>
+      {draftRequiresSave && (
+        <p role="status" className="mb-1 text-xs font-semibold text-amber-800 dark:text-amber-200">
+          Autosave is off for this copy. Enter a new deck name and Save to keep your edits.
+        </p>
+      )}
       {/* Mobile: search stays visible; study/filter detail is opt-in. */}
       <div className="md:hidden space-y-1.5">
         <div className="flex items-stretch gap-1.5">
@@ -78,7 +83,7 @@ export const MasterDataToolbar = ({
             <StudyActivitySummary stats={studyActivityStats} />
             <div className="text-[9px] text-slate-400 flex items-center justify-between gap-2">
               <span>{isCsvDirty ? `+${csvChangeSummary.added} • ~${csvChangeSummary.modified} • -${csvChangeSummary.deleted}` : 'CSV synced'}</span>
-              {lastDraftAutoSaveAt && isCsvDirty && <span>Draft {new Date(lastDraftAutoSaveAt).toLocaleTimeString()}</span>}
+              {!draftRequiresSave && lastDraftAutoSaveAt && isCsvDirty && <span>Draft {new Date(lastDraftAutoSaveAt).toLocaleTimeString()}</span>}
             </div>
           </div>
         )}
@@ -97,7 +102,7 @@ export const MasterDataToolbar = ({
         <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
           <span>Showing {masterFilteredPlaylist.length} / {totalStructured} • {isCsvDirty ? `+${csvChangeSummary.added} new • ~${csvChangeSummary.modified} edited • -${csvChangeSummary.deleted} deleted` : 'CSV synced'}</span>
           <div className="flex gap-2 items-center">
-            {lastDraftAutoSaveAt && isCsvDirty && <span>Draft autosaved {new Date(lastDraftAutoSaveAt).toLocaleTimeString()}</span>}
+            {!draftRequiresSave && lastDraftAutoSaveAt && isCsvDirty && <span>Draft autosaved {new Date(lastDraftAutoSaveAt).toLocaleTimeString()}</span>}
             <div className="flex items-center gap-1">
               <span>Queue range:</span>
               <input value={rangeInput} onChange={e => setRangeInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleRangeAdd()} placeholder="1-10, 15" className="w-28 px-2 py-1 rounded border border-slate-200 dark:border-slate-600 dark:bg-slate-700 dark:text-white"/>

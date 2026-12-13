@@ -302,7 +302,7 @@ export const renderWorkspaceTabsView = ({ mobileContext = false, handleTabSwitch
 export const renderMasterDataToolbarView = ({
   extraClass = '', mode, tableViewMode, playlist, masterSearch, setMasterSearch,
   masterFilter, setMasterFilter, masteryFilter, setMasteryFilter, masteryProgressStats, studyActivityStats,
-  isCsvDirty, setIsChangeReviewOpen, csvChangeSummary,
+  isCsvDirty, draftRequiresSave, setIsChangeReviewOpen, csvChangeSummary,
   undoStack, undoLastDataChange, masterFilteredPlaylist, lastDraftAutoSaveAt,
   rangeInput, setRangeInput, handleRangeAdd
 }) => {
@@ -319,7 +319,7 @@ export const renderMasterDataToolbarView = ({
               setMasteryFilter={setMasteryFilter}
               masteryProgressStats={masteryProgressStats}
               studyActivityStats={studyActivityStats}
-              isCsvDirty={isCsvDirty}
+              isCsvDirty={isCsvDirty} draftRequiresSave={draftRequiresSave}
               setIsChangeReviewOpen={setIsChangeReviewOpen}
               csvChangeSummary={csvChangeSummary}
               undoStack={undoStack}

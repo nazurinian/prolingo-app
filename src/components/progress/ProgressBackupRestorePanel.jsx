@@ -75,24 +75,25 @@ export default function ProgressBackupRestorePanel({
 
   const applyRestore = () => withTableWriter(async () => {
     if (!pendingApply) {
-      setPendingApply(true);
+      setPendingApply({ masteryByVocabId, activityByVocabId, parsedBackup, restoreMode });
       return;
     }
 
     const storage = resolveBrowserStorage();
     const mastery = loadMasteryStateFromStorage({ storage });
     const tracking = loadStudyTrackingFromStorage({ storage });
-    if (![mastery, tracking].every(row => ['ok', 'empty'].includes(row.status))
-      || JSON.stringify(mastery.masteryByVocabId) !== JSON.stringify(masteryByVocabId)
-      || JSON.stringify(tracking.activityByVocabId) !== JSON.stringify(activityByVocabId)) {
+    if (pendingApply.parsedBackup !== parsedBackup || pendingApply.restoreMode !== restoreMode
+      || ![mastery, tracking].every(row => ['ok', 'empty'].includes(row.status))
+      || JSON.stringify(mastery.masteryByVocabId) !== JSON.stringify(pendingApply.masteryByVocabId)
+      || JSON.stringify(tracking.activityByVocabId) !== JSON.stringify(pendingApply.activityByVocabId)) {
       setPendingApply(false);
       setMessage('Progress changed. Refresh and review the backup again.');
       return;
     }
     const result = prepareProgressRestore({
       parsedBackupResult: parsedBackup,
-      currentMasteryByVocabId: masteryByVocabId,
-      currentActivityByVocabId: activityByVocabId,
+      currentMasteryByVocabId: mastery.masteryByVocabId,
+      currentActivityByVocabId: tracking.activityByVocabId,
       currentVocabIds,
       mode: restoreMode
     });

@@ -663,7 +663,7 @@ const MainApp = ({
       [csvBaselineContent, tableContent]
   );
   const isCsvDirty = csvChangeSummary.isDirty;
-  const { commitDeck, selectDeck, needsDraftSave } = useTableDeckWriter({
+  const { commitDeck, selectDeck, needsDraftSave, draftRequiresSave } = useTableDeckWriter({
     enabled: !isolatedBook, selectedDeckId, currentDeckName, tableContent, sourcePack, savedDecks, setSavedDecks, isCsvDirty
   });
   const isMultiSourceMode = Boolean(sourcePack.main?.baselineContent);
@@ -694,6 +694,7 @@ const MainApp = ({
 
   useEffect(() => executeUnsavedCsvBeforeUnloadEffect({ isCsvDirty }), [isCsvDirty]);
 
+  useEffect(() => { setLastDraftAutoSaveAt(null); }, [tableContent, selectedDeckId]);
   // v5.8.3: debounce-save the WORKING COPY to ProLingo cache. This never marks the CSV clean.
   useEffect(() => isolatedBook ? undefined : executeDraftAutosaveEffect({
       isCsvDirty: needsDraftSave(),
@@ -8994,7 +8995,7 @@ const MainApp = ({
   const renderMasterDataToolbar = (extraClass = '') => renderMasterDataToolbarView({
     extraClass, mode, tableViewMode, playlist, masterSearch, setMasterSearch,
     masterFilter, setMasterFilter, masteryFilter, setMasteryFilter, masteryProgressStats, studyActivityStats,
-    isCsvDirty, setIsChangeReviewOpen, csvChangeSummary,
+    isCsvDirty, draftRequiresSave, setIsChangeReviewOpen, csvChangeSummary,
     undoStack, undoLastDataChange, masterFilteredPlaylist, lastDraftAutoSaveAt,
     rangeInput, setRangeInput, handleRangeAdd
   });

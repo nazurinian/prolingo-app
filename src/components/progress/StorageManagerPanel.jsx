@@ -1,7 +1,9 @@
 import { withTableWriter } from '../../services/persistence/tableWriter.js';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, Brain, Database, FileKey2, HardDrive, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
-import { formatStorageBytes, LOCAL_STORAGE_SAFETY_REFERENCE_BYTES } from '../../domain/progress/storageSafetyDomain.js';
+import {
+  DECK_CACHE_STORAGE_KEY, MASTERY_STORAGE_KEY_REFERENCE, STUDY_TRACKING_STORAGE_KEY_REFERENCE,
+  CSV_METADATA_STORAGE_PREFIX, formatStorageBytes, LOCAL_STORAGE_SAFETY_REFERENCE_BYTES } from '../../domain/progress/storageSafetyDomain.js';
 import ProgressBackupRestorePanel from './ProgressBackupRestorePanel.jsx';
 import {
   clearCsvMetadataStorage,
@@ -15,6 +17,16 @@ import {
 const resolveBrowserStorage = () => {
   if (typeof window === 'undefined') return null;
   try { return window.localStorage; } catch { return null; }
+};
+
+// A reset is authorized for the data reviewed at the first click only.
+const resetTarget = (storage, action) => {
+  if (!storage) throw Error('Browser storage is unavailable.');
+  const keys = { cache: DECK_CACHE_STORAGE_KEY, mastery: MASTERY_STORAGE_KEY_REFERENCE,
+    tracking: STUDY_TRACKING_STORAGE_KEY_REFERENCE };
+  if (action !== 'metadata') return storage.getItem(keys[action]);
+  return JSON.stringify(Object.keys(storage).filter(key => key.startsWith(CSV_METADATA_STORAGE_PREFIX))
+    .sort().map(key => [key, storage.getItem(key)]));
 };
 
 const safetyClass = (key) => {
@@ -44,7 +56,8 @@ export default function StorageManagerPanel({
 }) {
   const [snapshot, setSnapshot] = useState(null);
   const [originEstimate, setOriginEstimate] = useState(null);
-  const [pendingAction, setPendingAction] = useState(null);
+  const [reset, setReset] = useState(null);
+  const pendingAction = reset?.action;
   const [message, setMessage] = useState('');
 
   const refresh = useCallback(async () => {
@@ -62,11 +75,17 @@ export default function StorageManagerPanel({
 
   const requestAction = (action) => {
     setMessage('');
-    setPendingAction(prev => prev === action ? null : action);
+    try { setReset({ action, expected: resetTarget(resolveBrowserStorage(), action) }); }
+    catch (error) { setMessage(error.message); }
   };
 
   const executeAction = action => withTableWriter(() => {
     const storage = resolveBrowserStorage();
+    if (resetTarget(storage, action) !== reset.expected) {
+      setReset(null);
+      setMessage('Storage changed. Review the updated data before confirming again.');
+      return refresh();
+    }
     let result;
     if (action === 'cache') {
       result = clearDatasetCacheStorage({ storage });
@@ -84,7 +103,7 @@ export default function StorageManagerPanel({
       result = clearCsvMetadataStorage({ storage });
       setMessage(result.cleared ? `${result.removedKeys.length} CSV metadata key(s) cleared.` : 'Unable to clear CSV metadata.');
     }
-    setPendingAction(null);
+    setReset(null);
     return refresh();
   }).catch(error => setMessage(error.message));
 
@@ -143,7 +162,7 @@ export default function StorageManagerPanel({
         <button type="button" onClick={() => pendingAction === 'metadata' ? executeAction('metadata') : requestAction('metadata')} className={`w-full px-2 py-1.5 rounded border text-[9px] font-bold flex items-center justify-center gap-1 ${pendingAction === 'metadata' ? 'border-red-400 text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20' : 'border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'}`}><AlertTriangle className="w-3 h-3"/>{pendingAction === 'metadata' ? 'Confirm: clear CSV metadata' : 'Advanced: Clear CSV Metadata'}</button>
         <p className="text-[8px] text-amber-600 dark:text-amber-400">Danger: this may remove historical high-water recovery metadata. Not required for a normal dataset update/re-import.</p>
 
-        {pendingAction && <button type="button" onClick={() => setPendingAction(null)} className="w-full text-[8px] text-slate-400 underline">Cancel confirmation</button>}
+        {pendingAction && <button type="button" onClick={() => setReset(null)} className="w-full text-[8px] text-slate-400 underline">Cancel confirmation</button>}
         {message && <p className="rounded bg-slate-50 dark:bg-slate-900/50 px-2 py-1.5 text-[8px] text-slate-500 dark:text-slate-400">{message}</p>}
       </div>
 

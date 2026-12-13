@@ -33,12 +33,15 @@ export function useTableDeckWriter({ enabled, selectedDeckId, currentDeckName, t
     catch (error) { console.warn(error); }
   }, [enabled, selectedDeckId]);
 
+  const draftRequiresSave = isCsvDirty && (!selectedDeckId || currentDeckName !== selectedDeckId
+    || selectedDeckId === PROLINGO_DEMO_DECK_NAME);
+
   const canLeave = () => !isCsvDirty || (base.current?.name === currentDeckName
     && base.current.entry?.content === tableContent)
     || window.confirm('Leave this working copy? Recent edits may be lost. Cancel to save or export first.');
 
   function selectDeck(name) {
-    if (!canLeave()) return;
+    if (!name || !canLeave()) return;
     try {
       const latest = withDemo(readDecks());
       if (!Object.hasOwn(latest, name)) throw Error('The selected deck is no longer available.');
@@ -82,5 +85,5 @@ export function useTableDeckWriter({ enabled, selectedDeckId, currentDeckName, t
     return (isCsvDirty || (previouslyDirty && Boolean(tableContent))) && selectedDeckId && selectedDeckId === currentDeckName
       && base.current?.entry?.content !== tableContent;
   };
-  return { commitDeck, selectDeck, needsDraftSave };
+  return { commitDeck, selectDeck, needsDraftSave, draftRequiresSave };
 }

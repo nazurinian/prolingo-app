@@ -1,3 +1,4 @@
+import { readDecks } from './tableWriter.js';
 import { APP_READY_LOG } from '../../constants/appMetadata';
 import { canonicalizeTableContent, getMaxAssignedNoFromRecords, getMaxManualIdFromRecords, parseTableRecords } from '../../utils/csvUtils';
 import { createEmptySourcePack, normalizeDeckEntry, normalizeSourcePack } from '../../utils/multiSourceUtils';
@@ -75,15 +76,16 @@ export const executeStartupRestoreEffect = ({
   addLog,
   forceStopAll
 }) => {
-    // E security migration: remove legacy plaintext client credentials.
-    localStorage.removeItem('gemini_api_key');
-    localStorage.removeItem('prolingo_gemini_byok_key_v1');
-
     let persistedDecks = {};
-    const saved = localStorage.getItem('pronunciation_decks');
-    if (saved) {
-        try { persistedDecks = JSON.parse(saved) || {}; }
-        catch { persistedDecks = {}; }
+    let last;
+    try {
+        // E security migration: remove legacy plaintext client credentials.
+        localStorage.removeItem('gemini_api_key');
+        localStorage.removeItem('prolingo_gemini_byok_key_v1');
+        persistedDecks = readDecks();
+        last = localStorage.getItem('prolingo_active_deck');
+    } catch {
+        addLog('Warn', 'Saved decks unavailable. Keep existing browser storage intact for recovery.');
     }
 
     // R2.3: the canonical 5-row MASTER demo is a built-in starter deck. It is
@@ -91,8 +93,8 @@ export const executeStartupRestoreEffect = ({
     // user deck with the same label. User decks remain untouched.
     const demoEntry = buildProLingoDemoDeckEntry();
     setSavedDecks({ ...persistedDecks, [PROLINGO_DEMO_DECK_NAME]: demoEntry });
-    const last = localStorage.getItem('prolingo_active_deck');
-    const restore = last && last !== PROLINGO_DEMO_DECK_NAME && Object.hasOwn(persistedDecks, last);
+    const restore = last && last !== PROLINGO_DEMO_DECK_NAME && Object.hasOwn(persistedDecks, last)
+      && (typeof persistedDecks[last] === 'string' || typeof persistedDecks[last]?.content === 'string');
     const name = restore ? last : PROLINGO_DEMO_DECK_NAME;
     const entry = restore ? normalizeDeckEntry(persistedDecks[name]) : demoEntry;
     setTableContent(entry.content);
