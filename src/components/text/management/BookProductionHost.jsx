@@ -40,7 +40,11 @@ export default function BookProductionHost() {
       const requested = ++epoch;
       try {
         const loaded = await createBookProductionRuntime().open({
-          onStale: () => setError({ code: 'REFRESH_REQUIRED', message: 'Book changed in another tab. Review drafts and refresh the library.' })
+          onStale: issue => {
+            if (requested !== epoch) return;
+            if (issue?.code === 'ROUTE_CHANGED') setRouteChanged(true);
+            setError(issue ?? { code: 'REFRESH_REQUIRED', message: 'Book changed in another tab. Review drafts and refresh the library.' });
+          }
         });
         if (requested !== epoch) {
           loaded.close?.();

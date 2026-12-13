@@ -73,6 +73,15 @@ export function useBookQaBodyCoverage(audio, snapshot, document, preferences, pa
         }
         proofs.set(proof, status);
       }
+      if (cancelled) return;
+      try { await audio.verifyRead?.(snapshot, revision); }
+      catch {
+        if (cancelled) return;
+        getRetainedCache(audio)?.delete(scope.scopeKey);
+        setReadback({ scope, planned, retained: new Map(),
+          proofs: new Map(planned.checks.map(({ proof }) => [proof, 'unverified'])) });
+        return;
+      }
       if (!cancelled) {
         // Retain exact ready proofs for the current Book and coverage epoch.
         // Transient failures remain visible for this plan and can be retried.
@@ -101,7 +110,7 @@ export function useBookQaBodyCoverage(audio, snapshot, document, preferences, pa
     };
     void verify();
     return () => { cancelled = true; };
-  }, [audio, planned, scope, snapshot, previousProofs, readback]);
+  }, [audio, planned, scope, snapshot, previousProofs, readback, revision]);
   return useMemo(() => {
     if (!planned) return EMPTY;
     const map = { ...planned.initial };

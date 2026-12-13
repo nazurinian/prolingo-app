@@ -1,3 +1,4 @@
+import { requireBookRoute } from './bookReadAuthority.js';
 import { classifyLegacyBookSource, hasLegacySource } from './bookLegacySource.js';
 import { openBookChannel } from './bookChannel.js';
 import { backfillTextContentUnits } from '../../domain/text/textContentUnitDomain.js';
@@ -75,8 +76,14 @@ export const createBookProductionRuntime = () => {
         adapter.readCurrent = async () => {
           const loaded = await store.loadState();
           const state = await journal.read();
-          if (state.pending || state.active?.generation !== route.generation || state.active?.library !== route.library) {
-            throw Error('Book storage changed or maintenance is pending. Reconnect before continuing.');
+          try { requireBookRoute(state, route); }
+          catch (error) {
+            if (!changed) {
+              changed = true;
+              connection?.invalidateSource();
+            }
+            onStale?.(error);
+            throw error;
           }
           return loaded;
         };

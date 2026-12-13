@@ -61,3 +61,24 @@ import { readDeliveryHistory, updateDeliveryHistory, AUDIO_DOWNLOAD_HISTORY_KEY 
   assert.equal(storage.getItem(AUDIO_DOWNLOAD_HISTORY_KEY), '{');
   console.log('C1b concurrent delivery and scoped reset passed');
 }
+
+import { verifyBookCompletion, requireBookRoute } from '../src/services/persistence/bookReadAuthority.js';
+import { executeStructuredTextRuntimeAudioPlaybackService as play } from '../src/services/playback/textStructuredAudioRuntimeService.js';
+{
+  const route = { library: 'A', generation: 1 };
+  let active = route, pending = null, snapshotFingerprint = 'S', current = true;
+  const verify = () => verifyBookCompletion(async () => {
+    requireBookRoute({ active, pending }, route);
+    return { snapshotFingerprint };
+  }, 'S', () => { if (!current) throw Error('superseded'); });
+  await verify();
+  for (const change of [() => { snapshotFingerprint = 'T'; }, () => { active = { ...route, generation: 2 }; },
+    () => { pending = {}; }, () => { current = false; }]) {
+    active = route; pending = null; current = true; snapshotFingerprint = 'S';
+    await verify();
+    const result = await play({ url: 'mock', verifyStart: verify, waitWhilePaused: change,
+      playbackSessionRef: { current: 1 }, stopSignalRef: { current: false } });
+    assert.equal(result.status, 'stale');
+  }
+  console.log('C2 final observation after pause, route change, pending restore and cancellation passed');
+}

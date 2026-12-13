@@ -1,3 +1,4 @@
+import { verifyBookCompletion } from './persistence/bookReadAuthority.js';
 import { createRecordingUrls } from './audio/bookRecordingUrls.js';
 import { canonicalJsonStringify } from '../domain/text/textCanonicalFingerprintDomain.js';
 import { freezeTextManagementView } from '../domain/text/textDataManagementDomain.js';
@@ -64,7 +65,6 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
     }
   };
   const markersBySnapshot = new WeakMap();
-  const durablePlaybackSnapshots = new WeakMap();
   let coverageRevision = 0;
   const coverageListeners = new Set();
   const invalidateCoverage = () => {
@@ -889,17 +889,22 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
     finally { confirmedGeneration = undefined; notifyIdle(); }
     return report;
   };
-  const verifySnapshot = captured => {
-    if (!durablePlaybackSnapshots.has(captured)) {
-      // Only coalesce concurrent reads. A completed proof cannot authorize a later session.
-      const proof = (readCurrent ?? loadState)().then(loaded =>
-        loaded.snapshotFingerprint === canonicalJsonStringify(captured))
-        .finally(() => durablePlaybackSnapshots.delete(captured));
-      durablePlaybackSnapshots.set(captured, proof);
+  const verifyRead = async (captured, revision = coverageRevision) => {
+    const check = () => {
+      assertCurrent();
+      assertReadable();
+      if (getSnapshot() !== captured || revision !== coverageRevision) fail('STALE_RESULT', 'Book audio changed');
+    };
+    try { await verifyBookCompletion(readCurrent ?? loadState, canonicalJsonStringify(captured), check); }
+    catch (error) {
+      // A cancelled local projection is not evidence of a stale library.
+      check();
+      if (readCurrent) { blockWrites(); invalidateCoverage(); }
+      throw error;
     }
-    return durablePlaybackSnapshots.get(captured);
+    check();
   };
-  const readVerifiedBinding = async (entry, captured, getBinding = readBookAudioBinding, verifyDurable = false) => {
+  const readVerifiedBinding = async (entry, captured, getBinding = readBookAudioBinding) => {
     const assertReadScope = () => {
       assertCurrent();
       assertReadable();
@@ -913,11 +918,6 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
       return { result: { status: 'corrupt', reason: error.code } };
     }
     if (binding.status !== 'bound') return { binding, result: binding };
-    if (verifyDurable) {
-      const durable = await verifySnapshot(captured);
-      assertReadScope();
-      if (!durable) return { result: { status: 'stale', reason: 'STALE_RESULT' } };
-    }
     const result = await readBoundBookAudioBytes(captured, entry, binding, async (fingerprint, binary) => {
       const verified = await readCommittedBytes(captured, fingerprint, binary);
       assertReadScope();
@@ -949,13 +949,15 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
       }
     };
     assertScope();
-    let proof;
     return {
+      verify: async () => {
+        assertScope();
+        await verifyRead(snapshot, revision);
+        assertScope();
+      },
       ...unitScope(snapshot, target), snapshot, signal: combined, assertCurrent: assertScope,
       read: async entry => {
         assertScope();
-        proof ??= verifySnapshot(snapshot);
-        if (!await proof) fail('STALE_RESULT', 'Book changed before Unit playback');
         const { result } = await readVerifiedBinding(entry, snapshot, readBookAudioBinding);
         assertScope();
         return result;
@@ -1001,8 +1003,10 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
       try {
         const scope = unitReadContext({ target, signal, isCurrent });
         const prepared = await prepareBookFullUnitPlayback({ ...scope, channel, options, cache: unitCache });
+        await scope.verify();
+        scope.assertCurrent();
         if (prepared.status !== 'ready') return prepared;
-        return { ...prepared, acquire() {
+        return { ...prepared, verify: scope.verify, acquire() {
           try { scope.assertCurrent(); } catch { return null; }
           return prepared.acquire();
         }, isCurrent() {
@@ -1041,6 +1045,8 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
         scope.assertCurrent();
         rows.push({ channel, runtime, listeningZip });
       }
+      await scope.verify();
+      scope.assertCurrent();
       return { target: { ...target }, revision: expectedRevision, coverageRevision, rows };
     },
     async verifyProfileCatalog({ scope, optionsByChannel, expectedRevision, signal, isCurrent } = {}) {
@@ -1079,6 +1085,7 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
     invalidateCoverage,
     // Passive coverage verifies committed bindings and bytes without reserving
     // the write lock or replacing the snapshot as a side effect of reading.
+    verifyRead,
     async readCoverage(entry, snapshot) {
       const { result } = await readVerifiedBinding(entry, snapshot, readBookSplitCoverageBinding);
       return result.status;
@@ -1128,9 +1135,20 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
     async readRuntime(entry, { withUrl = true } = {}) {
       assertCurrent();
       assertReadable();
-      const { binding, result } = await readVerifiedBinding(entry, getSnapshot(), readBookAudioBinding, true);
+      const captured = getSnapshot();
+      const revision = coverageRevision;
+      const { binding, result } = await readVerifiedBinding(entry, captured);
+      const verify = () => verifyRead(captured, revision);
+      try { await verify(); }
+      catch (error) {
+        if (error.code === 'STALE_RESULT') return { status: 'stale', reason: error.code };
+        throw error;
+      }
+      assertCurrent();
+      assertReadable();
+      if (captured !== getSnapshot() || revision !== coverageRevision) return { status: 'stale' };
       if (result.status !== 'ready') return result;
-      return { status: 'ready', ...(withUrl ? { url: urls.get(result.id, result.blob) } : {}), binary: binding.binary, id: result.id,
+      return { status: 'ready', verify, ...(withUrl ? { url: urls.get(result.id, result.blob) } : {}), binary: binding.binary, id: result.id,
         variantId: binding.variantId, trustedComposition: binding.trustedComposition };
     },
     dispose() {

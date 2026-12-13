@@ -4524,7 +4524,7 @@ const MainApp = ({
     if (!lease) return { status: 'discarded' };
     try {
       const result = await playStructuredRecording({
-        url: lease.url, currentAudioObjRef, playbackResolveRef, stopSignalRef, playbackSessionRef,
+        verifyStart: prepared.verify, url: lease.url, currentAudioObjRef, playbackResolveRef, stopSignalRef, playbackSessionRef,
         waitWhilePaused, playbackRate: prepared.rate, continuous: true, canStart,
         onNowPlaying: bindStructuredRuntime({ cardId: step.cardId, unitId: step.unitId, channel: step.channel,
           representation: 'full-unit' }, playbackSessionId, prepareFollowing),
@@ -4721,7 +4721,7 @@ const MainApp = ({
         });
         if (!recorded || !current()) continue;
         const result = await playStructuredRecording({
-          url: recorded.runtime.url, currentAudioObjRef, playbackResolveRef, stopSignalRef, playbackSessionRef, waitWhilePaused,
+          verifyStart: recorded.runtime.verify, url: recorded.runtime.url, currentAudioObjRef, playbackResolveRef, stopSignalRef, playbackSessionRef, waitWhilePaused,
           playbackRate: slot.rate, continuous: true,
           canStart: () => current() && canStartVerifiedBookAudio(getBookPlaybackReadStamp(), request, recorded.runtime),
           onNowPlaying: bindStructuredRuntime(target, playbackSessionId, prepareFollowing),
@@ -4813,7 +4813,7 @@ const MainApp = ({
     if (recorded) {
       const { voiceId, engine } = recorded.request.descriptor;
       const result = await playStructuredRecording({
-        url: recorded.runtime.url, currentAudioObjRef, playbackResolveRef, stopSignalRef, playbackSessionRef, waitWhilePaused,
+        verifyStart: recorded.runtime.verify, url: recorded.runtime.url, currentAudioObjRef, playbackResolveRef, stopSignalRef, playbackSessionRef, waitWhilePaused,
         playbackRate: resolveBookOrdinaryListeningRate(document, block, null, channel, 'heading', options),
         continuous: true,
         canStart: () => current() && canStartVerifiedBookAudio(getBookPlaybackReadStamp(), recorded.request, recorded.runtime),
@@ -4895,7 +4895,7 @@ const MainApp = ({
           updatedAt: Date.now()
         });
         const result = await playStructuredRecording({
-          url: runtimeUrl,
+          verifyStart: runtime?.verify, url: runtimeUrl,
           currentAudioObjRef,
           playbackResolveRef,
           stopSignalRef,
@@ -5102,7 +5102,7 @@ const MainApp = ({
             updatedAt: Date.now()
           });
           const result = await playStructuredRecording({
-            url: runtimeUrl,
+            verifyStart: bookRuntime?.runtime.verify, url: runtimeUrl,
             currentAudioObjRef,
             playbackResolveRef,
             stopSignalRef,
@@ -5232,7 +5232,7 @@ const MainApp = ({
     // recheck that Book's authority even while another Workspace is visible.
     const isBookAuthorityCurrent = bookPlan ? () => {
       const environment = bookEnvironment.current;
-      if (environment.connection !== bookQaConnection || bookQaSession.getState().disposed) return false;
+      if (environment.connection !== bookQaConnection || bookQaConnection.requiresRefresh || bookQaSession.getState().disposed) return false;
       const owner = playbackContextRef.current;
       if (bookQaConnection?.presetAudio && owner?.book?.isAuthorityCurrent === isBookAuthorityCurrent && !owner.pending) {
         return !packageContext || packageApi.list(bookPlan.workspaceUid).some(recipe => recipe.packageId === packageContext.packageId

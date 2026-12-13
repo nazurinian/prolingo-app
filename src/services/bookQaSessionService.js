@@ -1,3 +1,4 @@
+import { verifyBookCompletion } from './persistence/bookReadAuthority.js';
 import { canonicalJsonStringify } from '../domain/text/textCanonicalFingerprintDomain.js';
 import {
   freezeTextManagementView, getTextManagementBookSetting, resolveTextManagementSelection, selectTextDataManagementState,
@@ -171,6 +172,7 @@ const connectBook = (adapter, loaded, { authorized, production = false, preferen
   }) : null;
   let sourceEpoch = 0;
   const connection = {
+    get requiresRefresh() { return needsRefresh; },
     invalidateSource() {
       sourceEpoch++;
       needsRefresh = true;
@@ -260,7 +262,7 @@ const connectBook = (adapter, loaded, { authorized, production = false, preferen
       previewGenerateMissing: audio.previewGenerateMissing, executeGenerateMissing: audio.executeGenerateMissing,
       previewGenerationBatch: audio.previewGenerationBatch, executeGenerationBatch: audio.executeGenerationBatch,
       exportNormal: audio.exportNormal, exportPortable: audio.exportPortable, importPortable: audio.importPortable, verifyCoverage: audio.verifyCoverage,
-      verifyProfileCatalog: audio.verifyProfileCatalog, readCoverage: audio.readCoverage,
+      verifyProfileCatalog: audio.verifyProfileCatalog, readCoverage: audio.readCoverage, verifyRead: audio.verifyRead,
       prepareFullUnit: audio.prepareFullUnit, verifyFullUnitEligibility: audio.verifyFullUnitEligibility,
       getCoverageRevision: audio.getCoverageRevision, subscribeCoverage: audio.subscribeCoverage } } : {}),
     session: {
@@ -340,10 +342,14 @@ const connectBook = (adapter, loaded, { authorized, production = false, preferen
           try { loaded = await audio.recover(); }
           catch (error) { loaded = { ...await adapter.loadState(), journalIssue: error }; }
         } else loaded = await adapter.loadState();
-        const current = session.getState();
-        if (epoch !== sourceEpoch || current.pending || current.disposed || current.revision !== before.revision) {
-          throw failure('REFRESH_STALE', 'The Book QA selection changed during Refresh. Retry Refresh.');
-        }
+        const check = () => {
+          const current = session.getState();
+          if (epoch !== sourceEpoch || current.pending || current.disposed || current.revision !== before.revision) {
+            throw failure('REFRESH_STALE', 'The Book QA selection changed during Refresh. Retry Refresh.');
+          }
+        };
+        if (adapter.readCurrent) await verifyBookCompletion(adapter.readCurrent, loaded.snapshotFingerprint, check);
+        check();
         replace(loaded);
         needsRefresh = false;
         journalIssue = loaded.journalIssue ?? null;

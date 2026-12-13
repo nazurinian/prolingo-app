@@ -5,3 +5,4 @@ Owner approved D1 through D4 at baseline 15cc8e8. Rows record the preceding loca
 | SHA | Completed scope and focused evidence | Next and limits |
 | --- | --- | --- |
 | 349f95c | C1a A05/E04. Queue, both maps, malformed storage, quota and failed rollback passed. | C1b. Crash-atomic recovery deferred. |
+| ae78d75 | C1b E03. Concurrent deliveries, scoped clear and invalid storage passed. | C2. Older clients do not share locks. |

@@ -10,6 +10,7 @@ export const executeStructuredTextRuntimeAudioPlaybackService = async ({
   onInterrupted = null,
   continuous = false,
   canStart = null,
+  verifyStart = null,
   sourceEvidence = null,
   addLog,
   label = 'Structured Text audio'
@@ -18,6 +19,11 @@ export const executeStructuredTextRuntimeAudioPlaybackService = async ({
   const isCurrent = () => !stopSignalRef.current && playbackSessionRef?.current === session;
   if (isCurrent() && url && waitWhilePaused) await waitWhilePaused();
   if (!isCurrent() || !url) return { status: 'stopped' };
+  if (verifyStart) {
+    try { await verifyStart(); }
+    catch { return { status: 'stale' }; }
+    if (!isCurrent()) return { status: 'stopped' };
+  }
   if (canStart && !canStart()) return { status: 'stale' };
 
   return new Promise(resolve => {
