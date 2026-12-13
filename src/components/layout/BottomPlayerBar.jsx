@@ -301,6 +301,10 @@ export default function BottomPlayerBar({
       : null;
 
   const isNoticePopoverVisible = Boolean(noticeOpen && notice);
+  const noticePresent = Boolean(notice);
+  useEffect(() => {
+    if (!noticePresent) setNoticeOpen(false);
+  }, [noticePresent]);
 
   useEffect(() => {
     if (!expanded || !media?.addEventListener) return undefined;
@@ -501,7 +505,7 @@ export default function BottomPlayerBar({
                     title={player.status}
                   >
                     <StatusGlyph phase={player.badgePhase} betweenSteps={!snapshot.bookMode && player.betweenSteps} dotClass={accent.dot} />
-                    <span className="truncate" data-player-media-label={player.mediaLabel || undefined}>{player.compactStatus}</span>
+                    <span className="truncate" data-player-media-label={player.mediaLabel || undefined}>{snapshot.empty ? 'Empty' : player.compactStatus}</span>
                   </p>
                   {noticeIndicator}
                 </div>
@@ -542,7 +546,7 @@ export default function BottomPlayerBar({
                   type="button"
                   className={playControlClass}
                   aria-label={player.playLabel}
-                  disabled={player.phase === 'pending'}
+                  disabled={player.phase === 'pending' || snapshot.empty}
                   onClick={handleGlobalPlay}
                 >
                   <PlayIcon aria-hidden="true" size={18} />
@@ -595,7 +599,7 @@ export default function BottomPlayerBar({
                     title={player.status}
                   >
                     <StatusGlyph phase={player.badgePhase} betweenSteps={!snapshot.bookMode && player.betweenSteps} dotClass={accent.dot} />
-                    <span data-player-media-label={player.mediaLabel || undefined}>{player.compactStatus}</span>
+                    <span data-player-media-label={player.mediaLabel || undefined}>{snapshot.empty ? 'Empty' : player.compactStatus}</span>
                   </p>
                   {noticeIndicator}
                 </div>
@@ -623,7 +627,7 @@ export default function BottomPlayerBar({
                 type="button"
                 className={playControlClass}
                 aria-label={player.playLabel}
-                disabled={player.phase === 'pending'}
+                disabled={player.phase === 'pending' || snapshot.empty}
                 onClick={handleGlobalPlay}
               >
                 <PlayIcon aria-hidden="true" size={18} />

@@ -11,8 +11,18 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/prolingo-icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
-    <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f8fafc" />
+    <script>
+      (() => {
+        let theme
+        try { theme = localStorage.getItem('theme') } catch {}
+        const dark = theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+        const color = dark ? '#0f172a' : '#f8fafc'
+        document.documentElement.classList.add(dark ? 'dark' : 'light')
+        document.documentElement.style.backgroundColor = color
+        document.querySelector('meta[name="theme-color"]').content = color
+      })()
+    </script>
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="ProLingo" />
     <meta property="og:title" content="ProLingo — Bilingual English &amp; Indonesian Learning" />

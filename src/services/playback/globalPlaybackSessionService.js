@@ -197,7 +197,7 @@ export const executeGlobalPlaybackSessionService = args => {
               if (playbackContextRef?.current?.sessionId === playbackSession) {
                 playbackContextRef.current.activeTarget = { item, part: sourcePart, queueIndex: index, playedText: textToPlay };
               }
-              setSpeakingPart(sourcePart);
+              setSpeakingPart(null);
 
               for (let repeatIndex = 0; repeatIndex < repeatCount; repeatIndex++) {
                 if (stopSignalRef.current || playbackSession !== playbackSessionRef.current) break;

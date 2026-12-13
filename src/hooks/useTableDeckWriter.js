@@ -56,7 +56,7 @@ export function useTableDeckWriter({ enabled, selectedDeckId, currentDeckName, t
     if (importing && !canLeave()) return false;
     const expected = Object.hasOwn(savedDecks, name) ? savedDecks[name] : undefined;
     if (expected && (importing || name !== selectedDeckId)) {
-      if (!(importing || confirmReplace) || !window.confirm('Replace the saved deck ?' + name + '??')) return false;
+      if (!(importing || confirmReplace) || !window.confirm('Replace the saved deck "' + name + '"?')) return false;
     }
     try {
       return await withTableWriter(() => {
@@ -79,7 +79,7 @@ export function useTableDeckWriter({ enabled, selectedDeckId, currentDeckName, t
   const needsDraftSave = () => {
     const previouslyDirty = dirtyDeck.current === selectedDeckId;
     dirtyDeck.current = isCsvDirty ? selectedDeckId : null;
-    return (isCsvDirty || previouslyDirty) && selectedDeckId && selectedDeckId === currentDeckName
+    return (isCsvDirty || (previouslyDirty && Boolean(tableContent))) && selectedDeckId && selectedDeckId === currentDeckName
       && base.current?.entry?.content !== tableContent;
   };
   return { commitDeck, selectDeck, needsDraftSave };

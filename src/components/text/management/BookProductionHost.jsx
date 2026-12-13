@@ -72,7 +72,10 @@ export default function BookProductionHost() {
       setError({ code: 'ROUTE_CHANGED', message: 'The active Book library changed. Copy any drafts, then reconnect.' });
     };
     const onPageShow = event => {
-      if (event.persisted) owned?.connection?.invalidateSource();
+      if (event.persisted && owned?.connection) {
+        owned.connection.invalidateSource();
+        setError({ code: 'SOURCE_CHANGED', message: 'Book resumed. Review drafts and refresh the library before playing or exporting.' });
+      }
     };
     window.addEventListener('pageshow', onPageShow);
     void open();

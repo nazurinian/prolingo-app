@@ -327,7 +327,8 @@ export const SharedBookPageView = ({
             const playbackTone = resolvePlaybackSemanticTone({ state: cursor.state, channel: cursor.channel });
             const channelBadge = cursor.channel === 'meaning' ? 'ID' : cursor.channel === 'text' ? 'EN' : 'Audio';
             const cardPlayable = hasText || hasMeaning;
-            const hasSelectedSentence = bookInteraction?.selected?.blockId === card.id
+            const hasSelectedSentence = bookInteraction?.reading?.sentence !== false && !bookInteraction?.fullAudioLocked
+              && bookInteraction?.selected?.blockId === card.id
               && lookup.entryBySegmentId.has(bookInteraction.selected.segmentId);
             const speakingAccent = isSpeakingCard
               ? playbackTone.bookActive

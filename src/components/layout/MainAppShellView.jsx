@@ -527,7 +527,7 @@ export const renderMainAppShellView = (props) => {
       )}
 
       {bookQaMode && bookQaQuickAudioSlot}
-      {bookQaMode && bookQaAudioStudioSlot}
+      {bookQaAudioStudioSlot}
     </div>
   );
 };

@@ -35,7 +35,10 @@ export const executeUnsavedCsvBeforeUnloadEffect = ({ isCsvDirty }) => {
 export const executeBodyThemeBackgroundEffect = ({ theme }) => {
       const isDark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
       // Colors match bg-slate-50 and bg-slate-900
-      document.body.style.backgroundColor = isDark ? '#0f172a' : '#f8fafc';
+      const color = isDark ? '#0f172a' : '#f8fafc';
+      document.body.style.backgroundColor = color;
+      document.documentElement.style.backgroundColor = color;
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
 };
 
 export const executeMobileHeaderScrollListenerEffect = ({ isMobile, isAutoScrolling, lastScrollY, mobileTab, setShowAppBar }) => {

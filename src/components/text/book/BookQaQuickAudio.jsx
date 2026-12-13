@@ -204,7 +204,7 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
         </p>
       )}
 
-      {states[system] === 'ready' && (
+      {states[system] && (
         <BookPlaybackSpeed
           system={system}
           connection={connection}
@@ -212,7 +212,7 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
           playback={playback}
           playbackPreferences={playbackPreferences}
           preset={activePreset}
-          disabled={disabled || busy}
+          disabled={disabled || busy || states[system] !== 'ready'}
           availableChannels={system === 'browser' ? readiness.browser.channels : undefined}
         />
       )}

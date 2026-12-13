@@ -1334,7 +1334,7 @@ export const TextStructuredPlayer = ({
               Return to Playing
             </button>
             <BookPlaybackButton action="continue" size="toolbar" tag="From selected" hint="Play from selected Sentence"
-              disabled={!bookInteraction.selected || bookInteraction.fullAudioLocked}
+              disabled={!bookInteraction.selected || bookInteraction.fullAudioLocked || bookInteraction.reading?.sentence === false}
               data-book-selection-from
               onClick={() => bookInteraction.fromSelection()}
             />

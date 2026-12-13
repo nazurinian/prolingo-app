@@ -143,8 +143,7 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
   const [error, setError] = useState('');
   const [preview, setPreview] = useState(null);
   const [optimistic, setOptimistic] = useState(null);
-  const inFlightRef = useRef(false);
-  const queuedActionRef = useRef(null);
+  const pendingEdits = useRef(null);
   const speed = playback?.ordinary?.browser.speed;
   const inherited = {
     text: resolveTextStructuredPlaybackRate(playbackPreferences, 'text'),
@@ -169,39 +168,49 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
     }
   }, [optimistic, system, channel, rate]);
 
-  const run = async (action, nextOptimisticRate = null) => {
-    if (disabled) return null;
-    if (nextOptimisticRate != null) setOptimistic({ system, channel, rate: nextOptimisticRate });
-    if (inFlightRef.current) {
-      queuedActionRef.current = { action, nextOptimisticRate };
-      return undefined;
-    }
-    inFlightRef.current = true;
+  // An edit burst owns its acknowledged values. Never rebase on a peer's
+  // render while a commit is in flight, or coalesce away the other language.
+  const enqueue = (edit, optimisticRate) => {
+    if (disabled) return;
+    if (optimisticRate != null) setOptimistic({ system, channel, rate: optimisticRate });
     setError('');
-    try {
-      await action();
-    } catch (err) {
-      setOptimistic(null);
-      setError(formatBookQaError(err)?.message ?? err.message);
-      return null;
-    } finally {
-      inFlightRef.current = false;
-      const queued = queuedActionRef.current;
-      queuedActionRef.current = null;
-      if (queued) void run(queued.action, queued.nextOptimisticRate);
+    let queue = pendingEdits.current;
+    if (queue?.connection !== connection || queue.uid !== workspace.uid || queue.system !== system) {
+      queue = { connection, uid: workspace.uid, system, browserSpeed: speed ?? null,
+        rates: playback.rates, tail: Promise.resolve() };
+      pendingEdits.current = queue;
     }
+    const task = queue.tail.then(() => edit(queue));
+    queue.tail = task;
+    task.catch(error => {
+      if (pendingEdits.current !== queue) return;
+      setOptimistic(null);
+      setError(formatBookQaError(error)?.message ?? error.message);
+    }).finally(() => {
+      if (pendingEdits.current === queue && queue.tail === task) pendingEdits.current = null;
+    });
   };
-  const saveBrowser = (value, nextOptimisticRate = null) => run(() => connection.ordinaryPlayback.dispatch(workspace.uid, {
-    type: 'set-browser-speed', expected: speed ?? null, value
-  }), nextOptimisticRate);
+  const saveBrowser = (change, nextRate) => enqueue(async queue => {
+    const value = change(queue.browserSpeed ?? inherited);
+    await connection.ordinaryPlayback.dispatch(workspace.uid, {
+      type: 'set-browser-speed', expected: queue.browserSpeed, value
+    });
+    queue.browserSpeed = value;
+  }, nextRate);
   const saveRate = next => {
-    if (browser) return saveBrowser({ ...liveDefaults, [channel]: next,
-      ...(liveDefaults.linked ? { text: next, meaning: next } : {}) }, next);
-    return run(() => connection.packages.updatePlayback(workspace.uid, current => {
-      const savedRate = values => values.rates.find(row => row.scope === 'global' && row.channel === channel)?.rate;
-      if (savedRate(current) !== savedRate(playback)) throw new Error('Listening speed changed in another tab. Review the current value and retry.');
-      return { rates: upsertScopedPrefEntry(current.rates, { scope: 'global', channel, rate: next }) };
-    }), next);
+    if (browser) return saveBrowser(previous => ({ ...previous, [channel]: next,
+      ...(previous.linked ? { text: next, meaning: next } : {}) }), next);
+    enqueue(async queue => {
+      const globalRate = rates => rates.find(row => row.scope === 'global' && row.channel === channel)?.rate;
+      const update = { scope: 'global', channel, rate: next };
+      await connection.packages.updatePlayback(workspace.uid, current => {
+        if (globalRate(current.rates) !== globalRate(queue.rates)) {
+          throw Error('Listening speed changed in another tab. Review the current value and retry.');
+        }
+        return { rates: upsertScopedPrefEntry(current.rates, update) };
+      });
+      queue.rates = upsertScopedPrefEntry(queue.rates, update);
+    }, next);
   };
 
   if (!workspace || !playback || (!browser && !recorded && !livePreset)) return null;
@@ -293,11 +302,10 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
               type="checkbox"
               checked={liveDefaults.linked}
               disabled={disabled}
-              onChange={event => saveBrowser({
-                ...liveDefaults,
-                linked: event.target.checked,
-                ...(event.target.checked ? { meaning: liveDefaults.text } : {})
-              })}
+              onChange={event => {
+                const linked = event.target.checked;
+                saveBrowser(previous => ({ ...previous, linked, ...(linked ? { meaning: previous.text } : {}) }));
+              }}
               className="w-3.5 h-3.5 rounded border-slate-300 text-purple-600 focus:ring-purple-500 disabled:opacity-45"
             />
             <span>Link EN and ID defaults</span>

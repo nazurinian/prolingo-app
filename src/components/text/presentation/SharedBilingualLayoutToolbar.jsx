@@ -1199,7 +1199,9 @@ export const SharedBilingualLayoutToolbar = ({
               })}
             </div>
             <span className="text-[11px] text-slate-400 dark:text-slate-500">
-              Tap a sentence&apos;s translate icon to inspect without playing audio
+              {bookReading && !bookReading.sentenceContextual
+                ? 'Tap text to look up its translation. Inline places grouped translations below the Unit.'
+                : 'Use the translation control to inspect a sentence without playing audio.'}
             </span>
           </div>
         )}

@@ -168,7 +168,7 @@ export default function BookAudioControlCenter({
   const restoreReturnFocus = useCallback(() => {
     const opener = openerRef.current;
     const fallback = fallbackOpenerRef.current;
-    const target = opener?.isConnected ? opener : (fallback?.isConnected ? fallback : null);
+    const target = opener?.isConnected && opener !== document.body && opener.getClientRects().length ? opener : (fallback?.isConnected ? fallback : null);
     if (target) {
       requestAnimationFrame(() => {
         try { target.focus({ preventScroll: true }); } catch { /* ignore */ }

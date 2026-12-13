@@ -345,8 +345,8 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
       </>}
       {tab === 'cards' && (view.workspace ? <DataManagementStructuredEditor key={selection.workspaceId} {...shared} snapshot={session.getSnapshot()} />
         : <p className="text-sm">Select a Workspace in Library to edit its Cards.</p>)}
-      {tab === 'json' && <BookJsonTransfer session={session} selection={selection} catalog={catalog}
-        dispatch={dispatch} blocked={shared.isPending} onImportStateChange={setJsonImportActive} />}
+      <div hidden={tab !== 'json'}><BookJsonTransfer session={session} selection={selection} catalog={catalog}
+        dispatch={dispatch} blocked={shared.isPending} onImportStateChange={setJsonImportActive} /></div>
       {tab === 'information' && databaseManagement && <BookDataInformation management={databaseManagement} />}
       {tab === 'backup' && databaseManagement && <BookDatabaseManagementPanel management={databaseManagement}
         blocked={Boolean(state.pending || refreshing || confirm)} onBusy={setDatabaseBusy}

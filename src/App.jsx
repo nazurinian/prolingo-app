@@ -296,6 +296,16 @@ const rejectBookQaLocalSnapshotWrite = () => {
   throw new Error('Book QA projections are session-owned; local Text snapshots cannot be written.');
 };
 // --- MAIN COMPONENT ---
+const bookReaderStorage = { storageKey: 'prolingo_book_reader_ui_v1' };
+const bookInteractionKey = 'prolingo_book_interaction_v1';
+
+function readBookInteractionSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(bookInteractionKey));
+    return { interaction: normalizeBookInteraction(saved?.interaction), timing: normalizeBookTiming(saved?.timing) };
+  } catch { return {}; }
+}
+
 const MainApp = ({
   goHome, theme, setTheme,
   initialMode = null,
@@ -315,6 +325,7 @@ const MainApp = ({
   bookStartupStatus = null
 }) => {
   const isolatedBook = !productionBook && Boolean(bookQaConnection?.session);
+  const [initialBookSettings] = useState(() => productionBook ? readBookInteractionSettings() : {});
   const skipLegacyText = productionBook || isolatedBook || uatTable;
   const [bookSampleRequest, setBookSampleRequest] = useState(null);
   const bookQaSession = bookQaConnection?.session || null;
@@ -365,7 +376,7 @@ const MainApp = ({
     setScrollTop, containerHeight, setContainerHeight, rowHeights, setRowHeights, isMobile,
     setIsMobile, showAppBar, setShowAppBar, lastScrollY, isAutoScrolling, isSystemBusy,
     silentAudioRef, silentWavUrlRef,
-  } = useMainAppPrimaryState({ initialMode: isolatedBook ? 'text' : (initialMode || 'table'), sessionOnly: isolatedBook, skipText: skipLegacyText });
+  } = useMainAppPrimaryState({ initialMode: isolatedBook ? 'text' : (initialMode || 'table'), sessionOnly: isolatedBook, skipText: skipLegacyText, initialTiming: initialBookSettings.timing });
   useEffect(() => {
     if (isolatedBook || uatTable) return;
     writeSessionNavigation({ view: 'app', mode });
@@ -442,8 +453,19 @@ const MainApp = ({
   const bookReadyRef = useRef(null);
   const [bookReplacementGrant, setBookReplacementGrant] = useState(null);
   const [bookSelection, setBookSelection] = useState(null);
-  const [bookInteraction, setBookInteraction] = useState(() => normalizeBookInteraction());
-  const [bookTimingExtras, setBookTimingExtras] = useState({});
+  const [bookInteraction, setBookInteraction] = useState(() => normalizeBookInteraction(initialBookSettings.interaction));
+  const [bookTimingExtras, setBookTimingExtras] = useState(() => {
+    const { channelDelayMs, segmentDelayMs, ...extras } = initialBookSettings.timing ?? {};
+    return extras;
+  });
+  useEffect(() => {
+    if (!productionBook || !bookQaMode) return;
+    const timing = normalizeBookTiming({ ...bookTimingExtras, channelDelayMs: textStructuredPreferences.channelDelayMs,
+      segmentDelayMs: textStructuredPreferences.segmentDelayMs });
+    try { localStorage.setItem(bookInteractionKey, JSON.stringify({ timing, interaction: bookInteraction })); }
+    catch { addLog('Warn', 'Book interaction settings are available in this tab only.'); }
+  }, [productionBook, bookQaMode, bookInteraction, bookTimingExtras,
+    textStructuredPreferences.channelDelayMs, textStructuredPreferences.segmentDelayMs]);
   const bookStampCache = useRef(new WeakMap());
   const bookUnitSettingsCache = useRef(new WeakMap());
   const readBookContentStamp = useCallback(workspaceId => {
@@ -697,7 +719,7 @@ const MainApp = ({
   ];
 
   // --- NEW: SYNC BODY BACKGROUND WITH THEME (Fixes Mobile Bounce "White Layer" issue) ---
-  useEffect(() => executeBodyThemeBackgroundEffect({ theme }), [theme]);
+
 
   // --- INITIALIZE SILENT AUDIO (ROBUST WAV) ---
   useEffect(() => executeSilentAudioAnchorEffect({
@@ -982,7 +1004,12 @@ const MainApp = ({
   }, [textContent, setTextIdentityState]);
 
   const activeTextEditorModel = textLibrarySnapshot?.documents?.find(document => document.id === activeTextDocumentId)?.editorModel || null;
-  const [textMainReaderPreference, setTextMainReaderPreference] = useState(() => skipLegacyText ? normalizeTextMainReaderPreference(null) : loadTextMainReaderPreference());
+  const [textMainReaderPreference, setTextMainReaderPreference] = useState(() => productionBook
+    ? loadTextMainReaderPreference(bookReaderStorage)
+    : skipLegacyText ? normalizeTextMainReaderPreference(null) : loadTextMainReaderPreference());
+  useEffect(() => {
+    if (productionBook && bookQaMode) saveTextMainReaderPreference(textMainReaderPreference, bookReaderStorage);
+  }, [productionBook, bookQaMode, textMainReaderPreference]);
   const [textWorkspaceStyleScope, setTextWorkspaceStyleScope] = useState(TEXT_WORKSPACE_STYLE_SCOPES.SHARED);
   const textMainReader = useMemo(
     () => selectTextMainReaderPresentation(textLibrarySnapshot, activeTextDocumentId),
@@ -2216,7 +2243,9 @@ const MainApp = ({
       : transport.workspace?.uid ?? nowPlaying?.workspace?.uid;
     const bookOutcome = bookQaMode && bookPlaybackOutcome?.connection === bookQaConnection
       && bookPlaybackOutcome.workspaceUid === outcomeWorkspaceUid ? bookPlaybackOutcome.outcome : null;
-    return { nowPlaying, transport, media, bookMode: bookQaMode, bookControlCenter: Boolean(bookQaConnection?.presetAudio),
+    const empty = transport.phase === 'idle' && (mode === 'table' ? !currentPlayerList.length
+      : productionBook && (mode !== 'text' || !activeTextDocumentTree?.blocks?.length));
+    return { nowPlaying, transport, media, empty, bookMode: bookQaMode, bookControlCenter: Boolean(bookQaConnection?.presetAudio),
       bookOutcome, bookOutcomeMessage: presentBookPlaybackOutcome(bookOutcome),
       bookOutcomeWorkspaceUid: outcomeWorkspaceUid,
       seek: seconds => seekOwnedNowPlayingMedia(nowPlayingRefs, media, seconds) };
@@ -2308,7 +2337,8 @@ const MainApp = ({
       selectedIndonesianVoiceRef,
       playTTS,
       addLog,
-      onNowPlaying: bindNowPlayingRuntime(nowPlayingRefs, { item, part, queueIndex, playedText: textToRead })
+      onNowPlaying: bindNowPlayingRuntime(nowPlayingRefs, { item, part, queueIndex, playedText: textToRead },
+        playbackSessionRef.current, () => setSpeakingPart(part))
     });
   };
 
@@ -7205,7 +7235,7 @@ const MainApp = ({
       setMobileTab('player');
       setShowAppBar(true);
       setBookQaQuickAudioOpen(false);
-      setBookQaAudioStudioRequest(null);
+      handleCloseBookQaAudioStudio();
     }
     return executeModeSwitch({
     targetMode, mode, isSystemBusy, viewScrollPosRef, tableViewMode, getScrollPos, currentIndex,
@@ -8802,6 +8832,12 @@ const MainApp = ({
     return en === id ? `${en}×` : `${en}/${id}×`;
   }, [bookQaConnection, ordinaryBookPlayback?.system, packagePlayback, activeAudioPackage, textStructuredPreferences]);
 
+  const studioDocumentId = bookQaSessionState?.view?.selection?.workspaceId;
+  const studioWorkspace = useMemo(() => {
+    if (bookQaMode) return activeTextDocumentTree;
+    if (!bookQaAudioStudioRequest || !bookQaSnapshot || !studioDocumentId) return null;
+    return resolveTextLibraryDocumentTree(bookQaSnapshot, studioDocumentId);
+  }, [bookQaMode, activeTextDocumentTree, bookQaSnapshot, studioDocumentId, bookQaAudioStudioRequest]);
   const bookPlaybackReadiness = useBookQaPlaybackReadiness({ connection: bookQaConnection, workspace: activeTextDocumentTree,
     snapshot: textLibrarySnapshot, sessionState: bookQaSessionState, playbackState: packagePlaybackState,
     studioOpen: Boolean(bookQaAudioStudioRequest && !bookQaAudioStudioRequest.closed), synth });
@@ -9398,13 +9434,13 @@ const MainApp = ({
         onOpenAudioStudio={handleOpenBookQaAudioStudio}
       />
     ) : null,
-    bookQaAudioStudioSlot: bookQaMode && BookQaAudioStudioComponent && bookQaAudioStudioRequest ? (
+    bookQaAudioStudioSlot: bookQaSession && BookQaAudioStudioComponent && bookQaAudioStudioRequest ? (
       <BookQaAudioStudioComponent
-        open={!bookQaAudioStudioRequest.closed}
+        open={bookQaMode && !bookQaAudioStudioRequest.closed}
         request={bookQaAudioStudioRequest}
         onClose={handleCloseBookQaAudioStudio}
         connection={bookQaConnection}
-        workspace={activeTextDocumentTree}
+        workspace={studioWorkspace}
         sessionState={bookQaSessionState}
         packagePlaybackState={packagePlaybackState}
         readiness={bookPlaybackReadiness}
@@ -9492,7 +9528,10 @@ const App = ({
     // Theme State: 'light' | 'dark' | 'system'
     const [theme, setTheme] = useState(() => {
         if (!bookQaMode && typeof window !== 'undefined') {
-            return localStorage.getItem('theme') || 'system';
+            try {
+                const saved = localStorage.getItem('theme');
+                return ['light', 'dark'].includes(saved) ? saved : 'system';
+            } catch { return 'system'; }
         }
         return 'system';
     });
@@ -9516,7 +9555,8 @@ const App = ({
         applyTheme(theme);
         
         // 2. Save preference
-        if (!bookQaMode) localStorage.setItem('theme', theme);
+        executeBodyThemeBackgroundEffect({ theme });
+        try { if (!bookQaMode) localStorage.setItem('theme', theme); } catch { /* session only */ }
 
         // 3. Listen for system changes IF theme is 'system'
         if (theme === 'system') {
@@ -9525,6 +9565,7 @@ const App = ({
             const handleSystemChange = (e) => {
                 root.classList.remove('light', 'dark');
                 root.classList.add(e.matches ? 'dark' : 'light');
+                executeBodyThemeBackgroundEffect({ theme });
             };
 
             // Modern event listener

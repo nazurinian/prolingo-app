@@ -217,7 +217,7 @@ export const presentGlobalPlayer = ({ nowPlaying: evidence = {}, transport, book
     : authored || readyContext || join(itemContext, partLabel) || idleContext;
   const badgePhase = bookMode && betweenSteps ? 'playing' : transport.phase;
   const compactStatus = bookMode
-    ? terminal ?? bookBadgeLabels[badgePhase]
+    ? terminal ?? join(bookBadgeLabels[badgePhase], ...(!betweenSteps && source && channel ? [channel, source] : []))
     : book && source
       ? join(channel, actual, source)
       : transport.phase === 'waiting' && !source
