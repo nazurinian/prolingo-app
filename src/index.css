@@ -163,3 +163,12 @@ dialog.prolingo-modal-dialog::backdrop {
     max-height: min(38rem, calc(var(--prolingo-overlay-height, 100dvh) - 2rem));
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes study-entry { from { opacity: .55 } to { opacity: 1 } }
+  @keyframes table-entry { from { opacity: .55 } to { opacity: 1 } }
+  [data-landing-page] main, [data-learning-environment="text"] { animation: study-entry 180ms ease-out }
+  [data-learning-environment="table"] { animation: table-entry 180ms ease-out }
+  [data-landing-launch] { transition: background-color 160ms, translate 160ms }
+  [data-landing-launch]:active { translate: 0 1px }
+}

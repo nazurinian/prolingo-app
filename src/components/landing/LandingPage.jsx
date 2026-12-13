@@ -118,67 +118,52 @@ export const LandingPage = ({ onStart, theme, setTheme }) => {
     }
   };
 
-  const slide = ENV_CAROUSEL_SLIDES[activeSlide];
-  const slideTone = TONE_STYLES[slide.tone] || TONE_STYLES.indigo;
-  const SlideIcon = slide.icon;
-
   return (
     <div
       data-landing-page="true"
-      className="min-h-[100dvh] bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col transition-colors"
+      className="min-h-[100dvh] bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col"
     >
-      {/* Top Bar: Official Logo + Version + Consistent Theme Control */}
-      <header className="w-full border-b border-slate-200/80 dark:border-slate-800/80 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-3 px-4 sm:px-6">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <ProLingoLogo className="h-8 w-8 rounded-lg shadow-xs shrink-0" />
-            <span className="text-base font-black tracking-tight text-slate-900 dark:text-white truncate">
-              ProLingo
-            </span>
-            <span className="inline-flex items-center rounded-md border border-indigo-200/80 dark:border-indigo-800/80 bg-indigo-50/80 dark:bg-indigo-950/50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300 shrink-0">
-              {APP_VERSION_LABEL}
-            </span>
-          </div>
+      <header className="mx-auto w-full max-w-4xl px-4 sm:px-6">
+        <div className="flex h-14 items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300">
+          <span>English &harr; Indonesian</span>
           <ThemeToggle theme={theme} setTheme={setTheme} compact showLabels={false} />
         </div>
       </header>
 
       {/* Application Home Main */}
       <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center px-4 py-6 sm:px-6 sm:py-8 gap-5">
-        {/* Compact Identity Header */}
-        <section className="mx-auto max-w-2xl text-center space-y-2">
-          <p className="inline-flex items-center rounded-full border border-indigo-200/80 dark:border-indigo-800/80 bg-indigo-50/80 dark:bg-indigo-950/50 px-3 py-0.5 text-[11px] font-bold tracking-wide text-indigo-700 dark:text-indigo-300">
-            English ↔ Indonesian Learning Studio
-          </p>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 dark:text-white leading-tight">
-            Choose your study environment
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl mx-auto">
-            Local-first vocabulary tables and bilingual reading with synchronized audio. Your decks and books stay in browser storage; online voice synthesis sends selected text only when requested.
+        <section className="text-center space-y-3">
+          <div className="flex items-center justify-center gap-3">
+            <ProLingoLogo className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl" />
+            <div className="text-left">
+              <h1 className="text-4xl sm:text-5xl font-black tracking-tight">ProLingo</h1>
+              <span className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">{APP_VERSION_LABEL}</span>
+            </div>
+          </div>
+          <p className="text-lg sm:text-xl font-semibold">Learn a word. Hear it in context.</p>
+          <p className="flex flex-wrap justify-center gap-x-3 text-sm">
+            <span className="text-blue-700 dark:text-blue-300">I read every morning.</span>
+            <span lang="id" className="text-violet-700 dark:text-violet-300">Saya membaca setiap pagi.</span>
           </p>
         </section>
 
-        {/* Three Environment Launchers: Table, Book, Legacy */}
-        <section aria-label="Application environments" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <section aria-label="Application environments" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <article
             data-landing-env="table"
-            className="flex flex-col justify-between rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-5 shadow-xs hover:border-sky-300 dark:hover:border-sky-700/80 transition-colors"
+            className="flex flex-col justify-between rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-5 shadow-xs hover:border-sky-300 dark:hover:border-sky-700/80 transition-[border-color]"
           >
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-200/90 dark:border-sky-800/80 bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300">
                   <Table2 aria-hidden="true" className="h-5 w-5" />
                 </div>
-                <span className="rounded-full border border-sky-200/80 dark:border-sky-800/80 bg-sky-50/80 dark:bg-sky-950/50 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
-                  Primary
-                </span>
               </div>
               <div>
                 <h2 className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
                   Table
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Compact vocabulary decks, memory drills, and audio sequences.
+                  Review vocabulary with examples, recall drills and audio.
                 </p>
               </div>
             </div>
@@ -186,7 +171,7 @@ export const LandingPage = ({ onStart, theme, setTheme }) => {
               type="button"
               data-landing-launch="table"
               onClick={() => launch('table')}
-              className={`mt-4 w-full min-h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
+              className={`mt-4 w-full min-h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-xs ${SHARED_CONTROL_TOKENS.focusRing}`}
             >
               <span>Open Table</span>
               <ArrowRight aria-hidden="true" className="h-4 w-4" />
@@ -195,23 +180,20 @@ export const LandingPage = ({ onStart, theme, setTheme }) => {
 
           <article
             data-landing-env="book"
-            className="flex flex-col justify-between rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-5 shadow-xs hover:border-indigo-300 dark:hover:border-indigo-700/80 transition-colors"
+            className="flex flex-col justify-between rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-5 shadow-xs hover:border-indigo-300 dark:hover:border-indigo-700/80 transition-[border-color]"
           >
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-indigo-200/90 dark:border-indigo-800/80 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300">
                   <BookOpen aria-hidden="true" className="h-5 w-5" />
                 </div>
-                <span className="rounded-full border border-indigo-200/80 dark:border-indigo-800/80 bg-indigo-50/80 dark:bg-indigo-950/50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
-                  Primary
-                </span>
               </div>
               <div>
                 <h2 className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
                   Book
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Structured bilingual paragraphs, dialogues, and adaptive reading.
+                  Read and listen to bilingual stories and dialogues.
                 </p>
               </div>
             </div>
@@ -219,44 +201,18 @@ export const LandingPage = ({ onStart, theme, setTheme }) => {
               type="button"
               data-landing-launch="book"
               onClick={() => launch('text')}
-              className={`mt-4 w-full min-h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
+              className={`mt-4 w-full min-h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-xs ${SHARED_CONTROL_TOKENS.focusRing}`}
             >
               <span>Open Book</span>
               <ArrowRight aria-hidden="true" className="h-4 w-4" />
             </button>
           </article>
 
-          <article
-            data-landing-env="legacy"
-            className="flex flex-col justify-between rounded-2xl border border-dashed border-slate-300/90 dark:border-slate-700/80 bg-white/75 dark:bg-slate-900/55 p-4 sm:p-5 transition-colors"
-          >
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
-                  <AlignLeft aria-hidden="true" className="h-5 w-5" />
-                </div>
-                <span className="rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:text-slate-300">
-                  Coming soon
-                </span>
-              </div>
-              <div>
-                <h2 className="text-base font-extrabold tracking-tight text-slate-800 dark:text-slate-100">
-                  Legacy
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Earlier line-based workflow. Saved Legacy archives stay intact.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              data-landing-launch="legacy"
-              onClick={() => launch('legacy')}
-              className={`mt-4 w-full min-h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-slate-300 dark:hover:border-slate-600 text-slate-700 dark:text-slate-200 px-3.5 py-2 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
-            >
-              <span>View status</span>
-            </button>
-          </article>
+          <div data-landing-env="legacy" className="sm:col-span-2 flex items-center justify-between px-2 text-xs text-slate-600 dark:text-slate-300">
+            <span>Legacy &middot; Coming soon</span>
+            <button type="button" data-landing-launch="legacy" onClick={() => launch('legacy')}
+              className="min-h-9 px-2 font-semibold underline underline-offset-4">View status</button>
+          </div>
         </section>
 
         {/* Environment Overview Carousel (Auto + Manual, Zero Layout Shift) */}
@@ -264,7 +220,7 @@ export const LandingPage = ({ onStart, theme, setTheme }) => {
           aria-roledescription="carousel"
           aria-label="Environment overview"
           data-landing-carousel="true"
-          data-landing-carousel-slide={slide.id}
+          data-landing-carousel-slide={ENV_CAROUSEL_SLIDES[activeSlide].id}
           onMouseEnter={() => setHoverOrFocusPaused(true)}
           onMouseLeave={() => setHoverOrFocusPaused(false)}
           onFocusCapture={() => setHoverOrFocusPaused(true)}
@@ -294,7 +250,7 @@ export const LandingPage = ({ onStart, theme, setTheme }) => {
                 aria-label={userPaused ? 'Resume overview rotation' : 'Pause overview rotation'}
                 title={userPaused ? 'Resume auto-advance' : 'Pause auto-advance'}
                 onClick={() => setUserPaused(prev => !prev)}
-                className={`h-8 w-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:border-indigo-300 dark:hover:border-indigo-700 inline-flex items-center justify-center transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
+                className={`h-8 w-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:border-indigo-300 dark:hover:border-indigo-700 inline-flex items-center justify-center transition-[border-color] ${SHARED_CONTROL_TOKENS.focusRing}`}
               >
                 {userPaused ? <Play aria-hidden="true" className="h-3.5 w-3.5" /> : <Pause aria-hidden="true" className="h-3.5 w-3.5" />}
               </button>
@@ -303,7 +259,7 @@ export const LandingPage = ({ onStart, theme, setTheme }) => {
                 data-landing-carousel-prev="true"
                 aria-label="Previous environment overview"
                 onClick={() => goToSlide(activeSlide - 1, { pauseAuto: true })}
-                className={`h-8 w-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:border-indigo-300 dark:hover:border-indigo-700 inline-flex items-center justify-center transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
+                className={`h-8 w-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:border-indigo-300 dark:hover:border-indigo-700 inline-flex items-center justify-center transition-[border-color] ${SHARED_CONTROL_TOKENS.focusRing}`}
               >
                 <ChevronLeft aria-hidden="true" className="h-4 w-4" />
               </button>
@@ -312,76 +268,86 @@ export const LandingPage = ({ onStart, theme, setTheme }) => {
                 data-landing-carousel-next="true"
                 aria-label="Next environment overview"
                 onClick={() => goToSlide(activeSlide + 1, { pauseAuto: true })}
-                className={`h-8 w-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:border-indigo-300 dark:hover:border-indigo-700 inline-flex items-center justify-center transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
+                className={`h-8 w-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:border-indigo-300 dark:hover:border-indigo-700 inline-flex items-center justify-center transition-[border-color] ${SHARED_CONTROL_TOKENS.focusRing}`}
               >
                 <ChevronRight aria-hidden="true" className="h-4 w-4" />
               </button>
             </div>
           </div>
 
-          {/* Stable-height slide body prevents layout shift across transitions */}
-          <div className="pt-3.5 min-h-[144px] sm:min-h-[118px] flex flex-col justify-between gap-3">
-            <div className="flex items-start gap-3 min-w-0">
-              <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${slideTone.iconBox}`}>
-                <SlideIcon aria-hidden="true" className="h-4 w-4" />
-              </div>
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-bold text-slate-900 dark:text-white">{slide.env}</span>
-                  <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${slideTone.badge}`}>
-                    {slide.badge}
-                  </span>
+          {/* All panels size the same grid track, including translated or wrapped copy. */}
+          <div className="grid">
+            {ENV_CAROUSEL_SLIDES.map((slide, index) => {
+              const SlideIcon = slide.icon;
+              const slideTone = TONE_STYLES[slide.tone];
+              return (
+                <div key={slide.id} aria-hidden={activeSlide !== index}
+                  className={`col-start-1 row-start-1 pt-3.5 flex flex-col justify-between gap-3 transition-[opacity,transform] duration-300 motion-reduce:transition-none motion-reduce:translate-x-0 ${activeSlide === index ? 'opacity-100' : 'pointer-events-none opacity-0 translate-x-2 select-none'}`}>
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${slideTone.iconBox}`}>
+                      <SlideIcon aria-hidden="true" className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-slate-900 dark:text-white">{slide.env}</span>
+                        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${slideTone.badge}`}>
+                          {slide.badge}
+                        </span>
+                      </div>
+                      <p className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 leading-snug">
+                        {slide.headline}
+                      </p>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {slide.summary}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <ul className="flex flex-wrap gap-1.5">
+                      {slide.highlights.map(item => (
+                        <li
+                          key={item}
+                          className="rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-800/75 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300"
+                        >
+                          {item}
+                        </li>
+                      ))}
+                    </ul>
+
+                  </div>
                 </div>
-                <p className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 leading-snug">
-                  {slide.headline}
-                </p>
-                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  {slide.summary}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <ul className="flex flex-wrap gap-1.5">
-                {slide.highlights.map(item => (
-                  <li
-                    key={item}
-                    className="rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-800/75 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300"
-                  >
-                    {item}
-                  </li>
-                ))}
-              </ul>
-
-              <div role="tablist" aria-label="Choose environment slide" className="flex items-center gap-1.5 shrink-0">
+              );
+            })}
+          </div>
+          <div className="flex justify-center mt-2">
+              <div role="group" aria-label="Choose environment slide" className="flex items-center gap-1.5 shrink-0">
                 {ENV_CAROUSEL_SLIDES.map((item, idx) => {
                   const selected = idx === activeSlide;
                   return (
                     <button
                       key={item.id}
                       type="button"
-                      role="tab"
-                      aria-selected={selected}
+                      aria-pressed={selected}
                       aria-label={`Show ${item.env} overview`}
                       data-landing-carousel-dot={item.id}
                       onClick={() => goToSlide(idx, { pauseAuto: true })}
-                      className={`h-2 rounded-full transition-all ${SHARED_CONTROL_TOKENS.focusRing} ${
-                        selected
-                          ? slideTone.dotActive
-                          : 'w-2 bg-slate-300 dark:bg-slate-700 hover:bg-slate-400 dark:hover:bg-slate-600'
-                      }`}
-                    />
+                      className={`grid h-7 w-7 place-items-center rounded-full ${SHARED_CONTROL_TOKENS.focusRing}`}
+                    >
+                      <span aria-hidden="true" className={`h-2 rounded-full transition-all motion-reduce:transition-none ${selected
+                        ? TONE_STYLES[item.tone].dotActive
+                        : 'w-2 bg-slate-400 dark:bg-slate-500'}`} />
+                    </button>
                   );
                 })}
               </div>
             </div>
-          </div>
         </section>
 
         {/* Compact Application Footer */}
         <footer className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-500 dark:text-slate-400">
-          <span>ProLingo {APP_VERSION_LABEL} · Local-first English ↔ Indonesian study studio</span>
-          <span>Change default startup view anytime in Table or Book System Settings</span>
+          <span>Decks and books stay in this browser. Online voices send selected text on request.</span>
+          <span>Find Startup Preferences under System in the Table or Book sidebar.</span>
         </footer>
       </main>
     </div>
