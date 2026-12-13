@@ -1,5 +1,20 @@
 # EC-C local checkpoints
 
+## EC-C-HF1 · 14 December 2026
+
+Owner authorized this scoped follow-up at fa55c43. Runtime is now 7932075. The EC-C build and browser evidence below apply to the prior candidate. Independent review and Neon holds remain.
+
+| Finding | Local commit | Disposition and evidence |
+| --- | --- | --- |
+| HF1-01 | d5613fcb9610164fa8a913361212b2ffcd00f644 | FIXED. Ordinary and Full Unit share the live Pause check. Retain the lease and repeat final verification after waiting. Mock media passed Resume, stale proof, Stop and session replacement. |
+| HF1-02 | 2513101996f84a1855899b96e46fb6b7c6fa8818 | FIXED. Keyboard traversal between Download channel dropdowns could leave both voice owners registered. Outside focus now closes the prior list. Source trace and JSX transform only. The single-kind path model remains. |
+| HF1-03 | e290a7bab58fff6fc5cc756558fc21d6da27bb03 | FIXED. Before ACC reports its first inventory, Download counts are null with unavailable row status. Injected monitor checks passed for absent, empty and populated observations. |
+| HF1-04 | 7932075f849e4c0bf6de799ffc573e6913bc2eca | FIXED. ENV traversal can await a receipt while drafts or import work change. Bind consent to session state identity and import changes. Immediate replacement and reconnect already consume consent synchronously. Session and coordinator probe rejected same-revision edits and accepted fresh consent. JSON wiring checked by source and JSX transform. |
+
+HF1-05 records this closeout only. No build, suite, browser or device verification in HF1. Review actual keyboard return, delayed traversal and media pause during later qualification.
+
+## Original EC-C sequence
+
 Owner approved D1 through D4 at baseline 15cc8e8. Rows record the preceding local commit. Check git log and status on resume. Run node scripts/check-engineering-closure.mjs. Preserve the policy and release holds in [handoff](handoff.md).
 
 | SHA | Completed scope and focused evidence | Next and limits |
