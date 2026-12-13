@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { createNavigationAdapter, resolvePath } from './navigationPath.js';
+import { createNavigationAdapter, navigationId, resolvePath } from './navigationPath.js';
 
 const surfaces = new Map();
 const destinations = new Map();
@@ -59,7 +59,7 @@ export function useNavigationLayer(open, dismiss, kind = 'temporary') {
   useLayoutEffect(() => { ref.current = dismiss; });
   useLayoutEffect(() => {
     if (!open) return;
-    const id = restoring?.kind === kind ? restoring.id : crypto.randomUUID();
+    const id = restoring?.kind === kind ? restoring.id : navigationId();
     const value = { kind, id, dismiss: () => ref.current?.() };
     surfaces.set(id, value);
     node.current = value;
@@ -93,9 +93,12 @@ export function useAppNavigation(enabled, route) {
       browser: window, read,
       dismiss: node => flushSync(node.dismiss),
       navigate(mode) {
-        let ok;
-        flushSync(() => { ok = current.current.navigate(mode); });
-        return ok;
+        const commit = current.current.navigate(mode);
+        return commit && (() => {
+          let ok;
+          flushSync(() => { ok = commit(); });
+          return ok;
+        });
       },
       reopen(kind, scope, id) {
         if (current.current.scope?.(kind) !== scope) return false;

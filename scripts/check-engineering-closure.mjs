@@ -155,7 +155,7 @@ function fixture() {
     browser: events, timeout: 5, warn: () => warnings++,
     read: () => ({ nodes, mode }), dismiss() { closes++; if (!veto) nodes.pop(); },
     reopen(kind, scope, id) { nodes.push({ kind, id }); return true; },
-    navigate(next) { if (veto) return false; mode = next; nodes = []; return true; }
+    navigate(next) { if (veto) return false; return () => { mode = next; nodes = []; return true; }; }
   });
   api.sync();
   assert.equal(rows[0].prolingo.path.length, 0);
@@ -189,6 +189,13 @@ function fixture() {
     assert.equal(trial.api.visit(() => true), true);
     trial.api.dispose();
   }
+  const silent = fixture();
+  silent.add('sidebar'); silent.fault('silent');
+  let silentCommit = false;
+  silent.api.visit(() => { silentCommit = true; });
+  await new Promise(r => setTimeout(r, 12));
+  assert.equal(silentCommit, false);
+  silent.api.dispose();
   const late = fixture();
   late.add('sidebar'); late.fault('drop');
   let committed = false;

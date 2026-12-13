@@ -35,11 +35,13 @@ export function resolvePath(open) {
   return result;
 }
 
+let nonce = 0;
+export const navigationId = () => globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + '-' + (++nonce) + '-' + Math.random().toString(36).slice(2);
 const prefix = (a, b) => a.length <= b.length && a.every((id, i) => b[i] === id);
 const restorable = new Set(['sidebar', 'tools', 'study', 'details', 'reading', 'card', 'data', 'quick', 'studio', 'changes']);
 export function createNavigationAdapter({ browser, read, dismiss, navigate, reopen, warn, timeout = 1000 }) {
   const history = browser.history;
-  const epoch = crypto.randomUUID();
+  const epoch = navigationId();
   const known = new Map();
   let cursor, pending, stopped = false, local = false, serial = 0;
   const current = () => history.state?.prolingo;
@@ -55,12 +57,13 @@ export function createNavigationAdapter({ browser, read, dismiss, navigate, reop
   };
   const lookup = state => {
     const row = state?.epoch === epoch && known.get(state.id);
-    return row && row.index === state.index && row.mode === state.mode ? row : null;
+    return row && row.index === state.index && row.mode === state.mode && state.version === 2
+      && Array.isArray(state.path) && state.path.length === row.path.length && prefix(state.path, row.path) ? row : null;
   };
   const write = (push, mode, nodes) => {
     const index = (cursor?.index ?? 0) + Number(push);
     const path = ids(nodes);
-    const row = { epoch, id: crypto.randomUUID(), index, mode, path };
+    const row = { version: 2, epoch, id: navigationId(), index, mode, path };
     try {
       history[push ? 'pushState' : 'replaceState']({ ...history.state, prolingo: row }, '');
       if (current()?.id !== row.id) return degrade();
@@ -73,16 +76,26 @@ export function createNavigationAdapter({ browser, read, dismiss, navigate, reop
     if (known.size > 160) known.delete(known.keys().next().value);
   };
   const at = index => [...known.values()].find(row => row.index === index);
+  // Normalizing an expired Forward entry can leave two safe copies of a
+  // view. Locate the actual parent by identity instead of guessing a delta.
+  function ancestor(row, depth) {
+    for (let i = row.index - 1; i >= 0; i--) {
+      const candidate = at(i);
+      if (!candidate || candidate.mode !== row.mode) return null;
+      if (candidate.path.length === depth && prefix(candidate.path, row.path)) return candidate;
+    }
+  }
   const reconcile = () => {
     if (local || stopped || !pending) return;
     const actual = lookup(current());
+    if (pending.requiresReceipt) return degrade();
     if (actual && actual.id === pending.target.id) receive();
     else if (actual && actual.id !== pending.from.id) { clear(); receive(); }
     else degrade(); // Never execute a timed-out approval.
   };
-  function go(from, target, done) {
+  function go(from, target, done, requiresReceipt = false) {
     if (!from || !target || target.index === from.index || current()?.id !== from.id) return degrade();
-    const request = { from, target, done, serial: ++serial };
+    const request = { from, target, done, requiresReceipt, deadline: Date.now() + timeout, serial: ++serial };
     pending = request;
     request.timer = setTimeout(() => {
       if (pending === request) reconcile();
@@ -104,7 +117,7 @@ export function createNavigationAdapter({ browser, read, dismiss, navigate, reop
     // replace the existing child slot, preserving the root visit.
     const keep = common + Number(!changed && common < path.length && common < cursor.path.length);
     if (cursor.path.length > keep) {
-      const target = at(cursor.index - cursor.path.length + keep);
+      const target = ancestor(cursor, keep);
       if (!target || target.mode !== cursor.mode) return degrade();
       return go(cursor, target, () => { cursor = target; sync(); });
     }
@@ -118,13 +131,17 @@ export function createNavigationAdapter({ browser, read, dismiss, navigate, reop
     if (stopped || pending) return false;
     if (local || !cursor?.path.length) return commit();
     const from = cursor;
-    const root = at(from.index - from.path.length);
+    const root = ancestor(from, 0);
     go(from, root, () => {
-      if (commit() === false) return go(root, from, sync);
+      if (!matches(from) || commit() === false) return go(root, from, sync);
       cursor = root;
       sync();
-    });
+    }, true);
     return false;
+  }
+  function matches(row) {
+    const { mode, nodes } = read();
+    return mode === row.mode && nodes.length === row.path.length && prefix(ids(nodes), row.path);
   }
   function receive() {
     if (local || stopped || !cursor) return;
@@ -134,28 +151,60 @@ export function createNavigationAdapter({ browser, read, dismiss, navigate, reop
       const request = pending;
       if (target.id === request.from.id) return;
       clear();
-      if (target.id === request.target.id) return request.done();
+      if (target.id === request.target.id) {
+        if (request.requiresReceipt && Date.now() >= request.deadline) return degrade();
+        return request.done();
+      }
     }
     if (target.id === cursor.id) return;
     const from = cursor;
     const { nodes, mode } = read();
     const restore = () => go(target, from, sync);
-    if (from.mode !== mode || !prefix(ids(nodes), from.path) || from.path.length !== nodes.length) return restore();
+    if (!matches(from)) return restore();
     if (target.mode !== mode) {
-      if (target.path.length || !navigate(target.mode)) return restore();
-    } else if (target.index < from.index && nodes.length) {
-      if (!prefix(target.path, from.path)) return restore();
-      // A history jump never bypasses an intermediate dirty or busy owner.
-      if (from.index - target.index > 1) {
-        const parent = at(from.index - 1);
-        return go(target, parent, receive);
+      // Review possible stop/discard only from the actual source slot.
+      // Once approved, require the real destination receipt before commit.
+      return go(target, from, () => {
+        if (!matches(from)) return sync();
+        const commit = navigate(target.mode);
+        if (!commit) return;
+        go(from, target, () => {
+          if (!matches(from) || !commit()) return restore();
+          cursor = target;
+          if (target.path.length) write(false, target.mode, []);
+          sync();
+        }, true);
+      }, true);
+    }
+    if (target.index < from.index && nodes.length) {
+      if (target.path.length === nodes.length && prefix(target.path, from.path)) {
+        cursor = target;
+        return;
       }
-      dismiss(nodes.at(-1));
-      if (read().nodes.some(node => node.id === nodes.at(-1).id)) return restore();
+      if (!prefix(target.path, from.path)) return restore();
+      const leaf = nodes.at(-1);
+      const leaving = nodes.slice(target.path.length);
+      // A jump through an editor must take its real guarded close path.
+      // Keep the remaining parents until that dismissal has settled.
+      if (leaving.some(node => !['sidebar', 'tools', 'study', 'details', 'notice', 'overflow', 'menu'].includes(node.kind))) {
+        return go(target, from, () => {
+          if (matches(from)) dismiss(leaf);
+          sync();
+        }, true);
+      }
+      for (const node of leaving.reverse()) {
+        if (read().nodes.at(-1)?.id !== node.id) break;
+        dismiss(node);
+      }
+      if (!matches(target)) return restore();
     } else if (target.path.length) {
       const next = target.nodes.at(-1);
       if (!prefix(from.path, target.path) || target.path.length !== nodes.length + 1 ||
-          !restorable.has(next.kind) || !reopen(next.kind, next.scope, target.path.at(-1))) return restore();
+          !restorable.has(next.kind) || !reopen(next.kind, next.scope, target.path.at(-1))) {
+        cursor = target;
+        write(false, mode, read().nodes);
+        return;
+      }
     }
     cursor = target;
     sync();

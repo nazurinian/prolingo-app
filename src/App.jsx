@@ -1,3 +1,4 @@
+import { navigationId } from './services/navigation/navigationPath.js';
 import { storageMonitor } from './services/persistence/storageMonitor.js';
 import { useWorkOwner } from './hooks/useWorkOwner.js';
 import { prepareDeparture } from './services/navigation/departure.js';
@@ -7280,7 +7281,7 @@ const MainApp = ({
       commit: playback ? () => forceStopAll() : undefined };
   });
   const changeEnvironment = (targetMode, traverse = false) => {
-    if (targetMode === mode && appVisible) return true;
+    if (targetMode === mode && appVisible) return traverse ? () => true : true;
     const home = targetMode === 'landing';
     if (!(home && goHome) && !['table', 'text', 'legacy'].includes(targetMode)) return false;
     if ((isolatedBook && targetMode !== 'text') || (uatTable && targetMode !== 'table') || isSystemBusy) return false;
@@ -7305,7 +7306,8 @@ const MainApp = ({
       }
       return true;
     };
-    return productionBook && !traverse && appVisible ? requestVisit(commit) : commit();
+    if (traverse) return commit;
+    return productionBook && appVisible ? requestVisit(commit) : commit();
   };
   const handleModeSwitch = targetMode => changeEnvironment(targetMode);
   const switchEnvironment = targetMode => {
@@ -9427,7 +9429,7 @@ const MainApp = ({
     return () => scroller.removeEventListener('scroll', remember);
   }, [isMobile, appVisible, isSidebarOpen, mode, productionBook, bookQaMode]);
   const deckRevision = useMemo(() => Symbol(), [tableContent, selectedDeckId]);
-  const connectionVisit = useMemo(() => bookQaConnection ? crypto.randomUUID() : null, [bookQaConnection]);
+  const connectionVisit = useMemo(() => bookQaConnection ? navigationId() : null, [bookQaConnection]);
   useLayoutEffect(() => {
     if (resumeMode) resumeMode.current = handleModeSwitch;
   });
