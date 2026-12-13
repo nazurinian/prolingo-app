@@ -929,10 +929,12 @@ const MainApp = ({
   }, [addLog, isolatedBook]);
 
   // E: Gemini access is resolved by server-side OWNER/BYOK sessions.
+  const geminiRequested = useRef(false);
   useEffect(() => {
-    if (!isolatedBook) executeGeminiOwnerStatusService({ setGeminiOwnerState, addLog });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isolatedBook]);
+    if (isolatedBook || geminiRequested.current || generatorEngine !== 'gemini') return;
+    geminiRequested.current = true;
+    void executeGeminiOwnerStatusService({ setGeminiOwnerState, addLog });
+  }, [isolatedBook, generatorEngine, addLog]);
 
   const handleUserApiKeyChange = (eventOrValue) => {
     const nextValue = typeof eventOrValue === 'string' ? eventOrValue : eventOrValue?.target?.value || '';

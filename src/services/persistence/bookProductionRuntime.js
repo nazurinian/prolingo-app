@@ -69,7 +69,17 @@ export const createBookProductionRuntime = () => {
       try {
         await storage.reload();
         const adapter = store.connect(run => authority.runWrite(route, run));
-        adapter.readCurrent = () => authority.runWrite(route, store.loadState);
+        // Profile checks can already be inside a preference writer. Recursively
+        // acquiring its shared lock could deadlock behind an exclusive restore.
+        // Reads publish no writes. Validate their generation at completion.
+        adapter.readCurrent = async () => {
+          const loaded = await store.loadState();
+          const state = await journal.read();
+          if (state.pending || state.active?.generation !== route.generation || state.active?.library !== route.library) {
+            throw Error('Book storage changed or maintenance is pending. Reconnect before continuing.');
+          }
+          return loaded;
+        };
         adapter.publishChange = () => updates.postMessage(null);
         connection = connectProductionBook(adapter, await store.loadState(), storage);
         await connection.refresh({ recoverAudio: true });

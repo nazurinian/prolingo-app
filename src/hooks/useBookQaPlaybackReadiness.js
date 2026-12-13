@@ -100,8 +100,18 @@ export default function useBookQaPlaybackReadiness({ connection, workspace, snap
   useEffect(() => {
     if (!enabled) return undefined;
     if (getReadyInventoryCache(api)?.get(stamp)?.api === api) return undefined;
-    const timer = setTimeout(() => { if (!connection.audio.pending) void verify(); }, 0);
-    return () => clearTimeout(timer);
+    // An operation may finish without changing coverage (cancel, no-op or
+    // failure). Wait for that edge rather than leaving Checking indefinitely.
+    let disposed = false;
+    let unsubscribe;
+    const start = () => {
+      if (disposed) return;
+      if (connection.audio.pending && connection.audio.whenIdle) {
+        unsubscribe = connection.audio.whenIdle(start);
+      } else void verify();
+    };
+    const timer = setTimeout(start, 0);
+    return () => { disposed = true; clearTimeout(timer); unsubscribe?.(); };
   }, [api, connection, enabled, stamp, verify]);
   useEffect(() => () => {
     inventoryWork.current?.controller.abort();

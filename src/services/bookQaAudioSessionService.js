@@ -54,6 +54,15 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
   const adoptionPreviews = new WeakMap();
   const packageImportPreviews = new WeakMap();
   let confirmedGeneration;
+  const busy = () => pending || generating || Boolean(confirmedGeneration);
+  const idleListeners = new Set();
+  const notifyIdle = () => {
+    if (busy() || disposed) return;
+    for (const listener of idleListeners) {
+      idleListeners.delete(listener);
+      queueMicrotask(listener);
+    }
+  };
   const markersBySnapshot = new WeakMap();
   const durablePlaybackSnapshots = new WeakMap();
   let coverageRevision = 0;
@@ -85,7 +94,7 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
     } catch (error) {
       if (error?.name === 'AbortError' && signal?.aborted) checkCancelled(signal);
       throw error;
-    } finally { pending = false; }
+    } finally { pending = false; notifyIdle(); }
   };
   const verifyBindings = async (snapshot, entries, { allowStale = false } = {}) => {
     for (const { binary, ...entry } of entries) {
@@ -403,7 +412,7 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
       }
     } catch (error) {
       report.stopped = stopReport(error);
-    } finally { generating = false; }
+    } finally { generating = false; notifyIdle(); }
     return report;
   };
   const assertGenerationStamp = ({ revision, coverage, isCurrent, signal }) => {
@@ -693,7 +702,7 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
       report ??= { stopped: null };
       report.stopped = stopReport(error);
     } finally {
-      confirmedGeneration = undefined;
+      confirmedGeneration = undefined; notifyIdle();
     }
     notifyWork(report?.stopped ? 'stopped' : 'finished', true);
     return batch ? { jobs: reports, committed: reports.reduce((count, job) => count + job.committed, 0),
@@ -723,7 +732,7 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
     };
     const assertDurable = async () => {
       assertCurrentRead();
-      const loaded = await loadState();
+      const loaded = await (readCurrent ?? loadState)();
       assertCurrentRead();
       if (loaded.snapshotFingerprint !== canonicalJsonStringify(snapshot)) {
         fail('STALE_RESULT', 'Refresh the Book QA library before reading audio from the updated snapshot');
@@ -877,7 +886,7 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
         }
       }, combined, owner);
     } catch (error) { report.recipes.stopped = { ...stopReport(error), phase }; }
-    finally { confirmedGeneration = undefined; }
+    finally { confirmedGeneration = undefined; notifyIdle(); }
     return report;
   };
   const verifySnapshot = captured => {
@@ -955,7 +964,12 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
   };
   return {
     name: staging.name,
-    get pending() { return pending || generating || Boolean(confirmedGeneration); },
+    get pending() { return busy(); },
+    whenIdle(listener) {
+      idleListeners.add(listener);
+      notifyIdle();
+      return () => idleListeners.delete(listener);
+    },
     get touched() { return touched; },
     submit: (items, { signal } = {}) => perform(items, signal, false),
     generate: (items, { signal } = {}) => perform(items, signal, true),
@@ -1124,6 +1138,7 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
       lifetime.abort();
       unitCache.dispose();
       coverageListeners.clear();
+      idleListeners.clear();
       urls.dispose();
     }
   };

@@ -164,10 +164,10 @@ const connectBook = (adapter, loaded, { authorized, production = false, preferen
     dispatch: (...args) => connection.session.dispatch(...args)
   }) : null;
   const presetPlayback = presetDrafts ? createBookQaPresetPlayback({
-    getSnapshot: session.getSnapshot, getDurableSnapshot: adapter.loadState, audio, preferences: packagePlayback
+    getSnapshot: session.getSnapshot, getDurableSnapshot: adapter.readCurrent ?? adapter.loadState, audio, preferences: packagePlayback
   }) : null;
   const presetDownloads = presetDrafts ? createBookQaPresetDownloads({
-    audio, drafts: presetDrafts, getSnapshot: session.getSnapshot, getDurableSnapshot: adapter.loadState
+    audio, drafts: presetDrafts, getSnapshot: session.getSnapshot, getDurableSnapshot: adapter.readCurrent ?? adapter.loadState
   }) : null;
   let sourceEpoch = 0;
   const connection = {
@@ -255,7 +255,7 @@ const connectBook = (adapter, loaded, { authorized, production = false, preferen
       },
       subscribePlayback: packagePlayback.subscribe
     } } : {}),
-    ...(audio ? { audio: { name: audio.name, get pending() { return audio.pending; },
+    ...(audio ? { audio: { name: audio.name, get pending() { return audio.pending; }, whenIdle: audio.whenIdle,
       submit: audio.submit, readRuntime: audio.readRuntime, getPlaybackReadStamp: audio.getPlaybackReadStamp, generate: audio.generate, generateSequence: audio.generateSequence, repair: audio.repair,
       previewGenerateMissing: audio.previewGenerateMissing, executeGenerateMissing: audio.executeGenerateMissing,
       previewGenerationBatch: audio.previewGenerationBatch, executeGenerationBatch: audio.executeGenerationBatch,
