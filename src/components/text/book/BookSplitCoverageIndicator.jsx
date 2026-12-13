@@ -24,7 +24,7 @@ export default function BookSplitCoverageIndicator({ coverage, label, workspaceC
     : describeBookSplitCoverage(coverage);
   const count = checking ? 'Checking…' : browser
     ? liveReady ? partial ? 'Partially ready' : liveLanguages + ' ready' : 'Unavailable'
-    : ready + '/' + total + ' ready';
+    : ready + '/' + total + ' recorded';
   const displaySystem = system ?? (label === 'Preset Split' ? 'preset' : 'local');
   const tone = checking ? neutralTone : browser && (!liveReady || partial)
     ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-200'

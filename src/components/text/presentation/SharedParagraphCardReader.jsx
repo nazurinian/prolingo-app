@@ -149,7 +149,8 @@ export const SharedBookPageView = ({
         className={`${embedded ? 'pb-2 sm:pb-3.5' : 'pb-3 sm:pb-4'} border-b border-slate-100 dark:border-slate-800/90 text-left space-y-2.5`}
       >
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-          <div className="min-w-[min(100%,15rem)] flex-1 space-y-0.5">
+          <div className={bookInteraction && embedded && !isClearMode && !bookHeadings
+            ? 'sr-only' : 'min-w-[min(100%,15rem)] flex-1 space-y-0.5'}>
             {!embedded && !isClearMode && (
               <span className="font-bold uppercase tracking-wider text-[10px] text-indigo-700 dark:text-indigo-300 block">
                 {workspaceTypeLabel}

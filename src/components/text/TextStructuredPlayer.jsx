@@ -835,6 +835,8 @@ export const TextStructuredPlayer = ({
   const [customExpandedIds, setCustomExpandedIds] = useState(() => new Set());
   const [expandedSentenceListCardIds, setExpandedSentenceListCardIds] = useState(() => new Set());
   const [lastActiveBlockId, setLastActiveBlockId] = useState(null);
+  const useBookCardFallback = Boolean(useSharedCardReader && bookInteraction);
+  const [interactionOpen, setInteractionOpen] = useState(false);
   const [bookReveal, setBookReveal] = useState(null);
   const [bookAudioPanelBlockId, setBookAudioPanelBlockId] = useState(null);
   const [uncontrolledSharedView, setUncontrolledSharedView] = useState(() => normalizeTextCardPresentationState());
@@ -920,10 +922,10 @@ export const TextStructuredPlayer = ({
       activeBlockId,
       lastActiveBlockId,
       customExpandedIds,
-      fallbackFirstWhenIdle: Boolean(useSharedCardReader)
+      fallbackFirstWhenIdle: useBookCardFallback
     });
     return revealedBookCard ? new Set([...expanded, revealedBookCard]) : expanded;
-  }, [expansionMode, blocks, activeBlockId, lastActiveBlockId, customExpandedIds, revealedBookCard, useSharedCardReader]);
+  }, [expansionMode, blocks, activeBlockId, lastActiveBlockId, customExpandedIds, revealedBookCard, useBookCardFallback]);
   const generationBusy = Boolean(generationState?.running);
   const controlsBusy = structuredSessionActive || generationBusy;
   const conversationSpeakers = useMemo(() => collectTextStructuredConversationSpeakers(documentTree), [documentTree]);
@@ -1333,8 +1335,16 @@ export const TextStructuredPlayer = ({
 
   const bookReaderControls = bookInteraction && (
         <>
+        <button type="button" aria-expanded={interactionOpen}
+          onClick={() => setInteractionOpen(open => !open)}
+          className={`sm:hidden flex w-full items-center gap-2 px-3 min-h-9 text-xs font-semibold text-slate-700 dark:text-slate-200 ${SHARED_CONTROL_TOKENS.focusRing}`}>
+          <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+          Reader &amp; player settings
+          <span className="ml-auto text-[11px] font-medium">Follow {bookInteraction.follow ? 'on' : 'off'}</span>
+          <span aria-hidden="true">{interactionOpen ? '−' : '+'}</span>
+        </button>
         <div
-          className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-2.5 py-1.5 text-xs"
+          className={`${interactionOpen ? 'flex' : 'hidden sm:flex'} flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-2.5 py-1.5 text-xs`}
           role="group"
           aria-label="Reader interaction"
           data-book-interaction

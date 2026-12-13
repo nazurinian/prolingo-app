@@ -178,11 +178,11 @@ export const SharedNestedFocusCarousel = ({
       let visibility;
       let pointerEvents;
       if (abs <= 1) {
-        opacity = 1 - abs * 0.28;
+        opacity = 1 - abs * 0.38;
         visibility = 'visible';
         pointerEvents = '';
       } else if (abs < 1.35) {
-        opacity = Math.max(0, 0.72 * (1 - (abs - 1) / 0.35));
+        opacity = Math.max(0, 0.62 * (1 - (abs - 1) / 0.35));
         visibility = 'visible';
         pointerEvents = 'none';
       } else {

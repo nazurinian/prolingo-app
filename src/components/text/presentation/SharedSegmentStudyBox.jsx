@@ -141,6 +141,22 @@ export const SharedSegmentStudyBox = ({
     allowIndent: false
   });
 
+  // Follow the resolved Study Box selection inside its own viewport only.
+  // Manual selection and Follow policy remain with the shared selection store.
+  const contextRef = useRef(null);
+  const selectedId = selection?.selectedSegmentId;
+  useEffect(() => {
+    const pane = contextRef.current;
+    if (!pane || !selectedId || pane.scrollHeight <= pane.clientHeight) return;
+    const target = pane.querySelector(`[data-shared-card-segment="${CSS.escape(String(selectedId))}"]`);
+    if (!target) return;
+    const bounds = pane.getBoundingClientRect();
+    const rect = target.getBoundingClientRect();
+    if (rect.top < bounds.top || rect.bottom > bounds.bottom) {
+      pane.scrollTop += rect.top - bounds.top - Math.max(8, (pane.clientHeight - rect.height) / 2);
+    }
+  }, [selectedId, primaryChannel, bilingualResolution.effectiveRenderMode]);
+
   const contextLanguage = bilingualResolution.effectiveRenderMode === 'interlinear'
     ? (primaryChannel === 'meaning' ? 'ID–EN Sentence Interlinear' : 'EN–ID Sentence Interlinear')
     : primaryChannel === 'meaning' ? 'ID' : 'EN';
@@ -456,11 +472,11 @@ export const SharedSegmentStudyBox = ({
         className="space-y-1.5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 text-left">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 select-none">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 select-none">
             {contextLabel}
           </span>
         </div>
-        <div className="max-sm:max-h-[34dvh] max-sm:overflow-y-auto max-sm:overscroll-contain max-sm:rounded-xl max-sm:border max-sm:border-slate-200/80 dark:max-sm:border-slate-800 max-sm:bg-white/60 dark:max-sm:bg-slate-900/40 max-sm:p-2.5 custom-scrollbar">
+        <div ref={contextRef} className="max-sm:max-h-[25dvh] max-sm:overflow-y-auto max-sm:rounded-xl max-sm:border max-sm:border-slate-200/80 dark:max-sm:border-slate-800 max-sm:bg-white/60 dark:max-sm:bg-slate-900/40 max-sm:p-2.5 custom-scrollbar">
           <SharedBilingualUnitsBody
             card={card}
             workspace={workspace}
