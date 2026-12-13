@@ -3,6 +3,7 @@ import process from 'node:process'
 import { execFileSync } from 'node:child_process'
 import { assertTextUatBuild, publicTextUatMetadata } from './scripts/text-uat-config.mjs'
 import react from '@vitejs/plugin-react'
+import { dataRoot, privateDataGlob, workspaceDataGlobs } from './research/voice/storage.mjs'
 
 const stableTestIgnored = [
   '**/.backup/**',
@@ -22,6 +23,7 @@ export default defineConfig(({ mode }) => {
   const env = { ...loadEnv(mode, process.cwd(), 'VITE_'), ...process.env }
   const uat = assertTextUatBuild({ mode, env, branch: env.VERCEL === '1' ? env.VERCEL_GIT_COMMIT_REF : execFileSync('git', ['branch', '--show-current'], { encoding: 'utf8' }).trim() })
   const metadata = uat ? publicTextUatMetadata() : null
+  const researchData = [...new Set([...workspaceDataGlobs, privateDataGlob(dataRoot())])]
 
   return {
     plugins: [react(), ...(uat ? [{
@@ -41,7 +43,8 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       strictPort: true,
       hmr: stableTesting ? false : true,
-      watch: stableTesting ? { ignored: stableTestIgnored } : undefined,
+      fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', ...researchData] },
+      watch: { ignored: stableTesting ? [...stableTestIgnored, ...researchData] : researchData },
       proxy: {
         '/api': {
           target: 'http://127.0.0.1:3001', // Local Server Express

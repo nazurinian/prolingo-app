@@ -8,7 +8,7 @@
 
 ## Owner evaluation
 
-Open the [Voice Testing Studio](http://127.0.0.1:5221/ai-voice-studio.html). Start it from the repository with `node research/voice/server.mjs` if needed. Node 24 and the repository's installed dependencies are required. FFmpeg on PATH validates the original Edge MP3 and handles sample-rate conversion during composition. The Studio binds only to loopback. Its default storage is `%LOCALAPPDATA%\Codex\ProLingo\UniversalVoiceResearch`. An independent test or restore can set `PROLINGO_VOICE_RESEARCH_DATA` and `PROLINGO_VOICE_RESEARCH_PORT` to a new directory and local port before launch.
+Open the [Voice Testing Studio](http://127.0.0.1:5221/ai-voice-studio.html). Start it from the repository with `node research/voice/server.mjs` if needed. Node 24 and the repository's installed dependencies are required. FFmpeg on PATH validates the original Edge MP3 and handles sample-rate conversion during composition. The Studio binds only to loopback. R3-ST moved the default root and its evidence to `prolingo-ai/voice-data/`. See the [storage handoff](PROLINGO_AI_VOICE_R3_ST_STORAGE.md) for overrides and rollback.
 
 1. In **Acceptance Center**, choose a lead and select an authored London target. Compare the available originals at the same listening volume. Rate overall quality, pronunciation and accent, naturalness, and clarity. Note stress, missing speech, wrong pronunciations and any role mismatch. The same form accepts concern or failure.
 2. In **Research Library**, filter by campaign and language. Play an existing byte-for-byte original or create an ordered unit, card or workspace WAV from complete saved sources. The composition stores its source clip IDs, voice and role order, and 120/240 ms pause policy.
@@ -44,7 +44,7 @@ The SQLite file `voice-research.sqlite` is the authoritative local evidence stor
 
 ## Verified portable evidence
 
-The review directory is `%LOCALAPPDATA%\Codex\ProLingo\UniversalVoiceResearch\R3-Owner-Review-20261213`. Keep the private package there. Each ZIP contains a versioned manifest, measured attempts in CSV and original clips with export clearance. Extract a ZIP and open `listen.html`. The report uses relative media paths. Scope by configuration or campaign for re-import. The Studio permits uploads up to 95 MiB per archive. The whole campaign package is available for offline listening and audit.
+The review directory is `voice-data/R3-Owner-Review-20261213`. Keep the private package there. Each ZIP contains a versioned manifest, measured attempts in CSV and original clips with export clearance. Extract a ZIP and open `listen.html`. The report uses relative media paths. Scope by configuration or campaign for re-import. The Studio permits uploads up to 95 MiB per archive. The whole campaign package is available for offline listening and audit.
 
 | File | Contents and verification |
 | --- | --- |

@@ -1,3 +1,5 @@
+import { KOKORO_MODEL_REVISION as kokoroRevision } from '../../src/services/audio/voiceEngines/kokoroLabProfiles.js';
+
 // Stable IDs follow section 6. The ledger owns subsequent attempts and judgments.
 const gh = slug => `https://github.com/${slug}`;
 const hf = slug => `https://huggingface.co/${slug}`;
@@ -46,7 +48,6 @@ const rows = [
 ];
 export const candidates = rows.map(([id, family, name, languages, source, license, gate, reason]) =>
   ({ id: String(id), family, name, languages: languages.split(' '), source, license, gate, reason }));
-const kokoroRevision = '1939ad2a8e416c0acfeecc08a694d14ef25f2231';
 const kokoroVoices = [
   ['bf_emma', 'Emma', 'en'], ['bf_isabella', 'Isabella', 'en'], ['bm_george', 'George', 'en'], ['bm_daniel', 'Daniel', 'en']
 ];

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, installBrowser } from './runner.js';
+import { api } from './runner.js';
 import { AudioClip, Campaign, ClipPages, Select, Step } from './presentation.jsx';
 import { displayState, groups, isActive, languageNames, mb, modelLabel, ms, preview, readiness, representations, runtimeLabel, targetLabel, toLink, voiceLabel } from './presentation.js';
 
@@ -17,25 +17,21 @@ function Voices({ model, language, mapping, onChange, roles, prefix = '' }) {
   </>;
 }
 
-function ModelAccess({ model, installed, busy, action }) {
-  const reason = readiness(model, installed);
+function ModelAccess({ model, browser, busy, action }) {
+  const reason = readiness(model);
   const canInstall = model.host === 'browser' || model.assets;
   return <div className="model-access row spread">
-    <small>{reason || (model.availability.loaded ? 'Session loaded' : model.host === 'online' ? 'Online service · requires internet'
-      : model.assets || model.host === 'browser' ? 'Weights available' : 'System voice available')}</small>
+    <div><small>{reason || (model.availability.loaded || browser.loaded === model.id ? 'Session loaded' : model.host === 'online' ? 'Online service · requires internet'
+      : model.assets || model.host === 'browser' ? 'Verified assets on disk' : 'System voice available')}</small>
+      {model.profile && <small>Disk {model.availability.diskState} · runtime {model.availability.runtimeReady ? 'ready' : 'unavailable'} · legacy browser cache {browser.cached.includes(model.id) ? 'present' : 'absent'}</small>}</div>
     {reason && canInstall && <button className="secondary" disabled={busy} onClick={() => {
-      if (!window.confirm(`Install these model weights (${mb(model.modelBytes)})? Browser tokenizer, runtime and voice files may also be fetched on explicit generation.`)) return;
-      action(async () => {
-        if (model.host !== 'browser') return api(`/models/${model.id}/install`, { confirm: true });
-        const start = performance.now();
-        const proof = await installBrowser(model);
-        return api(`/models/${model.id}/browser-record`, { ...proof, state: 'verified', wallMs: Math.round(performance.now() - start) });
-      }, 'Weights downloaded and verified.');
+      if (!window.confirm(`Install this model on disk (${mb(model.modelBytes)} weights)? Verified local files are reused. Missing model and voice files may be downloaded.`)) return;
+      action(() => api(`/models/${model.id}/install`, { confirm: true }), 'Model assets verified on disk.');
     }}>Install weights</button>}
   </div>;
 }
 
-export default function Testing({ data, installed, runner, refresh, action, openRun, openReview }) {
+export default function Testing({ data, browser, runner, refresh, action, openRun, openReview }) {
   const [provider, setProvider] = useState('');
   const [lead, setLead] = useState('');
   const [language, setLanguage] = useState('');
@@ -64,9 +60,8 @@ export default function Testing({ data, installed, runner, refresh, action, open
   const eligibleBatch = data.configurations.filter(model => !model.blocked && model.id !== picked?.id && model.voices.some(row => row[2] === language));
   const selected = picked && primaryVoice.default ? [picked.id, ...batch] : [];
   const input = { language, scope, representation, configs: selected, mode,
-    voices: picked ? { [picked.id]: primaryVoice, ...Object.fromEntries(batch.map(id => [id, batchVoices[id]])) } : {},
-    browserAvailable: installed.filter(id => selected.includes(id)) };
-  const signature = JSON.stringify([input, selected.map(id => readiness(data.configurations.find(model => model.id === id), installed))]);
+    voices: picked ? { [picked.id]: primaryVoice, ...Object.fromEntries(batch.map(id => [id, batchVoices[id]])) } : {} };
+  const signature = JSON.stringify([input, selected.map(id => readiness(data.configurations.find(model => model.id === id)))]);
   const review = draft?.signature === signature ? draft : null;
   const canReview = selected.length > 0 && batch.every(id => batchVoices[id]?.default);
   const runs = [...data.runs].filter(run => run.fixture === data.fixtureHash && !run.imported).reverse();
@@ -196,7 +191,7 @@ export default function Testing({ data, installed, runner, refresh, action, open
             <Select label="Existing audio" value={mode} onChange={setMode} options={[['reuse','Reuse verified audio'], ['regenerate','Regenerate as a new attempt']]} />
           </div>}
           {picked ? <>
-            <ModelAccess model={picked} installed={installed} busy={working || inProgress} action={action} />
+            <ModelAccess model={picked} browser={browser} busy={working || inProgress} action={action} />
             <details><summary>Version and runtime details</summary>
               <small>{picked.id} · {picked.revision}</small><small>Model size {mb(picked.modelBytes)} · {mb(data.diskFreeBytes)} free on the evidence drive</small>
               <small>Rate and pitch use the registered benchmark defaults.</small>
@@ -220,14 +215,14 @@ export default function Testing({ data, installed, runner, refresh, action, open
           {picked && <details>
             <summary>Batch campaign{batch.length > 0 ? ` · ${selected.length} configurations total` : ''}</summary>
             <p className="muted">Add configurations for {languageNames[language]}. Verify the voice for each added model.</p>
-            <button className="secondary" onClick={() => changeBatch(eligibleBatch.filter(model => !readiness(model, installed)).map(model => model.id))}>Add all ready configurations</button>
+            <button className="secondary" onClick={() => changeBatch(eligibleBatch.filter(model => !readiness(model)).map(model => model.id))}>Add all ready configurations</button>
             {eligibleBatch.map(model => <div className="model-option" key={model.id}>
               <label className="checkline"><input type="checkbox" checked={batch.includes(model.id)} onChange={event =>
                 changeBatch(event.target.checked ? [...batch, model.id] : batch.filter(id => id !== model.id))} />
                 <span>{modelLabel(data, model.id)}<small>{runtimeLabel(model)}</small></span></label>
               {batch.includes(model.id) && <><Voices model={model} language={language} mapping={batchVoices[model.id]} roles={data.roles}
                 prefix={modelLabel(data, model.id) + ' · '} onChange={mapping => setBatchVoices(previous => ({ ...previous, [model.id]: mapping }))} />
-                <ModelAccess model={model} installed={installed} busy={working || inProgress} action={action} /></>}
+                <ModelAccess model={model} browser={browser} busy={working || inProgress} action={action} /></>}
             </div>)}
           </details>}
           <div className="row compact"><button disabled={!canReview || working} onClick={() => inspectPlan(false)}>Review plan</button>

@@ -2,6 +2,8 @@
 
 ## Current research checkpoint
 
+Permanent research storage is documented in the [R3-ST storage handoff](PROLINGO_AI_VOICE_R3_ST_STORAGE.md). The Studio's default root is now `voice-data/` in the Track B checkout.
+
 The [Universal AI Voice Research Contract v2.1](PROLINGO_AI_VOICE_UNIVERSAL_RESEARCH_CONTRACT_v2.md) governs current work. It was committed at `dc91b6ffce3fa9abb274110c48f7af81a19bdf9e`. The Owner accepted B1-A as an engineering checkpoint at `bf896b999b87448ee221616809704db7eb0b9c7c`. Its original measurements and known FP16 failure remain [available](b1-a-evidence/measurements.json).
 
 For the Universal Voice Studio, start with the [R1/R2 campaign and R3 Owner handoff](PROLINGO_AI_VOICE_UNIVERSAL_R1_R2_CAMPAIGN.md) and the [ledger-derived campaign snapshot](universal-r1-r2-summary.json). That handoff records the active adapter inventory, actual London evidence, candidate disposition, launch and recovery instructions. Run `node research/voice/server.mjs` from `prolingo-ai` and open [Voice Testing Studio](http://127.0.0.1:5221/ai-voice-studio.html).

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, removeBrowser } from './runner.js';
+import { api } from './runner.js';
 import { listeningMetrics } from './statistics.js';
 import { AudioClip, ClipPages, Select } from './presentation.jsx';
 import { displayState, groups, labelHost, languageNames, mb, modelLabel, ms, preview, readiness, representations, runtimeLabel, targetLabel, toLink, voiceLabel } from './presentation.js';
@@ -109,7 +109,7 @@ function DispositionForm({ data, action, models }) {
 
 const emptyFilters = { language: '', host: '', gate: '', engineering: '', coverage: '', rights: '', listening: '', disposition: '' };
 
-export default function Acceptance({ data, initialClip, installed, action }) {
+export default function Acceptance({ data, initialClip, browser, action }) {
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState(emptyFilters);
   const [showRegistry, setShowRegistry] = useState(false);
@@ -127,7 +127,7 @@ export default function Acceptance({ data, initialClip, installed, action }) {
   const leadRows = data.candidates.map(lead => {
     const models = data.configurations.filter(model => model.lead === lead.id);
     const attempts = attemptsByLead[lead.id] ?? [];
-    const runnable = models.filter(model => !readiness(model, installed)).length;
+    const runnable = models.filter(model => !readiness(model)).length;
     const windows = models.flatMap(model => groups(model.voices.map(row => row[2])).filter(id => !filters.language || id === filters.language)
       .map(lang => ({ split: getCoverage(model, lang, 'split'), unit: getCoverage(model, lang, 'unit') })));
     const engineering = windows.some(row => row.split === 37 && row.unit === 11) ? 'full' : windows.some(row => row.split || row.unit) ? 'partial' : 'empty';
@@ -181,14 +181,14 @@ export default function Acceptance({ data, initialClip, installed, action }) {
         {!visible.length && <p className="empty">No leads match these filters.</p>}
         {families.map(([family, rows]) => <details key={family} open={search.trim() ? true : undefined}>
           <summary>{family} · {rows.length} leads · {rows.reduce((sum, row) => sum + row.runnable, 0)} ready</summary>
-          {rows.map(row => <Candidate key={row.lead.id} row={row} data={data} installed={installed} action={action} getCoverage={getCoverage} />)}
+          {rows.map(row => <Candidate key={row.lead.id} row={row} data={data} browser={browser} action={action} getCoverage={getCoverage} />)}
         </details>)}
       </div>}
     </section>
   </>;
 }
 
-function Candidate({ row, data, installed, action, getCoverage }) {
+function Candidate({ row, data, browser, action, getCoverage }) {
   const { lead, models, attempts, runnable, engineering, reviews, decisions } = row;
   return <article className="candidate">
     <h4>{lead.name}</h4>
@@ -203,7 +203,9 @@ function Candidate({ row, data, installed, action, getCoverage }) {
       const installation = data.installations.findLast(item => item.model === model.id && item.state === 'verified');
       return <details key={model.id}>
         <summary>{runtimeLabel(model)}</summary>
-        <small>{readiness(model, installed) ?? (model.availability.loaded ? 'Session loaded' : 'Ready here')}</small>
+        <small>{readiness(model) ?? (model.availability.loaded || browser.loaded === model.id ? 'Session loaded' : 'Ready here')}</small>
+        {model.profile && <small>Disk {model.availability.diskState} · runtime {model.availability.runtimeReady ? 'ready' : 'unavailable'}
+          {' · '}legacy browser cache {browser.cached.includes(model.id) ? 'present' : 'absent'}</small>}
         <small>{groups(model.voices.map(row => row[2])).map(lang =>
           `${languageNames[lang]} ${getCoverage(model, lang, 'split')}/37 split · ${getCoverage(model, lang, 'unit')}/11 full`).join(' · ')}</small>
         <details><summary>Configuration and provenance</summary>
@@ -215,13 +217,9 @@ function Candidate({ row, data, installed, action, getCoverage }) {
         </details>
         <div className="row compact"><a href={toLink(model.id)}>Export configuration</a>
           {model.privateReview && <a href={toLink(model.id, true)}>Private review ZIP</a>}
-          {(model.host === 'browser' && installed.includes(model.id) || model.assets && model.availability.installed) && <button className="secondary" onClick={() => {
+          {(model.profile || model.assets) && model.availability.installed && <button className="secondary" onClick={() => {
             if (!window.confirm('Remove these model weights? Saved audio and reviews remain.')) return;
-            action(async () => {
-              if (model.host !== 'browser') return api(`/models/${model.id}/remove`, { confirm: true });
-              await removeBrowser(model);
-              return api(`/models/${model.id}/browser-record`, { state: 'removed' });
-            }, 'Model weights removed.');
+            action(() => api(`/models/${model.id}/remove`, { confirm: true }), 'Model weights removed.');
           }}>Remove weights</button>}
         </div>
       </details>;

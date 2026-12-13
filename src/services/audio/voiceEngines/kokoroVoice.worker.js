@@ -1,16 +1,37 @@
 // ProLingo AI Voice v0.2 — dedicated experimental Web Worker.
 // Do not import this worker from App.jsx or the P9 player.
-import { KOKORO_MODEL_ID, KOKORO_PROFILES } from './kokoroLabProfiles.js';
+import { KOKORO_MODEL_ID, KOKORO_MODEL_REVISION, KOKORO_PROFILES } from './kokoroLabProfiles.js';
 
 let tts = null;
 let loader = null;
 let kokoro = null;
 let loadedProfile = null;
+let diskRuntime = null;
 let loadCount = 0;
 const cancelled = new Set();
 
 const notify = (message, transfer = []) => self.postMessage(message, transfer);
 const toError = error => error instanceof Error ? error.message : String(error);
+
+function useVerifiedDiskAssets() {
+  const assetRoot = new URL(`/voice-api/kokoro/${KOKORO_MODEL_REVISION}/`, self.location.origin);
+  const upstreamPrefix = `/${KOKORO_MODEL_ID}/resolve/main/`;
+  const originalFetch = self.fetch.bind(self);
+  self.fetch = (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input, self.location.href);
+    if (url.origin === 'https://huggingface.co' && url.pathname.startsWith(upstreamPrefix)) {
+      return originalFetch(new URL(url.pathname.slice(upstreamPrefix.length), assetRoot), init);
+    }
+    if (url.origin === self.location.origin) return originalFetch(input, init);
+    throw Error('Kokoro Studio uses verified local assets only.');
+  };
+  // The library uses upstream-shaped cache keys. Bypass those entries in the
+  // Studio worker so stale or unrelated browser assets cannot override disk.
+  Object.defineProperty(self, 'caches', { value: { open: async () => ({
+    match: async () => undefined, put: async () => {}
+  }) } });
+  return new URL('runtime/', assetRoot).href;
+}
 
 // No model download: probe WebGPU in the same Worker used for inference.
 // A supported adapter does not guarantee successful FP32 model allocation.
@@ -46,7 +67,7 @@ async function probeWebGPU() {
   };
 }
 
-async function loadModel(id, profile = 'wasm-q8') {
+async function loadModel(id, profile = 'wasm-q8', diskAssets = false) {
   const selected = Object.hasOwn(KOKORO_PROFILES, profile) ? KOKORO_PROFILES[profile] : null;
   if (!selected) throw new Error('Profil Kokoro tidak tersedia.');
   if (loader && loadedProfile !== profile) {
@@ -60,7 +81,13 @@ async function loadModel(id, profile = 'wasm-q8') {
         if (!check.supported) throw new Error(check.reason);
       }
       const importStart = performance.now();
-      kokoro = await import('kokoro-js');
+      if (diskAssets) {
+        diskRuntime ??= useVerifiedDiskAssets();
+        kokoro ??= await import(/* @vite-ignore */ new URL('kokoro.web.js', diskRuntime).href);
+        kokoro.env.wasmPaths = diskRuntime;
+      } else {
+        kokoro ??= await import('kokoro-js');
+      }
       const sessionStart = performance.now();
       loadCount += 1;
       tts = await kokoro.KokoroTTS.from_pretrained(KOKORO_MODEL_ID, {
@@ -105,7 +132,7 @@ async function processMessage(message) {
       return;
     }
     if (type === 'load') {
-      const metrics = await loadModel(id, profile);
+      const metrics = await loadModel(id, profile, message.diskAssets === true);
       notify({ type: 'ready', id, profile, metrics });
       return;
     }

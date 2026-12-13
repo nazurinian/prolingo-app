@@ -4,8 +4,8 @@ param(
   [string]$Runtime
 )
 $ErrorActionPreference = 'Stop'
-$root = if ($env:PROLINGO_VOICE_RESEARCH_DATA) { $env:PROLINGO_VOICE_RESEARCH_DATA }
-        else { Join-Path $env:LOCALAPPDATA 'Codex/ProLingo/UniversalVoiceResearch' }
+$root = & node (Join-Path $PSScriptRoot 'storage.mjs') --print-root
+if ($LASTEXITCODE -ne 0 -or -not $root) { throw 'Research data root could not be resolved.' }
 $folder = Join-Path $root "runtimes/$Runtime"
 $python = Join-Path $folder 'Scripts/python.exe'
 if (-not (Test-Path -LiteralPath $python)) {

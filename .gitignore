@@ -8,6 +8,9 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+/voice-data/
+/voice-data.migrating/
+/.voice-data-authority/
 dist
 dist-uat
 dist-ssr

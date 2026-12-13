@@ -15,9 +15,10 @@ for (const language of ['en', 'id']) {
 const ledger = openLedger(':memory:');
 const reopened = openLedger(':memory:');
 const queue = makeQueue(ledger, () => ({ reason: null }));
-const options = { configs: ['kokoro-webgpu-fp32'], scope: 'quick', language: 'en', representation: 'split',
-  browserAvailable: ['kokoro-webgpu-fp32'] };
-assert.equal(queue.plan({ ...options, browserAvailable: [] }).filter(row => row.state === 'unsupported').length, 4);
+const options = { configs: ['kokoro-webgpu-fp32'], scope: 'quick', language: 'en', representation: 'split' };
+assert.equal(queue.plan(options).filter(row => row.state === 'queued').length, 4);
+assert.equal(makeQueue(ledger, () => ({ reason: 'Disk assets missing' })).plan(options)
+  .filter(row => row.state === 'unsupported').length, 4);
 assert.equal(queue.plan({ ...options, language: 'id' }).filter(row => row.state === 'unsupported').length, 4);
 const run = queue.create(options);
 const task = queue.next();

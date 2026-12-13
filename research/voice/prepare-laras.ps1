@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
-$root = if ($env:PROLINGO_VOICE_RESEARCH_DATA) { $env:PROLINGO_VOICE_RESEARCH_DATA }
-        else { Join-Path $env:LOCALAPPDATA 'Codex/ProLingo/UniversalVoiceResearch' }
+$root = & node (Join-Path $PSScriptRoot 'storage.mjs') --print-root
+if ($LASTEXITCODE -ne 0 -or -not $root) { throw 'Research data root could not be resolved.' }
 $runtime = New-Item -ItemType Directory -Force (Join-Path $root 'runtimes/laras-0.2.1')
 $source = Join-Path $runtime 'source'
 $revision = 'abf3b850e5004f7a551bd3577dfed8ee3ff42dad'

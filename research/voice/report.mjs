@@ -1,9 +1,11 @@
 import { comparisonRows } from './ui/statistics.js';
+import { dataRoot } from './storage.mjs';
 
 const base = 'http://127.0.0.1:' + (process.env.PROLINGO_VOICE_RESEARCH_PORT || '5221');
 const response = await fetch(base + '/voice-api/state');
 if (!response.ok) throw Error('The research ledger is unavailable.');
 const state = await response.json();
+if (state.storage?.root !== dataRoot()) throw Error('The report server is using a different research data root.');
 if (state.runs.some(run => run.counts.running || run.counts.queued)) throw Error('Finish queued work before capturing the campaign snapshot.');
 const group = (rows, key) => Object.groupBy(rows, key);
 const counts = rows => Object.fromEntries(Object.entries(group(rows, row => row.state)).map(([key, items]) => [key, items.length]));

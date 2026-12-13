@@ -13,7 +13,7 @@ const tabs = [
 
 export default function Studio() {
   const [data, setData] = useState(null);
-  const [installed, setInstalled] = useState([]);
+  const [browserCache, setBrowserCache] = useState([]);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [tab, setTab] = useState('studio');
@@ -24,7 +24,7 @@ export default function Studio() {
     const state = await api('/state');
     const models = await cachedModels(state.configurations);
     setData(state);
-    setInstalled(models);
+    setBrowserCache(models);
   }, []);
   useEffect(() => {
     const boot = setTimeout(() => refresh().catch(reason => setError(reason.message)), 0);
@@ -44,6 +44,7 @@ export default function Studio() {
   };
   const openRun = id => { setInitialRun(id); navigate('library', true); };
   const openReview = selected => { setClip(selected); navigate('acceptance', true); };
+  const browser = { cached: browserCache, loaded: runner.loadedModel() };
   return <>
     <header className="app-header"><div className="frame row spread">
       <a className="brand" href="/ai-voice-studio.html"><AudioLines size={22} aria-hidden /> ProLingo Voice Research</a>
@@ -63,10 +64,13 @@ export default function Studio() {
         {notice && <p className="notice" role="status">{notice}</p>}
         {!data && !error && <p className="empty" role="status">Opening the research ledger…</p>}
         {data && <>
-          <div hidden={tab !== 'studio'}><Testing data={data} installed={installed} runner={runner} refresh={refresh} action={action}
+          <details className="compact"><summary>Research storage · {data.storage.override ? 'external or isolated root' : 'workspace voice-data'}</summary>
+            <small>Paste this path into File Explorer to open the active folder. Keep the ledger and exports private.</small>
+            <code>{data.storage.root}</code></details>
+          <div hidden={tab !== 'studio'}><Testing data={data} browser={browser} runner={runner} refresh={refresh} action={action}
             openRun={openRun} openReview={openReview} /></div>
           {tab === 'library' && <Library data={data} action={action} review={openReview} initialRun={initialRun} />}
-          {tab === 'acceptance' && <Acceptance data={data} initialClip={clip} installed={installed} action={action} />}
+          {tab === 'acceptance' && <Acceptance data={data} initialClip={clip} browser={browser} action={action} />}
           {tab === 'statistics' && <Statistics data={data} />}
         </>}
       </main>

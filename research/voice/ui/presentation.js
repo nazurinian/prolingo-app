@@ -25,8 +25,4 @@ export function voiceLabel(data, id, voice, language) {
     .find(row => row[0] === voice && row[2] === language)?.[1] ?? voice;
 }
 
-export function readiness(model, installed) {
-  if (model.blocked || model.availability.reason) return model.blocked || model.availability.reason;
-  if (model.host === 'browser' && !installed.includes(model.id)) return 'Browser weights are required for new generation.';
-  return null;
-}
+export const readiness = model => model.blocked || model.availability.reason || null;

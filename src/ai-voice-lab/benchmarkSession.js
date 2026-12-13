@@ -41,13 +41,15 @@ function encodeMonoWav(samples, sampleRate) {
   return { wave, peak, rms: Math.sqrt(energy / samples.length), clippedSamples };
 }
 
-export function createBenchmarkSession(profile) {
-  const engine = createKokoroWebAdapter({ profile });
+export function createBenchmarkSession(profile, { diskAssets = false } = {}) {
+  const engine = createKokoroWebAdapter({ profile, diskAssets, ...(diskAssets && {
+    workerFactory: () => new Worker('/voice-api/kokoro-worker/kokoroVoice.worker.js', { type: 'module' })
+  }) });
   const decoder = new OfflineAudioContext(1, 1, 24000);
   const modelUrl = `https://huggingface.co/${KOKORO_MODEL_ID}/resolve/main/onnx/${KOKORO_PROFILES[profile].modelFile}`;
 
   const cachedWeights = async () => {
-    if (!await caches.has('transformers-cache')) return false;
+    if (diskAssets || !await caches.has('transformers-cache')) return false;
     return Boolean(await (await caches.open('transformers-cache')).match(modelUrl));
   };
 

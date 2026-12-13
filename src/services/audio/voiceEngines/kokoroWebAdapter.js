@@ -75,6 +75,7 @@ const aborted = () => {
 
 export function createKokoroWebAdapter({
   profile = 'wasm-q8',
+  diskAssets = false,
   workerFactory = () => new Worker(new URL('./kokoroVoice.worker.js', import.meta.url), { type: 'module' })
 } = {}) {
   if (!Object.hasOwn(KOKORO_PROFILES, profile)) {
@@ -159,7 +160,7 @@ export function createKokoroWebAdapter({
     loading = new Promise((resolve, reject) => {
       requests.set(id, { kind: 'load', resolve, reject, onProgress });
       try {
-        ensureWorker().postMessage({ type: 'load', id, profile });
+        ensureWorker().postMessage({ type: 'load', id, profile, ...(diskAssets && { diskAssets }) });
       } catch (error) {
         requests.delete(id);
         reject(error);

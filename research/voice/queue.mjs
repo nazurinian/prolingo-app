@@ -33,7 +33,6 @@ export function makeQueue(ledger, configurationStatus) {
         const chosen = input.voices?.[id]?.[target.role] ?? input.voices?.[id]?.default ?? voices[0]?.[0];
         const voice = voices.find(item => item[0] === chosen);
         let reason = status.reason || (voice ? null : 'No eligible selected voice for this language.');
-        if (model.host === 'browser' && !input.browserAvailable?.includes(id)) reason ||= 'Browser weights must be explicitly installed for this origin.';
         if (target.text.length > (model.maxText ?? 0)) reason ||= 'Authored target exceeds the adapter text limit.';
         const request = identity(model, target, voice?.[0] ?? null);
         const cached = voice && mode === 'reuse' ? findCache(request) : null;

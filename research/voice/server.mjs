@@ -1,11 +1,9 @@
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import react from '@vitejs/plugin-react';
-import { mkdir, readFile, readdir, statfs } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, realpath, statfs } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
-import { homedir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { candidates, configurations } from './catalog.mjs';
 import { openLedger } from './ledger.mjs';
@@ -14,27 +12,42 @@ import { makeHosts, verifyAudio } from './hosts.mjs';
 import { exportEvidence, importB1A, importEvidence } from './evidence.mjs';
 import { fixtureHash, londonPlan, roles, scopes } from './london.mjs';
 import { composeSaved } from './composition.mjs';
+import { kokoroAssets } from './kokoro-assets.mjs';
+import { dataRoot, databaseName, defaultRoot, legacyRoot, privateDataGlob, repository, workspaceDataGlobs } from './storage.mjs';
+import { lockAuthority, lockStorage } from './storage-lock.mjs';
 
-const repository = fileURLToPath(new URL('../../', import.meta.url));
-const local = join(process.env.LOCALAPPDATA || homedir(), 'Codex', 'ProLingo');
-const root = resolve(process.env.PROLINGO_VOICE_RESEARCH_DATA || join(local, 'UniversalVoiceResearch'));
+const root = dataRoot();
 const port = Number(process.env.PROLINGO_VOICE_RESEARCH_PORT || 5221);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('Invalid research port.');
+const exists = path => lstat(path).then(() => true, error => {
+  if (error.code !== 'ENOENT') throw error;
+  return false;
+});
+if (await exists(join(root, '.r3-st-publishing.json')) || root === resolve(defaultRoot) && !await exists(join(root, databaseName))
+  && (await exists(root + '.migrating') || await exists(join(legacyRoot, databaseName)))) {
+  throw Error('Legacy research data was found. Finish the verified storage migration before starting the default Studio.');
+}
 await mkdir(root, { recursive: true });
-const ledger = openLedger(join(root, 'voice-research.sqlite'));
+const unlockAuthority = await lockAuthority(root);
+const unlockStorage = lockStorage(root);
+const ledger = openLedger(join(root, databaseName));
 const hosts = makeHosts(root, ledger);
+const kokoro = kokoroAssets(root);
 for (const model of configurations) await hosts.refresh(model);
+await kokoro.refresh();
 const config = id => configurations.find(model => model.id === id);
-const status = model => hosts.status(model);
+const status = model => model.profile ? kokoro.status(model.profile) : hosts.status(model);
 const queue = makeQueue(ledger, status);
 const validate = (data, codec, signal) => verifyAudio(data, codec, root, signal);
 queue.interrupt(true);
 
 if (process.argv.includes('--import-b1a')) {
   const report = join(repository, 'docs/milestones/ai-voice/b1-a-evidence/measurements.json');
-  const evidence = join(local, 'B1-A-20261212/controlled-run');
+  const evidence = join(root, 'evidence/B1-A-20261212/controlled-run');
   console.log(JSON.stringify(await importB1A(ledger, report, evidence, validate)));
   ledger.close();
+  unlockStorage();
+  unlockAuthority();
 } else {
   const app = express();
   app.disable('x-powered-by');
@@ -51,6 +64,7 @@ if (process.argv.includes('--import-b1a')) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     if (req.path.startsWith('/voice-api/') && req.method !== 'GET'
+      && req.method !== 'HEAD'
       && (req.get('X-Voice-Studio') !== '1' || (req.get('Origin') && req.get('Origin') !== origin))) return res.status(403).end();
     return next();
   });
@@ -58,12 +72,23 @@ if (process.argv.includes('--import-b1a')) {
   app.get('/', (_req, res) => res.redirect('/ai-voice-studio.html'));
   app.get('/ai-voice-studio.html', (_req, res) => res.sendFile(join(repository, 'ai-voice-studio.html')));
   app.get('/research/voice/ui/studio.css', (_req, res) => res.sendFile(join(repository, 'research/voice/ui/studio.css')));
+  const workerSources = join(repository, 'src/services/audio/voiceEngines');
+  for (const name of ['kokoroVoice.worker.js', 'kokoroLabProfiles.js']) {
+    app.get('/voice-api/kokoro-worker/' + name, (_req, res) => res.sendFile(join(workerSources, name)));
+  }
+  app.get('/voice-api/kokoro/:revision/*asset', async (req, res) => {
+    const path = await kokoro.file(req.params.revision, req.params.asset.join('/'));
+    if (!path) return res.sendStatus(404);
+    return res.sendFile(path, { cacheControl: false, headers: { 'Cache-Control': 'no-cache' } });
+  });
   const state = async () => {
     queue.interrupt(false);
+    if (!kokoro.busy()) await kokoro.refresh();
     const disk = await statfs(root);
     const clips = ledger.list('clip').map(clip => ({ ...clip, available: ledger.hasAudio(clip.digest) }));
     return { candidates, configurations: configurations.map(model => ({ ...model, availability: status(model) })),
       scopes, roles, fixtureHash, diskFreeBytes: disk.bavail * disk.bsize, code: hash,
+      storage: { root, override: root !== resolve(defaultRoot) },
       runs: ledger.list('run').map(queue.summarize), clips, attempts: ledger.list('attempt'),
       judgments: ledger.list('judgment'), dispositions: ledger.list('disposition'), installations: ledger.list('installation'), conflicts: ledger.list('importConflict') };
   };
@@ -74,8 +99,12 @@ if (process.argv.includes('--import-b1a')) {
     if (queue.active() || runningNative) throw Error('Finish generation before composing a saved scope.');
     return res.json(await composeSaved(ledger, root, req.body));
   });
-  app.post('/voice-api/runs', (req, res) => res.status(201).json(queue.create(req.body)));
-  app.post('/voice-api/next', (_req, res) => res.json(runningNative || hosts.busy() ? null : queue.next()));
+  const busy = () => hosts.busy() || kokoro.busy();
+  app.post('/voice-api/runs', (req, res) => {
+    if (busy()) throw Error('Wait for model installation before queueing a run.');
+    return res.status(201).json(queue.create(req.body));
+  });
+  app.post('/voice-api/next', (_req, res) => res.json(runningNative || busy() ? null : queue.next()));
   app.post('/voice-api/items/:id/touch', (req, res) => res.json(queue.touch(req.params.id, req.body.lease, req.body.session)));
   app.post('/voice-api/items/:id/fail', (req, res) => res.json(queue.fail(req.params.id, req.body.lease, String(req.body.reason).slice(0, 1000))));
   app.post('/voice-api/items/:id/browser', async (req, res) => {
@@ -118,22 +147,28 @@ if (process.argv.includes('--import-b1a')) {
     return res.json({ ok: true });
   });
   app.post('/voice-api/models/:id/install', async (req, res) => {
-    if (req.body.confirm !== true || queue.active()) throw Error('Explicit confirmation and an idle queue are required.');
-    return res.json(await hosts.install(config(req.params.id)));
+    if (req.body.confirm !== true || queue.active() || busy()) throw Error('Explicit confirmation and an idle queue are required.');
+    const model = config(req.params.id);
+    if (!model?.profile) return res.json(await hosts.install(model));
+    const started = performance.now();
+    try {
+      const result = await kokoro.install(model.profile);
+      if (!result.installed) throw Error('The pinned Kokoro runtime files are unavailable. Restore the locked project dependencies.');
+      return res.json(ledger.event('installation', { model: model.id, state: 'verified', scope: 'persistent-kokoro',
+        files: result.assets.map(asset => [asset.name, asset.bytes, asset.sha256]),
+        acquisition: result.assets.map(asset => [asset.name, asset.source]),
+        footprintBytes: result.assets.reduce((sum, asset) => sum + asset.bytes, 0), wallMs: Math.round(performance.now() - started) }));
+    } catch (error) {
+      ledger.event('installation', { model: model.id, state: 'failed', scope: 'persistent-kokoro', reason: error.message });
+      throw error;
+    }
   });
   app.post('/voice-api/models/:id/remove', async (req, res) => {
-    if (req.body.confirm !== true || queue.active()) throw Error('Explicit confirmation and an idle queue are required.');
-    return res.json(await hosts.remove(config(req.params.id)));
-  });
-  app.post('/voice-api/models/:id/browser-record', (req, res) => {
+    if (req.body.confirm !== true || queue.active() || busy()) throw Error('Explicit confirmation and an idle queue are required.');
     const model = config(req.params.id);
-    if (model?.host !== 'browser' || !model.profile || !['verified','removed'].includes(req.body.state)) throw Error('Invalid browser acquisition report.');
-    const { digest, bytes, wallMs, state: acquisition } = req.body;
-    if (acquisition === 'verified' && (!/^[a-f0-9]{64}$/.test(digest) || bytes !== model.modelBytes || !Number.isFinite(wallMs))) {
-      throw Error('Browser acquisition did not report verified bytes.');
-    }
-    return res.json(ledger.event('installation', { model: model.id, state: acquisition, digest, bytes, wallMs,
-      scope: 'Browser weight cache for this origin' }));
+    if (!model?.profile) return res.json(await hosts.remove(model));
+    await kokoro.remove(model.profile);
+    return res.json(ledger.event('installation', { model: model.id, state: 'removed', scope: 'persistent-kokoro' }));
   });
   app.post('/voice-api/judgments', (req, res) => {
     const { model, language, voice, target, value, quality, pronunciation = null, naturalness = null,
@@ -176,10 +211,13 @@ if (process.argv.includes('--import-b1a')) {
   app.post('/voice-api/import', express.raw({ type: 'application/zip', limit: '95mb' }), async (req, res) =>
     res.json(await importEvidence(ledger, req.body, (data, codec) => validate(data, codec))));
   app.use('/voice-api', (_req, res) => res.status(404).json({ error: 'Unknown research API path.' }));
-  const vite = await createViteServer({ root: repository, envDir: root, configFile: false, plugins: [react()],
-    cacheDir: join(root, 'vite-cache'), optimizeDeps: { entries: ['ai-voice-studio.html'], include: ['kokoro-js'] },
+  const deny = [...new Set([...workspaceDataGlobs, ...[root, await realpath(root), legacyRoot].map(privateDataGlob)])];
+  const vite = await createViteServer({ root: repository, envDir: false, publicDir: false, configFile: false, plugins: [react()],
+    cacheDir: join(repository, 'node_modules/.vite-voice-studio', createHash('sha256').update(root).digest('hex').slice(0, 12)),
+    optimizeDeps: { entries: ['ai-voice-studio.html'] },
     server: { middlewareMode: true, hmr: false, ws: false, host: '127.0.0.1', cors: false,
-      fs: { strict: true, allow: [repository], deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**'] } },
+      watch: { ignored: deny },
+      fs: { strict: true, allow: [repository], deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', ...deny] } },
     appType: 'mpa' });
   app.use(vite.middlewares);
   app.use((error, _req, res, _next) => res.status(error.status || 400).json({ error: String(error.message).slice(0, 1000) }));
@@ -192,6 +230,8 @@ if (process.argv.includes('--import-b1a')) {
     server.close();
     await vite.close();
     ledger.close();
+    unlockStorage();
+    unlockAuthority();
     process.exit(0);
   };
   process.once('SIGINT', stop);

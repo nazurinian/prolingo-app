@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile, mkdir, mkdtemp, rename, unlink, open, readdir, stat, statfs, rm, writeFile } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createEdgeTtsStream } from '../../server/edgeTtsService.js';
 import { inspectPcmWav } from './audio.mjs';
 import { renderLaras } from './laras-worker.mjs';
+import { reserveBytes } from './storage.mjs';
 
 const cap = 4 * 1024 * 1024;
 const nearby = path => fileURLToPath(new URL(path, import.meta.url));
@@ -150,6 +151,8 @@ export function makeHosts(root, ledger) {
   const runtimeDirectory = model => join(root, 'runtimes', model.python || model.runtimeFolder);
   const pythonExecutable = model => join(runtimeDirectory(model), 'Scripts', 'python.exe');
   const runtimeReady = new Set();
+  const pythonChecks = new Map();
+  const assetStatus = new Map();
   const refreshRuntime = async model => {
     if (!model.executable && !model.python) return;
     const folder = runtimeDirectory(model);
@@ -157,7 +160,13 @@ export function makeHosts(root, ledger) {
     try {
       const manifest = JSON.parse(await readFile(join(folder, 'installation.json'), 'utf8'));
       if (model.python) {
-        if (Array.isArray(manifest.install) && manifest.install.length && (await stat(pythonExecutable(model))).isFile()) {
+        const python = pythonExecutable(model);
+        if (!pythonChecks.has(python) || !await pythonChecks.get(python)) {
+          pythonChecks.set(python, new Promise(resolve => execFile(python, ['-I', '-c',
+            'import pathlib, sys; assert pathlib.Path(sys.prefix).samefile(sys.argv[1])', folder],
+          { timeout: 10000, windowsHide: true }, error => resolve(!error))));
+        }
+        if (Array.isArray(manifest.install) && manifest.install.length && await pythonChecks.get(python)) {
           runtimeReady.add(model.id);
         }
       } else if (manifest.revision === model.runtimeRevision && Array.isArray(manifest.files)
@@ -191,8 +200,17 @@ export function makeHosts(root, ledger) {
   const refresh = async model => {
     await refreshRuntime(model);
     if (!model.assets) return;
-    if ((await Promise.all(assetsFor(model).map(asset => checkAsset(directory(model), asset)))).every(Boolean)
-        && await bundleReady(model)) installed.add(model.id);
+    const folder = directory(model);
+    const checks = await Promise.all(assetsFor(model).map(async asset => {
+      if (await checkAsset(folder, asset)) return 'verified';
+      return stat(join(folder, asset[0])).then(() => 'corrupt', error => {
+        if (error.code !== 'ENOENT') throw error;
+        return 'missing';
+      });
+    }));
+    const diskState = checks.includes('corrupt') ? 'corrupt' : checks.includes('missing') || !await bundleReady(model) ? 'missing' : 'verified';
+    assetStatus.set(model.id, diskState);
+    if (diskState === 'verified') installed.add(model.id);
     else installed.delete(model.id);
   };
   const unpack = async model => {
@@ -218,11 +236,14 @@ export function makeHosts(root, ledger) {
   };
   const status = model => {
     if (model.blocked) return { installed: null, loaded: false, reason: model.blocked };
-    if (model.executable && !runtimeReady.has(model.id)) return { installed: false, loaded: false, reason: 'Build the pinned isolated runtime and verify its installation manifest.' };
-    if (model.python && !runtimeReady.has(model.id)) return { installed: false, loaded: false, reason: `Prepare the isolated ${model.python} runtime first.` };
-    if (model.assets && !installed.has(model.id)) return { installed: false, loaded: false, reason: 'Explicit verified model install required.' };
+    const diskState = assetStatus.get(model.id) ?? null;
+    const attributes = { diskState, runtimeReady: model.executable || model.python ? runtimeReady.has(model.id) : null };
+    if (model.executable && !attributes.runtimeReady) return { ...attributes, installed: false, loaded: false, reason: 'Build the pinned isolated runtime and verify its installation manifest.' };
+    if (model.python && !attributes.runtimeReady) return { ...attributes, installed: false, loaded: false, reason: `Prepare the isolated ${model.python} runtime first.` };
+    if (model.assets && !installed.has(model.id)) return { ...attributes, installed: false, loaded: false,
+      reason: diskState === 'corrupt' ? 'Model files failed verification. Reinstall to repair.' : 'Explicit verified model install required.' };
     if (model.id === 'windows-hazel' && process.platform !== 'win32') return { installed: false, loaded: false, reason: 'Requires Windows SAPI.' };
-    return { installed: model.assets ? true : null, loaded: current?.id === model.id,
+    return { ...attributes, installed: model.assets ? true : null, loaded: current?.id === model.id,
       reason: null };
   };
   const install = async model => {
@@ -240,7 +261,7 @@ export function makeHosts(root, ledger) {
       const needsUnpack = model.bundle && !await bundleReady(model);
       if (needsUnpack) required += model.bundle.expandedBytes;
       const disk = await statfs(root);
-      if (required && required + 20 * 1024 ** 3 > disk.bavail * disk.bsize) throw Error('This acquisition would cross the local 20 GiB free-space reserve.');
+      if (required && required + reserveBytes > disk.bavail * disk.bsize) throw Error('This acquisition would cross the local 20 GiB free-space reserve.');
       for (const asset of model.assets) {
         await getModelAsset(folder, model, asset, AbortSignal.timeout(asset[1] > 512 * 1024 ** 2 ? 900000 : 90000));
       }
@@ -276,6 +297,7 @@ export function makeHosts(root, ledger) {
     });
     if (model.bundle) await rm(join(directory(model), 'unpacked'), { recursive: true, force: true });
     installed.delete(model.id);
+    assetStatus.set(model.id, 'missing');
     return ledger.event('installation', { model: model.id, state: 'removed' });
   };
   const generateOnline = async (item, signal) => {
