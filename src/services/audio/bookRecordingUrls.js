@@ -1,50 +1,73 @@
-const leases = new Map();
+// A prepared result owns its verified Blob. It can materialize a URL at
+// consumption even if a previous idle URL was trimmed during lookahead.
+export function createRecordingUrls({ entries = 16, bytes = 32 * 1024 ** 2 } = {}) {
+  const live = new Map();
+  const resident = new Set();
+  let size = 0, disposed = false, epoch = 0, hits = 0, misses = 0, evictions = 0;
 
-export function retainRecordingUrl(url) {
-  const entry = leases.get(url);
-  if (!entry) return () => {};
-  entry.users++;
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    entry.users--;
-    entry.trim();
-  };
-}
-
-export function createRecordingUrls() {
-  const entries = new Map();
-  let bytes = 0;
-  function remove(id, entry) {
-    URL.revokeObjectURL(entry.url);
-    leases.delete(entry.url);
-    entries.delete(id);
-    bytes -= entry.bytes;
-  }
-  function trim() {
-    for (const [id, entry] of entries) {
-      if (entries.size <= 1 || (entries.size <= 16 && bytes <= 32 * 1024 * 1024)) break;
-      if (!entry.users && id !== newest) remove(id, entry);
+  function retire(row) {
+    if (live.get(row.id) === row) live.delete(row.id);
+    if (!row.users && resident.delete(row)) {
+      URL.revokeObjectURL(row.url);
+      size -= row.bytes;
+      evictions++;
     }
   }
-  let newest;
+  function trim(except) {
+    for (const row of live.values()) {
+      if (size <= bytes && live.size <= entries) break;
+      if (!row.users && row !== except) retire(row);
+    }
+  }
+  function materialize(id, blob) {
+    if (disposed) return null;
+    let row = live.get(id);
+    if (row) { hits++; live.delete(id); }
+    else {
+      misses++;
+      row = { id, bytes: blob.size, url: URL.createObjectURL(blob), users: 0 };
+      resident.add(row);
+      size += row.bytes;
+    }
+    live.set(id, row);
+    trim(row);
+    return row;
+  }
+  function invalidate() {
+    epoch++;
+    for (const row of live.values()) retire(row);
+  }
   return {
-    get(id, blob) {
-      newest = id;
-      let entry = entries.get(id);
-      if (entry) entries.delete(id);
-      else {
-        entry = { url: URL.createObjectURL(blob), bytes: blob.size, users: 0, trim };
-        leases.set(entry.url, entry);
-        bytes += entry.bytes;
-      }
-      entries.set(id, entry);
-      trim();
-      return entry.url;
+    prepare(id, blob) {
+      const preparedAt = epoch;
+      return () => {
+        if (preparedAt !== epoch) return null;
+        const row = materialize(id, blob);
+        if (!row) return null;
+        row.users++;
+        let released = false;
+        return { url: row.url, release() {
+          if (released) return;
+          released = true;
+          row.users--;
+          if (live.get(id) !== row) retire(row);
+          trim();
+        } };
+      };
     },
-    dispose() {
-      for (const [id, entry] of entries) remove(id, entry);
+    // Compatibility for disposable QA probes requesting a raw URL.
+    get: (id, blob) => materialize(id, blob)?.url,
+    invalidate,
+    dispose() { disposed = true; invalidate(); },
+    usage() {
+      let leases = 0, leasedBytes = 0, retiredBytes = 0;
+      for (const row of resident) {
+        leases += row.users;
+        if (row.users) leasedBytes += row.bytes;
+        if (live.get(row.id) !== row) retiredBytes += row.bytes;
+      }
+      return { entries: resident.size, bytes: size, capacity: { entries, bytes }, leases, leasedBytes,
+        retiredBytes, reclaimableBytes: size - leasedBytes, hits, misses, evictions };
     }
   };
 }

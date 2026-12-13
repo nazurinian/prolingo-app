@@ -70,6 +70,7 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
   const invalidateCoverage = () => {
     coverageRevision++;
     unitCache.invalidate();
+    urls.invalidate();
     coverageListeners.forEach(listener => listener());
   };
   const assertCurrent = () => {
@@ -1127,6 +1128,7 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
       invalidateCoverage();
       return { status: 'repaired' };
     }),
+    usage: () => ({ recordings: urls.usage(), units: unitCache.usage() }),
     getPlaybackReadStamp() {
       assertCurrent();
       assertReadable();
@@ -1148,7 +1150,10 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
       assertReadable();
       if (captured !== getSnapshot() || revision !== coverageRevision) return { status: 'stale' };
       if (result.status !== 'ready') return result;
-      return { status: 'ready', verify, ...(withUrl ? { url: urls.get(result.id, result.blob) } : {}), binary: binding.binary, id: result.id,
+      return { status: 'ready', verify, ...(withUrl ? {
+        acquire: urls.prepare(result.id, result.blob),
+        ...(!readCurrent ? { url: urls.get(result.id, result.blob) } : {})
+      } : {}), binary: binding.binary, id: result.id,
         variantId: binding.variantId, trustedComposition: binding.trustedComposition };
     },
     dispose() {

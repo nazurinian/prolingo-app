@@ -82,3 +82,31 @@ import { executeStructuredTextRuntimeAudioPlaybackService as play } from '../src
   }
   console.log('C2 final observation after pause, route change, pending restore and cancellation passed');
 }
+
+import { createRecordingUrls } from '../src/services/audio/bookRecordingUrls.js';
+{
+  const pool = createRecordingUrls({ entries: 2, bytes: 4 });
+  const prepare = (n, text = 'xx') => pool.prepare(n, new Blob([text]));
+  const next = prepare('next');
+  const main = prepare('main')(), sample = prepare('main')();
+  assert.equal(main.url, sample.url);
+  for (let i = 0; i < 5; i++) prepare(i)().release();
+  assert.equal(pool.usage().leases, 2);
+  assert.equal(pool.usage().entries, 2);
+  const pending = next();
+  pool.invalidate();
+  assert.equal(next(), null);
+  main.release(); main.release();
+  assert.equal(pool.usage().leases, 2);
+  assert.equal(await (await fetch(sample.url)).text(), 'xx');
+  pending.release();
+  const large = prepare('large', 'oversize')();
+  large.release();
+  assert.equal(pool.usage().bytes, 2);
+  pool.dispose();
+  assert.equal(await (await fetch(sample.url)).text(), 'xx');
+  sample.release();
+  assert.equal(pool.usage().bytes, 0);
+  await assert.rejects(fetch(sample.url));
+  console.log('C3 leased, deferred, over-budget, invalidated and disposed resources passed');
+}

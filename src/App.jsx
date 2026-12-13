@@ -1,5 +1,4 @@
 import { useAppNavigation, useNavigationLayer, useUnloadGuard } from './services/navigation/appNavigation.js';
-import { retainRecordingUrl } from './services/audio/bookRecordingUrls.js';
 import { useTableDeckWriter } from './hooks/useTableDeckWriter.js';
 /* ProLingo - Modular Application Shell */
 /* eslint-disable no-control-regex */
@@ -4494,11 +4493,13 @@ const MainApp = ({
 
   const playStructuredRecording = async options => {
     const token = playbackSessionRef.current;
-    const release = retainRecordingUrl(options.url);
+    const lease = options.acquire?.();
+    if (options.acquire && !lease) return { status: 'stale' };
     const result = await executeStructuredTextRuntimeAudioPlaybackService({
       ...options,
+      url: lease?.url ?? options.url,
       onInterrupted: bookQaMode ? () => pausePlayback() : null
-    }).finally(release);
+    }).finally(() => lease?.release());
     if (result.status === 'error') noteBookPlaybackIssue(token, playbackContextRef.current?.book?.attempt?.step.channel, 'media-error', true);
     return result;
   };
@@ -4721,7 +4722,7 @@ const MainApp = ({
         });
         if (!recorded || !current()) continue;
         const result = await playStructuredRecording({
-          verifyStart: recorded.runtime.verify, url: recorded.runtime.url, currentAudioObjRef, playbackResolveRef, stopSignalRef, playbackSessionRef, waitWhilePaused,
+          acquire: recorded.runtime.acquire, verifyStart: recorded.runtime.verify, url: recorded.runtime.url, currentAudioObjRef, playbackResolveRef, stopSignalRef, playbackSessionRef, waitWhilePaused,
           playbackRate: slot.rate, continuous: true,
           canStart: () => current() && canStartVerifiedBookAudio(getBookPlaybackReadStamp(), request, recorded.runtime),
           onNowPlaying: bindStructuredRuntime(target, playbackSessionId, prepareFollowing),
@@ -4813,7 +4814,7 @@ const MainApp = ({
     if (recorded) {
       const { voiceId, engine } = recorded.request.descriptor;
       const result = await playStructuredRecording({
-        verifyStart: recorded.runtime.verify, url: recorded.runtime.url, currentAudioObjRef, playbackResolveRef, stopSignalRef, playbackSessionRef, waitWhilePaused,
+        acquire: recorded.runtime.acquire, verifyStart: recorded.runtime.verify, url: recorded.runtime.url, currentAudioObjRef, playbackResolveRef, stopSignalRef, playbackSessionRef, waitWhilePaused,
         playbackRate: resolveBookOrdinaryListeningRate(document, block, null, channel, 'heading', options),
         continuous: true,
         canStart: () => current() && canStartVerifiedBookAudio(getBookPlaybackReadStamp(), recorded.request, recorded.runtime),
@@ -4874,7 +4875,7 @@ const MainApp = ({
         catch (error) { addLog('Warn', `Full Text legacy Folder audio could not be read: ${error?.message || error}. Falling back to Browser TTS.`); }
       }
       if (!playbackStillCurrent()) return;
-      if (runtimeUrl && !(bookQaMode && block?.blockType === 'conversation' && bookFullRate === null)) {
+      if ((runtimeUrl || runtime?.acquire) && !(bookQaMode && block?.blockType === 'conversation' && bookFullRate === null)) {
         const origin = bookQaMode ? 'Book QA' : runtime?.zipBacked ? 'ZIP' : runtime?.stagingBacked ? 'Staging' : runtime?.folderBacked ? 'Folder (legacy)' : 'Local';
         const localVoiceId = runtimeFull?.profile?.voiceId || runtimeFull?.artifact?.descriptor?.voiceId || null;
         const composed = Array.isArray(runtimeFull?.artifact?.descriptor?.composition);
@@ -4895,7 +4896,7 @@ const MainApp = ({
           updatedAt: Date.now()
         });
         const result = await playStructuredRecording({
-          verifyStart: runtime?.verify, url: runtimeUrl,
+          acquire: runtime?.acquire, verifyStart: runtime?.verify, url: runtimeUrl,
           currentAudioObjRef,
           playbackResolveRef,
           stopSignalRef,
@@ -5074,7 +5075,7 @@ const MainApp = ({
         // playback session may have started while the binary was being resolved.
         // Never allow the older session to start audio afterwards.
         if (!playbackStillCurrent()) return;
-        if (runtimeUrl) {
+        if (runtimeUrl || bookRuntime?.runtime.acquire) {
           const localOrigin = bookQaMode ? 'Book QA' : runtimeAudio.runtime?.folderBacked
             ? 'Folder'
             : runtimeAudio.runtime?.zipBacked
@@ -5102,7 +5103,7 @@ const MainApp = ({
             updatedAt: Date.now()
           });
           const result = await playStructuredRecording({
-            verifyStart: bookRuntime?.runtime.verify, url: runtimeUrl,
+            acquire: bookRuntime?.runtime.acquire, verifyStart: bookRuntime?.runtime.verify, url: runtimeUrl,
             currentAudioObjRef,
             playbackResolveRef,
             stopSignalRef,

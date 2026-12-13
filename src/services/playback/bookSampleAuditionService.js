@@ -1,4 +1,3 @@
-import { retainRecordingUrl } from '../audio/bookRecordingUrls.js';
 import { collectBookPortableReferences, listBookPortableTargets } from '../../domain/text/bookPortableAudioDomain.js';
 import {
   getBookRecordedProfileFromDescriptor,
@@ -232,7 +231,8 @@ export const createManagedBookSampleAuditionHost = ({
     }
 
     if (myToken !== token) return { status: 'cancelled' };
-    if (runtime?.status !== 'ready' || !runtime?.url) {
+    const lease = runtime?.status === 'ready' && runtime.acquire?.();
+    if (runtime?.status !== 'ready' || (runtime.acquire ? !lease : !runtime.url)) {
       emit({
         ...INITIAL_SAMPLE_AUDITION_STATE,
         status: 'error',
@@ -246,8 +246,10 @@ export const createManagedBookSampleAuditionHost = ({
       return { status: 'unavailable' };
     }
 
-    const audio = new Audio(runtime.url);
-    releaseByAudio.set(audio, retainRecordingUrl(runtime.url));
+    let audio;
+    try { audio = new Audio(lease?.url ?? runtime.url); }
+    catch (error) { lease?.release(); throw error; }
+    if (lease) releaseByAudio.set(audio, lease.release);
     audio.preload = 'auto';
     currentAudio = audio;
 
