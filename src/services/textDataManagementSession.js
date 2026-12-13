@@ -96,7 +96,21 @@ export const createTextDataManagementSession = ({ snapshot: initial, selection: 
     },
     navigate(nextSelection) {
       if (disposed) return false;
-      try { selection = resolveTextManagementSelection(snapshot, nextSelection); revision++; error = null; emit(); return true; }
+      try {
+        const next = resolveTextManagementSelection(snapshot, nextSelection);
+        // Only cursor fields vary within a Workspace. Keep the detached frozen
+        // tree and capabilities, but still advance the command revision.
+        if (next.workspaceId && next.workspaceId === selection.workspaceId
+          && next.collectionId === selection.collectionId && state.view && projectedRevision === revision) {
+          state = { ...state, view: freezeTextManagementView({ ...state.view, selection: structuredClone(next) }) };
+          projectedRevision = revision + 1;
+        }
+        selection = next;
+        revision++;
+        error = null;
+        emit();
+        return true;
+      }
       catch (e) { error = { code: e.code || 'INVALID_SELECTION', message: e.message }; emit(); return false; }
     },
     async dispatch(command) {

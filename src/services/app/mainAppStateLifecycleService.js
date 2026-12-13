@@ -16,17 +16,18 @@ export const executePlaylistContentSyncEffect = ({
   tableProjection, mode, textIdentityState, textDatabaseStatus, setTextDatabaseStatus, setPlaylist, setBatchConfig, tableContent, sequenceHighWater,
   setSequenceHighWater, setManualIdHighWater, addLog
 }) => {
+    const setEnd = end => setBatchConfig(previous => previous.end === end ? previous : { ...previous, end });
     try {
         if (mode === 'text') {
             // P4-A2 hydration gate: never project legacy/default rows before IndexedDB wins.
             if (textDatabaseStatus !== 'hydrated' && textDatabaseStatus !== 'ready') {
                 setPlaylist([]);
-                setBatchConfig(prev => ({ ...prev, end: 1 }));
+                setEnd(1);
                 return;
             }
             const newPlaylist = resolveTextPlaylist(textIdentityState);
             setPlaylist(newPlaylist);
-            setBatchConfig(prev => ({ ...prev, end: Math.max(1, newPlaylist.length) }));
+            setEnd(Math.max(1, newPlaylist.length));
             if (textDatabaseStatus === 'hydrated') {
                 setTextDatabaseStatus('ready');
                 addLog('Text DB', `Text UI projection ready (${newPlaylist.length} items).`);
@@ -34,18 +35,20 @@ export const executePlaylistContentSyncEffect = ({
             return;
         }
 
-        let parsed = tableProjection?.current?.content === tableContent ? tableProjection.current.rows : null;
-        if (!parsed) {
-          parsed = parseTableRecords(tableContent)
+        let projection = tableProjection?.current;
+        if (!projection || projection.content !== tableContent) {
+          const rows = parseTableRecords(tableContent)
             .sort((a, b) => (getRecordAudioNo(a) || 0) - (getRecordAudioNo(b) || 0));
-          if (tableProjection) tableProjection.current = { content: tableContent, rows: parsed };
+          projection = { content: tableContent, rows, currentMaxNo: getMaxAssignedNoFromRecords(rows),
+            manualMax: getMaxManualIdFromRecords(rows) };
+          if (tableProjection) tableProjection.current = projection;
         }
-        const currentMaxNo = getMaxAssignedNoFromRecords(parsed);
+        const { rows: parsed, currentMaxNo, manualMax } = projection;
         setPlaylist(parsed);
         // Raw/manual edits may introduce a higher NO, but deletion must never lower the counter.
         setSequenceHighWater(prev => Math.max(prev, currentMaxNo));
-        setManualIdHighWater(prev => Math.max(prev, getMaxManualIdFromRecords(parsed)));
-        setBatchConfig(prev => ({ ...prev, end: Math.max(1, sequenceHighWater, currentMaxNo) }));
+        setManualIdHighWater(prev => Math.max(prev, manualMax));
+        setEnd(Math.max(1, sequenceHighWater, currentMaxNo));
     } catch (error) {
         console.error("Error parsing content:", error);
         addLog("Error", `Gagal memproses data: ${error.message}`);

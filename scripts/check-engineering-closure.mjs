@@ -269,3 +269,23 @@ import { inspectProLingoStorage } from '../src/services/persistence/storageSafet
   pool.dispose();
   console.log('C8b one-use plan, protected IDs, acquired after plan, stale connection and no storage passed');
 }
+
+import { createJourneyToLondonFixture } from './fixtures/uat4/journey-to-london.js';
+import { createTextDataManagementSession } from '../src/services/textDataManagementSession.js';
+{
+  const { snapshot, ids } = createJourneyToLondonFixture();
+  const session = createTextDataManagementSession({ snapshot, selection: { workspaceId: ids.documentId } });
+  const first = session.getState();
+  for (const segment of snapshot.segments.slice(0, 12)) {
+    assert.ok(session.navigate({ workspaceId: ids.documentId, segmentId: segment.id }));
+    assert.equal(session.getState().view.workspace, first.view.workspace);
+    assert.equal(session.getState().view.selection.segmentId, segment.id);
+  }
+  assert.equal(session.getState().revision, first.revision + 12);
+  assert.equal(first.view.selection.segmentId, undefined);
+  assert.equal(session.navigate({ workspaceId: ids.documentId, segmentId: 'missing' }), false);
+  session.navigate({});
+  assert.equal(session.getState().view.workspace, null);
+  session.dispose();
+  console.log('C9 immutable same-workspace projection reuse, revision, bad selection and catalog return passed');
+}
