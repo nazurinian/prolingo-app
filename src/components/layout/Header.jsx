@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { APP_CHECKPOINT_ID, APP_CHECKPOINT_LABEL, APP_VERSION_LABEL } from '../../constants/appMetadata';
+import { APP_VERSION_LABEL } from '../../constants/appMetadata';
 import { getTextWorkspaceBadge } from '../../domain/text/textWorkspaceTaxonomyDomain';
 import {
   PanelLeftClose, PanelLeftOpen, Mic, Database, Trash2, Save, FileDown,
@@ -195,11 +195,8 @@ const Header = ({
             </div>
             <div className={`min-w-0 ${isMobile && (bookQaMode || productionBook) ? 'hidden sm:block' : ''}`}>
               <h1 className={`font-bold text-slate-900 dark:text-white leading-tight truncate ${isMobile ? 'text-sm tracking-tight' : ''}`}>
-                ProLingo <span className="hidden md:inline text-indigo-500">{APP_VERSION_LABEL}</span>
+                ProLingo <span className="hidden md:inline text-xs font-semibold text-indigo-500 dark:text-indigo-400">{APP_VERSION_LABEL}</span>
               </h1>
-              <p className="hidden md:block text-[8px] leading-tight font-bold text-slate-400 dark:text-slate-500 truncate max-w-40" title={APP_CHECKPOINT_LABEL}>
-                Checkpoint: {APP_CHECKPOINT_ID}
-              </p>
             </div>
           </div>
         </div>
@@ -243,19 +240,19 @@ const Header = ({
               <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-700 p-1 rounded-lg border border-slate-200 dark:border-slate-600 flex-shrink min-w-0 max-w-full overflow-hidden">
                 <Database className="w-4 h-4 text-slate-500 dark:text-slate-400 ml-1 flex-shrink-0" />
                 <div className="flex items-center flex-shrink min-w-0">
-                  <select disabled={isSystemBusy} className={`bg-transparent text-sm font-semibold text-slate-700 dark:text-slate-200 outline-none w-16 lg:w-28 cursor-pointer flex-shrink min-w-0 dark:bg-slate-700 ${isSystemBusy ? 'cursor-not-allowed opacity-50' : ''}`} onChange={handleLoadDeck} value={selectedDeckId}>
+                  <select disabled={isSystemBusy} aria-label="Load saved deck" className={`bg-transparent text-sm font-semibold text-slate-700 dark:text-slate-200 outline-none w-20 lg:w-40 xl:w-52 cursor-pointer flex-shrink min-w-0 dark:bg-slate-700 ${isSystemBusy ? 'cursor-not-allowed opacity-50' : ''}`} onChange={handleLoadDeck} value={selectedDeckId}>
                     <option value="" disabled>Load Saved...</option>
                     {Object.keys(savedDecks).map(name => <option key={name} value={name}>{name}</option>)}
                   </select>
-                  {selectedDeckId && <button disabled={isSystemBusy} onClick={handleDeleteDeckInit} className={`p-1 hover:bg-red-100 dark:hover:bg-red-900/30 text-slate-400 hover:text-red-500 rounded transition flex-shrink-0 ${isSystemBusy ? 'cursor-not-allowed opacity-50 pointer-events-none' : ''}`} title="Hapus Deck Ini"><Trash2 className="w-3.5 h-3.5" /></button>}
+                  {selectedDeckId && <button type="button" aria-label="Delete this deck" disabled={isSystemBusy} onClick={handleDeleteDeckInit} className={`p-1 hover:bg-red-100 dark:hover:bg-red-900/30 text-slate-400 hover:text-red-500 rounded transition flex-shrink-0 ${isSystemBusy ? 'cursor-not-allowed opacity-50 pointer-events-none' : ''}`} title="Delete this deck"><Trash2 className="w-3.5 h-3.5" /></button>}
                 </div>
                 <div className="h-4 w-[1px] bg-slate-300 dark:bg-slate-500 mx-1 flex-shrink-0"></div>
-                <input disabled={isSystemBusy} className="bg-transparent text-sm w-16 lg:w-24 outline-none disabled:opacity-50 flex-shrink min-w-0 dark:text-white" placeholder="Sheet Name" value={currentDeckName} onChange={(e) => setCurrentDeckName(e.target.value)} />
-                <button disabled={isSystemBusy} onClick={handleSaveDeck} className={`p-1 hover:bg-white dark:hover:bg-slate-600 text-green-600 dark:text-green-400 rounded flex-shrink-0 ${isSystemBusy ? 'cursor-not-allowed opacity-50 pointer-events-none' : ''}`} title="Save Draft to Cache"><Save className="w-4 h-4" /></button>
+                <input disabled={isSystemBusy} aria-label="Deck name" className="bg-transparent text-sm w-20 lg:w-32 xl:w-44 outline-none disabled:opacity-50 flex-shrink min-w-0 dark:text-white" placeholder="Sheet Name" value={currentDeckName} onChange={(e) => setCurrentDeckName(e.target.value)} />
+                <button type="button" aria-label="Save draft to cache" disabled={isSystemBusy} onClick={handleSaveDeck} className={`p-1 hover:bg-white dark:hover:bg-slate-600 text-green-600 dark:text-green-400 rounded flex-shrink-0 ${isSystemBusy ? 'cursor-not-allowed opacity-50 pointer-events-none' : ''}`} title="Save Draft to Cache"><Save className="w-4 h-4" /></button>
               </div>
               <div className="flex items-center gap-1 flex-shrink-0">
                 <span className={`hidden lg:inline-flex px-2 py-1 rounded text-[9px] font-bold whitespace-nowrap ${isCsvDirty ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'}`}>{isCsvDirty ? `CSV +${csvChangeSummary.added} ~${csvChangeSummary.modified} -${csvChangeSummary.deleted}` : 'CSV SAVED'}</span>
-                <button disabled={isSystemBusy || !isCsvDirty} onClick={saveUpdatedCSV} className={`p-1.5 rounded border flex-shrink-0 ${isCsvDirty ? 'border-amber-200 text-amber-700 hover:bg-amber-50 dark:border-amber-800 dark:text-amber-300 dark:hover:bg-amber-900/20' : 'border-slate-200 text-slate-300 dark:border-slate-700 dark:text-slate-600'} ${(isSystemBusy || !isCsvDirty) ? 'cursor-not-allowed opacity-60' : ''}`} title="Save Updated CSV"><FileDown className="w-4 h-4" /></button>
+                <button type="button" aria-label="Save updated CSV" disabled={isSystemBusy || !isCsvDirty} onClick={saveUpdatedCSV} className={`p-1.5 rounded border flex-shrink-0 ${isCsvDirty ? 'border-amber-200 text-amber-700 hover:bg-amber-50 dark:border-amber-800 dark:text-amber-300 dark:hover:bg-amber-900/20' : 'border-slate-200 text-slate-300 dark:border-slate-700 dark:text-slate-600'} ${(isSystemBusy || !isCsvDirty) ? 'cursor-not-allowed opacity-60' : ''}`} title="Save Updated CSV"><FileDown className="w-4 h-4" /></button>
               </div>
             </>
           ) : null}

@@ -154,7 +154,7 @@ export const useMainAppPrimaryState = ({ initialMode = 'table', sessionOnly = fa
 
   const [edgeRate, setEdgeRate] = useState(0); // -50 to +50 (Percent)
   const [edgePitch, setEdgePitch] = useState(0); // -20 to +20 (Hz)
-  const [edgeHealth, setEdgeHealth] = useState({ status: 'idle', message: 'Belum dites' });
+  const [edgeHealth, setEdgeHealth] = useState({ status: 'idle', message: 'Not checked' });
 
   const [localAudioMapTable, setLocalAudioMapTable] = useState({}); 
   const [localAudioMapText, setLocalAudioMapText] = useState({});

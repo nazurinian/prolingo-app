@@ -119,7 +119,7 @@ export default function DesktopSystemControls({
                             </div>
                             <p className="mt-1 break-words opacity-80">{edgeHealth.message}</p>
                         </div>
-                        <p className="text-[9px] text-slate-400 text-right">Local Backend (/api/tts)</p>
+                        <p className="text-[9px] text-slate-400 text-right">TTS generation endpoint (/api/tts)</p>
                     </div>
                 )}
 
@@ -152,7 +152,7 @@ export default function DesktopSystemControls({
                     {!geminiOwnerUnlocked && geminiByokRegistered && <button type="button" disabled={isSystemBusy} onClick={onGeminiByokClear} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-600 text-[10px] font-bold text-slate-600 dark:text-slate-300 disabled:opacity-50">Remove My API Key</button>}
                     {!geminiOwnerUnlocked && geminiOwnerConfigured && <button type="button" disabled={isSystemBusy} onClick={onGeminiOwnerUnlock} className="w-full px-2 py-1.5 rounded border border-purple-200 dark:border-purple-800 text-[10px] font-bold text-purple-700 dark:text-purple-300 disabled:opacity-50">Owner Unlock</button>}
                     {geminiOwnerUnlocked && <button type="button" disabled={isSystemBusy} onClick={onGeminiOwnerLock} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-600 text-[10px] font-bold text-slate-600 dark:text-slate-300 disabled:opacity-50">Owner Lock</button>}
-                    {!geminiByokAvailable && !geminiOwnerUnlocked && <p className="text-[9px] text-amber-600 dark:text-amber-400">BYOK vault belum dikonfigurasi di server.</p>}
+                    {!geminiByokAvailable && !geminiOwnerUnlocked && <p className="text-[10px] text-amber-600 dark:text-amber-400">BYOK vault is not configured on this server.</p>}
                   </>
                 )}
                 {legacyAudioFolderSupported ? (

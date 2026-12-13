@@ -59,6 +59,7 @@ export const renderPlaybackSequenceBuilderView = ({
               type="button"
               disabled={vocabularyPlayOrder !== 'shuffle' || isPlaying}
               onClick={reshuffleVocabularyPlayback}
+              aria-label="Create a fresh vocabulary shuffle order"
               title="Create a fresh no-repeat vocabulary order"
               className="rounded-md border border-emerald-200 dark:border-emerald-800 px-2 py-1.5 text-emerald-700 dark:text-emerald-400 disabled:opacity-30 disabled:cursor-not-allowed"
             >
@@ -106,8 +107,8 @@ export const renderPlaybackSequenceBuilderView = ({
             <p className="text-[9px] text-slate-400">Top → bottom = order • {enabledCount} enabled • {enabledPlayCount} plays/item</p>
           </div>
           <div className="flex gap-1">
-            <button type="button" onClick={shufflePlaybackSequence} title="Shuffle part order" className="p-1.5 rounded border border-slate-200 dark:border-slate-600 text-slate-500 hover:text-violet-600 dark:text-slate-400"><Shuffle className="w-3.5 h-3.5"/></button>
-            <button type="button" onClick={resetPlaybackSequence} title="Reset to Word EN → Sentence EN" className="p-1.5 rounded border border-slate-200 dark:border-slate-600 text-slate-500 hover:text-violet-600 dark:text-slate-400"><RotateCcw className="w-3.5 h-3.5"/></button>
+            <button type="button" onClick={shufflePlaybackSequence} aria-label="Shuffle playback part order" title="Shuffle part order" className="p-1.5 rounded border border-slate-200 dark:border-slate-600 text-slate-500 hover:text-violet-600 dark:text-slate-400"><Shuffle className="w-3.5 h-3.5"/></button>
+            <button type="button" onClick={resetPlaybackSequence} aria-label="Reset playback sequence to default" title="Reset to Word EN → Sentence EN" className="p-1.5 rounded border border-slate-200 dark:border-slate-600 text-slate-500 hover:text-violet-600 dark:text-slate-400"><RotateCcw className="w-3.5 h-3.5"/></button>
           </div>
         </div>
 
@@ -122,35 +123,35 @@ export const renderPlaybackSequenceBuilderView = ({
                 <div key={entry.key} className={`rounded-lg border px-2 py-1.5 space-y-1 ${active ? 'border-violet-200 dark:border-violet-800 bg-violet-50/60 dark:bg-violet-900/15' : 'border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60'} ${available ? '' : 'opacity-40'}`}>
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="w-5 text-[9px] text-center font-mono text-slate-400 flex-shrink-0">{index + 1}</span>
-                    <button type="button" disabled={!available} onClick={() => togglePlaybackSequencePart(entry.key)} className={`${active ? (meta.language === 'IDN' ? 'text-amber-600 dark:text-amber-400' : 'text-violet-600 dark:text-violet-400') : 'text-slate-400'} disabled:cursor-not-allowed flex-shrink-0`}>{active ? <CheckSquare className="w-4 h-4"/> : <Square className="w-4 h-4"/>}</button>
+                    <button type="button" aria-label={`Toggle ${meta.label}`} aria-pressed={active} disabled={!available} onClick={() => togglePlaybackSequencePart(entry.key)} className={`${active ? (meta.language === 'IDN' ? 'text-amber-600 dark:text-amber-400' : 'text-violet-600 dark:text-violet-400') : 'text-slate-400'} disabled:cursor-not-allowed flex-shrink-0`}>{active ? <CheckSquare className="w-4 h-4"/> : <Square className="w-4 h-4"/>}</button>
                     <button type="button" disabled={!available} onClick={() => togglePlaybackSequencePart(entry.key)} className={`flex-1 min-w-0 text-left text-[10px] font-bold truncate ${active ? 'text-slate-700 dark:text-slate-200' : 'text-slate-400'} disabled:cursor-not-allowed`}>{meta.label}</button>
                     <span className={`text-[8px] font-black px-1 rounded flex-shrink-0 ${meta.language === 'IDN' ? 'text-amber-600 bg-amber-50 dark:bg-amber-900/20' : 'text-indigo-600 bg-indigo-50 dark:bg-indigo-900/20'}`}>{meta.language}</span>
                   </div>
                   <div className="flex items-center justify-between gap-2 pl-7">
                     <div className="flex items-center rounded-md border border-slate-200 dark:border-slate-600 overflow-hidden" title="Repeat this part per item (1–5x)">
-                      <button type="button" disabled={!available || (entry.repeat || 1) <= 1} onClick={() => setPlaybackSequencePartRepeat(entry.key, (entry.repeat || 1) - 1)} className="w-7 h-7 text-sm font-black text-slate-500 disabled:opacity-20 active:bg-slate-100 dark:active:bg-slate-700">−</button>
+                      <button type="button" aria-label={`Decrease ${meta.label} repeat`} disabled={!available || (entry.repeat || 1) <= 1} onClick={() => setPlaybackSequencePartRepeat(entry.key, (entry.repeat || 1) - 1)} className="w-7 h-7 text-sm font-black text-slate-500 disabled:opacity-20 active:bg-slate-100 dark:active:bg-slate-700">−</button>
                       <span className="min-w-[34px] text-center text-[9px] font-black text-violet-600 dark:text-violet-400 border-x border-slate-200 dark:border-slate-600">{entry.repeat || 1}x</span>
-                      <button type="button" disabled={!available || (entry.repeat || 1) >= 5} onClick={() => setPlaybackSequencePartRepeat(entry.key, (entry.repeat || 1) + 1)} className="w-7 h-7 text-sm font-black text-slate-500 disabled:opacity-20 active:bg-slate-100 dark:active:bg-slate-700">+</button>
+                      <button type="button" aria-label={`Increase ${meta.label} repeat`} disabled={!available || (entry.repeat || 1) >= 5} onClick={() => setPlaybackSequencePartRepeat(entry.key, (entry.repeat || 1) + 1)} className="w-7 h-7 text-sm font-black text-slate-500 disabled:opacity-20 active:bg-slate-100 dark:active:bg-slate-700">+</button>
                     </div>
                     <div className="flex items-center gap-0.5" aria-label={`Reorder ${meta.label}`}>
-                      <button type="button" disabled={index === 0} onClick={() => movePlaybackSequencePart(entry.key, -1)} className="w-8 h-7 rounded-md text-slate-400 hover:text-violet-600 dark:text-slate-500 dark:hover:text-violet-400 disabled:opacity-15 flex items-center justify-center" title="Move up"><ChevronUp className="w-4 h-4"/></button>
-                      <button type="button" disabled={index === playbackSequence.length - 1} onClick={() => movePlaybackSequencePart(entry.key, 1)} className="w-8 h-7 rounded-md text-slate-400 hover:text-violet-600 dark:text-slate-500 dark:hover:text-violet-400 disabled:opacity-15 flex items-center justify-center" title="Move down"><ChevronDown className="w-4 h-4"/></button>
+                      <button type="button" aria-label={`Move ${meta.label} up`} disabled={index === 0} onClick={() => movePlaybackSequencePart(entry.key, -1)} className="w-8 h-7 rounded-md text-slate-400 hover:text-violet-600 dark:text-slate-500 dark:hover:text-violet-400 disabled:opacity-15 flex items-center justify-center" title="Move up"><ChevronUp className="w-4 h-4"/></button>
+                      <button type="button" aria-label={`Move ${meta.label} down`} disabled={index === playbackSequence.length - 1} onClick={() => movePlaybackSequencePart(entry.key, 1)} className="w-8 h-7 rounded-md text-slate-400 hover:text-violet-600 dark:text-slate-500 dark:hover:text-violet-400 disabled:opacity-15 flex items-center justify-center" title="Move down"><ChevronDown className="w-4 h-4"/></button>
                     </div>
                   </div>
                 </div>
               ) : (
                 <div key={entry.key} className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 ${active ? 'border-violet-200 dark:border-violet-800 bg-violet-50/60 dark:bg-violet-900/15' : 'border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60'} ${available ? '' : 'opacity-40'}`}>
                   <span className="w-5 text-[9px] text-center font-mono text-slate-400">{index + 1}</span>
-                  <button type="button" disabled={!available} onClick={() => togglePlaybackSequencePart(entry.key)} className={`${active ? (meta.language === 'IDN' ? 'text-amber-600 dark:text-amber-400' : 'text-violet-600 dark:text-violet-400') : 'text-slate-400'} disabled:cursor-not-allowed`}>{active ? <CheckSquare className="w-4 h-4"/> : <Square className="w-4 h-4"/>}</button>
+                  <button type="button" aria-label={`Toggle ${meta.label}`} aria-pressed={active} disabled={!available} onClick={() => togglePlaybackSequencePart(entry.key)} className={`${active ? (meta.language === 'IDN' ? 'text-amber-600 dark:text-amber-400' : 'text-violet-600 dark:text-violet-400') : 'text-slate-400'} disabled:cursor-not-allowed`}>{active ? <CheckSquare className="w-4 h-4"/> : <Square className="w-4 h-4"/>}</button>
                   <button type="button" disabled={!available} onClick={() => togglePlaybackSequencePart(entry.key)} className={`flex-1 text-left text-xs font-bold ${active ? 'text-slate-700 dark:text-slate-200' : 'text-slate-400'} disabled:cursor-not-allowed`}>{meta.label}</button>
                   <span className={`text-[8px] font-black px-1 rounded ${meta.language === 'IDN' ? 'text-amber-600 bg-amber-50 dark:bg-amber-900/20' : 'text-indigo-600 bg-indigo-50 dark:bg-indigo-900/20'}`}>{meta.language}</span>
                   <div className="flex items-center rounded-md border border-slate-200 dark:border-slate-600 overflow-hidden" title="Repeat this part per item (1–5x)">
-                    <button type="button" disabled={!available || (entry.repeat || 1) <= 1} onClick={() => setPlaybackSequencePartRepeat(entry.key, (entry.repeat || 1) - 1)} className="w-5 h-6 text-[11px] font-black text-slate-500 disabled:opacity-20">−</button>
+                    <button type="button" aria-label={`Decrease ${meta.label} repeat`} disabled={!available || (entry.repeat || 1) <= 1} onClick={() => setPlaybackSequencePartRepeat(entry.key, (entry.repeat || 1) - 1)} className="w-5 h-6 text-[11px] font-black text-slate-500 disabled:opacity-20">−</button>
                     <span className="min-w-[28px] text-center text-[9px] font-black text-violet-600 dark:text-violet-400 border-x border-slate-200 dark:border-slate-600">{entry.repeat || 1}x</span>
-                    <button type="button" disabled={!available || (entry.repeat || 1) >= 5} onClick={() => setPlaybackSequencePartRepeat(entry.key, (entry.repeat || 1) + 1)} className="w-5 h-6 text-[11px] font-black text-slate-500 disabled:opacity-20">+</button>
+                    <button type="button" aria-label={`Increase ${meta.label} repeat`} disabled={!available || (entry.repeat || 1) >= 5} onClick={() => setPlaybackSequencePartRepeat(entry.key, (entry.repeat || 1) + 1)} className="w-5 h-6 text-[11px] font-black text-slate-500 disabled:opacity-20">+</button>
                   </div>
-                  <button type="button" disabled={index === 0} onClick={() => movePlaybackSequencePart(entry.key, -1)} className="w-6 h-6 rounded border border-slate-200 dark:border-slate-600 text-[11px] font-black text-slate-500 disabled:opacity-20">↑</button>
-                  <button type="button" disabled={index === playbackSequence.length - 1} onClick={() => movePlaybackSequencePart(entry.key, 1)} className="w-6 h-6 rounded border border-slate-200 dark:border-slate-600 text-[11px] font-black text-slate-500 disabled:opacity-20">↓</button>
+                  <button type="button" aria-label={`Move ${meta.label} up`} disabled={index === 0} onClick={() => movePlaybackSequencePart(entry.key, -1)} className="w-6 h-6 rounded border border-slate-200 dark:border-slate-600 text-[11px] font-black text-slate-500 disabled:opacity-20">↑</button>
+                  <button type="button" aria-label={`Move ${meta.label} down`} disabled={index === playbackSequence.length - 1} onClick={() => movePlaybackSequencePart(entry.key, 1)} className="w-6 h-6 rounded border border-slate-200 dark:border-slate-600 text-[11px] font-black text-slate-500 disabled:opacity-20">↓</button>
                 </div>
               )
             );

@@ -81,10 +81,11 @@ export const renderPlaylistViewport = ({
         let emptyContent = null;
         if (mode === 'table' && tableViewMode === 'study') {
             emptyContent = (
-             <div className="text-center text-slate-400">
+             <div className="text-center text-slate-400 dark:text-slate-400">
                  <ListPlus className="w-16 h-16 mx-auto mb-4 opacity-20"/>
-                 <p className="font-medium">Study Queue Kosong</p>
-                 <button onClick={() => setTableViewMode('master')} className="mt-4 px-4 py-2 bg-indigo-50 text-indigo-600 rounded text-xs font-bold hover:bg-indigo-100 dark:hover:bg-indigo-900/50">
+                 <p className="font-medium text-slate-600 dark:text-slate-300">Study Queue is empty</p>
+                 <p className="text-xs mt-1 opacity-75">Add items from Master Data or use Queue range to build a study set.</p>
+                 <button type="button" onClick={() => setTableViewMode('master')} className="mt-4 px-4 py-2 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800 rounded-lg text-xs font-bold hover:bg-indigo-100 dark:hover:bg-indigo-900/50">
                      Go to Master Data
                  </button>
              </div>
@@ -92,24 +93,24 @@ export const renderPlaylistViewport = ({
         } else if (mode === 'table' && tableViewMode === 'master') {
              const hasUnderlyingData = playlist.some(item => item.isStructured);
              emptyContent = (
-             <div className="text-center text-slate-400">
+             <div className="text-center text-slate-400 dark:text-slate-400">
                  <Table className="w-16 h-16 mx-auto mb-4 opacity-20"/>
-                 <p className="font-medium">{hasUnderlyingData ? 'Tidak ada hasil yang cocok' : 'Belum ada data'}</p>
-                 <p className="text-xs mt-2 opacity-70">{hasUnderlyingData ? 'Ubah search/filter untuk menampilkan data.' : 'Import CSV atau gunakan Add Manual.'}</p>
+                 <p className="font-medium text-slate-600 dark:text-slate-300">{hasUnderlyingData ? 'No matching vocabulary found' : 'No vocabulary data yet'}</p>
+                 <p className="text-xs mt-2 opacity-75">{hasUnderlyingData ? 'Adjust your search or filters to display entries.' : 'Import a CSV file or use Add Manual in Data.'}</p>
              </div>
             );
         } else if (mode === 'text') {
              emptyContent = (
              <div className="text-center text-slate-400">
                  <FileText className="w-16 h-16 mx-auto mb-4 opacity-20"/>
-                 <p className="font-medium">Text Editor Kosong</p>
-                 <p className="text-xs mt-2 opacity-70">Ketik teks di atas atau paste di kolom input kiri</p>
+                 <p className="font-medium">Text editor is empty</p>
+                 <p className="text-xs mt-2 opacity-70">Type text above or paste content in the left panel.</p>
              </div>
             );
         }
 
         return (
-            <div className="w-full h-full flex flex-col items-center p-4 min-h-[50vh]">
+            <div className={`w-full h-full flex flex-col items-center min-h-[50vh] ${!isMobile && mode === 'table' ? 'max-w-4xl mx-auto px-2 md:px-4 pt-2 md:pt-4' : 'p-4'}`}>
                  {/* Text Mode Input - Keep visible at top */}
                  {mode === 'text' && (
                      <div className="w-full mb-8 z-10">
@@ -118,7 +119,7 @@ export const renderPlaylistViewport = ({
                                  ref={newItemTextareaRef}
                                  disabled={isSystemBusy}
                                  className={`flex-1 text-sm border border-slate-300 dark:border-slate-600 rounded-lg p-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent resize-none overflow-y-auto min-h-[42px] max-h-[100px] ${isSystemBusy ? 'bg-slate-50 dark:bg-slate-700 cursor-not-allowed' : 'bg-white dark:bg-slate-800 dark:text-white'}`}
-                                 placeholder="Ketik atau paste teks baru..."
+                                 placeholder="Type or paste new text..."
                                  value={newTextItem}
                                  onChange={(e) => setNewTextItem(e.target.value)}
                                  onKeyDown={(e) => { if(e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleAddTextItem(); }}}
@@ -166,10 +167,12 @@ export const renderPlaylistViewport = ({
     return (
       <div 
          ref={listContainerRef} 
-         onScroll={handleScroll} 
+         onScroll={handleScroll}
+         data-table-desktop-scroller={!isMobile && mode === 'table' ? 'true' : undefined}
          className={`${isMobile ? 'overflow-visible' : 'h-full overflow-y-auto pb-0 custom-scrollbar'} relative w-full touch-pan-y`}
          style={isMobile ? { paddingBottom: MOBILE_BOTTOM_PLAYER_RESERVE_CSS } : undefined}
       >
+        <div className={!isMobile && mode === 'table' ? 'max-w-4xl mx-auto px-2 md:px-4 pt-2 md:pt-4' : 'w-full'}>
         {mode === 'text' && (
              <div className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 pb-2 px-1">
                  <div className="bg-white dark:bg-slate-800 p-3 rounded-xl border border-indigo-100 dark:border-slate-700 shadow-sm flex gap-2 items-start">
@@ -177,7 +180,7 @@ export const renderPlaylistViewport = ({
                          ref={newItemTextareaRef}
                          disabled={isSystemBusy}
                          className={`flex-1 text-sm border border-slate-300 dark:border-slate-600 rounded-lg p-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent resize-none overflow-y-auto min-h-[42px] max-h-[100px] ${isSystemBusy ? 'bg-slate-50 dark:bg-slate-700 cursor-not-allowed' : 'bg-white dark:bg-slate-800 dark:text-white'}`}
-                         placeholder="Ketik atau paste teks baru..."
+                         placeholder="Type or paste new text..."
                          value={newTextItem}
                          onChange={(e) => setNewTextItem(e.target.value)}
                          onKeyDown={(e) => { if(e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleAddTextItem(); }}}
@@ -350,6 +353,7 @@ export const renderPlaylistViewport = ({
                    );
                }
              })}
+        </div>
         </div>
       </div>
     );
