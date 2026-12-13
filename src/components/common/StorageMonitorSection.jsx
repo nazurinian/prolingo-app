@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { HardDrive, RefreshCw, Shield, Trash2, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { HardDrive, RefreshCw, Shield, MemoryStick, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
 import { storageMonitor } from '../../services/persistence/storageMonitor.js';
 import { formatStorageBytes } from '../../domain/progress/storageSafetyDomain.js';
 import { SHARED_CONTROL_TOKENS } from '../text/presentation/sharedDesignTokens.js';
@@ -120,7 +120,7 @@ function formatRowValue(row) {
     parts.push(formatStorageBytes(row.bytes));
   }
   if (Number.isFinite(row.count)) {
-    const unit = row.unit || 'entries';
+    const unit = row.count === 1 && row.unit === 'entries' ? 'entry' : row.unit || 'entries';
     parts.push(`${row.count} ${unit}`);
   } else if (typeof row.inFlight === 'boolean') {
     parts.push(row.inFlight ? 'Busy' : 'Idle');
@@ -159,48 +159,35 @@ export default function StorageMonitorSection({
   title = 'Storage Monitor',
   className = ''
 }) {
-  const [detail, setDetail] = useState('summary');
-  const [snapshot, setSnapshot] = useState(() => storageMonitor.getSnapshot(scope));
-  const [originSnapshot, setOriginSnapshot] = useState(() => (includeOrigin ? storageMonitor.getSnapshot('origin') : null));
+  const snapshot = useSyncExternalStore(
+    useCallback(listener => storageMonitor.subscribe(scope, listener), [scope]),
+    () => storageMonitor.getSnapshot(scope)
+  );
+  const originSnapshot = useSyncExternalStore(
+    useCallback(listener => includeOrigin ? storageMonitor.subscribe('origin', listener) : () => {}, [includeOrigin]),
+    () => includeOrigin ? storageMonitor.getSnapshot('origin') : null
+  );
+  const detail = snapshot.detail ?? 'summary';
+  const [inventoryOpen, setInventoryOpen] = useState(false);
   const [trimPlan, setTrimPlan] = useState(null);
   const [trimBusy, setTrimBusy] = useState(false);
   const [trimNotice, setTrimNotice] = useState(null);
-  const abortRef = useRef(null);
-
-  const runRefresh = useCallback((requestedDetail = detail) => {
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
+  // Refresh belongs to the shared scope. Closing one view must not cancel a sibling's capture.
+  const runRefresh = requestedDetail => {
     setTrimPlan(null);
-    void storageMonitor.refresh(scope, { detail: requestedDetail, signal: controller.signal }).catch(() => {});
-    if (includeOrigin) {
-      void storageMonitor.refresh('origin', { detail: 'summary', signal: controller.signal }).catch(() => {});
-    }
-  }, [scope, detail, includeOrigin]);
+    void storageMonitor.refresh(scope, { detail: requestedDetail }).catch(() => {});
+    if (includeOrigin) void storageMonitor.refresh('origin').catch(() => {});
+  };
 
   useEffect(() => {
-    const syncScope = () => setSnapshot(storageMonitor.getSnapshot(scope));
-    const unsubScope = storageMonitor.subscribe(scope, syncScope);
-    const unsubOrigin = includeOrigin
-      ? storageMonitor.subscribe('origin', () => setOriginSnapshot(storageMonitor.getSnapshot('origin')))
-      : null;
-
-    syncScope();
-    if (includeOrigin) setOriginSnapshot(storageMonitor.getSnapshot('origin'));
-
-    const controller = new AbortController();
-    abortRef.current = controller;
-    void storageMonitor.refresh(scope, { detail, signal: controller.signal }).catch(() => {});
-    if (includeOrigin) {
-      void storageMonitor.refresh('origin', { detail: 'summary', signal: controller.signal }).catch(() => {});
+    const current = storageMonitor.getSnapshot(scope);
+    if (!current.refreshing && (!current.detail || current.detail === 'summary')) {
+      void storageMonitor.refresh(scope).catch(() => {});
     }
-
-    return () => {
-      controller.abort();
-      unsubScope();
-      unsubOrigin?.();
-    };
-  }, [scope, detail, includeOrigin]);
+    if (includeOrigin && !storageMonitor.getSnapshot('origin').refreshing) {
+      void storageMonitor.refresh('origin').catch(() => {});
+    }
+  }, [scope, includeOrigin]);
 
   // Drop any held opaque plan token immediately if snapshot epoch advances.
   useEffect(() => {
@@ -240,18 +227,18 @@ export default function StorageMonitorSection({
         setTrimNotice({
           tone: 'ok',
           text: result.released > 0
-            ? `Released ${result.released} idle recording${result.released === 1 ? '' : 's'} (${formatStorageBytes(result.bytes || 0)}).`
-            : 'No idle recordings needed trimming.'
+            ? `Released ${result.released} idle recording URL${result.released === 1 ? '' : 's'}${Number.isFinite(result.bytes) ? ` (${formatStorageBytes(result.bytes)})` : ''}.`
+            : 'No idle recording URLs needed trimming.'
         });
-      } else if (result.status === 'stale') {
+      } else if (result.status === 'stale' || result.status === 'invalid') {
         setTrimNotice({
           tone: 'warn',
-          text: 'Book state changed before trim ran. Refresh and plan again if needed.'
+          text: 'Trim plan expired or Book changed. Refresh and plan again if needed.'
         });
       } else {
         setTrimNotice({
           tone: 'warn',
-          text: 'Idle recordings cannot be trimmed right now (in use or Book is busy).'
+          text: 'Idle recording URLs cannot be trimmed right now (in use or Book is busy).'
         });
       }
     } finally {
@@ -263,7 +250,11 @@ export default function StorageMonitorSection({
   const originHasBoth = originRow?.status === 'ok' && Number.isFinite(originRow.usage) && Number.isFinite(originRow.quota);
   const originHasUsageOnly = originRow?.status === 'ok' && Number.isFinite(originRow.usage) && !Number.isFinite(originRow.quota);
 
-  const rows = snapshot?.rows || [];
+  const rows = snapshot.rows;
+  const essentials = compact && detail === 'summary'
+    ? rows.filter(row => ['recordings', 'writers-busy', 'downloads-running', 'all-decks', 'active-rows', 'folder-urls'].includes(row.id))
+    : rows;
+  const canFold = essentials.length > 0 && essentials.length < rows.length;
 
   return (
     <section
@@ -284,7 +275,7 @@ export default function StorageMonitorSection({
           <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
             Scope: <span className="font-medium text-slate-700 dark:text-slate-300 capitalize">{scope}</span>
             {' · '}
-            Captured {formatCapturedTime(snapshot?.capturedAt)}
+            {snapshot.capturedAt ? `Captured ${formatCapturedTime(snapshot.capturedAt)}` : 'Not captured'}
           </p>
         </div>
         <button
@@ -307,7 +298,9 @@ export default function StorageMonitorSection({
             <button
               key={option.id}
               type="button"
-              onClick={() => setDetail(option.id)}
+              aria-pressed={active}
+              disabled={snapshot.refreshing}
+              onClick={() => runRefresh(option.id)}
               className={`flex-1 min-w-0 rounded-md px-2 py-1 text-[10px] font-semibold transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
                 active
                   ? 'bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 shadow-xs'
@@ -340,7 +333,7 @@ export default function StorageMonitorSection({
       {/* Telemetry rows */}
       {rows.length > 0 ? (
         <div className="divide-y divide-slate-100 dark:divide-slate-800/80 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 overflow-hidden">
-          {rows.map(row => {
+          {(canFold && !inventoryOpen ? essentials : rows).map(row => {
             const formatted = formatRowValue(row);
             const basisLabel = MEASUREMENT_LABELS[row.measurement] || row.measurement;
             const isCache = row.role === 'cache';
@@ -355,7 +348,7 @@ export default function StorageMonitorSection({
                   <div className="flex flex-wrap items-center gap-1">
                     <span className="font-medium text-slate-700 dark:text-slate-200 truncate">{formatRowLabel(row.id)}</span>
                     <span
-                      className={`inline-flex items-center gap-0.5 rounded px-1 py-0.25 text-[9px] font-semibold ${
+                      className={`inline-flex items-center gap-0.5 rounded px-1 py-0.25 text-[10px] font-semibold ${
                         isCache
                           ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300'
                           : 'bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
@@ -365,12 +358,12 @@ export default function StorageMonitorSection({
                       {isCache ? 'Cache' : 'Protected'}
                     </span>
                   </div>
-                  <div className="text-[9px] text-slate-400 dark:text-slate-500">
+                  <div className="text-[10px] text-slate-400 dark:text-slate-500">
                     {basisLabel}
                     {row.lifetime === 'tab' ? ' · Session' : ' · Durable'}
                   </div>
                 </div>
-                <div className="shrink-0 text-right">
+                <div className="max-w-[52%] text-right [overflow-wrap:anywhere]">
                   <div
                     className={`font-semibold tabular-nums ${
                       formatted.unobserved
@@ -381,7 +374,7 @@ export default function StorageMonitorSection({
                     {formatted.primary}
                   </div>
                   {formatted.secondary && (
-                    <div className="text-[9px] text-slate-500 dark:text-slate-400 tabular-nums">{formatted.secondary}</div>
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">{formatted.secondary}</div>
                   )}
                 </div>
               </div>
@@ -394,14 +387,20 @@ export default function StorageMonitorSection({
         </p>
       )}
 
+      {canFold && <button type="button" aria-expanded={inventoryOpen}
+        onClick={() => setInventoryOpen(open => !open)}
+        className="min-h-8 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+        {inventoryOpen ? 'Show essentials' : `Show all ${rows.length} measurements`}
+      </button>}
+
       {/* Book idle recording cache trim (explicit plan -> confirm -> execute, never automatic) */}
       {scope === 'book' && recordingsRow && (
         <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-[10px] font-semibold text-slate-700 dark:text-slate-200">Idle recording cache</p>
-              <p className="text-[9px] text-slate-500 dark:text-slate-400">
-                Releases unreferenced in-memory audio blobs only. Durable Book recordings stay protected.
+              <p className="text-[10px] font-semibold text-slate-700 dark:text-slate-200">Recording memory</p>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                Release idle audio URLs from memory. Saved recordings stay in Book.
               </p>
             </div>
             {!trimPlan && (
@@ -424,11 +423,11 @@ export default function StorageMonitorSection({
             <div className="rounded-lg border border-indigo-200/80 dark:border-indigo-900/70 bg-white dark:bg-slate-900 p-2 space-y-1.5 text-[10px]">
               <p className="font-semibold text-slate-800 dark:text-slate-100">
                 {trimPlan.count > 0
-                  ? `${trimPlan.count} idle recording${trimPlan.count === 1 ? '' : 's'} (${formatStorageBytes(trimPlan.reclaimableBytes)}) ready to release.`
-                  : 'No idle recordings available to release right now.'}
+                  ? `${trimPlan.count} idle recording URL${trimPlan.count === 1 ? '' : 's'} (${formatStorageBytes(trimPlan.reclaimableBytes)}) ready to release.`
+                  : 'No idle recording URLs available to release right now.'}
               </p>
               {trimPlan.blocked?.leased > 0 && (
-                <p className="text-[9px] text-slate-500 dark:text-slate-400">
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">
                   {trimPlan.blocked.leased} recording{trimPlan.blocked.leased === 1 ? ' is' : 's are'} currently in use and will be kept.
                 </p>
               )}
@@ -440,8 +439,8 @@ export default function StorageMonitorSection({
                     onClick={handleExecuteTrim}
                     className={`inline-flex items-center gap-1 rounded-md bg-indigo-600 hover:bg-indigo-700 px-2.5 py-1 text-[10px] font-semibold text-white transition-colors disabled:opacity-50 ${SHARED_CONTROL_TOKENS.focusRing}`}
                   >
-                    <Trash2 aria-hidden="true" className="w-3 h-3" />
-                    {trimBusy ? 'Trimming…' : 'Trim idle cache'}
+                    <MemoryStick aria-hidden="true" className="w-3 h-3" />
+                    {trimBusy ? 'Trimming…' : 'Release idle URLs'}
                   </button>
                 )}
                 <button
@@ -488,8 +487,8 @@ export default function StorageMonitorSection({
               : originHasUsageOnly
                 ? `${formatStorageBytes(originRow.usage)} (quota unavailable)`
                 : 'Not available'}
-            <span className="block text-[9px] text-slate-400 dark:text-slate-500">
-              Covers all browser storage for this origin; reported separately from attributable rows above.
+            <span className="block text-[10px] text-slate-400 dark:text-slate-500">
+              All storage on this origin. {originSnapshot.refreshing ? 'Refreshing' : formatCapturedTime(originSnapshot.capturedAt)}
             </span>
           </div>
         </div>
