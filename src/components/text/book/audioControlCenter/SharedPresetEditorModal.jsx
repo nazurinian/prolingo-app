@@ -1,3 +1,4 @@
+import { useNavigationLayer } from '../../../../services/navigation/appNavigation.js';
 import React, { useMemo, useRef, useState } from 'react';
 import { bookBrowserVoiceIdentity, bookBrowserVoiceKey } from '../../../../domain/text/bookQaAudioPackageDomain.js';
 import { X, Save, CopyPlus, Trash2, AlertTriangle } from 'lucide-react';
@@ -114,7 +115,8 @@ export default function SharedPresetEditorModal({
     else handleDiscard();
   };
   usePresentationOverlayFocus({ open: Boolean(draftHandle && workspace), panelRef: naming ? namingRef : editorRef,
-    returnFocus, onClose: () => { if (naming || !draftHandle?.dirty) handleClose(); } });
+    returnFocus, onClose: handleClose, priority: 35 });
+  useNavigationLayer(Boolean(naming), handleClose, 'naming', 45);
 
   if (!draftHandle || !workspace) return null;
   const recipe = draftHandle.recipe;

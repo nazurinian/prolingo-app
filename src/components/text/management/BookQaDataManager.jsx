@@ -1,3 +1,4 @@
+import { useNavigationLayer } from '../../../services/navigation/appNavigation.js';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { isBookQaDestructiveCommand } from '../../../domain/text/bookQaCapabilities.js';
 import { BOOK_JSON_MAX_BYTES, inspectBookJson } from '../../../domain/text/bookQaTransferDomain.js';
@@ -219,6 +220,8 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
     }
     onClose();
   };
+
+  useNavigationLayer(true, () => requestClose('escape'), 'data');
 
   const trackedSetDraft = (key, value) => {
     session.setDraft(key, value);

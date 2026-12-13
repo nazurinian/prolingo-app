@@ -1,3 +1,4 @@
+import { useNavigationLayer } from '../../services/navigation/appNavigation.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { APP_VERSION_LABEL } from '../../constants/appMetadata';
@@ -87,6 +88,7 @@ const Header = ({
   const studyQueueDrawerOpen = Boolean(
     isMobile && mode === 'table' && tableViewMode === 'study' && mobileTab === 'player' && mobileStudyQueueExpanded
   );
+  useNavigationLayer(studyQueueDrawerOpen, () => setMobileStudyQueueExpanded(false), 'study', 10);
   const overflowMenuOpen = Boolean(isMobile && mobileOverflowOpen);
   const workspaceControls = !productionBook || mode === 'table' || bookQaMode;
 

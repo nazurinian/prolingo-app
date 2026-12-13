@@ -1,3 +1,4 @@
+import { useNavigationLayer } from '../../../../services/navigation/appNavigation.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getCompatibleBookBrowserVoices } from '../../../../domain/text/bookQaAudioPackageDomain.js';
 import { bookAudioLanguage } from '../../../../domain/text/bookQaAudioOverrideDomain.js';
@@ -264,6 +265,10 @@ export default function BookAudioControlCenter({
     }
     onClose?.();
   };
+
+  useNavigationLayer(open, requestClose, 'studio');
+  useNavigationLayer(open && Boolean(leaveGuard), () => setLeaveGuard(null), 'confirmation', 60);
+  useNavigationLayer(open && Boolean(draftGuard), () => setDraftGuard(null), 'confirmation', 60);
 
   const resumeDownload = () => {
     requestAreaSwitch('download');

@@ -38,7 +38,7 @@ export default function BookQaQuickAudioPopover({
     open,
     panelRef,
     onClose,
-    contain: true,
+    kind: 'quick', contain: true,
     returnFocus
   });
 

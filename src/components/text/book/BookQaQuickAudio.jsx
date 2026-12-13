@@ -1,3 +1,4 @@
+import { useNavigationLayer } from '../../../services/navigation/appNavigation.js';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw, SlidersHorizontal, AlertCircle, Link2, Unlink2, Lock, Package, Sparkles, ChevronRight } from 'lucide-react';
 import CommitOnReleaseRange from '../../common/CommitOnReleaseRange.jsx';
@@ -52,6 +53,7 @@ export function BookAudioControlCenterButton({ onClick, disabled }) {
 }
 
 function QuickPresetReview({ review, pending, pickerRef, onCancel, onConfirm }) {
+  useNavigationLayer(true, () => { if (!pending) onCancel(); }, 'review', 40);
   const dialogRef = useRef(null);
   useLayoutEffect(() => {
     const dialog = dialogRef.current;

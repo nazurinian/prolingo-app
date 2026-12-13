@@ -1,7 +1,9 @@
+import { useNavigationLayer } from '../../../services/navigation/appNavigation.js';
 import React, { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
 export default function BookConfirmationDialog({ title, children, onCancel, onConfirm, confirmLabel, destructive = false }) {
+  useNavigationLayer(true, onCancel, 'confirmation', 60);
   const dialog = useRef(null);
   const cancel = useRef(null);
   const titleId = useId();

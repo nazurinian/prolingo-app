@@ -22,10 +22,12 @@ import { usePresentationOverlayFocus } from '../text/presentation/usePresentatio
 const MobileToolsSurface = ({ open, onClose, children, extraTop = 0 }) => {
   const panelRef = useRef(null);
   useEffect(() => {
-    if (open) return subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.MOBILE_TOOLS, onClose);
+    if (open) return subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.MOBILE_TOOLS, source => {
+      if (source !== OVERLAY_SOURCES.AUDIO_STUDIO) onClose();
+    });
   }, [open, onClose]);
   usePresentationOverlayFocus({
-    open, panelRef, onClose, contain: false,
+    open, panelRef, onClose, kind: 'tools', priority: 10, contain: false,
     returnFocus: () => document.querySelector('[data-mobile-controls-toggle]')
   });
   return (

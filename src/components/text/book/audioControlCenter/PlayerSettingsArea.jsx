@@ -1,3 +1,4 @@
+import { useNavigationLayer } from '../../../../services/navigation/appNavigation.js';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   ChevronDown, ChevronRight, Volume2, HardDrive, Sparkles, Plus,
@@ -410,7 +411,8 @@ export default function PlayerSettingsArea({
     if (!modalBusy) { setModal(null); setErrorMsg(''); }
   };
   const reviewingPlayback = ['override', 'activate', 'reset'].includes(modal?.type);
-  usePresentationOverlayFocus({ open: reviewingPlayback, panelRef: overrideDialogRef, onClose: closePlayerReview });
+  useNavigationLayer(Boolean(modal && !reviewingPlayback), closePlayerReview, 'preset', 35);
+  usePresentationOverlayFocus({ open: reviewingPlayback, priority: 35, panelRef: overrideDialogRef, onClose: closePlayerReview });
   const overrideRoles = roleList.filter(role => role.key !== 'narratorFull').map(role => role.key === 'narratorSplit'
     ? { key: 'narrator', shortLabel: 'Narrator' } : role);
   const overrideBank = activePresetRow?.recipe.recipeVersion === 2

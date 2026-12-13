@@ -1,3 +1,4 @@
+import { useNavigationLayer } from '../../../services/navigation/appNavigation.js';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   X, Sparkles, Plus, Trash2, Play, XCircle, CheckCircle2, AlertTriangle,
@@ -764,6 +765,8 @@ export default function BookQaGenerateModal({
     previewAbortRef.current?.abort();
     onClose?.();
   };
+
+  useNavigationLayer(open, handleClose, 'generate', 40);
 
   const totalPlannedOps = visiblePreview
     ? visiblePreview.jobs.reduce((sum, j) => sum + (j.summary?.edgeBindings ?? 0) + (j.summary?.compositions ?? 0), 0)

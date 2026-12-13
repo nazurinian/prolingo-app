@@ -1,3 +1,4 @@
+import { useNavigationLayer } from '../../../../services/navigation/appNavigation.js';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Check, Search } from 'lucide-react';
 import { SHARED_CONTROL_TOKENS } from '../../presentation/sharedDesignTokens.js';
@@ -61,6 +62,11 @@ export default function CompactVoiceDropdown({
     setOpen(false);
     setQuery('');
   };
+
+  useNavigationLayer(open, () => {
+    closeMenu();
+    triggerRef.current?.focus({ preventScroll: true });
+  }, 'voice', 50);
 
   useEffect(() => {
     if (!open) return undefined;

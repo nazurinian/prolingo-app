@@ -1,3 +1,4 @@
+import { useNavigationLayer } from '../../../services/navigation/appNavigation.js';
 import { useLayoutEffect, useRef } from 'react';
 
 const focusable = 'button, a[href], input, select, textarea, [tabindex], [contenteditable="true"]';
@@ -5,7 +6,8 @@ const canFocus = element => element?.isConnected && element.getClientRects().len
   && !element.matches(':disabled') && !element.closest('[inert]');
 let mostRecentOpening = 0;
 
-export const usePresentationOverlayFocus = ({ open, panelRef, onClose, contain = true, returnFocus }) => {
+export const usePresentationOverlayFocus = ({ open, panelRef, onClose, contain = true, returnFocus, kind, priority }) => {
+  const isTop = useNavigationLayer(open, onClose, kind, priority);
   const closeRef = useRef(onClose);
   const returnFocusRef = useRef(returnFocus);
   useLayoutEffect(() => {
@@ -21,6 +23,7 @@ export const usePresentationOverlayFocus = ({ open, panelRef, onClose, contain =
     panel.focus({ preventScroll: true });
 
     const onKeyDown = event => {
+      if (!isTop()) return;
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault();
         closeRef.current?.();
@@ -34,10 +37,10 @@ export const usePresentationOverlayFocus = ({ open, panelRef, onClose, contain =
       }
     };
     const onFocus = event => {
-      if (!panel.contains(event.target)) panel.focus({ preventScroll: true });
+      if (isTop() && !panel.contains(event.target)) panel.focus({ preventScroll: true });
     };
     const preventBackgroundScroll = event => {
-      if (!panel.contains(event.target)) event.preventDefault();
+      if (isTop() && !panel.contains(event.target)) event.preventDefault();
     };
     window.addEventListener('keydown', onKeyDown);
     if (contain) {

@@ -1,3 +1,4 @@
+import { useNavigationLayer } from '../../../../services/navigation/appNavigation.js';
 import React, { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import LocalMissingDownloadConfiguration from './LocalMissingDownloadConfiguration.jsx';
 import {
@@ -573,6 +574,10 @@ export default function AudioDownloadArea({
     invalidatePreview();
     setConfirmDialog(null);
   };
+
+  useNavigationLayer(active && editorOpen && !running, handleReturnToLanding, 'download', 25);
+  useNavigationLayer(active && editorOpen && !running && Boolean(previewState), invalidatePreview, 'preview', 30);
+  useNavigationLayer(active && Boolean(confirmDialog), () => setConfirmDialog(null), 'confirmation', 60);
 
   const openDefaultDownload = () => {
     if (!defaultDirty) {

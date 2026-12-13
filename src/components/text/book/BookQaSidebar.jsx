@@ -89,7 +89,6 @@ export function BookQaNavigationContent({
   };
   const openAudioControlCenter = () => {
     onOpenAudioStudio?.('workspace');
-    onAfterNavigate?.();
   };
 
   const countsByDocument = useMemo(() => {
@@ -249,10 +248,9 @@ export function BookQaNavigationContent({
           activeDocumentTree={activeTextDocumentTree}
           onApplyGlobalAudio={onApplyGlobalAudio}
           onOpenWorkspaceAudio={openAudioControlCenter}
-          onNavigateSystem={section => { onOpenAudioStudio?.(section); onAfterNavigate?.(); }}
+          onNavigateSystem={section => onOpenAudioStudio?.(section)}
           onOpenGenerate={genReq => {
             onOpenAudioStudio?.('library', null, genReq);
-            onAfterNavigate?.();
           }}
         />
       </div>
@@ -266,7 +264,6 @@ export function BookQaNavigationContent({
           data-book-qa-open-studio="library"
           onClick={() => {
             onOpenAudioStudio?.('library');
-            onAfterNavigate?.();
           }}
           className={`w-full min-h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-indigo-300 dark:hover:border-indigo-700 text-slate-700 dark:text-slate-200 px-3 py-2 text-xs font-semibold flex items-center justify-between gap-2 transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
         >
@@ -283,7 +280,6 @@ export function BookQaNavigationContent({
             data-book-qa-open-data="sidebar"
             onClick={() => {
               onOpenBookQaData();
-              onAfterNavigate?.();
             }}
             className={`w-full min-h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-indigo-300 dark:hover:border-indigo-700 text-slate-700 dark:text-slate-200 px-3 py-2 text-xs font-semibold flex items-center justify-between gap-2 transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
           >

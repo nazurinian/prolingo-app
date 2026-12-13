@@ -1,3 +1,4 @@
+import { useNavigationLayer } from '../../../services/navigation/appNavigation.js';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Check, ChevronDown, ChevronRight, Loader2, RefreshCcw, ShieldCheck, AlertTriangle, X, Layers
@@ -263,14 +264,15 @@ export default function BookQaExactProfilePicker({
     });
   }, [catalog, channel, currentPinKey, priorityKeys, representationFilter]);
 
-  if (!open) return null;
-
-  const toggleTech = key => setExpandedTechKeys(prev => ({ ...prev, [key]: !prev[key] }));
-
   const dismiss = () => {
     cancelInFlight();
     onClose?.();
   };
+
+  useNavigationLayer(open, dismiss, 'picker', 45);
+  if (!open) return null;
+
+  const toggleTech = key => setExpandedTechKeys(prev => ({ ...prev, [key]: !prev[key] }));
 
   const content = (
     <section

@@ -1,3 +1,4 @@
+import { useAppNavigation, useNavigationLayer } from './services/navigation/appNavigation.js';
 import { retainRecordingUrl } from './services/audio/bookRecordingUrls.js';
 import { useTableDeckWriter } from './hooks/useTableDeckWriter.js';
 /* ProLingo - Modular Application Shell */
@@ -307,7 +308,7 @@ function readBookInteractionSettings() {
 }
 
 const MainApp = ({
-  goHome, theme, setTheme,
+  goHome, theme, setTheme, appVisible = true, resumeMode, showApp,
   initialMode = null,
   bookQaConnection = null,
   BookQaSidebarComponent = null,
@@ -378,10 +379,10 @@ const MainApp = ({
     silentAudioRef, silentWavUrlRef,
   } = useMainAppPrimaryState({ initialMode: isolatedBook ? 'text' : (initialMode || 'table'), sessionOnly: isolatedBook, skipText: skipLegacyText, initialTiming: initialBookSettings.timing });
   useEffect(() => {
-    if (isolatedBook || uatTable) return;
+    if (!appVisible || isolatedBook || uatTable) return;
     writeSessionNavigation({ view: 'app', mode });
     if (mode === 'table' || mode === 'text') recordStartupEnvironmentActivity(mode);
-  }, [isolatedBook, uatTable, mode]);
+  }, [appVisible, isolatedBook, uatTable, mode]);
   useEffect(() => {
     if (productionBook && mode === 'text') requestBook?.();
   }, [mode, productionBook, requestBook]);
@@ -5461,6 +5462,7 @@ const MainApp = ({
   };
 
   const handlePlayerGlobalPlay = () => {
+    if (!appVisible) return;
     const owned = readOwnedPlaybackSession(nowPlayingRefs);
     if (owned) {
       if (owned.pending) return;
@@ -7226,22 +7228,33 @@ const MainApp = ({
       setPlaybackMode(resolveNextPlaybackMode(playbackMode));
   };
 
-  const handleModeSwitch = (targetMode) => {
-    if ((isolatedBook && targetMode !== 'text') || (uatTable && targetMode !== 'table')) return;
-    if (productionBook && targetMode !== mode && !isSystemBusy) {
-      if (playbackContextRef.current || isPlaying || independentPlayingId) {
-        forceStopAll();
-      }
-      setMobileTab('player');
-      setShowAppBar(true);
-      setBookQaQuickAudioOpen(false);
-      handleCloseBookQaAudioStudio();
+  const prepareEnvironmentExit = () => {
+    if (isSystemBusy || textLibraryCommandBusy || structuredTextZipImportBusy
+      || structuredTextAudioGenerationState.running || bookQaRefreshing || bookQaSessionState?.pending) return false;
+    if (readOwnedPlaybackSession(nowPlayingRefs) || isPlaying || independentPlayingId) {
+      if (!window.confirm('Stop playback and leave this workspace?')) return false;
+      forceStopAll();
     }
-    return executeModeSwitch({
-    targetMode, mode, isSystemBusy, viewScrollPosRef, tableViewMode, getScrollPos, currentIndex,
-    setSavedIndices, setScrollTop, pendingScrollRestoration, isAutoScrolling, setMode,
-    savedIndices, setCurrentIndex, addLog
+    announcePresentationOverlayOpen('environment');
+    setActiveMenuId(null);
+    setMobileTab('player');
+    setShowAppBar(true);
+    setBookQaQuickAudioOpen(false);
+    handleCloseBookQaAudioStudio();
+    return true;
+  };
+
+  const handleModeSwitch = targetMode => {
+    if (targetMode === mode) return true;
+    if (!['table', 'text', 'legacy'].includes(targetMode) ||
+      (isolatedBook && targetMode !== 'text') || (uatTable && targetMode !== 'table') || isSystemBusy) return false;
+    if (productionBook && !prepareEnvironmentExit()) return false;
+    executeModeSwitch({
+      targetMode, mode, isSystemBusy, viewScrollPosRef, tableViewMode, getScrollPos, currentIndex,
+      setSavedIndices, setScrollTop, pendingScrollRestoration, isAutoScrolling, setMode,
+      savedIndices, setCurrentIndex, addLog
     });
+    return true;
   };
 
   const openFullPackPicker = () => {
@@ -9350,9 +9363,33 @@ const MainApp = ({
   };
 
   const handleGoHome = typeof goHome === 'function' ? () => {
-    if (playbackContextRef.current || isPlaying || independentPlayingId) forceStopAll();
+    if (!prepareEnvironmentExit()) return false;
     goHome();
+    return true;
   } : null;
+
+  useLayoutEffect(() => {
+    if (resumeMode) resumeMode.current = handleModeSwitch;
+  });
+  useNavigationLayer(appVisible && effectiveIsBatchOpen, () => setBatchOpenGuarded(false));
+  useNavigationLayer(appVisible && isChangeReviewOpen, () => setIsChangeReviewOpen(false));
+  useNavigationLayer(appVisible && activeMenuId != null, () => setActiveMenuId(null), 'menu', 40);
+  useAppNavigation(productionBook && !uatTable, {
+    mode: appVisible ? mode : 'landing',
+    navigate(target) {
+      if (target === 'landing') return handleGoHome?.();
+      if (!handleModeSwitch(target)) return false;
+      showApp();
+      return true;
+    },
+    reopen(kind) {
+      if (kind === 'tools' && isMobile) handleMobileTabSwitch('tools');
+      if (!bookQaMode || bookQaRefreshing || bookQaSessionState?.pending) return;
+      if (kind === 'data') onOpenBookQaData?.();
+      if (kind === 'studio' && activeTextDocumentTree) handleOpenBookQaAudioStudio();
+      if (kind === 'quick' && activeTextDocumentTree) setBookQaQuickAudioOpen(true);
+    }
+  });
 
   return <NowPlayingContext.Provider value={readNowPlaying}>{renderMainAppShellView({
     isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome: handleGoHome,
@@ -9506,6 +9543,8 @@ const App = ({
       uatTable
     }));
     const [view, setView] = useState(startupResolved.view);
+    const resumeMode = useRef(null);
+    const [entered, setEntered] = useState(view === 'app' || bookQaMode || uatTable);
     const [initialMode, setInitialMode] = useState(startupResolved.mode);
 
     const openAppView = (targetMode = null) => {
@@ -9513,6 +9552,8 @@ const App = ({
         const nextMode = typeof targetMode === 'string' && ['table', 'text', 'legacy'].includes(targetMode)
           ? targetMode
           : (initialMode || 'table');
+        if (entered && resumeMode.current && !resumeMode.current(nextMode)) return;
+        setEntered(true);
         setInitialMode(nextMode);
         setView('app');
         writeSessionNavigation({ view: 'app', mode: nextMode });
@@ -9589,8 +9630,12 @@ const App = ({
 
     return (
         <div className="antialiased transition-colors duration-300">
-            {view === 'app' || bookQaMode || uatTable ? (
+            {entered && (
+              <div style={{ display: view === 'app' || bookQaMode || uatTable ? 'contents' : 'none' }}>
                 <MainApp
+                    appVisible={view === 'app' || bookQaMode || uatTable}
+                    resumeMode={resumeMode}
+                    showApp={() => setView('app')}
                     goHome={bookQaMode || uatTable ? null : openLandingView}
                     initialMode={initialMode}
                     theme={theme}
@@ -9610,7 +9655,9 @@ const App = ({
                     requestBook={requestBook}
                     bookStartupStatus={bookStartupStatus}
                 />
-            ) : view === 'landing' ? (
+              </div>
+            )}
+            {view === 'landing' && !bookQaMode && !uatTable ? (
                 <LandingPage 
                     onStart={openAppView} 
                     theme={theme}

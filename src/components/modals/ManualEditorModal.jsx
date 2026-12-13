@@ -1,3 +1,4 @@
+import { useNavigationLayer } from '../../services/navigation/appNavigation.js';
 import React from 'react';
 import { APP_MANUAL_EDITOR_RELEASE_LABEL } from '../../constants/appMetadata';
 import { X, ChevronDown, Save } from 'lucide-react';
@@ -14,6 +15,7 @@ export const ManualEditorModal = ({
   setManualAdvancedOpen,
   saveManualVocabulary
 }) => {
+  useNavigationLayer(isManualEditorOpen, closeManualEditor, 'editor', 30);
   if (!isManualEditorOpen) return null;
 
   return (

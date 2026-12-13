@@ -1,4 +1,5 @@
-import React, { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useNavigationLayer } from '../../../services/navigation/appNavigation.js';
+import React, { useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BookReaderInteractionContext } from './BookReaderInteractionContext.js';
 import {
@@ -32,7 +33,6 @@ import {
 import {
   OVERLAY_SOURCES,
   announcePresentationOverlayOpen,
-  openReadingHistoryEntry,
   subscribeOtherPresentationOverlayOpen
 } from './sharedOverlayCoordinator.js';
 import { usePresentationOverlayFocus } from './usePresentationOverlayFocus.js';
@@ -625,7 +625,6 @@ export const SharedBilingualLayoutToolbar = ({
   const toolbarRef = useRef(null);
   const toggleBtnRef = useRef(null);
   const overlayPanelRef = useRef(null);
-  const releaseHistoryRef = useRef(null);
 
   const measureOverlayAnchor = useCallback(() => {
     if (typeof window === 'undefined' || !toolbarRef.current) return;
@@ -637,16 +636,14 @@ export const SharedBilingualLayoutToolbar = ({
   }, []);
 
   const closeSettings = useCallback(() => {
-    releaseHistoryRef.current?.();
-    releaseHistoryRef.current = null;
     setSettingsOpen(false);
   }, []);
 
   useEffect(() => subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.READING_VIEW, closeSettings), [closeSettings]);
-  useLayoutEffect(() => () => releaseHistoryRef.current?.(), []);
-  useLayoutEffect(() => {
-    if (!isCompactViewport && releaseHistoryRef.current) closeSettings();
-  }, [isCompactViewport, closeSettings]);
+  useNavigationLayer(settingsOpen && !isCompactViewport, () => {
+    closeSettings();
+    toggleBtnRef.current?.focus({ preventScroll: true });
+  });
   const returnToToggle = useCallback(() => toggleBtnRef.current, []);
   usePresentationOverlayFocus({ open: settingsOpen && isCompactViewport, panelRef: overlayPanelRef, onClose: closeSettings, returnFocus: returnToToggle });
 
@@ -754,7 +751,6 @@ export const SharedBilingualLayoutToolbar = ({
     announcePresentationOverlayOpen(OVERLAY_SOURCES.READING_VIEW);
     if (isCompactViewport) {
       measureOverlayAnchor();
-      releaseHistoryRef.current = openReadingHistoryEntry(closeSettings);
     }
     setSettingsOpen(true);
   };
