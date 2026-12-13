@@ -1,3 +1,4 @@
+import { storageMonitor } from '../../../../services/persistence/storageMonitor.js';
 import { useWorkOwner } from '../../../../hooks/useWorkOwner.js';
 import { usePresentationOverlayFocus } from '../../presentation/usePresentationOverlayFocus.js';
 import { dismissTop, useNavigationLayer, useUnloadGuard } from '../../../../services/navigation/appNavigation.js';
@@ -83,6 +84,9 @@ export default function BookAudioControlCenter({
       return { ...previous, books };
     });
   }, [connection]);
+  useEffect(() => {
+    storageMonitor.observeDownloads(downloadOwner.connection, downloadOwner.books);
+  }, [downloadOwner]);
   const downloadActivity = downloadOwner.books.get(workspace?.uid);
   const [downloadCommand, setDownloadCommand] = useState(null);
   const [transferState, setTransferState] = useState(null);

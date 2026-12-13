@@ -1,3 +1,5 @@
+import { countReadyProofs } from '../../../hooks/useBookQaBodyCoverage.js';
+import { countInventories } from '../../../hooks/useBookQaPlaybackReadiness.js';
 import { storageMonitor } from '../../../services/persistence/storageMonitor.js';
 import { prepareDeparture } from '../../../services/navigation/departure.js';
 import { useWorkOwner } from '../../../hooks/useWorkOwner.js';
@@ -93,7 +95,9 @@ export default function BookProductionHost() {
     };
   }, [requested]);
   const connection = startup.connection;
-  useEffect(() => storageMonitor.bindBook(startup), [startup]);
+  useEffect(() => storageMonitor.bindBook(startup, () => ({
+    inventories: countInventories(connection?.presetAudio), proofs: countReadyProofs(connection?.audio)
+  })), [startup, connection]);
   useEffect(() => {
     const stale = () => ['book', 'table', 'origin'].forEach(storageMonitor.invalidate);
     window.addEventListener('pageshow', stale);

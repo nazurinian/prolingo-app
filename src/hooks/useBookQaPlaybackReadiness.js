@@ -15,6 +15,7 @@ const subscribeNoop = () => noop;
 const noVoices = [];
 const noVerifiedRecording = () => undefined;
 const readyInventoryByApi = new WeakMap();
+export const countInventories = api => readyInventoryByApi.get(api)?.size ?? 0;
 const getReadyInventoryCache = api => {
   if (!api) return null;
   let cache = readyInventoryByApi.get(api);

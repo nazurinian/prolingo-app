@@ -10,6 +10,7 @@ const subscribeEmpty = () => () => {};
 const getEmptyRevision = () => 0;
 const MAX_RETAINED_PROOFS = 2048;
 const retainedByAudio = new WeakMap();
+export const countReadyProofs = audio => [...(retainedByAudio.get(audio)?.values() ?? [])].reduce((n, map) => n + map.size, 0);
 const getRetainedCache = audio => {
   if (!audio) return null;
   let cache = retainedByAudio.get(audio);

@@ -8,6 +8,7 @@ const result = request => new Promise((resolve, reject) => {
   request.onerror = () => reject(request.error);
 });
 const inventory = async () => {
+  if (typeof globalThis.indexedDB?.databases !== 'function') fail('unavailable');
   const list = await indexedDB.databases();
   if (list.some(item => !item.name)) fail('partial');
   return new Map(list.map(item => [item.name, item.version]));
@@ -20,7 +21,7 @@ async function inspect(names, name, read) {
   const db = await new Promise((resolve, reject) => {
     const request = indexedDB.open(name);
     let blocked = false;
-    request.onblocked = () => { blocked = true; reject({ status: 'blocked' }); };
+    request.onblocked = () => { blocked = true; reject(Object.assign(Error('Storage inspection blocked.'), { status: 'blocked' })); };
     request.onupgradeneeded = () => request.transaction.abort();
     request.onerror = () => reject(request.error);
     request.onsuccess = () => blocked ? request.result.close() : resolve(request.result);
@@ -64,7 +65,9 @@ export const inspectBookStorage = (route, read, signal) =>
     const info = await read(state, { read: library => inspect(names, BOOK_PREFERENCES_DB,
       db => result(db.transaction('bookPreferences').objectStore('bookPreferences').get(library))) },
       names.has(deriveBookQaAudioStagingName(route.library)));
-    if ((await journal())?.revision !== state.revision) fail('stale');
+    const latest = await journal();
+    if (latest?.revision !== state.revision || latest.active?.library !== route.library
+      || latest.active?.generation !== route.generation || latest.pending) fail('stale');
     return info;
   });
 

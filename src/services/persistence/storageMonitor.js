@@ -20,6 +20,8 @@ export function createStorageMonitor({ storage = () => globalThis.localStorage,
   staging = inspectTableStaging, retained = () => inspectBookStorage() } = {}) {
   let serial = 0, book, activeRows;
   const plans = new WeakMap();
+  const downloadCounts = new WeakMap();
+  let projections;
   const states = new Map(scopes.map(scope => [scope, { listeners: new Set(), snapshot: blank(scope, ++serial) }]));
   const state = scope => {
     if (!states.has(scope)) throw TypeError('Invalid storage scope');
@@ -83,6 +85,14 @@ export function createStorageMonitor({ storage = () => globalThis.localStorage,
           }
           add('preset-drafts', connection.presetDrafts?.dirtyCount ?? null, tab);
           add('writers-busy', null, { ...tab, inFlight: connection.pendingWrites });
+          const downloads = downloadCounts.get(connection);
+          for (const id of ['running', 'draft', 'outcome']) add('downloads-' + id, downloads?.[id] ?? 0,
+            { ...tab, unit: 'workspaces', overlapGroup: 'download-owners' });
+          const counts = projections?.();
+          if (counts) {
+            add('inventories', counts.inventories, { ...tab, capacity: { entries: 8 } });
+            add('ready-proofs', counts.proofs, { ...tab, capacity: { scopes: 6, entriesPerScope: 2048 } });
+          }
         }
         if (detail === 'retained-inventory') {
           const counts = await retained();
@@ -183,8 +193,18 @@ export function createStorageMonitor({ storage = () => globalThis.localStorage,
       activeRows = count;
       invalidate('table');
     },
-    bindBook(startup) {
+    observeDownloads(connection, books) {
+      if (!connection) return;
+      const counts = { running: 0, draft: 0, outcome: 0 };
+      for (const value of books.values()) {
+        for (const field of Object.keys(counts)) counts[field] += Number(Boolean(value[field]));
+      }
+      downloadCounts.set(connection, counts);
+      if (book?.connection === connection) invalidate('book');
+    },
+    bindBook(startup, readProjections) {
       book = startup;
+      projections = readProjections;
       const changed = () => invalidate('book');
       changed();
       const off = startup.connection?.session.subscribe(changed);
@@ -192,7 +212,7 @@ export function createStorageMonitor({ storage = () => globalThis.localStorage,
       return () => {
         off?.();
         offAudio?.();
-        if (book === startup) { book = null; changed(); }
+        if (book === startup) { book = null; projections = null; changed(); }
       };
     }
   };

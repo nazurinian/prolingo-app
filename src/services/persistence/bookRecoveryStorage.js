@@ -17,7 +17,7 @@ const result = request => new Promise((resolve, reject) => {
   request.onerror = () => reject(request.error);
 });
 
-const readAudio = async library => {
+const readAudio = async (library, required = false) => {
   const open = indexedDB.open(deriveBookQaAudioStagingName(library));
   let absent = false;
   open.onupgradeneeded = () => {
@@ -27,7 +27,7 @@ const readAudio = async library => {
   let db;
   try { db = await result(open); }
   catch (error) {
-    if (absent) return { audioMeta: [], audioBlob: [], batchSessions: [] };
+    if (absent && !required) return { audioMeta: [], audioBlob: [], batchSessions: [] };
     throw error;
   }
   try {
@@ -88,11 +88,11 @@ const scopeToBook = (rows, audio) => {
     audioVariants: rows.audioVariants.filter(row => segmentIds.has(row.segmentId)) };
 };
 
-export const readBookLibraryInformation = async (state, journal, hasAudio = true) => {
+export const readBookLibraryInformation = async (state, journal, hasAudio) => {
   const library = state.active.library;
   const [unscoped, saved, audio] = await Promise.all([
     createProductionBookStore(library).readRecoveryRows(), journal.read(library),
-    hasAudio ? readAudio(library) : { audioMeta: [], audioBlob: [], batchSessions: [] }
+    hasAudio !== false ? readAudio(library, hasAudio) : { audioMeta: [], audioBlob: [], batchSessions: [] }
   ]);
   assert(Array.isArray(saved), 'Book preference records are unavailable');
   const rows = scopeToBook(unscoped, audio);

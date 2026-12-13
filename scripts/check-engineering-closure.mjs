@@ -296,3 +296,31 @@ import { createTextDataManagementSession } from '../src/services/textDataManagem
   session.dispose();
   console.log('C9 immutable same-workspace projection reuse, revision, bad selection and catalog return passed');
 }
+
+import { createBookUnitCompositionCache } from '../src/services/audio/bookQaUnitCompositionCache.js';
+import { inspectBookStorage, inspectTableStaging } from '../src/services/persistence/storageInspection.js';
+{
+  const cache = createBookUnitCompositionCache();
+  const prepared = await cache.prepare('one', 8, () => new Blob(['unit']));
+  const cached = await cache.prepare('one', 8, () => assert.fail('unnecessary rebuild'));
+  const lease = prepared.acquire();
+  cache.invalidate();
+  assert.equal(cached.acquire(), null);
+  assert.equal(cache.usage().retiredBytes, 4);
+  assert.equal(cache.usage().leasedBytes, 4);
+  lease.release();
+  assert.equal(cache.usage().entries, 0);
+
+  let opens = 0;
+  globalThis.indexedDB = { databases: async () => [], open() { opens++; throw Error(); } };
+  Object.defineProperty(navigator, 'locks', { value: {
+    request(name, options, work) { assert.equal(options.ifAvailable, true); return work({}); }
+  }, configurable: true });
+  assert.equal((await inspectTableStaging()).table.count, 0);
+  assert.equal((await inspectBookStorage()).active, 0);
+  await assert.rejects(inspectBookStorage({}, () => assert.fail('no route')), { status: 'unavailable' });
+  assert.equal(opens, 0);
+  delete globalThis.indexedDB;
+  Object.defineProperty(navigator, 'locks', { value: locks, configurable: true });
+  console.log('C10 Unit lease accounting and zero opens for absent stores passed');
+}
