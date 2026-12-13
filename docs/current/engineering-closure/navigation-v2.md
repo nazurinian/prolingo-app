@@ -1,6 +1,6 @@
 # EC-03 · Navigation Contract V2
 
-**Proposed for Owner review.** Applies to normal Beta. [Architecture and traversal protocol](routing-adr.md) · [Open decisions](handoff.md). The previous CP evidence describes the starting point. These tables describe intended behaviour.
+**Approved D2 and D3.** See [runtime manifest and verification limits](implementation.md). Applies to normal Beta. [Architecture and traversal protocol](routing-adr.md) · [Open decisions](handoff.md). The previous CP evidence describes the starting point. These tables describe intended behaviour.
 
 ## Vocabulary and invariants
 

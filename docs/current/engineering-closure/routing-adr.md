@@ -1,6 +1,6 @@
 # ADR EC-02 · Single history owner with explicit navigation paths
 
-**Proposed decision — REFACTOR.** Keep the browser adapter boundary and the existing root URL. Replace depth inferred from React registration order with an explicit hierarchy and a small transition state machine. This is an engineering recommendation awaiting Owner approval. [Research](README.md) · [Behaviour](navigation-v2.md) · [Implementation gate](handoff.md)
+**Approved D1.** Retain the single browser boundary and root URL. Use explicit parent paths and guarded transitions. See the [runtime manifest and limits](implementation.md). [Research](README.md) · [Behaviour](navigation-v2.md) · [Implementation gate](handoff.md)
 
 ## Decision drivers
 

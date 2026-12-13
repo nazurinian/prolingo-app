@@ -4,9 +4,9 @@
 **Repo:** `nazurinian/prolingo-app` · **Official checkout:** `prolingo-app` · **Branch:** `v6-beta`  
 **Runtime reviewed:** `ea31ffd536dc32948a166882147c9918c2f5844d` (N6)  
 **Remote audit HEAD verified before addendum:** `e62f1bbc13cf112b7497830952b6cbbf6d50bb3f` (Neon independent review, docs-only)  
-**Current local implementation** `29f59be` on `v6-beta`. CP-01 through CP-06 are implemented with targeted engineering checks. Read the [Final Correction Contract and ledger](PROLINGO_V6_FINAL_CORRECTION_CONTRACT.md) for commit identifiers, navigation ownership, evidence and limits.
+**Current local implementation** d48d416 on v6-beta. Owner approved D1 through D4 and EC-C at 15cc8e8. Read the [implementation record and findings ledger](engineering-closure/implementation.md), [checkpoints](engineering-closure/checkpoints.md) and [review handoff](engineering-closure/handoff.md). The [CP-01 through CP-06 contract](PROLINGO_V6_FINAL_CORRECTION_CONTRACT.md) is the previous baseline.
 
-**Current gate · 14 December 2026.** [EC-A research and EC-B architecture recommendation](engineering-closure/README.md) reviewed the CP candidate at `598102e`. **HOLD** engineering acceptance, EC-C implementation, Neon CP-07 through CP-09, combined Owner UAT and Stable. Await explicit Owner approval of the proposed architecture and Navigation Contract V2 before EC-C. See the [decision register and resumable handoff](engineering-closure/handoff.md). This supersedes earlier instructions to start Neon. P02 and P04 remain open. The N6 references below describe the audit baseline.
+**Current gate, 14 December 2026.** Independent engineering review is next. Engineering acceptance, Neon CP-07 through CP-09, combined Owner UAT and Stable remain on hold. Preserve P02 and P04 behaviour, existing storage formats and all retained sources. References to N6 or direct progression to Neon below are historical.
 
 ## 1. Read first / authority
 

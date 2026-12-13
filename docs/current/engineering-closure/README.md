@@ -1,10 +1,10 @@
-# ProLingo V6 engineering closure · EC-A research and EC-B decision
+# ProLingo V6 engineering closure
 
-14 December 2026 · Official `prolingo-app` / `v6-beta` · Reviewed `598102e72be72e87a21cdf1569bda266ed1abefc`, runtime `29f59be`. The checkout was clean. CP-01–06 remain the candidate.
+**14 December 2026. Owner approved D1 through D4 and EC-C at 15cc8e8.** Start with the [implementation record and resolution ledger](implementation.md), [local checkpoints](checkpoints.md) and [review handoff](handoff.md). Runtime candidate `d48d416` is ready for independent engineering review. Engineering acceptance, Neon CP-07 through CP-09, combined Owner UAT and Stable remain on hold.
 
-**Decision requested from Owner.** Approve or revise the [routing ADR](routing-adr.md), [Navigation Contract V2](navigation-v2.md) and [storage proposal](storage.md) before authorizing EC-C. **HOLD** engineering acceptance, EC-C, Neon CP-07–09, combined Owner UAT and Stable. This report supersedes the previous instruction to proceed to Neon. No runtime change or release authority follows from this commit.
+## EC-A and EC-B baseline evidence
 
-**Recommendation.** Refactor the current single History API owner around explicit parent paths and guarded transitions. Keep the live working shell. Close the gaps between reviewing state and acting on it before extending the navigation surface. Provide comparable storage reporting for the two environments while preserving each store's authority. See the [ordered plan, decisions and handoff](handoff.md).
+The findings and line numbers below describe the clean pre-implementation candidate `598102e`, runtime `29f59be`, on `v6-beta`. The [routing ADR](routing-adr.md), [Navigation Contract V2](navigation-v2.md) and [storage contract](storage.md) guided the correction. Use the implementation record for current dispositions.
 
 ## Basis and limits
 

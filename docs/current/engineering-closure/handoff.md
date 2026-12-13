@@ -1,26 +1,22 @@
-# EC-B decision gate and EC-C handoff
+# EC-C review handoff
 
-14 December 2026 · Candidate `598102e72be72e87a21cdf1569bda266ed1abefc` on `v6-beta`, runtime `29f59be`. This document and its [research ledger](README.md), [ADR](routing-adr.md), [Navigation V2 matrices](navigation-v2.md) and [storage proposal](storage.md) are one documentation checkpoint. Find the commit with `git log -1 -- docs/current/engineering-closure`.
-
-**STOP.** EC-A research and EC-B recommendation are complete. EC-C implementation has not started. Engineering acceptance, Neon CP-07–09, combined Owner UAT and Stable remain **HOLD**. The earlier CP ledger's “resume at CP-07” is superseded. Preserve the eleven candidate commits. No dependency installation, migration, destructive cleanup, deployment, push, version change or Stable authorization.
+14 December 2026. D1 through D4 and EC-C approved at 15cc8e8. Implementation and focused engineering checks complete at **d48d416**. See [implementation record](implementation.md) and [commit sequence](checkpoints.md). Next gate is independent engineering review. No authorization for engineering acceptance, Neon CP-07 through CP-09, combined Owner UAT, release, push or deployment.
 
 ## Owner decision record
 
-| ID | Current status and recommended decision | Effect of deferral |
+| ID | Approved scope or outstanding decision | Boundary |
 | --- | --- | --- |
-| D1 architecture | Approve **REFACTOR** with one History API owner, explicit hierarchy, preflight and bounded recovery. Keep one root URL. | No EC-C until explicit approval of architecture and V2 behaviour. |
-| D2 navigation | Owner already requires hidden sidebar on both layouts, 288 px visible desktop, real parent return, no undo or replay. Approve detailed V2 including Quick → ACC replacement, contextual return frames, transient entries, safe Forward allowlist, Home replacing current root while preserving earlier real visits, and local fallback on desync. | Do not silently change gateway, Forward, Home or dismissal semantics. |
-| D3 work protection | Approve dirty unapplied Table form review, all-Workspace preflight before local reconnect or replacement, and continued in-session Book downloads. Preserve existing draft contracts. Recommend no automatic discard, restart or new on-disk draft system. | Keep current contracts. Treat unresolved loss paths as open. |
-| D4 monitoring | Approve scoped read-only accounting, opt-in idle memory trim for proven rebuildable entries only and minimum owner instrumentation. Authorize the service scope separately from Neon presentation. | Diagnostics can remain design-only. No durable deletion follows from this proposal. |
+| D1 | Refactor the single History API adapter around explicit paths, guarded visits and bounded fallback. | No competing router. |
+| D2 | Navigation V2, hidden sidebar, 288 px desktop, responsive continuity, contextual return and safe Forward. | Preserve the gateway and existing startup precedence. |
+| D3 | Unapplied form review, coordinated transition decisions, all-Workspace protection and live Book jobs. | No new durable drafts or automatic recovery actions. |
+| D4 | Scoped storage measurements and explicit idle memory trim. | Releasable recording URLs only. No durable deletion. |
 | P02 | Decide same-tab reload vs changed preference, inactivity of an already open tab and unavailable target fallback. Current session choice remains operative pending decision. Keep all five startup choices, Smart Resume seven days, cross-tab sync and explicit Home. | Preserve existing precedence and qualify it honestly. Do not infer policy from stale history. |
 | P04 | Decide current auto-demo, truly empty or opt-in starter, plus separately authorized content and audio. | Preserve current demo, save-as, deck and progress identity. No seeding or distribution change. |
 | D5 retention and recovery | No automatic cleanup. Owner must decide disposition of unknown Text residue, previous and older database pairs, retained Legacy and private recovery material. A crash-atomic Table restore journal or changed storage format would need separate design and authorization. | Keep everything intact, report limits and require recovery review for uncertain state. |
 
-D1–D3 plus explicit EC-C authorization are the implementation gate. D4 governs monitoring scope. P02, P04 and retention decisions can remain open while unrelated approved corrections proceed. Engineering acceptance, Neon start and release are separate decisions.
+## Approved verification targets
 
-## Proposed atomic sequence
-
-Each row is a proposed local checkpoint. Keep regression tests with the relevant behaviour. Append actual SHA, tests and gaps to the ledger only after execution. No claim below is a completed fix.
+The table records the original requested evidence. Use the [actual results and gaps](implementation.md) for executed coverage.
 
 | Order and prerequisites | Change boundary and ledger IDs | Minimum exit evidence |
 | --- | --- | --- |
@@ -46,7 +42,7 @@ Each row is a proposed local checkpoint. Keep regression tests with the relevant
 
 ## Resume instructions
 
-1. Confirm explicit Owner response to D1–D4 and EC-C, then inspect top-level path, branch, status and commits since `598102e`. Check for intervening runtime changes. Read the [ledger](README.md) and linked decisions. Do not repeat the earlier horizontal and vertical audits.
-2. First open `src/components/progress/ProgressBackupRestorePanel.jsx`, `src/hooks/useProgressMap.js`, `src/services/persistence/tableWriter.js` and `src/services/progress/progressBackupService.js`. Turn M3/M6 into focused tests. Continue by dependencies. Keep one local commit per coherent change with concise restart notes. If blocked on a policy, preserve current behaviour and proceed only on independently authorized work.
-3. No live data inspection, migration bypass, production access, private fixture commit or branch cleanup. Keep recovery evidence external and use disposable profiles and synthetic libraries. EC-A ran the small models in the ledger and documentation checks only. No new application build, browser campaign, full suite, physical playback or recovery rehearsal.
+1. Inspect Git status and log on the original v6-beta checkout. Compare the runtime with d48d416, and check the final documentation commit with git log -1 -- docs/current/engineering-closure. No open EC-C batch remains.
+2. Independently review [scope and evidence](implementation.md), particularly skipped traversal, multi-owner veto, recording authority, incomplete storage and residual R2 risks. Use disposable profiles and synthetic fixtures. Do not reopen the earlier audits or inspect Owner archives.
+3. Record an independent decision before taking further action. P02, P04, crash-atomic redesign and destructive retention remain unresolved.
 4. **Neon handoff after clearance only.** Consume validated descriptors and snapshot DTOs. Own P01–P03 presentation, approved P04 state only, P05 Table harmonization, P06–P07 status/sidebar grouping, G5, U1–U5, Focus/Segment polish and accessible monitor presentation. Preserve 288 px, compact two-row player, precise actual playback, keyboard/touch, density and virtualization. Show measurement basis, last updated time, incomplete/stale reasons, in-use bytes and protected categories. No direct history calls, IDB enumeration, cache deletion, hidden owner remount, new engine or unapproved Starter content. Coordinate shared files serially.

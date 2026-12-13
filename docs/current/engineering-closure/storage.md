@@ -1,6 +1,6 @@
 # EC-04 · Table and Book storage and cache management
 
-**Proposed service contract.** No schema, persistence, disposal or UI change in this decision. [Evidence and ledger](README.md) · [Approval and sequencing](handoff.md).
+**Approved D4.** See [implemented API, coverage and restrictions](implementation.md). The inventory below records the design baseline. [Evidence and ledger](README.md) · [Approval and sequencing](handoff.md).
 
 The most important distinction for a learner is whether an item can be rebuilt without losing work. A saved Table deck called a cache may be the only copy of edits. A Book database called Staging can contain the only verified recording. Neither belongs behind a “free temporary memory” action.
 
@@ -55,7 +55,7 @@ Retain both storage models. Do not replatform Table to IDB for presentation pari
 
 ## Monitoring service for Neon
 
-Provide the same concepts in Table Storage Safety and Book Data → Information / Storage. Keep backup and recovery actions in their established flows. The following interface is proposed, read-only by default.
+Provide the same concepts in Table Storage Safety and Book Data → Information / Storage. Keep backup and recovery actions in their established flows. The service is read-only by default.
 
 | Operation | Inputs and response |
 | --- | --- |
