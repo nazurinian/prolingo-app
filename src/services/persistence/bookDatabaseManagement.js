@@ -1,3 +1,4 @@
+import { openBookChannel, bookWindowId } from './bookChannel.js';
 import { decodeBookRecoveryArchive, encodeBookRecoveryArchive } from './bookRecoveryArchive.js';
 import { BOOK_ROUTE_CHANNEL, newProductionBookLibrary } from './bookProductionNames.js';
 import { bookArchiveFromCheckpoint, inspectBookCheckpoint, planBookCheckpointRestore, readBookLibraryInformation, stageBookCheckpoint } from './bookRecoveryStorage.js';
@@ -23,8 +24,8 @@ export const createBookDatabaseManagement = ({ route, authority, capture, prefer
     return current.proof;
   };
   const notify = active => {
-    const channel = new BroadcastChannel(BOOK_ROUTE_CHANNEL);
-    try { channel.postMessage({ generation: active.generation }); }
+    const channel = openBookChannel(BOOK_ROUTE_CHANNEL);
+    try { channel.postMessage({ sender: bookWindowId, generation: active.generation }); }
     finally { channel.close(); }
     return active;
   };

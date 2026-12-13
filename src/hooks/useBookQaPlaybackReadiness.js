@@ -57,13 +57,14 @@ export default function useBookQaPlaybackReadiness({ connection, workspace, snap
     const expectedRevision = connection.session.getState().revision;
     const key = inventoryKey(workspaceUid, expectedRevision, connection.audio.getCoverageRevision());
     const cache = getReadyInventoryCache(api);
+    if (force) cache?.delete(key);
     const cached = !force ? cache?.get(key) : null;
     if (cached?.api === api) {
       setResult(prev => (prev?.api === api && prev?.stamp === key && prev?.status === 'ready' ? prev : cached));
       return Promise.resolve(cached.inventory);
     }
     const work = inventoryWork.current;
-    if (work?.api === api && work.stamp === key && (!force || !work.settled)) return work.promise;
+    if (work?.api === api && work.stamp === key && !work.settled) return work.promise;
     work?.controller.abort();
     const controller = new AbortController();
     const next = { api, stamp: key, controller, settled: false, promise: null };
@@ -85,7 +86,10 @@ export default function useBookQaPlaybackReadiness({ connection, workspace, snap
         setResult(readyEntry);
         return inventory;
       } catch (error) {
-        if (!controller.signal.aborted) setResult({ api, stamp: key, status: 'error', error });
+        if (!controller.signal.aborted) {
+          cache?.delete(key);
+          setResult({ api, stamp: key, status: 'error', error });
+        }
         return null;
       } finally {
         next.settled = true;

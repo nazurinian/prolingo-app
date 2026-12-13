@@ -1,3 +1,4 @@
+import { canonicalJsonStringify } from '../domain/text/textCanonicalFingerprintDomain.js';
 import {
   freezeTextManagementView, getTextManagementBookSetting, resolveTextManagementSelection, selectTextDataManagementState,
   TextDataManagementError, validateTextManagementSnapshot
@@ -90,6 +91,7 @@ const connectBook = (adapter, loaded, { authorized, production = false, preferen
       library: adapter.dbName,
       runWrite, createAudioCommitter: adapter.createAudioCommitter, presetIntent,
       loadState: adapter.loadState,
+      readCurrent: adapter.readCurrent,
       getSnapshot: session.getSnapshot,
       getMetaRecords: session.getMetaRecords,
       getRevision: () => session.getState().revision,
@@ -102,7 +104,10 @@ const connectBook = (adapter, loaded, { authorized, production = false, preferen
         return session.dispatch({ type: 'document.update', payload: { id: scope.workspaceId,
           audioPackage: { ...audioPackage, workspaceUid: scope.workspaceUid } } });
       },
-      publish: replace,
+      publish: source => {
+        replace(source);
+        adapter.publishChange?.();
+      },
       blockWrites: () => { needsRefresh = true; },
       assertReadable: () => {
         if (refreshing) throw failure('AUDIO_BUSY', 'The Book QA library is refreshing.');
@@ -164,7 +169,13 @@ const connectBook = (adapter, loaded, { authorized, production = false, preferen
   const presetDownloads = presetDrafts ? createBookQaPresetDownloads({
     audio, drafts: presetDrafts, getSnapshot: session.getSnapshot, getDurableSnapshot: adapter.loadState
   }) : null;
+  let sourceEpoch = 0;
   const connection = {
+    invalidateSource() {
+      sourceEpoch++;
+      needsRefresh = true;
+      audio?.invalidateCoverage();
+    },
     dbName: adapter.dbName,
     production,
     protectPlaybackPreferences,
@@ -260,6 +271,17 @@ const connectBook = (adapter, loaded, { authorized, production = false, preferen
       setDraft: session.setDraft,
       getDraft: session.getDraft,
       clearDraft: session.clearDraft,
+      async exportCurrentBookJson(scope) {
+        const captured = session.getSnapshot();
+        const revision = session.getState().revision;
+        if (adapter.readCurrent) {
+          const durable = await adapter.readCurrent();
+          if (session.getState().revision !== revision || durable.snapshotFingerprint !== canonicalJsonStringify(captured)) {
+            throw failure('STALE_RESULT', 'Book changed. Refresh and review your selection before exporting.');
+          }
+        }
+        return connection.session.exportBookJson(scope);
+      },
       exportBookJson(scope) {
         if (!canTransfer) throw failure('PERMISSION_DENIED', 'Connect an authorized Book QA library to export.');
         if (needsRefresh || refreshing || session.getState().pending) throw failure('REFRESH_REQUIRED', 'Finish the pending operation and refresh if needed before exporting.');
@@ -292,6 +314,7 @@ const connectBook = (adapter, loaded, { authorized, production = false, preferen
         let result;
         try { result = await runWrite(() => session.dispatch(command)); }
         catch (error) { return { ok: false, error: { code: error.code ?? 'BOOK_WRITE_BLOCKED', message: error.message } }; }
+        if (result.ok) adapter.publishChange?.();
         if (result.error?.reloadRequired) needsRefresh = true;
         const edit = setting === 'audioPackage' && command.payload.audioPackage;
         if (result.ok && presetPlayback && ['delete', 'update'].includes(edit?.action)) {
@@ -303,10 +326,12 @@ const connectBook = (adapter, loaded, { authorized, production = false, preferen
       }
     },
     async refresh({ recoverAudio = false } = {}) {
+      if (production && adapter.readCurrent && needsRefresh) await adapter.readCurrent();
       const before = session.getState();
       if (refreshing || before.pending || before.disposed || audio?.pending) {
         throw failure('REFRESH_BUSY', 'Wait for the active Book QA operation before refreshing.');
       }
+      const epoch = sourceEpoch;
       refreshing = true;
       let published = false;
       try {
@@ -316,7 +341,7 @@ const connectBook = (adapter, loaded, { authorized, production = false, preferen
           catch (error) { loaded = { ...await adapter.loadState(), journalIssue: error }; }
         } else loaded = await adapter.loadState();
         const current = session.getState();
-        if (current.pending || current.disposed || current.revision !== before.revision) {
+        if (epoch !== sourceEpoch || current.pending || current.disposed || current.revision !== before.revision) {
           throw failure('REFRESH_STALE', 'The Book QA selection changed during Refresh. Retry Refresh.');
         }
         replace(loaded);

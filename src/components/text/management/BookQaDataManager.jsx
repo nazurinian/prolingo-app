@@ -89,9 +89,9 @@ function BookJsonTransfer({ session, selection, catalog, dispatch, blocked, onIm
       setStatus({ message: `Imported ${pluralize(documentIds.length, 'Workspace copy', 'Workspace copies')} and ${pluralize(collectionIds.length, 'new Collection')}.` });
     }
   };
-  const exportJson = scope => {
+  const exportJson = async scope => {
     try {
-      saveJson(session.exportBookJson(scope), scope);
+      saveJson(await session.exportCurrentBookJson(scope), scope);
       setStatus({ message: 'JSON download started. Export recording bytes separately with Portable Audio.' });
     } catch (error) {
       setStatus({ error: true, message: error.message });
@@ -156,7 +156,7 @@ const isPointerOutsideRect = (event, rect) => (
   || event.clientY > rect.bottom
 );
 
-export default function BookQaDataManager({ connection, onClose, onRefresh, refreshing, databaseManagement, onDatabasePublished }) {
+export default function BookQaDataManager({ connection, onClose, onRefresh, refreshing, databaseManagement, onDatabasePublished, peerWarning }) {
   const { session } = connection;
   const dialog = useRef(null);
   const openerRef = useRef(null);
@@ -320,6 +320,7 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
       {view.workspace && <p className="truncate sm:whitespace-normal sm:break-words text-xs font-semibold text-slate-600 dark:text-slate-300" title={tab === 'cards' ? parentPath : view.workspace.document.title} data-book-data-parent={tab === 'cards' ? '' : undefined}>
         {tab === 'cards' ? parentPath : view.workspace.document.title}
       </p>}
+      {peerWarning && <p role="alert">{peerWarning}</p>}
       {shownError && <p role="alert" data-book-data-error={shownError.code}
         className="text-sm text-red-700 dark:text-red-300">{shownError.code} · {shownError.message}{reloadRequired && ' Refresh the library before retrying.'}</p>}
     </header>

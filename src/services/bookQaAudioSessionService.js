@@ -41,7 +41,7 @@ const targetFailure = (error, entry, reason, signal) => {
     voiceId: entry.descriptor.voiceId ?? null, reason } });
 };
 
-export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getMetaRecords, getRevision, publish, blockWrites, assertWritable, assertReadable, createPackage, isDestinationCurrent,
+export const createBookQaAudioSession = ({ library, loadState, readCurrent, getSnapshot, getMetaRecords, getRevision, publish, blockWrites, assertWritable, assertReadable, createPackage, isDestinationCurrent,
   runWrite = run => run(), createAudioCommitter = createDisposableBookAudioCommitter, presetIntent = isBookPresetIntentLibrary(library) }) => {
   const connectionId = crypto.randomUUID();
   const urls = new Map();
@@ -879,6 +879,16 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
     finally { confirmedGeneration = undefined; }
     return report;
   };
+  const verifySnapshot = captured => {
+    if (!durablePlaybackSnapshots.has(captured)) {
+      // Only coalesce concurrent reads. A completed proof cannot authorize a later session.
+      const proof = (readCurrent ?? loadState)().then(loaded =>
+        loaded.snapshotFingerprint === canonicalJsonStringify(captured))
+        .finally(() => durablePlaybackSnapshots.delete(captured));
+      durablePlaybackSnapshots.set(captured, proof);
+    }
+    return durablePlaybackSnapshots.get(captured);
+  };
   const readVerifiedBinding = async (entry, captured, getBinding = readBookAudioBinding, verifyDurable = false) => {
     const assertReadScope = () => {
       assertCurrent();
@@ -894,15 +904,7 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
     }
     if (binding.status !== 'bound') return { binding, result: binding };
     if (verifyDurable) {
-      // Retain the cold-read Text fence without publishing or changing journals.
-      if (!durablePlaybackSnapshots.has(captured)) {
-        durablePlaybackSnapshots.set(captured, loadState().then(loaded =>
-          loaded.snapshotFingerprint === canonicalJsonStringify(captured)).catch(error => {
-          durablePlaybackSnapshots.delete(captured);
-          throw error;
-        }));
-      }
-      const durable = await durablePlaybackSnapshots.get(captured);
+      const durable = await verifySnapshot(captured);
       assertReadScope();
       if (!durable) return { result: { status: 'stale', reason: 'STALE_RESULT' } };
     }
@@ -937,11 +939,14 @@ export const createBookQaAudioSession = ({ library, loadState, getSnapshot, getM
       }
     };
     assertScope();
+    let proof;
     return {
       ...unitScope(snapshot, target), snapshot, signal: combined, assertCurrent: assertScope,
       read: async entry => {
         assertScope();
-        const { result } = await readVerifiedBinding(entry, snapshot, readBookAudioBinding, true);
+        proof ??= verifySnapshot(snapshot);
+        if (!await proof) fail('STALE_RESULT', 'Book changed before Unit playback');
+        const { result } = await readVerifiedBinding(entry, snapshot, readBookAudioBinding);
         assertScope();
         return result;
       }

@@ -310,6 +310,7 @@ const MainApp = ({
   uatTabSlot = null,
   uatTable = false,
   productionBook = false,
+  requestBook,
   bookStartupStatus = null
 }) => {
   const isolatedBook = !productionBook && Boolean(bookQaConnection?.session);
@@ -369,6 +370,9 @@ const MainApp = ({
     writeSessionNavigation({ view: 'app', mode });
     if (mode === 'table' || mode === 'text') recordStartupEnvironmentActivity(mode);
   }, [isolatedBook, uatTable, mode]);
+  useEffect(() => {
+    if (productionBook && mode === 'text') requestBook?.();
+  }, [mode, productionBook, requestBook]);
   const bookQaMode = isolatedBook || (productionBook && mode === 'text' && Boolean(bookQaConnection?.session));
 
   const activeTextDocumentId = bookQaMode ? (bookQaSessionState?.view?.selection?.workspaceId || null) : localActiveTextDocumentId;
@@ -9253,7 +9257,9 @@ const MainApp = ({
     if (productionBook && mode === 'text' && !bookQaMode) return <section className="p-4" data-book-startup={bookStartupStatus}>
       <h2 className="text-lg font-semibold">Book</h2>
       <p role="status" className="text-sm">{bookStartupStatus === 'migration-required'
-        ? 'Your existing Text library is awaiting an approved migration.'
+        ? 'Legacy Text data was detected. Keep this browser data intact and use the approved migration and backup process before opening Book.'
+        : bookStartupStatus === 'source-review'
+          ? 'Older Book storage is incomplete or cannot be verified. Keep this site?s data intact and request a recovery review before setup.'
         : bookStartupStatus === 'maintenance' ? 'Book storage maintenance is pending.'
         : bookStartupStatus === 'error' ? 'Book storage could not be opened. Reload to retry.' : 'Opening Book storage…'}</p>
     </section>;
@@ -9452,6 +9458,7 @@ const App = ({
   uatTabSlot = null,
   uatTable = false,
   productionBook = false,
+  requestBook,
   bookStartupStatus = null
 }) => {
     const bookQaMode = !productionBook && Boolean(bookQaConnection?.session);
@@ -9556,6 +9563,7 @@ const App = ({
                     uatTabSlot={uatTabSlot}
                     uatTable={uatTable}
                     productionBook={productionBook}
+                    requestBook={requestBook}
                     bookStartupStatus={bookStartupStatus}
                 />
             ) : view === 'landing' ? (

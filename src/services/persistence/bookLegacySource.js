@@ -33,6 +33,29 @@ const openExisting = async name => {
 };
 const readRows = (tx, keys, physical = key => key) => Promise.all(keys.map(async key =>
   [key, await requestResult(tx.objectStore(physical(key)).getAll())])).then(Object.fromEntries);
+// Classification grants no write authority. Inspect only existing V1 metadata.
+export async function classifyLegacyBookSource() {
+  let db;
+  try {
+    const identity = localStorage.getItem(TEXT_IDENTITY_STORAGE_KEY);
+    const exists = (await indexedDB.databases()).some(row => row.name === TEXT_LIBRARY_DB_NAME);
+    if (!exists) {
+      if (identity === null) return 'source-review';
+      const parsed = JSON.parse(identity);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.keys(parsed).length
+        ? 'migration-required' : 'source-review';
+    }
+    db = await openExisting(TEXT_LIBRARY_DB_NAME);
+    if (!db || db.version !== TEXT_LIBRARY_DB_VERSION || !stores.every(key => db.objectStoreNames.contains(key))) {
+      return 'source-review';
+    }
+    const keys = await requestResult(db.transaction('meta').objectStore('meta').getAllKeys());
+    return ['schemaVersion', 'initialized', 'activeDocumentId', 'idCounters'].every(key => keys.includes(key))
+      ? 'migration-required' : 'source-review';
+  } catch { return 'source-review'; }
+  finally { db?.close(); }
+}
+
 const readText = async () => {
   const db = await openExisting(TEXT_LIBRARY_DB_NAME);
   if (!db) return { sealed: false, rows: { legacyOnly: true } };

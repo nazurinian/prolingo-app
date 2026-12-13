@@ -1,8 +1,9 @@
+import { openBookChannel } from './bookChannel.js';
 export const BOOK_PLAYBACK_PREFERENCE_PREFIXES = Object.freeze(['prolingo-book-package-playback-v1:', 'prolingo-book-package-playback-v2:']);
 const keyFor = (library, { prefix, uid }) => prefix + JSON.stringify([library, uid]);
 
 export const createBookProductionPreferences = (library, journal) => {
-  const channel = new BroadcastChannel(library + ':playback-preferences');
+  const channel = openBookChannel(library + ':playback-preferences');
   const listeners = new Set();
   let mirror = new Map();
   let revision = 0;

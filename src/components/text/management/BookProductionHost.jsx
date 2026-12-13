@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { openBookChannel, bookWindowId } from '../../../services/persistence/bookChannel.js';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import App from '../../../App.jsx';
 import BookQaSidebar from '../book/BookQaSidebar.jsx';
 import BookQaMobileDrawer from '../book/BookQaMobileDrawer.jsx';
@@ -9,6 +10,10 @@ import { createBookProductionRuntime } from '../../../services/persistence/bookP
 import { BOOK_ROUTE_CHANNEL } from '../../../services/persistence/bookProductionNames.js';
 
 export default function BookProductionHost() {
+  const [requested, setRequested] = useState(false);
+  const requestBook = useCallback(() => setRequested(true), []);
+  const [routeChanged, setRouteChanged] = useState(false);
+  const reconnect = useRef(null);
   const [startup, setStartup] = useState({ status: 'opening' });
   const [dataOpen, setDataOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -22,9 +27,10 @@ export default function BookProductionHost() {
     return () => window.clearTimeout(timer);
   }, [databaseNotice, noticePaused]);
   useEffect(() => {
+    if (!requested) return;
     let epoch = 0;
     let owned;
-    const channel = new BroadcastChannel(BOOK_ROUTE_CHANNEL);
+    const channel = openBookChannel(BOOK_ROUTE_CHANNEL);
     const close = () => {
       ++epoch;
       owned?.close();
@@ -33,7 +39,9 @@ export default function BookProductionHost() {
     const open = async () => {
       const requested = ++epoch;
       try {
-        const loaded = await createBookProductionRuntime().open();
+        const loaded = await createBookProductionRuntime().open({
+          onStale: () => setError({ code: 'REFRESH_REQUIRED', message: 'Book changed in another tab. Review drafts and refresh the library.' })
+        });
         if (requested !== epoch) {
           loaded.close?.();
           return;
@@ -49,32 +57,38 @@ export default function BookProductionHost() {
         }
       }
     };
-    const onPageShow = event => {
-      if (!event.persisted) return;
-      setStartup({ status: 'opening' });
-      setDataOpen(false);
-      void open();
-    };
-    channel.onmessage = () => {
+    reconnect.current = () => {
       close();
       setStartup({ status: 'opening' });
       setDataOpen(false);
+      setRouteChanged(false);
       setError(null);
       void open();
     };
-    window.addEventListener('pagehide', close);
+    channel.onmessage = event => {
+      if (bookWindowId && event.data?.sender === bookWindowId) return;
+      owned?.connection?.invalidateSource();
+      setRouteChanged(true);
+      setError({ code: 'ROUTE_CHANGED', message: 'The active Book library changed. Copy any drafts, then reconnect.' });
+    };
+    const onPageShow = event => {
+      if (event.persisted) owned?.connection?.invalidateSource();
+    };
     window.addEventListener('pageshow', onPageShow);
     void open();
     return () => {
       close();
       channel.close();
-      window.removeEventListener('pagehide', close);
       window.removeEventListener('pageshow', onPageShow);
     };
-  }, []);
+  }, [requested]);
   const connection = startup.connection;
   const refresh = useCallback(async () => {
     if (!connection) return;
+    if (routeChanged) {
+      if (window.confirm('Reconnect to the new library? Copy unsaved drafts first. Reconnecting ends this Book session.')) reconnect.current();
+      return;
+    }
     setRefreshing(true);
     setError(null);
     try { await connection.refresh({ recoverAudio: true }); }
@@ -82,9 +96,9 @@ export default function BookProductionHost() {
       setError({ code: issue.code ?? 'BOOK_REFRESH_FAILED', message: issue.message });
       throw issue;
     } finally { setRefreshing(false); }
-  }, [connection]);
+  }, [connection, routeChanged]);
   return <>
-    <App productionBook bookStartupStatus={startup.status}
+    <App productionBook requestBook={requestBook} bookStartupStatus={startup.status}
       bookQaConnection={connection} BookQaSidebarComponent={BookQaSidebar} BookQaMobileDrawerComponent={BookQaMobileDrawer}
       BookQaQuickAudioPopoverComponent={BookQaQuickAudioPopover} BookQaAudioStudioComponent={BookQaAudioStudio}
       onBookQaRefresh={refresh} onOpenBookQaData={() => setDataOpen(true)}
@@ -92,7 +106,8 @@ export default function BookProductionHost() {
     />
     {dataOpen && connection && <BookQaDataManager connection={connection} onClose={() => setDataOpen(false)}
       onRefresh={refresh} refreshing={refreshing} databaseManagement={startup.databaseManagement}
-      onDatabasePublished={setDatabaseNotice} />}
+      peerWarning={error?.message}
+      onDatabasePublished={message => { setDatabaseNotice(message); reconnect.current(); }} />}
     {databaseNotice && <div role="status" data-book-database-notice="true"
       onMouseEnter={() => setNoticePaused(true)} onMouseLeave={() => setNoticePaused(false)}
       onFocus={() => setNoticePaused(true)} onBlur={() => setNoticePaused(false)}

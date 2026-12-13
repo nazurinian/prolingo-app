@@ -1,3 +1,5 @@
+import { classifyLegacyBookSource } from './bookLegacySource.js';
+import { openBookChannel } from './bookChannel.js';
 import { TEXT_LIBRARY_DB_NAME } from '../../constants/textDatabaseConstants.js';
 import { backfillTextContentUnits } from '../../domain/text/textContentUnitDomain.js';
 import { connectProductionBook } from '../bookQaSessionService.js';
@@ -54,28 +56,40 @@ export const createBookProductionRuntime = () => {
   });
 
   return {
-    async open() {
+    async open({ onStale } = {}) {
       const existing = await journal.readOptional();
       const state = existing?.pending?.kind === 'book-database-restore' ? await authority.keepCurrentAfterInterrupt()
         : existing?.active || existing?.pending?.kind === 'legacy-cutover' ? existing : await provision();
-      if (!state) return { status: 'migration-required' };
+      if (!state) return { status: await classifyLegacyBookSource() };
       if (state.pending) return { status: 'maintenance' };
       const route = state.active;
       if (!isProductionBookLibrary(route?.library) || route.generation < 1) throw Error('Book startup route cannot be verified');
       const store = createProductionBookStore(route.library);
       const storage = createBookProductionPreferences(route.library, preferences);
       let connection;
+      const updates = openBookChannel(route.library + ':content');
+      let changed = false;
+      updates.onmessage = () => {
+        changed = true;
+        connection?.invalidateSource();
+        onStale?.();
+      };
       try {
         await storage.reload();
-        connection = connectProductionBook(store.connect(run => authority.runWrite(route, run)), await store.loadState(), storage);
+        const adapter = store.connect(run => authority.runWrite(route, run));
+        adapter.readCurrent = () => authority.runWrite(route, store.loadState);
+        adapter.publishChange = () => updates.postMessage(null);
+        connection = connectProductionBook(adapter, await store.loadState(), storage);
         await connection.refresh({ recoverAudio: true });
         const latest = await authority.readStartup();
         if (latest.pending || latest.active?.generation !== route.generation || latest.active?.library !== route.library) {
           throw Error('Book storage changed during startup. Reload to connect to the current library.');
         }
+        if (changed) connection.invalidateSource();
         return { status: 'ready', connection, databaseManagement: createBookDatabaseManagement({ route, authority, capture, preferences }),
-          close() { connection.session.dispose(); storage.dispose(); } };
+          close() { updates.close(); connection.session.dispose(); storage.dispose(); } };
       } catch (error) {
+        updates.close();
         connection?.session.dispose();
         storage.dispose();
         throw error;
