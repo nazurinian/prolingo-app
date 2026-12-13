@@ -1,7 +1,7 @@
 import { useWorkOwner } from '../../../hooks/useWorkOwner.js';
 import { prepareDeparture } from '../../../services/navigation/departure.js';
 import { useNavigationLayer, useUnloadGuard } from '../../../services/navigation/appNavigation.js';
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { isBookQaDestructiveCommand } from '../../../domain/text/bookQaCapabilities.js';
 import { BOOK_JSON_MAX_BYTES, inspectBookJson } from '../../../domain/text/bookQaTransferDomain.js';
 import DataManagementLibraryExplorer from './DataManagementLibraryExplorer.jsx';
@@ -40,21 +40,22 @@ const pluralize = (count, singular, plural = `${singular}s`) => `${count} ${coun
 
 function BookJsonTransfer({ session, selection, catalog, dispatch, blocked, onImportStateChange }) {
   const fileToken = useRef(0);
-  const [reading, setReading] = useState(false);
+  const [reading, setReading] = useState(null);
   const [preview, setPreview] = useState(null);
   const [destination, setDestination] = useState('root');
   const [name, setName] = useState('');
   const [status, setStatus] = useState(null);
   useEffect(() => () => { fileToken.current++; }, []);
-  useEffect(() => {
-    onImportStateChange?.(Boolean(reading || preview));
-    return () => onImportStateChange?.(false);
-  }, [reading, preview, onImportStateChange]);
+  useLayoutEffect(() => {
+    // A file can finish reading or its destination can change during traversal.
+    onImportStateChange?.(reading || preview ? Symbol() : null);
+    return () => onImportStateChange?.(null);
+  }, [reading, preview, destination, name, onImportStateChange]);
 
   const resetPreview = () => {
     fileToken.current++;
     setPreview(null);
-    setReading(false);
+    setReading(null);
     setStatus(null);
   };
   const readFile = async event => {
@@ -64,7 +65,7 @@ function BookJsonTransfer({ session, selection, catalog, dispatch, blocked, onIm
     resetPreview();
     const token = fileToken.current;
     const revision = session.getState().revision;
-    setReading(true);
+    setReading(token);
     try {
       if (file.size > BOOK_JSON_MAX_BYTES) throw Error('JSON must be 16 MiB or smaller.');
       const candidate = JSON.parse(await file.text());
@@ -76,7 +77,7 @@ function BookJsonTransfer({ session, selection, catalog, dispatch, blocked, onIm
     } catch (error) {
       if (token === fileToken.current) setStatus({ error: true, message: error.message });
     } finally {
-      if (token === fileToken.current) setReading(false);
+      if (token === fileToken.current) setReading(null);
     }
   };
   const importCopy = async event => {
@@ -171,7 +172,10 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
   const [actionError, setActionError] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const [closeGuard, setCloseGuard] = useState(false);
-  const [jsonImportActive, setJsonImportActive] = useState(false);
+  const [importToken, setImportToken] = useState(null);
+  const jsonImportActive = Boolean(importToken);
+  // Draft edits publish a new immutable state without advancing command revision.
+  const departureToken = useMemo(() => Symbol(), [state, importToken]);
   const [databaseBusy, setDatabaseBusy] = useState(false);
   const blocked = state.pending || refreshing || databaseBusy;
   useUnloadGuard(Boolean(blocked || jsonImportActive || state.draftCount));
@@ -210,7 +214,7 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
   useWorkOwner(reason => {
     if (reason === 'reconnect') return { busy: blocked, question: hasUnsavedWork() ? 'Discard unsaved Book Data and import work on reconnect?' : null };
     if (reason !== 'environment') return;
-    return { busy: blocked || Boolean(confirm || closeGuard), token: state.revision,
+    return { busy: blocked || Boolean(confirm || closeGuard), token: departureToken,
       question: hasUnsavedWork() ? 'Discard unsaved Book Data changes and leave?' : null,
       commit: () => {
         for (const key of trackedDraftKeysRef.current.values()) session.clearDraft(key);
@@ -366,7 +370,7 @@ export default function BookQaDataManager({ connection, onClose, onRefresh, refr
       {tab === 'cards' && (view.workspace ? <DataManagementStructuredEditor key={selection.workspaceId} {...shared} snapshot={session.getSnapshot()} />
         : <p className="text-sm">Select a Workspace in Library to edit its Cards.</p>)}
       <div hidden={tab !== 'json'}><BookJsonTransfer session={session} selection={selection} catalog={catalog}
-        dispatch={dispatch} blocked={shared.isPending} onImportStateChange={setJsonImportActive} /></div>
+        dispatch={dispatch} blocked={shared.isPending} onImportStateChange={setImportToken} /></div>
       {tab === 'information' && databaseManagement && <BookDataInformation management={databaseManagement} />}
       {tab === 'backup' && databaseManagement && <BookDatabaseManagementPanel management={databaseManagement}
         blocked={Boolean(state.pending || refreshing || confirm)} onBusy={setDatabaseBusy}
