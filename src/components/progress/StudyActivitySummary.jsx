@@ -15,8 +15,8 @@ const formatLastStudied = (timestamp) => {
 export default function StudyActivitySummary({ stats }) {
   if (!stats) return null;
   return (
-    <div className="rounded-lg border border-slate-200/70 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/35 px-2.5 py-1.5">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-500 dark:text-slate-400">
+    <div className="rounded-lg border border-slate-200/70 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/35 px-2 py-1">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">
         <span className="font-semibold text-indigo-700 dark:text-indigo-300 flex items-center gap-1"><Activity className="w-3 h-3"/> Study activity</span>
         <span><strong className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{stats.studied}</strong> studied</span>
         <span><strong className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{stats.unstudied}</strong> unstudied</span>

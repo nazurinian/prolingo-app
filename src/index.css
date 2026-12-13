@@ -172,3 +172,10 @@ dialog.prolingo-modal-dialog::backdrop {
   [data-landing-launch] { transition: background-color 160ms, translate 160ms }
   [data-landing-launch]:active { translate: 0 1px }
 }
+
+/* Give the word and translation priority when the sidebar narrows a virtual row. */
+.vocabulary-header { container: vocabulary / inline-size }
+.vocabulary-id { display: none }
+@container vocabulary (min-width: 39rem) {
+  .vocabulary-id { display: inline }
+}

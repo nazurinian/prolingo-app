@@ -33,8 +33,8 @@ const SourcePlayButton = ({ item, part, playId, independentPlayingId, handleInde
     <button
       type="button"
       onClick={(event) => { event.stopPropagation(); handleIndependentPlay(item, part, playId); }}
-      className={`relative ${size} flex-shrink-0 rounded-full border flex items-center justify-center transition-colors ${playing ? 'bg-red-50 dark:bg-red-950/40 text-red-500 border-red-200 dark:border-red-800' : isActive ? 'bg-indigo-500 border-indigo-400 text-white' : 'bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:text-indigo-600 dark:hover:text-indigo-300'}`}
-      aria-label={`Play ${part}`}
+      className={`relative ${size} flex-shrink-0 rounded-full border flex items-center justify-center transition-colors ${playing ? 'bg-red-50 dark:bg-red-950/40 text-red-500 border-red-200 dark:border-red-800' : isActive ? 'bg-blue-700 border-blue-300 text-white hover:bg-blue-800' : 'bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:text-indigo-600 dark:hover:text-indigo-300'}`}
+      aria-label={`${playing ? 'Stop' : 'Play'} ${part}`}
     >
       {playing ? <X className={small ? 'h-2.5 w-2.5' : 'h-3 w-3'} /> : <Play className={`${small ? 'h-2.5 w-2.5' : 'h-3 w-3'} fill-current`} />}
       <AudioSourceDot source={source} />
@@ -170,18 +170,18 @@ export default function InlineLearningCarousel({
             <article
               key={slide.key}
               data-inline-slide={slide.key}
-              className={`min-w-full snap-center rounded-lg border px-2 py-1.5 ${slideActive ? 'overflow-y-auto overscroll-contain custom-scrollbar' : 'overflow-hidden'} ${isActive ? 'border-indigo-400/70 bg-indigo-500/25' : 'border-slate-200/70 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40'}`}
+              className={`min-w-full snap-center rounded-lg border px-2 py-1.5 ${slideActive ? 'overflow-y-auto overscroll-contain custom-scrollbar' : 'overflow-hidden'} ${isActive ? 'border-blue-400/70 bg-blue-900/25' : 'border-slate-200/70 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40'}`}
             >
               <div className="mb-1 flex items-center justify-between gap-2">
-                <span className={`text-[9px] font-semibold tracking-wide ${isActive ? 'text-indigo-100' : isSentence ? 'text-indigo-600 dark:text-indigo-400' : 'text-violet-600 dark:text-violet-400'}`}>{slide.label}</span>
+                <span className={`text-[9px] font-semibold tracking-wide ${isActive ? 'text-blue-50' : isSentence ? 'text-indigo-600 dark:text-indigo-400' : 'text-violet-600 dark:text-violet-400'}`}>{slide.label}</span>
                 <div className="flex items-center gap-1">
                   {slides.length > 1 && (
                     <div className="hidden md:flex items-center gap-0.5">
-                      <button type="button" onClick={(event) => { event.stopPropagation(); move(-1); }} className={`h-5 w-5 rounded-full flex items-center justify-center border ${isActive ? 'border-indigo-300/70 text-indigo-100 hover:bg-indigo-500/50' : 'border-slate-200 dark:border-slate-700 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300'}`} aria-label="Previous card text"><ChevronLeft className="h-3 w-3" /></button>
-                      <button type="button" onClick={(event) => { event.stopPropagation(); move(1); }} className={`h-5 w-5 rounded-full flex items-center justify-center border ${isActive ? 'border-indigo-300/70 text-indigo-100 hover:bg-indigo-500/50' : 'border-slate-200 dark:border-slate-700 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300'}`} aria-label="Next card text"><ChevronRight className="h-3 w-3" /></button>
+                      <button type="button" onClick={(event) => { event.stopPropagation(); move(-1); }} className={`h-5 w-5 rounded-full flex items-center justify-center border ${isActive ? 'border-blue-300/70 text-blue-50 hover:bg-blue-900/50' : 'border-slate-200 dark:border-slate-700 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300'}`} aria-label="Previous card text"><ChevronLeft className="h-3 w-3" /></button>
+                      <button type="button" onClick={(event) => { event.stopPropagation(); move(1); }} className={`h-5 w-5 rounded-full flex items-center justify-center border ${isActive ? 'border-blue-300/70 text-blue-50 hover:bg-blue-900/50' : 'border-slate-200 dark:border-slate-700 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300'}`} aria-label="Next card text"><ChevronRight className="h-3 w-3" /></button>
                     </div>
                   )}
-                  {slides.length > 1 && <span className={`text-[9px] min-w-[24px] text-right font-semibold tabular-nums ${isActive ? 'text-indigo-200' : 'text-slate-400'}`}>{visibleIndex + 1}/{slides.length}</span>}
+                  {slides.length > 1 && <span className={`text-[9px] min-w-[24px] text-right font-semibold tabular-nums ${isActive ? 'text-blue-50' : 'text-slate-400'}`}>{visibleIndex + 1}/{slides.length}</span>}
                 </div>
               </div>
 
@@ -190,7 +190,7 @@ export default function InlineLearningCarousel({
                   <div className="flex items-start gap-1.5">
                     <SourcePlayButton item={item} part={slide.enPart} playId={`${rowId}-${slide.key}-en`} independentPlayingId={independentPlayingId} handleIndependentPlay={handleIndependentPlay} isActive={isActive} source={audioSourceByPart[slide.enPart]} />
                     <div className={`min-w-0 flex-1 ${enHidden ? (enReveal ? revealedClass : blurClass) : ''}`} onClick={(event) => enHidden && toggleCellReveal(event, enRevealKey)}>
-                      <p className={`text-[12px] md:text-sm leading-snug ${enActive ? 'font-bold text-white line-clamp-none' : `line-clamp-2 ${isActive ? 'text-indigo-50' : 'text-slate-700 dark:text-slate-200'}`}`}>
+                      <p className={`text-[12px] md:text-sm leading-snug ${enActive ? 'font-bold text-white line-clamp-none' : `line-clamp-2 ${isActive ? 'text-blue-50' : 'text-slate-700 dark:text-slate-200'}`}`}>
                         <HighlightedText text={slide.en} highlight={item.word} />
                       </p>
                     </div>
@@ -201,7 +201,7 @@ export default function InlineLearningCarousel({
                   <div className="flex items-start gap-1.5 pl-1 md:pl-5">
                     <SourcePlayButton item={item} part={slide.idnPart} playId={`${rowId}-${slide.key}-idn`} independentPlayingId={independentPlayingId} handleIndependentPlay={handleIndependentPlay} isActive={isActive} source={audioSourceByPart[slide.idnPart]} small />
                     <div className={`min-w-0 flex-1 ${idHidden ? (idReveal ? revealedClass : blurClass) : ''}`} onClick={(event) => idHidden && toggleCellReveal(event, idRevealKey)}>
-                      <p className={`text-[10px] md:text-xs italic leading-snug ${idnActive ? 'font-bold text-white line-clamp-none' : `line-clamp-2 ${isActive ? 'text-indigo-200' : 'text-slate-500 dark:text-slate-400'}`}`}>
+                      <p className={`text-[10px] md:text-xs italic leading-snug ${idnActive ? 'font-bold text-white line-clamp-none' : `line-clamp-2 ${isActive ? 'text-blue-50' : 'text-slate-500 dark:text-slate-400'}`}`}>
                         <HighlightedText text={slide.idn} highlight={item.meaningWord || item.word} />
                         <Globe className="ml-1 inline-block h-2.5 w-2.5 opacity-45" />
                       </p>

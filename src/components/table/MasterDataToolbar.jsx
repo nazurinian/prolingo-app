@@ -9,7 +9,7 @@ const SearchField = ({ masterSearch, setMasterSearch }) => (
     <input
       value={masterSearch}
       onChange={e => setMasterSearch(e.target.value)}
-      placeholder="Search word or meaning..."
+      placeholder="Word, meaning or VOCAB_ID" aria-label="Search by word, meaning or vocabulary ID"
       className="w-full pl-8 pr-8 py-1.5 md:py-2 text-xs rounded-lg border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-950/60 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500"
     />
     {masterSearch && <button type="button" aria-label="Clear search" onClick={() => setMasterSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white"><X className="w-3.5 h-3.5"/></button>}
@@ -82,7 +82,7 @@ export const MasterDataToolbar = ({
             <ProgressStatisticsSummary stats={masteryProgressStats} />
             <StudyActivitySummary stats={studyActivityStats} />
             <div className="text-[10px] text-slate-400 flex items-center justify-between gap-2">
-              <span>{isCsvDirty ? `+${csvChangeSummary.added} · ~${csvChangeSummary.modified} · -${csvChangeSummary.deleted}` : 'CSV synced'}</span>
+              <span>{isCsvDirty ? `+${csvChangeSummary.added} · ~${csvChangeSummary.modified} · -${csvChangeSummary.deleted}` : 'No CSV changes'}</span>
               {!draftRequiresSave && lastDraftAutoSaveAt && isCsvDirty && <span>Draft {new Date(lastDraftAutoSaveAt).toLocaleTimeString()}</span>}
             </div>
           </div>
@@ -97,19 +97,19 @@ export const MasterDataToolbar = ({
           {reviewButton}
           {undoButton}
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <div className="flex-1 min-w-[280px]">
+        <div className="grid gap-1">
+          <div className="min-w-0">
             <ProgressStatisticsSummary stats={masteryProgressStats} />
           </div>
           <StudyActivitySummary stats={studyActivityStats} />
         </div>
         <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-          <span>Showing <strong className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{masterFilteredPlaylist.length}</strong> / {totalStructured} · {isCsvDirty ? `+${csvChangeSummary.added} new · ~${csvChangeSummary.modified} edited · -${csvChangeSummary.deleted} deleted` : 'CSV synced'}</span>
+          <span>Showing <strong className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{masterFilteredPlaylist.length}</strong> / {totalStructured} · {isCsvDirty ? `+${csvChangeSummary.added} new · ~${csvChangeSummary.modified} edited · -${csvChangeSummary.deleted} deleted` : 'No CSV changes'}</span>
           <div className="flex gap-2 items-center">
             {!draftRequiresSave && lastDraftAutoSaveAt && isCsvDirty && <span>Draft autosaved {new Date(lastDraftAutoSaveAt).toLocaleTimeString()}</span>}
             <div className="flex items-center gap-1.5">
               <span>Queue range:</span>
-              <input value={rangeInput} onChange={e => setRangeInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleRangeAdd()} placeholder="1-10, 15" className="w-28 px-2 py-1 text-xs rounded-lg border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-950/60 text-slate-800 dark:text-slate-100 placeholder:text-slate-400"/>
+              <input value={rangeInput} onChange={e => setRangeInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleRangeAdd()} aria-label="Queue range" placeholder="1-10, 15" className="w-28 px-2 py-1 text-xs rounded-lg border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-950/60 text-slate-800 dark:text-slate-100 placeholder:text-slate-400"/>
               <button type="button" disabled={!rangeInput.trim()} onClick={handleRangeAdd} className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors disabled:bg-slate-200 disabled:text-slate-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-500">Add</button>
             </div>
           </div>
