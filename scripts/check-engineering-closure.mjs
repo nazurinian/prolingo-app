@@ -130,3 +130,72 @@ import { registerWork, prepareDeparture } from '../src/services/navigation/depar
   removeTransfer(); removePlayer();
   console.log('C4 coordinated busy, cancellation, stale consent and exactly-once commit passed');
 }
+
+import { createNavigationAdapter, resolvePath } from '../src/services/navigation/navigationPath.js';
+function fixture() {
+  const events = new EventTarget();
+  const rows = [{ prolingo: { epoch: 'old', index: 5, mode: 'text', path: ['old'] } }];
+  let i = 0, mode = 'table', nodes = [], fault, warnings = 0, closes = 0, veto = false;
+  function step(delta) {
+    if (rows[i + delta]) {
+      i += delta;
+      if (fault !== 'silent') events.dispatchEvent(new Event('popstate'));
+    }
+  }
+  events.history = {
+    get state() { return rows[i]; },
+    pushState(s) { if (fault === 'write') throw Error('blocked'); rows.splice(++i, Infinity, s); },
+    replaceState(s) { rows[i] = s; },
+    go(d) {
+      if (fault === 'throw') throw Error('inactive');
+      if (fault !== 'drop') step(d);
+    }
+  };
+  const api = createNavigationAdapter({
+    browser: events, timeout: 5, warn: () => warnings++,
+    read: () => ({ nodes, mode }), dismiss() { closes++; if (!veto) nodes.pop(); },
+    reopen(kind, scope, id) { nodes.push({ kind, id }); return true; },
+    navigate(next) { if (veto) return false; mode = next; nodes = []; return true; }
+  });
+  api.sync();
+  assert.equal(rows[0].prolingo.path.length, 0);
+  return { api, rows, step, add(kind) { nodes.push({ kind, id: crypto.randomUUID() }); api.sync(); },
+    close() { nodes.pop(); api.sync(); }, fault: value => { fault = value; }, veto: b => { veto = b; },
+    foreign() { rows[i] = null; events.dispatchEvent(new Event('popstate')); },
+    info: () => [i, nodes.length, closes, warnings] };
+}
+{
+  const values = ['naming', 'preset', 'studio', 'sidebar'].map(kind => ({ kind }));
+  assert.deepEqual(resolvePath(values).map(n => n.kind), ['sidebar', 'studio', 'preset', 'naming']);
+  const f = fixture();
+  f.add('sidebar'); f.add('studio');
+  for (let i = 0; i < 100; i++) f.api.sync();
+  assert.equal(f.rows.length, 3);
+  f.veto(true); f.step(-1); assert.deepEqual(f.info(), [2,2,1,0]);
+  f.veto(false); f.step(-2); assert.deepEqual(f.info(), [1,1,2,0]);
+  f.step(1); assert.deepEqual(f.info(), [2,2,2,0]);
+  f.add('confirmation'); f.step(-1); f.step(1);
+  assert.equal(f.info()[1], 2);
+  f.api.dispose();
+  for (const failure of ['throw','drop','foreign','write']) {
+    const trial = fixture();
+    trial.add('sidebar');
+    trial.fault(failure);
+    if (failure === 'foreign') trial.foreign();
+    else if (failure === 'write') trial.add('data');
+    else trial.close();
+    await new Promise(r => setTimeout(r, 12));
+    assert.equal(trial.info()[3], 1);
+    assert.equal(trial.api.visit(() => true), true);
+    trial.api.dispose();
+  }
+  const late = fixture();
+  late.add('sidebar'); late.fault('drop');
+  let committed = false;
+  late.api.visit(() => { committed = true; });
+  await new Promise(r => setTimeout(r, 12));
+  late.step(-1);
+  assert.equal(committed, false);
+  late.api.dispose();
+  console.log('C5 path order, reload, veto, jump, forward, timeout, late, thrown and foreign navigation passed');
+}

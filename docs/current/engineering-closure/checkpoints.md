@@ -8,3 +8,4 @@ Owner approved D1 through D4 at baseline 15cc8e8. Rows record the preceding loca
 | ae78d75 | C1b E03. Concurrent deliveries, scoped clear and invalid storage passed. | C2. Older clients do not share locks. |
 | a44c702 | C2 A04/E02. Final observation and deferred start cancellation passed. | C3. Exercise concurrent recovery in R2. |
 | 9eb7913 | C3 A06. Deferred materialization and live sample plus paused-equivalent lease verified through disposal. | C4. Real background playback pending. |
+| e59cd75 | C4 A02/E01/E06. Tested veto, stale consent and single commit. Includes hidden download and preset guards. | C5. Browser journeys follow C7. |
