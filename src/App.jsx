@@ -73,7 +73,7 @@ import { normalizeBookReading, resolveBookReading } from './domain/text/bookRead
 import { resolveNowPlayingReaderCursor } from './domain/text/textCardPresentationCursorDomain.js';
 import {
   TEXT_WORKSPACE_STYLE_SCOPES,
-  loadTextMainReaderPreference,
+  loadTextMainReaderPreference, persistTextMainReaderPreference,
   normalizeTextMainReaderPreference,
   normalizeTextWorkspacePreferenceKey,
   resetTextMainReaderWorkspaceStyle,
@@ -459,11 +459,16 @@ const MainApp = ({
     const { channelDelayMs, segmentDelayMs, ...extras } = initialBookSettings.timing ?? {};
     return extras;
   });
+  const previousInteraction = useRef(null);
   useEffect(() => {
-    if (!productionBook || !bookQaMode) return;
+    if (!productionBook) return;
     const timing = normalizeBookTiming({ ...bookTimingExtras, channelDelayMs: textStructuredPreferences.channelDelayMs,
       segmentDelayMs: textStructuredPreferences.segmentDelayMs });
-    try { localStorage.setItem(bookInteractionKey, JSON.stringify({ timing, interaction: bookInteraction })); }
+    const raw = JSON.stringify({ timing, interaction: bookInteraction });
+    const previous = previousInteraction.current;
+    previousInteraction.current = raw;
+    if (!bookQaMode || previous === null || previous === raw) return;
+    try { localStorage.setItem(bookInteractionKey, raw); }
     catch { addLog('Warn', 'Book interaction settings are available in this tab only.'); }
   }, [productionBook, bookQaMode, bookInteraction, bookTimingExtras,
     textStructuredPreferences.channelDelayMs, textStructuredPreferences.segmentDelayMs]);
@@ -1009,8 +1014,15 @@ const MainApp = ({
   const [textMainReaderPreference, setTextMainReaderPreference] = useState(() => productionBook
     ? loadTextMainReaderPreference(bookReaderStorage)
     : skipLegacyText ? normalizeTextMainReaderPreference(null) : loadTextMainReaderPreference());
+  // Entering Book from an older Table tab must not publish stale defaults.
+  const previousReader = useRef(textMainReaderPreference);
   useEffect(() => {
-    if (productionBook && bookQaMode) saveTextMainReaderPreference(textMainReaderPreference, bookReaderStorage);
+    const changed = previousReader.current !== textMainReaderPreference;
+    previousReader.current = textMainReaderPreference;
+    if (productionBook && bookQaMode && changed) {
+      const saved = persistTextMainReaderPreference(textMainReaderPreference, bookReaderStorage);
+      if (!saved.ok) addLog('Warn', 'Reader settings are available in this tab only.');
+    }
   }, [productionBook, bookQaMode, textMainReaderPreference]);
   const [textWorkspaceStyleScope, setTextWorkspaceStyleScope] = useState(TEXT_WORKSPACE_STYLE_SCOPES.SHARED);
   const textMainReader = useMemo(
@@ -9312,7 +9324,7 @@ const MainApp = ({
       <p role="status" className="text-sm">{bookStartupStatus === 'migration-required'
         ? 'Legacy Text data was detected. Keep this browser data intact and use the approved migration and backup process before opening Book.'
         : bookStartupStatus === 'source-review'
-          ? 'Older Book storage is incomplete or cannot be verified. Keep this site?s data intact and request a recovery review before setup.'
+          ? 'Older Book storage is incomplete or cannot be verified. Keep the existing browser data intact and request a recovery review before setup.'
         : bookStartupStatus === 'maintenance' ? 'Book storage maintenance is pending.'
         : bookStartupStatus === 'error' ? 'Book storage could not be opened. Reload to retry.' : 'Opening Book storage…'}</p>
     </section>;

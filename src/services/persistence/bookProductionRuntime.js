@@ -1,10 +1,8 @@
-import { classifyLegacyBookSource } from './bookLegacySource.js';
+import { classifyLegacyBookSource, hasLegacySource } from './bookLegacySource.js';
 import { openBookChannel } from './bookChannel.js';
-import { TEXT_LIBRARY_DB_NAME } from '../../constants/textDatabaseConstants.js';
 import { backfillTextContentUnits } from '../../domain/text/textContentUnitDomain.js';
 import { connectProductionBook } from '../bookQaSessionService.js';
 import { createProductionBookStore } from './textDataManagementPersistenceService.js';
-import { TEXT_IDENTITY_STORAGE_KEY } from './textIdentityPersistenceService.js';
 import { createBookRecoveryCoordinator } from './bookRecoveryCoordinator.js';
 import { createBookRecoveryRouteJournal } from './bookRecoveryRouteJournal.js';
 import { createBookRecoveryPreferences } from './bookRecoveryPreferences.js';
@@ -16,12 +14,6 @@ import { BOOK_PREFERENCES_DB, BOOK_ROUTE_DB, BOOK_WRITER_LOCK, isProductionBookL
 
 const blank = () => backfillTextContentUnits({ schemaVersion: 1, initialized: true,
   activeDocumentId: null, counters: {}, collections: [], documents: [], blocks: [], segments: [], audioVariants: [] }).snapshot;
-
-const hasLegacySource = async () => {
-  if (typeof indexedDB.databases !== 'function') throw Error('This browser cannot verify Book storage before setup.');
-  return localStorage.getItem(TEXT_IDENTITY_STORAGE_KEY) !== null
-    || (await indexedDB.databases()).some(({ name }) => name === TEXT_LIBRARY_DB_NAME);
-};
 
 export const createBookProductionRuntime = () => {
   const locks = navigator.locks;

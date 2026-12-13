@@ -1,4 +1,5 @@
-import { TEXT_LIBRARY_DB_NAME, TEXT_LIBRARY_DB_VERSION, TEXT_LIBRARY_STORES } from '../../constants/textDatabaseConstants.js';
+import { TEXT_IDENTITY_SCHEMA_VERSION } from '../../domain/text/textIdentityDomain.js';
+import { TEXT_LIBRARY_DB_NAME, TEXT_LIBRARY_DB_VERSION, TEXT_LIBRARY_SCHEMA_VERSION, TEXT_LIBRARY_META_KEYS, TEXT_LIBRARY_STORES } from '../../constants/textDatabaseConstants.js';
 import { bookRecoveryProof, exactRecoveryJson } from '../../domain/text/bookRecoveryIntegrityDomain.js';
 import { digestBookAudioBytes } from '../audio/bookQaAudioBytes.js';
 import { PORTABLE_ZIP_LIMITS } from '../audio/textStructuredAudioZipArchiveService.js';
@@ -33,6 +34,27 @@ const openExisting = async name => {
 };
 const readRows = (tx, keys, physical = key => key) => Promise.all(keys.map(async key =>
   [key, await requestResult(tx.objectStore(physical(key)).getAll())])).then(Object.fromEntries);
+// Probe the Text namespace only. A Table-only Staging database is normal.
+// Keys and counts suffice here. Never materialize audio or create a store.
+export async function hasLegacySource() {
+  if (typeof indexedDB.databases !== 'function') throw Error('This browser cannot verify Book storage before setup.');
+  if (localStorage.getItem(TEXT_IDENTITY_STORAGE_KEY) !== null) return true;
+  const names = new Set((await indexedDB.databases()).map(row => row.name));
+  if (names.has(TEXT_LIBRARY_DB_NAME)) return true;
+  if (!names.has(AUDIO_STAGING_DB_NAME)) return false;
+  const db = await openExisting(AUDIO_STAGING_DB_NAME);
+  try {
+    if (!db || db.version !== AUDIO_STAGING_DB_VERSION) return true;
+    const tx = db.transaction(audioStores);
+    const counts = await Promise.all([
+      requestResult(tx.objectStore('audioMeta').index('mode').count('text')),
+      requestResult(tx.objectStore('audioBlob').count(IDBKeyRange.bound('text|', 'text|\uffff'))),
+      requestResult(tx.objectStore('batchSessions').index('mode').count('text'))
+    ]);
+    return counts.some(Boolean);
+  } finally { db?.close(); }
+}
+
 // Classification grants no write authority. Inspect only existing V1 metadata.
 export async function classifyLegacyBookSource() {
   let db;
@@ -42,15 +64,21 @@ export async function classifyLegacyBookSource() {
     if (!exists) {
       if (identity === null) return 'source-review';
       const parsed = JSON.parse(identity);
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.keys(parsed).length
+      return parsed?.schemaVersion === TEXT_IDENTITY_SCHEMA_VERSION && Array.isArray(parsed.items)
+        && typeof parsed.rawContent === 'string' && Number.isSafeInteger(parsed.highWater) && parsed.highWater >= 0
         ? 'migration-required' : 'source-review';
     }
     db = await openExisting(TEXT_LIBRARY_DB_NAME);
-    if (!db || db.version !== TEXT_LIBRARY_DB_VERSION || !stores.every(key => db.objectStoreNames.contains(key))) {
+    if (!db || db.version !== TEXT_LIBRARY_DB_VERSION || db.objectStoreNames.length !== stores.length
+      || !stores.every(key => db.objectStoreNames.contains(key))) {
       return 'source-review';
     }
-    const keys = await requestResult(db.transaction('meta').objectStore('meta').getAllKeys());
-    return ['schemaVersion', 'initialized', 'activeDocumentId', 'idCounters'].every(key => keys.includes(key))
+    const meta = db.transaction('meta').objectStore('meta');
+    const { SCHEMA_VERSION, INITIALIZED, ACTIVE_DOCUMENT_ID, ID_COUNTERS } = TEXT_LIBRARY_META_KEYS;
+    const [schema, initialized, active, counters] = await Promise.all(
+      [SCHEMA_VERSION, INITIALIZED, ACTIVE_DOCUMENT_ID, ID_COUNTERS].map(key => requestResult(meta.get(key))));
+    return schema?.value === TEXT_LIBRARY_SCHEMA_VERSION && initialized?.value === true && active
+      && counters?.value && typeof counters.value === 'object' && !Array.isArray(counters.value)
       ? 'migration-required' : 'source-review';
   } catch { return 'source-review'; }
   finally { db?.close(); }

@@ -1,7 +1,16 @@
 export const bookWindowId = globalThis.crypto?.randomUUID?.();
 // A missing messaging API must never turn an already committed write into a failure.
 export function openBookChannel(name) {
-  try { return new BroadcastChannel(name); }
+  try {
+    const channel = new BroadcastChannel(name);
+    return {
+      set onmessage(handler) { channel.onmessage = handler; },
+      postMessage(data) {
+        try { channel.postMessage(data); } catch { /* A disposed sender cannot undo a durable commit. */ }
+      },
+      close: () => channel.close()
+    };
+  }
   catch {
     const key = 'prolingo:signal:' + name;
     const channel = {
