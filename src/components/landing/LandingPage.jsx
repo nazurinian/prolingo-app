@@ -38,19 +38,19 @@ export const LandingPage = ({ onStart, theme, setTheme }) => {
           <span className="relative z-10 flex items-center gap-2">Mulai Latihan <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform"/></span>
           <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300"></div>
         </button>
-        <div className="mt-16 p-1.5 bg-white dark:bg-slate-900 rounded-full border border-slate-200 dark:border-slate-800 flex items-center shadow-sm relative">
+        <div role="group" aria-label="Theme" className="mt-16 p-1.5 bg-white dark:bg-slate-900 rounded-full border border-slate-200 dark:border-slate-800 flex items-center shadow-sm relative">
           <div className={`absolute top-1.5 bottom-1.5 w-8 rounded-full bg-indigo-100 dark:bg-slate-800 transition-all duration-300 ease-out ${
             theme === 'light' ? 'left-1.5' : theme === 'system' ? 'left-[calc(50%-16px)]' : 'left-[calc(100%-38px)]'
           }`}></div>
           
-          <button onClick={() => setTheme('light')} className={`relative z-10 p-2 rounded-full transition-all ${theme === 'light' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'}`}>
-            <Sun className="w-4 h-4" />
+          <button type="button" aria-label="Light theme" title="Light theme" aria-pressed={theme === 'light'} onClick={() => setTheme('light')} className={`relative z-10 p-2 rounded-full transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${theme === 'light' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'}`}>
+            <Sun aria-hidden="true" className="w-4 h-4" />
           </button>
-          <button onClick={() => setTheme('system')} className={`relative z-10 p-2 rounded-full transition-all ${theme === 'system' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'}`}>
-            <Laptop className="w-4 h-4" />
+          <button type="button" aria-label="System theme" title="System theme" aria-pressed={theme === 'system'} onClick={() => setTheme('system')} className={`relative z-10 p-2 rounded-full transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${theme === 'system' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'}`}>
+            <Laptop aria-hidden="true" className="w-4 h-4" />
           </button>
-          <button onClick={() => setTheme('dark')} className={`relative z-10 p-2 rounded-full transition-all ${theme === 'dark' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'}`}>
-            <Moon className="w-4 h-4" />
+          <button type="button" aria-label="Dark theme" title="Dark theme" aria-pressed={theme === 'dark'} onClick={() => setTheme('dark')} className={`relative z-10 p-2 rounded-full transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${theme === 'dark' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'}`}>
+            <Moon aria-hidden="true" className="w-4 h-4" />
           </button>
         </div>
         <p className="text-[10px] text-slate-400 mt-2">

@@ -1978,13 +1978,17 @@ export default function AudioDownloadArea({
             </button>
           </div>
 
-          {previewState.kind === 'preset' && <ul aria-label="Download by language and voice" className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+          {previewState.kind === 'preset' && <ul aria-label="Download by language and voice" className="flex flex-wrap gap-1.5 text-xs">
             {[...Map.groupBy(previewState.jobs.flatMap(job => job.rows).filter(row =>
               ['synthesize', 'bind-existing', 'compose'].includes(row.action)), row => {
               const voice = row.request?.descriptor?.voiceId;
               return [formatChannelShort(row.channel), voice ? formatCompactVoiceName(voice, edgeVoices) : 'ordered Local voices',
-                { synthesize: 'generate', 'bind-existing': 'reuse', compose: 'compose' }[row.action]].join(' ? ');
-            })].map(([label, rows]) => <li key={label}>{label} ? {rows.length}</li>)}
+                { synthesize: 'generate', 'bind-existing': 'reuse', compose: 'compose' }[row.action]].join(' · ');
+            })].map(([label, rows]) => (
+              <li key={label} className="rounded-md border border-slate-200/90 dark:border-slate-700/90 bg-white/85 dark:bg-slate-900/65 px-2 py-0.5 text-slate-700 dark:text-slate-200 tabular-nums">
+                {label} · {rows.length}
+              </li>
+            ))}
           </ul>}
 
           {showTechnicalDetails && (

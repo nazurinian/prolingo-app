@@ -58,6 +58,7 @@ export default function BookAudioControlCenter({
 }) {
   const dialogRef = useRef(null);
   const openerRef = useRef(null);
+  const fallbackOpenerRef = useRef(null);
   const mainScrollRef = useRef(null);
   const scrollPosByAreaRef = useRef({ player: 0, tts: 0, download: 0, transfer: 0 });
   const pendingFocusRestoreRef = useRef(null);
@@ -164,13 +165,31 @@ export default function BookAudioControlCenter({
     setDraftRevision(v => v + 1);
   }, [connection, workspace]);
 
+  const restoreReturnFocus = useCallback(() => {
+    const opener = openerRef.current;
+    const fallback = fallbackOpenerRef.current;
+    const target = opener?.isConnected ? opener : (fallback?.isConnected ? fallback : null);
+    if (target) {
+      requestAnimationFrame(() => {
+        try { target.focus({ preventScroll: true }); } catch { /* ignore */ }
+      });
+    }
+  }, []);
+
   // Native <dialog> modal lifecycle + focus restoration
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return undefined;
     if (open) {
       if (!dialog.open) {
-        openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        openerRef.current = activeEl;
+        const fromQuickPopover = Boolean(activeEl?.closest?.('[data-book-qa-quick-audio-popover]'));
+        const quickTrigger = [...document.querySelectorAll('[data-book-qa-quick-audio-trigger]')].find(el => {
+          const rect = el.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        }) || null;
+        fallbackOpenerRef.current = fromQuickPopover ? quickTrigger : (quickTrigger || document.querySelector('[data-book-qa-open-studio]'));
         try { dialog.showModal(); } catch { /* ignore */ }
       }
       return subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.AUDIO_STUDIO, () => onClose?.());
@@ -178,21 +197,15 @@ export default function BookAudioControlCenter({
     if (dialog.open) {
       dialog.close();
       sampleAudition?.stopSample?.();
-      const opener = openerRef.current;
-      if (opener?.isConnected) requestAnimationFrame(() => opener.focus({ preventScroll: true }));
+      restoreReturnFocus();
     }
     return undefined;
-  }, [open, onClose, sampleAudition]);
+  }, [open, onClose, sampleAudition, restoreReturnFocus]);
 
   useEffect(() => () => {
     sampleAudition?.stopSample?.();
-    const opener = openerRef.current;
-    if (opener?.isConnected) {
-      requestAnimationFrame(() => {
-        try { opener.focus({ preventScroll: true }); } catch { /* ignore */ }
-      });
-    }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    restoreReturnFocus();
+  }, [restoreReturnFocus]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Restore scroll position & contextual return focus after area transitions
   useEffect(() => {
@@ -424,7 +437,28 @@ export default function BookAudioControlCenter({
         )}
 
         {/* Four Top-Level Areas ONLY */}
-        <nav role="tablist" aria-label="Book Audio Areas" className="grid grid-cols-4 gap-1">
+        <nav
+          role="tablist"
+          aria-label="Book Audio Areas"
+          className="grid grid-cols-4 gap-1"
+          onKeyDown={event => {
+            const idx = FOUR_AREAS.findIndex(item => item.id === area);
+            if (idx < 0) return;
+            let nextIdx = -1;
+            if (event.key === 'ArrowRight') nextIdx = (idx + 1) % FOUR_AREAS.length;
+            else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + FOUR_AREAS.length) % FOUR_AREAS.length;
+            else if (event.key === 'Home') nextIdx = 0;
+            else if (event.key === 'End') nextIdx = FOUR_AREAS.length - 1;
+            if (nextIdx >= 0) {
+              event.preventDefault();
+              const nextTab = FOUR_AREAS[nextIdx];
+              requestAreaSwitch(nextTab.id);
+              requestAnimationFrame(() => {
+                dialogRef.current?.querySelector(`[data-b7-area-tab="${nextTab.id}"]`)?.focus({ preventScroll: true });
+              });
+            }
+          }}
+        >
           {FOUR_AREAS.map(tab => {
             const active = area === tab.id;
             const Icon = tab.icon;
@@ -433,6 +467,7 @@ export default function BookAudioControlCenter({
                 key={tab.id}
                 type="button"
                 role="tab"
+                tabIndex={active ? 0 : -1}
                 aria-selected={active}
                 data-b7-area-tab={tab.id}
                 onClick={() => {

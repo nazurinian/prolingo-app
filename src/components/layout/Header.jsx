@@ -113,6 +113,23 @@ const Header = ({
     }
   };
 
+  const handleOverflowMenuKeyDown = event => {
+    const panel = overflowPanelRef.current;
+    if (!panel) return;
+    const items = [...panel.querySelectorAll('[role="menuitem"]:not([disabled]), [role="menuitemradio"]:not([disabled])')];
+    if (!items.length) return;
+    const currentIndex = items.indexOf(document.activeElement);
+    let nextIndex = -1;
+    if (event.key === 'ArrowDown') nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % items.length;
+    else if (event.key === 'ArrowUp') nextIndex = currentIndex <= 0 ? items.length - 1 : currentIndex - 1;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = items.length - 1;
+    if (nextIndex >= 0) {
+      event.preventDefault();
+      items[nextIndex]?.focus({ preventScroll: true });
+    }
+  };
+
   return (
     <div
       data-app-header="true"
@@ -124,8 +141,8 @@ const Header = ({
     >
 
       {/* 1. HEADER UTAMA (Compact 48px on Mobile, 64px on Desktop) */}
-      <div className={`flex justify-between items-center min-w-0 ${isMobile ? 'h-12 px-2.5 gap-2' : 'h-16 p-3 gap-4 border-none shadow-none'}`}>
-        <div className="flex items-center gap-2 md:gap-3 min-w-0 flex-1 md:flex-none">
+      <div className={`flex justify-between items-center min-w-0 ${isMobile ? 'h-12 px-2 gap-1.5' : 'h-16 p-3 gap-4 border-none shadow-none'}`}>
+        <div className="flex items-center gap-1.5 md:gap-3 min-w-0 shrink-0 md:flex-none">
           {!isMobile && workspaceControls && (
             <button
               type="button"
@@ -262,17 +279,18 @@ const Header = ({
                   setMobileOverflowOpen(false);
                   onToggleBookQaQuickAudio();
                 }}
-                aria-label="Quick Audio"
+                aria-label={bookQaQuickAudioSpeedLabel === 'Choose audio' ? 'Quick Audio — Choose audio' : `Quick Audio (${bookQaQuickAudioSpeedLabel})`}
+                title={bookQaQuickAudioSpeedLabel === 'Choose audio' ? 'Choose audio' : `Quick Audio (${bookQaQuickAudioSpeedLabel})`}
                 aria-expanded={bookQaQuickAudioOpen}
                 data-book-qa-quick-audio-trigger="mobile"
-                className={`h-9 px-2 rounded-lg border inline-flex items-center justify-center gap-1 text-[11px] font-bold transition-colors motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
+                className={`h-9 max-w-[74px] px-2 rounded-lg border inline-flex items-center justify-center gap-1 text-[11px] font-bold transition-colors motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
                   bookQaQuickAudioOpen
                     ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
                     : 'border-indigo-200 dark:border-indigo-800 bg-indigo-50/90 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-200'
                 }`}
               >
                 <Volume2 aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
-                <span className="font-mono">{bookQaQuickAudioSpeedLabel}</span>
+                <span className="truncate font-mono">{bookQaQuickAudioSpeedLabel === 'Choose audio' ? 'Audio' : bookQaQuickAudioSpeedLabel}</span>
               </button>
             )
           ) : !productionBook ? (
@@ -348,6 +366,7 @@ const Header = ({
                   role="menu"
                   aria-label="Application options"
                   data-mobile-appbar-overflow-menu="true"
+                  onKeyDown={handleOverflowMenuKeyDown}
                   className="fixed right-2.5 top-[50px] z-[75] w-56 max-h-[calc(100dvh-58px)] overflow-y-auto overscroll-contain rounded-xl border border-slate-200/95 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 shadow-xl space-y-2 text-left"
                 >
                   {typeof setTheme === 'function' && (

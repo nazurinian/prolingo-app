@@ -5,9 +5,9 @@ const languages = ['EN', 'ID', 'EN → ID', 'ID → EN'];
 const labels = { sentence: 'Sentence', unit: 'Unit (Section or Turn)', card: 'Card', separated: 'Separated',
   contextual: 'Contextual', notebook: 'Notebook', interlinear: 'Interlinear' };
 const visibility = { sentence: 'Active Sentence', unit: 'Active Unit', card: 'Active Card', always: 'Always Show' };
-const Select = ({ label, value, options, nameOf, onChange, disabled }) => <label className="min-w-0 space-y-1 text-xs font-semibold">
+const Select = ({ label, value, options, nameOf, onChange, disabled }) => <label className="min-w-0 space-y-1 text-xs font-semibold text-slate-700 dark:text-slate-200">
   <span className="block">{label}</span>
-  <select className="min-h-8 w-full rounded-lg border border-slate-200 bg-white p-1.5 dark:border-slate-700 dark:bg-slate-900"
+  <select className="min-h-8 w-full rounded-lg border border-slate-200 bg-white p-1.5 text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
     value={value} disabled={disabled} onChange={event => onChange(event.target.value)}>
     {options.map((option, index) => <option key={option} value={option}>{nameOf(option, index)}</option>)}
   </select>
