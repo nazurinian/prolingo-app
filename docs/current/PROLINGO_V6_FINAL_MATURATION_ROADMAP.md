@@ -3,8 +3,8 @@
 **Tanggal:** 13 Desember 2026 (Asia/Jakarta)  
 **Repository:** `nazurinian/prolingo-app` · **Branch:** `v6-beta` · **Workspace resmi:** `prolingo-app`  
 **Baseline runtime:** `ea31ffd536dc32948a166882147c9918c2f5844d` (N6)  
-**HEAD audit terverifikasi sebelum commit addendum:** `bb8d93ee8e93ca2fcd76308e09bbcd4d13345625` (laporan Stage 3, docs-only)  
-**Status:** Stage 1–3 selesai dengan temuan terbuka. Rekomendasi berikutnya: Neon Gap & Blind Spot Review, tanpa Stage 4 Codex menyeluruh secara otomatis. Formal Owner UAT dan Stable tetap HOLD.
+**HEAD audit terverifikasi sebelum commit addendum:** `e62f1bbc13cf112b7497830952b6cbbf6d50bb3f` (Neon Gap & Blind Spot Review, docs-only)  
+**Status:** Stage 1–3 dan Neon independent review selesai. Lanjut Astra Consolidated Maturation Patch. Formal Owner UAT dan Stable tetap HOLD.
 
 ## 1. Kedudukan dokumen
 
@@ -20,16 +20,15 @@ Rujukan utama: [Pre-Stable Release Contract](PROLINGO_V6_PRE_STABLE_RELEASE_CONT
 | 2 | Stage 1 scoped cross-verification | Selesai: Codex N1–N6 + R2 readiness; Neon R1-B3/HF1/HF2. Temuan terbuka. |
 | 3 | Stage 2 horizontal application health review | Selesai: Codex menemukan data loss, stale reads, dan masalah efisiensi/lifecycle. |
 | 4 | Stage 3 vertical subsystem audit | Selesai: seluruh surface yang diminta tercakup; startup, download lifecycle, import preview, focus dan queue defects terkonfirmasi. |
-| 5 | Stage 4/5 atau lanjutan jika perlu | Tidak wajib. Diputuskan dari coverage gap, risiko, atau akar masalah yang belum terkonfirmasi. |
-| 6 | Neon independent Gap & Blind Spot Review | Setelah rangkaian investigasi Codex cukup; boleh menantang kesimpulan dan mencari temuan baru. Tidak mengulang seluruh audit. |
-| 7 | Reconciliation & Consolidated Correction Contract | Gabungkan temuan audit + catatan Owner, deduplikasi, prioritas, dependensi, batas perubahan, acceptance criteria. Owner menyepakati solusi sebelum implementasi. |
-| 8 | Initial Consolidated HF + product polish | Koreksi data/core dahulu, lalu performa, functional defects, UI/UX dan tambahan P01–P07. |
-| 9 | Engineering verification | Bukti before/after, regresi terarah, data safety, build, kompatibilitas dan readiness kedua agent. |
-| 10 | Main Owner UAT (3 kelompok) | Application UI/UX; Adaptive Reader; Runtime & Playback. Desktop dan mobile, termasuk perangkat Android nyata. |
-| 11 | Targeted HF bila diperlukan | Hanya temuan UAT yang tersisa, retest area terdampak. Target zero post-UAT defect fixes, bukan jaminan. |
-| 12 | Navigation Lifecycle (P08) | Pekerjaan penutup terpisah setelah UAT utama. Audit/desain boleh dicatat sebelumnya; integrasi setelah baseline UAT diterima. |
-| 13 | Navigation qualification + final R2 acceptance | Uji shared navigation Table/Book, mobile Back, regresi playback/draft/data dan gate R2 yang masih terbuka. Perbaikan terarah bila gagal. |
-| 14 | R3 Stable | Hanya dengan persetujuan Owner, source proof yang masih cocok, recovery qualified, dan otorisasi promosi produksi eksplisit. |
+| 5 | Neon independent Gap & Blind Spot Review | Selesai, `e62f1bb`; tidak perlu Stage 4/5 terpisah. |
+| 6 | Astra — Reconciliation & Final Correction Contract | Reuse Stage 1–3 + Neon + P01–P08. Investigasi material gap seperlunya, desain solusi/dependensi, ledger dan checkpoint. |
+| 7 | Astra — Consolidated core/system corrections + P08 | Data durability, freshness, startup, lifecycle, performance, functional correctness, shared navigation. Atomic local commits, minimum risk-appropriate checks. |
+| 8 | Neon — Product & UI Harmonisation | P01–P07 visual/onboarding, Table theme, Reader/Focus/Segment, accessible dialogs and visual feedback on corrected foundation. Policy gates P02/P04 remain. |
+| 9 | Integrated engineering qualification | Independent focused verification (Sol if needed), accepted evidence reuse, safety and remaining R2 gates. No repetitive benchmark or audit campaign. |
+| 10 | Main Owner UAT (3 groups + P08 navigation) | After all planned engineering and product maturation, including navigation. Application UI/UX, Adaptive Reader, Runtime & Playback; actual desktop/mobile and Back/Forward. |
+| 11 | Targeted final HF if needed | Only residual defects, affected-area retest. |
+| 12 | Final R2 acceptance | Recovery, physical Android/MediaSession, provider, storage pressure, accessibility and remaining qualification. |
+| 13 | R3 Stable | Explicit Owner authorization and matched source proof; no automatic production promotion. |
 
 Tidak ada kewajiban mencapai jumlah stage tertentu. Audit berhenti ketika bukti memadai, bukan ketika nomor milestone tercapai. Hindari pengujian berulang tanpa pertanyaan baru. Seluruh temuan dapat dikumpulkan dahulu; jangan membuat hotfix sporadis saat investigasi, kecuali Owner secara eksplisit menyetujui tindakan mendesak.
 
@@ -44,7 +43,7 @@ Tidak ada kewajiban mencapai jumlah stage tertentu. Audit berhenti ketika bukti 
 | P05 | Table UI Theme Harmonisation | Samakan design language dengan Book, pertahankan compact high-density Table. | Sebelum UAT utama |
 | P06 | Reader Playback Status | Pertahankan Ready to play dan status Reader, rapikan sebagai informasi resmi. | Sebelum UAT utama |
 | P07 | Sidebar grouping | Representation dan Playback Level satu box; pertahankan lebar sidebar yang diterima. | Sebelum UAT utama |
-| P08 | Shared Navigation Lifecycle | State-preserving Back/Forward, overlay stack, close semantics, navigation protection. | Setelah UAT utama, sebelum Stable |
+| P08 | Shared Navigation Lifecycle | State-preserving Back/Forward, overlay stack, close semantics, navigation protection. | Sebelum UAT utama, bersama core corrections |
 
 **Accepted / protected:** Legacy Coming Soon = Owner PASS; jangan redesign atau mulai fitur Legacy. Sidebar desktop 288 px = diterima. Global Player dua baris stabil = pertahankan desain yang diterima, koreksi hanya defect terkonfirmasi. FULL VIEW / Full Structured / Full Clear dan Reader yang sudah diterima tidak boleh dirombak di luar scope R1-B3 atau koreksi terkonfirmasi. Official ProLingo logo, manifest/favicon/MediaSession normal vs identitas UAT terisolasi, metadata produksi, provider-neutral AI Voice dan guide yang sudah disepakati tetap berlaku. Verifikasi perbaikan indexing dan startup, bukan mengulang redesign branding.
 
@@ -80,14 +79,14 @@ Owner ingin mempertimbangkan apakah Table fresh tetap langsung berisi data demo 
 
 Owner menginginkan penyetaraan UI Theme Table dengan Book sebelum Stable, bukan penggantian konsep Table. N5 memperbaiki scrollbar, compact lane, kontras dan sebagian kontrol; harmonisasi lebih lanjut adalah pengecualian visual yang disetujui atas freeze Table sebelumnya. Neon bebas mengusulkan desain berdasarkan audit.
 
-Cakupan: sidebar dan grouping; spacing, typography, radius, border, surface, warna light/dark/auto, icon/button/input/active/disabled states; System Settings, data controls, modal/popup, Empty State dan feedback/transisi; body Table tetap padat dan mudah dipindai. Pertahankan scrollbar right edge, virtualisation, compact rows, accepted Global Player, data/action semantics dan akses keyboard/touch. Tidak memindahkan engine atau storage semata-mata demi kesamaan tampilan. Ukur rendering/scroll dan respons sebelum/sesudah pada dataset representatif; jangan menutupi latency dengan animasi.
+Cakupan: sidebar dan grouping; spacing, typography, radius, border, surface, warna light/dark/auto, icon/button/input/active/disabled states; System Settings, data controls, modal/popup, Empty State dan feedback/transisi; body Table tetap padat dan mudah dipindai. Pertahankan scrollbar right edge, virtualisation, compact rows, accepted Global Player, data/action semantics dan akses keyboard/touch. Tidak memindahkan engine atau storage semata-mata demi kesamaan tampilan. Gunakan bukti performa yang sudah ada; lakukan cek terarah bila diperlukan, tanpa kampanye benchmark berulang. Jangan menutupi latency dengan animasi.
 
 ### P06–P07. Reader Playback Status dan sidebar
 
 - Status lokal Reader (mis. Ready to play) boleh tetap ada walaupun Global Player menampilkan informasi terkait; fungsi keduanya berbeda. Rapikan menjadi status resmi yang kontekstual, konsisten, mudah dibaca, tidak menyebabkan pergeseran layout, dan jujur terhadap actual playback/readiness/notice. Global Player tetap dua baris dan memakai target/actual audio yang benar; tidak mengembalikan metadata baris ketiga.
 - Gabungkan Representation (Split/Full) dan Playback Level dalam satu box seperti Saved Preset. Pertahankan 288 px desktop sidebar, sinkronisasi Quick Audio/ACC/Reading Settings dan kontrak lima kombinasi R1-B3. Jangan menambah cabang playback baru atau mengubah default/availability tanpa keputusan Owner.
 
-## 4. P08 — Shared Navigation Lifecycle (setelah Main Owner UAT)
+## 4. P08 — Shared Navigation Lifecycle (bersama core corrections, sebelum Main Owner UAT)
 
 ### 4.1 Prinsip Owner
 
@@ -113,11 +112,11 @@ Contoh: Book → Mobile Sidebar → ACC → tab Presets → Configure Preset →
 
 ### 4.3 Implementasi dan acceptance
 
-1. Inventarisasi halaman, drawer, menu, dialog dan nested workflow Table/Book/Legacy, pemilik state, close handlers, draft/operation lifecycle dan jalur Back/Forward yang ada. Audit saja boleh dilakukan sebelumnya bila berguna; jangan mulai perubahan navigation sebelum UAT utama diterima.
+1. Inventarisasi halaman, drawer, menu, dialog dan nested workflow Table/Book/Legacy, pemilik state, close handlers, draft/operation lifecycle dan jalur Back/Forward yang ada. Integrasikan dengan koreksi lifecycle dan durability Astra sebelum Main Owner UAT; pertahankan batas data dan accepted playback.
 2. Susun Navigation Contract rinci, klasifikasi setiap surface, history ownership/dedupe, guard cancellation/confirmation, invalid target, focus restoration, dan lifecycle; review Owner.
 3. Implementasikan shared controller dan integrasi bertahap dalam commit atomik. Reuse close handlers. History menyimpan identitas tujuan minimal, bukan snapshot besar, audio byte, data atau secret. Hindari re-render/reconnect/reset atau listener duplikat; jangan mengubah storage schema semata untuk routing.
 4. Verification: browser Back/Forward, Android Back, internal Close/X/Escape, nested modal/menus, switching tabs, same-tab reload, fresh session, external history exit, PWA, rapid/repeated Back, Cancel/Confirm, focus, scroll/selection, invalid target, multi-tab, active/paused playback, drafts, downloads, pending save/import/restore. Pada perpindahan yang menyentuh data, gunakan hasil koreksi durability sebelum melepas owner state.
-5. Targeted Owner UAT desktop/mobile setelah implementasi. Retest R2 area terdampak; tidak perlu mengulang seluruh accepted UAT jika bukti regresi memadai. Stable tetap HOLD jika navigasi menyebabkan regresi atau gate belum lulus.
+5. Targeted navigation Owner UAT desktop/mobile sebagai bagian dari combined Main Owner UAT setelah seluruh patch selesai. Retest R2 area terdampak; tidak perlu mengulang seluruh accepted UAT jika bukti regresi memadai. Stable tetap HOLD jika navigasi menyebabkan regresi atau gate belum lulus.
 
 ## 5. Batas audit dan koreksi yang tetap wajib
 
@@ -132,3 +131,16 @@ Contoh: Book → Mobile Sidebar → ACC → tab Presets → Configure Preset →
 Stage 3 confirmed that clean current-build direct Book and Table-first launches provision correctly; an older `d0e5f01` Table-only visit creates canonical Text V1 and reproduces the migration gate. Blank identity/schema-only markers also block; the Owner's exact origin is unverified. It also reproduced silent loss of Audio Download draft/active request on Book → Table, import preview loss on Book Data tab switch, Quick Audio → ACC return focus loss, and inconsistent Table Study Queue badge/Clear scope. Sidebar stall attribution, notice recurrence and per-Workspace download retention remain open risks, not proven general defects. Serif resets on Home; durability is a product decision.
 
 Stage 1–3 complete with open blockers. Recommended next: Neon independent Gap & Blind Spot Review using all three reports, plus targeted checks where warranted. No automatic Stage 4/5; Codex follow-up only for a material new gap or unresolved root cause. Formal UAT and Stable remain HOLD until correction and qualification. Implementation remains separately gated.
+
+
+## 7. Latest execution decision — after Neon independent review (supersedes earlier scheduling)
+
+> **Current execution decision — 13 December 2026 (latest Owner direction):** Stage 1–3 and [Neon Gap & Blind Spot Review](../milestones/book/Neon/PROLINGO_V6_GAP_AND_BLIND_SPOT_REVIEW.md) are complete; no separate Stage 4/5 audit. Use one Consolidated Maturation Patch with atomic checkpoints. Astra 6.3 Medium / Standard is the lead for reconciliation, Final Correction Contract, complex engineering corrections, and P08 shared navigation **before main Owner UAT**; Neon follows with product UI/UX harmonisation. Reuse evidence, investigate only material gaps and perform minimum risk-appropriate engineering verification. No comparative benchmarking or redundant full audits. Full qualification and Owner UAT follow the completed patch. Preserve all accepted safety contracts. P04 demo/starter policy and P02 reload precedence remain Owner decisions; do not make irreversible policy changes without agreement. No push/deploy or Stable release authorization for implementation agents.
+
+Neon confirmed C1 (six Reader/interaction/timing preferences reset on reload; Home teardown), C2 (notice recurrence and focus theft), C3 (mastery cross-tab data loss), and C4 (eager Book provisioning; unguarded BroadcastChannel and peer route-change draft risk). G1–G5 add dark first-paint/theme consistency, fragmented history, false empty playback readiness, Table demo edit/selection traps, and accessibility/copy gaps. G6 confirms startup cross-tab sync; preserve it. Read the actual report for eight Table harmonisation items and P06/P07 recommendations; do not equate proposed fixes with accepted decisions. No need to repeat the complete audit. Stage 3 notice/mastery open findings are superseded by these reproductions.
+
+### Consolidated patch authority and delivery
+
+Astra owns CP-01–06: reconciliation and contract; Table durable writes; Book authority and safe first use; core performance/resource lifetimes; playback/preferences/download functional corrections; integrated navigation and operation guards. It may discover and fix new evidenced defects within release-maturation scope, without a new broad audit. Neon owns CP-07–09: Landing/Startup placement/Empty State, Table design language, Reader status/sidebar/Focus/Segment polish and visual accessibility. Coordinate shared files serially. CP-10 is final integration and documentation. Do not prescribe an implementation mechanism before investigating dependencies.
+
+Contract first, then implement the agreed engineering scope continuously without stopping at every checkpoint for approval. Record unresolved product decisions and continue nonblocked work. Required verification is proportional to risk: focused durability/concurrency/recovery/freshness/navigation/ownership regression checks and build, not a full regression suite at each commit. Keep a concise findings-to-fix ledger, atomic local commits, completed/pending scopes and handoff for quota interruption. Do not claim unrun checks passed. No automatic old database deletion, private data changes, new engines or release. R2 safety qualification remains mandatory before R3.

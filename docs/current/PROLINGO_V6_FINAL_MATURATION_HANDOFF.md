@@ -3,9 +3,9 @@
 **Updated:** 2026-12-13 (Asia/Jakarta)  
 **Repo:** `nazurinian/prolingo-app` · **Official checkout:** `prolingo-app` · **Branch:** `v6-beta`  
 **Runtime reviewed:** `ea31ffd536dc32948a166882147c9918c2f5844d` (N6)  
-**Remote audit HEAD verified before addendum:** `bb8d93ee8e93ca2fcd76308e09bbcd4d13345625` (Stage 3 docs-only)  
-**Next recommended task:** Neon independent Gap & Blind Spot Review; Codex Stage 1–3 complete with open findings.  
-**Decision:** HOLD formal combined Owner UAT and Stable. Investigation only at present.
+**Remote audit HEAD verified before addendum:** `e62f1bbc13cf112b7497830952b6cbbf6d50bb3f` (Neon independent review, docs-only)  
+**Next task:** Astra 6.3 Medium / Standard — Final Correction Contract and consolidated engineering implementation including P08. Stage 1–3 and Neon review complete.  
+**Decision:** HOLD formal combined Owner UAT and Stable. Correction phase next; no separate Stage 4/5.
 
 ## 1. Read first / authority
 
@@ -35,25 +35,23 @@ The addendum updates the product/sequence decisions, not the underlying accepted
 | P05 | Table UI Theme Harmonisation with Book while retaining compact Table, virtualization and accepted behavior. | Before UAT |
 | P06 | Reader Ready to play / status surface polish; preserve truthful status and two-row Global Player. | Before UAT |
 | P07 | Combine Representation + Playback Level in one sidebar box; keep 288 px width and existing semantics. | Before UAT |
-| P08 | State-preserving shared navigation, Back = Close/Return, no Undo, nested overlay stack and guards; Landing outside internal stack. | Separate after main UAT; final regression/UAT before Stable |
+| P08 | State-preserving shared navigation, Back = Close/Return, no Undo, nested overlay stack and guards; Landing outside internal stack. | With Astra core corrections before main UAT |
 
 Legacy Coming Soon accepted; no Legacy feature work. Do not reopen accepted FULL VIEW or unrelated presentation. Preserve official branding, provider-neutral wording without enabling engines, guide accuracy, accessibility, audio/data identity, transfer formats and recovery boundaries. See addendum for detailed acceptance and open decisions.
 
-## 4. How to continue after Stage 3
+## 4. How to continue after completed audits
 
-1. Verify actual remote commit and report contents (do not rely on summary alone); distinguish report-only vs runtime changes. Ask for missing evidence only if necessary.
-2. Reconcile Stage 1–3 coverage. Codex is lead investigator; Stage 4/5 is optional and justified by remaining root-cause/coverage gaps, not fixed milestones. Focus on meaningful risk, not test volume.
-3. Once Codex coverage is sufficient, Neon performs independent Gap & Blind Spot Review: challenge conclusions, check missed surfaces and realistic workflows, visual/interaction consistency and Table/Book harmonisation opportunities. Neon quota is tighter; no duplicate comprehensive audit. Targeted reproduction when valuable.
-4. Create one Final Consolidated Correction Contract with IDs, evidence, confirmed vs suspected, severity, root cause, recommended approach, dependencies, affected data, rollback, protected behavior, owner decisions and focused acceptance. Merge duplicates across reports and P01–P07; keep P08 scheduled later. Owner approves before edits.
-5. Implement in scoped atomic batches: data durability/freshness and safety first; then measured core/cache/lifecycle improvements; functional corrections; then visual product polish. Codex leads engineering; Neon leads design polish and complements verification. Do not have both edit overlapping files concurrently without coordination.
-6. Engineering qualification: exact regression cases plus representative before/after performance, cache invalidation, recovery and release safety. Use real user workflows and disposable fixtures; reuse accepted proof. Both agents report readiness. Do not disguise failure with cosmetic placeholders or indiscriminate cache reuse.
-7. Main Owner UAT in three groups: (a) Application UI/UX across environments including fresh launch, (b) Adaptive Reader five combinations / all supported views and branches, especially Focus and Segment, (c) Runtime & Playback including desktop/mobile/Android, data integrity and recovery gates. Owner prefers one case at a time: previous problem, change, test steps, expected result, PASS/FAIL. Consolidate only remaining findings; fix/retest targeted areas.
-8. After main UAT, design/implement P08 with separate authorization. Establish accepted baseline before integration; verify Back/Forward, nested surfaces, draft and playback guards, Android and other affected flows. Final R2 acceptance only after all applicable gates pass. R3 Stable requires explicit Owner approval, no automatic production promotion.
+1. Read Stage 1–3 and [Neon Gap & Blind Spot Review](../milestones/book/Neon/PROLINGO_V6_GAP_AND_BLIND_SPOT_REVIEW.md), the maturation roadmap, AGENTS.md, and protected contracts. Runtime remains N6 until implementation. No automatic Stage 4/5.
+2. Astra: reconcile evidence and Owner P01–P08 into a Final Correction Contract, deduplicate findings, classify defects vs risks, choose root-cause solutions and dependency order. Investigate additional material defects when warranted, not another comprehensive audit.
+3. Astra: implement complex engineering scope continuously in atomic local checkpoints (CP-01–06), including shared P08 navigation before main UAT. Fix Table durability/selection, Book freshness and safe startup, preference persistence, playback/notice, download/import draft lifetimes, resource management and functional R1-B3 defects. Preserve accepted data, recovery, playback and design contracts. Resolve navigation using one authority and existing close/guard semantics; do not trap browser history or replay side effects.
+4. Neon: follow with CP-07–09 visual/product maturation, Landing, Startup placement, Empty States, Table theme, Focus/Segment, Reader status, sidebar grouping, accessible dialog design. No concurrent overlapping edits. P02 refresh precedence and P04 demo/starter policy remain explicit Owner decisions; proceed on nonblocked items. Do not distribute unapproved content.
+5. Verification during implementation: minimum sufficient targeted checks for changed behaviour and critical integrity/safety, build, honest untested list. Avoid benchmarking models, repeated full regression, or redundant audit loops. Atomic local commit each coherent batch; concise checkpoint to resume after quota interruption.
+6. After all planned work, independent integrated verification (Sol as needed), then combined Main Owner UAT (application UI/UX, adaptive Reader, runtime/playback, including P08 navigation and real Android). Targeted residual fixes only. Complete all R2 gates and fresh matched source proof before R3. Stable remains separately authorized.
 
 ## 5. Workspace, recovery and delivery discipline
 
 - Official `prolingo-app` / `v6-beta` for Track A. Isolated `prolingo-p12-integration-qa` / `test/text-v2-uat` retained. `prolingo-ai` / `feature/ai-voice` is Track B research, not a Stable dependency. No new AI engine, Conversation or Legacy feature scope in this closure.
-- Codex (Owner uses Extra High for final audits) is lead for architecture, integrity, correctness and performance; Neon for independent perspective, UI/UX, critique and gap finding. Use senior judgment, root-cause fixes and concise agent instructions. Do not impose speculative mechanism choices before investigation.
+- Astra 6.3 Medium / Standard is the trial lead for architecture, integrity, correctness and complex implementation; Sol supports independent verification if needed; Neon leads UI/UX and visual harmonisation. Use senior judgment, root-cause fixes and concise agent instructions. Do not impose speculative mechanism choices before investigation.
 - Normal production-shaped build: `npm run build` → `dist`; isolated UAT build retains separate identity/guard. Preserve writer leases, protected preference envelopes, exact recording proof, sealed Table Staging, Legacy archives and authoritative recovery checkpoints. Any necessary storage contract change requires explicit design/safety review; no destructive cleanup or migration bypass.
 - Retained recovery references: `Documents/ProLingo Recovery/R1-D-2026-12-12/` (authoritative Book backup, git bundle and temp retention); `Documents/ProLingo Recovery/Neon-R2-Engineering-2026-12-13/` (compatible `prolingo-recovery-8cd3698.zip`); `Documents/ProLingo Recovery/Stage-2-Application-Health-2026-12-13/README.md` (evidence index). These paths are Owner-local, not accessible or reverified here; keep private and do not clear them or commit private data.
 - Local atomic commits after scoped checks, provide SHA, changed-file manifest and outcome. No push/deploy, release tag/version, production activation, archive deletion or data reset unless explicitly authorized. Owner may push manually. Confirm GitHub HEAD when reviewing a reported commit. No claim of local runtime execution unless evidence actually available.
@@ -65,8 +63,11 @@ Legacy Coming Soon accepted; no Legacy feature work. Do not reopen accepted FULL
 - Startup mode vs same-tab refresh/long inactivity and unavailable environment fallback semantics.
 - Fresh Book cross-build causality reproduced; classify the Owner's exact origin read-only if needed and agree on a recovery-safe solution. Never bypass migration gates or delete uncertain sources.
 - Old Book database retention/diagnostics policy and safe cleanup authorization (no automatic deletion).
-- Detailed Navigation Contract and engineering approach deferred until after main UAT; no routing refactor now.
+- Detailed Navigation Contract belongs to Astra's consolidated correction phase before main UAT; no broad unrelated routing refactor.
 
-**Immediate next action:** Stage 1–3 complete with open blockers. Recommended next: Neon independent Gap & Blind Spot Review using all three reports, plus targeted checks where warranted. No automatic Stage 4/5; Codex follow-up only for a material new gap or unresolved root cause. Formal UAT and Stable remain HOLD until correction and qualification. Implementation remains separately gated. Do not start correction or navigation integration on the current HOLD baseline.
+**Immediate next action:** Astra reconciles and implements the approved engineering scope in one consolidated patch, with atomic checkpoints and minimum risk-appropriate verification. [Neon Gap & Blind Spot Review](../milestones/book/Neon/PROLINGO_V6_GAP_AND_BLIND_SPOT_REVIEW.md) supplies confirmed C1–C3, expanded C4, G1–G5 and visual harmonisation evidence. No Stage 4/5 audit. Neon visual work follows. Formal combined Owner UAT is deferred until the planned patch including P08 is complete.
 
 Stage 3 evidence is retained in the Owner-local `Documents/ProLingo Recovery/Stage-3-Subsystem-Audit-2026-12-13/`; raw probes and checksums were reported, not independently executed or reverified here. Keep this folder private.
+
+
+> **Current execution decision — 13 December 2026 (latest Owner direction):** Stage 1–3 and [Neon Gap & Blind Spot Review](../milestones/book/Neon/PROLINGO_V6_GAP_AND_BLIND_SPOT_REVIEW.md) are complete; no separate Stage 4/5 audit. Use one Consolidated Maturation Patch with atomic checkpoints. Astra 6.3 Medium / Standard is the lead for reconciliation, Final Correction Contract, complex engineering corrections, and P08 shared navigation **before main Owner UAT**; Neon follows with product UI/UX harmonisation. Reuse evidence, investigate only material gaps and perform minimum risk-appropriate engineering verification. No comparative benchmarking or redundant full audits. Full qualification and Owner UAT follow the completed patch. Preserve all accepted safety contracts. P04 demo/starter policy and P02 reload precedence remain Owner decisions; do not make irreversible policy changes without agreement. No push/deploy or Stable release authorization for implementation agents.
