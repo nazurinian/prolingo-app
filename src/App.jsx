@@ -4514,6 +4514,7 @@ const MainApp = ({
     if (options.acquire && !lease) return { status: 'stale' };
     const result = await executeStructuredTextRuntimeAudioPlaybackService({
       ...options,
+      pauseStateRef,
       url: lease?.url ?? options.url,
       onInterrupted: bookQaMode ? () => pausePlayback() : null
     }).finally(() => lease?.release());

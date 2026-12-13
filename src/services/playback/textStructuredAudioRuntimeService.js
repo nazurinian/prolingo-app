@@ -4,6 +4,7 @@ export const executeStructuredTextRuntimeAudioPlaybackService = async ({
   playbackResolveRef,
   stopSignalRef,
   playbackSessionRef,
+  pauseStateRef,
   waitWhilePaused,
   playbackRate = 1,
   onNowPlaying = null,
@@ -17,13 +18,18 @@ export const executeStructuredTextRuntimeAudioPlaybackService = async ({
 }) => {
   const session = playbackSessionRef?.current;
   const isCurrent = () => !stopSignalRef.current && playbackSessionRef?.current === session;
-  if (isCurrent() && url && waitWhilePaused) await waitWhilePaused();
   if (!isCurrent() || !url) return { status: 'stopped' };
-  if (verifyStart) {
-    try { await verifyStart(); }
-    catch { return { status: 'stale' }; }
+  // Pause can arrive during the durable read, before transport owns an Audio.
+  // Keep the lease and repeat the proof after each intervening pause.
+  do {
+    if (waitWhilePaused) await waitWhilePaused();
     if (!isCurrent()) return { status: 'stopped' };
-  }
+    if (verifyStart) {
+      try { await verifyStart(); }
+      catch { return { status: 'stale' }; }
+      if (!isCurrent()) return { status: 'stopped' };
+    }
+  } while (waitWhilePaused && pauseStateRef?.current);
   if (canStart && !canStart()) return { status: 'stale' };
 
   return new Promise(resolve => {
