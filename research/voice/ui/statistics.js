@@ -7,10 +7,15 @@ export const metrics = [
   ...listeningMetrics, ['speed', 'Generation speed'], ['cpu', 'CPU efficiency'],
   ['memory', 'Memory'], ['footprint', 'Installation footprint']
 ];
+export const objectiveMetrics = new Set(['speed', 'cpu', 'memory', 'footprint']);
+const fingerprint = value => value && Object.keys(value).length
+  ? JSON.stringify(Object.entries(value).sort(([left], [right]) => left.localeCompare(right))) : null;
 
 export function comparisonRows(state, language, host, representation, weights, ranking) {
   const coverage = representation === 'split' ? 37 : 11;
   const availableClips = new Set(state.clips.filter(clip => clip.available).map(clip => clip.id));
+  const environments = new Map(state.runs.map(run => [run.id, fingerprint(run.environment)]));
+  const objective = objectiveMetrics.has(ranking);
   return state.configurations.filter(model => (host === 'online') === (model.host === 'online') && model.voices.some(voice => voice[2] === language))
     .map(model => {
       const attempts = state.attempts.filter(row => row.model === model.id && row.target?.language === language
@@ -22,7 +27,7 @@ export function comparisonRows(state, language, host, representation, weights, r
       // Cached targets carry the original measured attempt, never a cache-read duration.
       const cohorts = state.runs.filter(run => run.fixture === state.fixtureHash && run.language === language && run.representation === representation)
         .map(run => ({
-          fingerprint: JSON.stringify(run.environment),
+          fingerprint: environments.get(run.id),
           rows: [...new Map(run.items.filter(item => item.model === model.id && timings.has(item.clip))
             .map(item => [item.target.id, timings.get(item.clip)])).values()]
         }));
@@ -54,8 +59,12 @@ export function comparisonRows(state, language, host, representation, weights, r
         return [key, qualityPass && scored.length ? sum(scored) / scored.length : null];
       }));
       const sameTiming = timed.length >= 4 && timed.every(finite);
+      const sourceEnvironments = new Set(rows.map(row => environments.get(row.run)));
+      const cohortsAgree = sourceEnvironments.size === 1 && sourceEnvironments.has(chosenRun?.fingerprint)
+        && Boolean(chosenRun?.fingerprint);
       return { id: model.id, host: model.host, runtime: model.runtime, cover: rows.length, coverage, qualified, complete,
-        cohort: chosenRun?.fingerprint ?? null, ...ratings,
+        cohort: chosenRun?.fingerprint ?? null, cohortsAgree, control: model.lead === 'sapi',
+        accentUnverified: language === 'en' && model.britishProvenance === false, ...ratings,
         speed: sameTiming ? percentile(timed, .95) : null, median: sameTiming ? percentile(timed, .5) : null,
         rtf: sameTiming && audio.every(finite) ? sum(timed) / sum(audio) : null,
         cpu: audio.length && audio.every(finite) && cpu.every(finite) ? sum(cpu) / sum(audio) : null,
@@ -65,11 +74,18 @@ export function comparisonRows(state, language, host, representation, weights, r
         : ranking === 'mobile' ? metrics.filter(([key]) => ['cpu', 'memory', 'footprint'].includes(key))
           : metrics.filter(([key]) => key === ranking);
       const active = chosen.filter(([key]) => (weights[key] ?? 0) > 0 || !['balanced', 'mobile'].includes(ranking));
-      return { ...row, rankEligible: row.qualified && active.length > 0 && active.every(([key]) => finite(row[key])), active };
+      const measured = active.length > 0 && active.every(([key]) => finite(row[key]));
+      const gate = objective ? row.complete && row.cohortsAgree && !row.control && !row.accentUnverified : row.qualified;
+      const rankEligible = gate && measured;
+      const status = !row.complete ? 'Incomplete' : !measured ? 'Unknown metric'
+        : objective && row.control ? 'System voice control' : objective && row.accentUnverified ? 'Accent unverified'
+          : objective && !row.cohortsAgree ? 'Noncomparable environment' : !gate ? 'Owner qualification pending' : '';
+      return { ...row, rankEligible, active, status };
     }).map((row, _index, population) => {
       const cohort = population.filter(peer => peer.rankEligible && peer.cohort === row.cohort
         && (!row.active.some(([key]) => key === 'memory' || key === 'cpu') || peer.host === row.host));
-      if (!row.rankEligible || cohort.length < 2) return { ...row, score: null };
+      if (!row.rankEligible || cohort.length < 2) return { ...row, score: null, position: null,
+        status: row.status || 'No comparable peer' };
       const values = row.active.map(([key]) => {
         const higher = listeningMetrics.some(([metric]) => metric === key);
         const best = Math[higher ? 'max' : 'min'](...cohort.map(peer => peer[key]));
@@ -77,6 +93,8 @@ export function comparisonRows(state, language, host, representation, weights, r
         const weight = ['balanced', 'mobile'].includes(ranking) ? weights[key] : 1;
         return { ratio, weight };
       });
-      return { ...row, score: 100 * sum(values.map(value => value.ratio * value.weight)) / sum(values.map(value => value.weight)) };
+      return { ...row, score: 100 * sum(values.map(value => value.ratio * value.weight)) / sum(values.map(value => value.weight)),
+        position: objective ? 1 + cohort.filter(peer => peer[ranking] < row[ranking]).length : null,
+        status: objective ? 'Engineering comparison' : ranking === 'mobile' ? 'Unqualified mobile proxy' : 'Owner qualified' };
     }).sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.cover - a.cover);
 }
