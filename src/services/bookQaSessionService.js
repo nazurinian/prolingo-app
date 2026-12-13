@@ -114,7 +114,10 @@ const connectBook = (adapter, loaded, { authorized, production = false, preferen
         replace(source);
         adapter.publishChange?.();
       },
-      blockWrites: () => { needsRefresh = true; },
+      blockWrites: () => {
+        if (!needsRefresh) adapter.reportReadFailure?.();
+        needsRefresh = true;
+      },
       assertReadable: () => {
         if (refreshing) throw failure('AUDIO_BUSY', 'The Book QA library is refreshing.');
         if (needsRefresh) throw failure('REFRESH_REQUIRED', 'Refresh the connected Book QA library before reading new audio.');

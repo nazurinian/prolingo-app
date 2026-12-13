@@ -87,6 +87,8 @@ export const createBookProductionRuntime = () => {
           }
           return loaded;
         };
+        adapter.reportReadFailure = () => onStale?.({ code: 'REFRESH_REQUIRED',
+          message: 'Book storage could not be verified. Review your drafts and refresh the library.' });
         adapter.publishChange = () => updates.postMessage(null);
         connection = connectProductionBook(adapter, await store.loadState(), storage);
         await connection.refresh({ recoverAudio: true });

@@ -204,7 +204,7 @@ export default function BookQaTransferSection({
   useLayoutEffect(() => {
     onTransferState?.({ busy, reviewingImport });
     return () => onTransferState?.(null);
-  }, [busy, reviewingImport, onTransferState]);
+  }, [busy, reviewingImport, onTransferState, files, pkgImportPreview, pkgImportFile]);
   const controlsDisabled = Boolean(busy || sessionState?.pending || sessionState?.disposed);
 
   const handleExportPackagePortable = async () => {

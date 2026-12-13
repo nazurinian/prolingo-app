@@ -428,10 +428,11 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
     assertScope();
     const snapshot = getSnapshot();
     const assertDurable = async () => {
-      const loaded = await loadState();
+      const loaded = await (readCurrent ?? loadState)();
       assertScope();
       if (snapshot !== getSnapshot() || loaded.snapshotFingerprint !== canonicalJsonStringify(snapshot)) {
         blockWrites();
+        invalidateCoverage();
         fail('STALE_RESULT', 'Refresh the Book library before planning or continuing generation');
       }
     };
@@ -736,6 +737,7 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
       const loaded = await (readCurrent ?? loadState)();
       assertCurrentRead();
       if (loaded.snapshotFingerprint !== canonicalJsonStringify(snapshot)) {
+        if (readCurrent) { blockWrites(); invalidateCoverage(); }
         fail('STALE_RESULT', 'Refresh the Book QA library before reading audio from the updated snapshot');
       }
     };

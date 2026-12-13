@@ -242,6 +242,7 @@ export default function BookAudioControlCenter({
     setArea(nextArea);
   };
 
+  const guardRevision = useMemo(() => ({}), [downloadOwner, transferState, currentDraft, request]);
   useWorkOwner(reason => {
     const replacing = ['library', 'reconnect'].includes(reason);
     const deleting = reason?.deleting;
@@ -262,7 +263,7 @@ export default function BookAudioControlCenter({
     return {
       busy: transferState?.busy || Boolean(leaveGuard || draftGuard) || connection?.presetDrafts?.publishing
         || ((replacing || losing) && affected.some(row => row.running)),
-      token: downloadOwner, question: questions.join(' '),
+      token: guardRevision, question: questions.join(' '),
       commit: leaving ? () => { setEditorState(null); onClose?.(); } : undefined
     };
   });
