@@ -1,6 +1,6 @@
 import { useWorkOwner } from './hooks/useWorkOwner.js';
 import { prepareDeparture } from './services/navigation/departure.js';
-import { useAppNavigation, useNavigationLayer, useUnloadGuard } from './services/navigation/appNavigation.js';
+import { requestVisit, useAppNavigation, useNavigationLayer, useUnloadGuard } from './services/navigation/appNavigation.js';
 import { useTableDeckWriter } from './hooks/useTableDeckWriter.js';
 /* ProLingo - Modular Application Shell */
 /* eslint-disable no-control-regex */
@@ -365,7 +365,7 @@ const MainApp = ({
     setIsPaused, speakingPart, setSpeakingPart, playbackMode, setPlaybackMode, independentPlayingId,
     setIndependentPlayingId, isClearDialogOpen, setIsClearDialogOpen, isDeleteDialogOpen, setIsDeleteDialogOpen, lockedStates,
     setLockedStates, isSidebarOpen, setIsSidebarOpen, sidebarSection, setSidebarSection, showLogs,
-    setShowLogs, mobileTab, setMobileTab, isBatchOpen, setIsBatchOpen, batchConfig,
+    setShowLogs, mobileTab: localMobileTab, setMobileTab, isBatchOpen, setIsBatchOpen, batchConfig,
     setBatchConfig, isBatchDownloading, setIsBatchDownloading, batchStatusText, setBatchStatusText, isBatchStopping,
     setIsBatchStopping, isMemoryMode, setIsMemoryMode, revealedCells, setRevealedCells, memorySettings,
     setMemorySettings, activeMenuId, setActiveMenuId, isLocked, userApiKey, setUserApiKey,
@@ -378,7 +378,13 @@ const MainApp = ({
     setScrollTop, containerHeight, setContainerHeight, rowHeights, setRowHeights, isMobile,
     setIsMobile, showAppBar, setShowAppBar, lastScrollY, isAutoScrolling, isSystemBusy,
     silentAudioRef, silentWavUrlRef,
-  } = useMainAppPrimaryState({ initialMode: isolatedBook ? 'text' : (initialMode || 'table'), sessionOnly: isolatedBook, skipText: skipLegacyText, initialTiming: initialBookSettings.timing });
+  } = useMainAppPrimaryState({ initialMode: isolatedBook ? 'text' : (initialMode || 'table'), sessionOnly: isolatedBook, skipText: skipLegacyText, unifiedNavigation: productionBook, initialTiming: initialBookSettings.timing });
+  const mobileTab = productionBook ? (isMobile && isSidebarOpen ? 'tools' : 'player') : localMobileTab;
+  const [navigationWarning, setNavigationWarning] = useState('');
+  const sidebarScroll = useRef({});
+  const navigationState = {
+    searchQuery: useState(''), systemOpen: useState(false), logsOpen: useState(false)
+  };
   useEffect(() => {
     if (!appVisible || isolatedBook || uatTable) return;
     writeSessionNavigation({ view: 'app', mode });
@@ -756,7 +762,7 @@ const MainApp = ({
   }, [tableViewMode, mode, mobileTab, isMobile]); // Trigger immediately after mode changes trigger a re-render
 
   useEffect(() => executeResponsiveViewportLifecycleEffect({
-      isMobile, listContainerRef, setIsMobile, setIsSidebarOpen, setContainerHeight,
+      isMobile, listContainerRef, setIsMobile, setIsSidebarOpen: productionBook ? null : setIsSidebarOpen, setContainerHeight,
       setRowHeights, setActiveMenuId
   }), [isMobile, mobileTab]);
   
@@ -2519,6 +2525,7 @@ const MainApp = ({
   });
 
   const handleMobileTabSwitch = targetMobileTab => {
+    if (productionBook) setIsSidebarOpen(targetMobileTab === 'tools');
     if (targetMobileTab === 'tools' && mobileTab !== 'tools') announcePresentationOverlayOpen(OVERLAY_SOURCES.MOBILE_TOOLS);
     executeMobileTabSwitch({
       targetMobileTab, mobileTab, mode, viewScrollPosRef, tableViewMode, isPlaying,
@@ -7265,21 +7272,36 @@ const MainApp = ({
       question: playback ? 'Stop playback and leave this workspace?' : null,
       commit: playback ? () => forceStopAll() : undefined };
   });
-  const prepareEnvironmentExit = () => {
-    if (!prepareDeparture('environment')?.()) return false;
-    announcePresentationOverlayOpen('environment');
-    setActiveMenuId(null);
-    setMobileTab('player');
-    setShowAppBar(true);
-    setBookQaQuickAudioOpen(false);
-    return true;
+  const changeEnvironment = (targetMode, traverse = false) => {
+    if (targetMode === mode && appVisible) return true;
+    const home = targetMode === 'landing';
+    if (!(home && goHome) && !['table', 'text', 'legacy'].includes(targetMode)) return false;
+    if ((isolatedBook && targetMode !== 'text') || (uatTable && targetMode !== 'table') || isSystemBusy) return false;
+    const accept = productionBook ? prepareDeparture('environment') : () => true;
+    if (!accept) return false;
+    const commit = () => {
+      if (!accept()) return false;
+      if (productionBook) {
+        announcePresentationOverlayOpen('environment');
+        setActiveMenuId(null);
+        setMobileTab('player');
+        setIsSidebarOpen(false);
+        setShowAppBar(true);
+        setBookQaQuickAudioOpen(false);
+        setIsChangeReviewOpen(false);
+        setBatchOpenGuarded(false);
+      }
+      if (home) goHome();
+      else {
+        switchEnvironment(targetMode);
+        if (traverse) showApp();
+      }
+      return true;
+    };
+    return productionBook && !traverse && appVisible ? requestVisit(commit) : commit();
   };
-
-  const handleModeSwitch = targetMode => {
-    if (targetMode === mode) return true;
-    if (!['table', 'text', 'legacy'].includes(targetMode) ||
-      (isolatedBook && targetMode !== 'text') || (uatTable && targetMode !== 'table') || isSystemBusy) return false;
-    if (productionBook && !prepareEnvironmentExit()) return false;
+  const handleModeSwitch = targetMode => changeEnvironment(targetMode);
+  const switchEnvironment = targetMode => {
     executeModeSwitch({
       targetMode, mode, isSystemBusy, viewScrollPosRef, tableViewMode, getScrollPos, currentIndex,
       setSavedIndices, setScrollTop, pendingScrollRestoration, isAutoScrolling, setMode,
@@ -8873,6 +8895,7 @@ const MainApp = ({
     snapshot: textLibrarySnapshot, sessionState: bookQaSessionState, playbackState: packagePlaybackState,
     studioOpen: Boolean(bookQaAudioStudioRequest && !bookQaAudioStudioRequest.closed), synth });
   const bookQaNavProps = bookQaMode ? {
+    navigationState,
     bookQaConnection,
     packagePlaybackState,
     readiness: bookPlaybackReadiness,
@@ -9380,12 +9403,24 @@ const MainApp = ({
     );
   };
 
-  const handleGoHome = typeof goHome === 'function' ? () => {
-    if (!prepareEnvironmentExit()) return false;
-    goHome();
-    return true;
-  } : null;
-
+  const handleGoHome = typeof goHome === 'function' ? () => changeEnvironment('landing') : null;
+  const closeSidebar = () => {
+    if (isMobile) handleMobileTabSwitch('player');
+    else setIsSidebarOpen(false);
+    requestAnimationFrame(() => document.querySelector('[data-sidebar-trigger], [data-mobile-controls-toggle]')?.focus({ preventScroll: true }));
+  };
+  useNavigationLayer(productionBook && appVisible && isSidebarOpen, closeSidebar, 'sidebar');
+  useLayoutEffect(() => {
+    if (!productionBook || !appVisible || !isSidebarOpen) return;
+    const scroller = document.querySelector(isMobile ? '[data-mobile-tools-surface]' : '[data-nav-sidebar] > *');
+    if (!scroller) return;
+    scroller.scrollTop = sidebarScroll.current[mode] ?? 0;
+    const remember = () => { sidebarScroll.current[mode] = scroller.scrollTop; };
+    scroller.addEventListener('scroll', remember);
+    return () => scroller.removeEventListener('scroll', remember);
+  }, [isMobile, appVisible, isSidebarOpen, mode, productionBook, bookQaMode]);
+  const deckRevision = useMemo(() => Symbol(), [tableContent, selectedDeckId]);
+  const connectionVisit = useMemo(() => bookQaConnection ? crypto.randomUUID() : null, [bookQaConnection]);
   useLayoutEffect(() => {
     if (resumeMode) resumeMode.current = handleModeSwitch;
   });
@@ -9396,14 +9431,20 @@ const MainApp = ({
     || textLibraryCommandBusy || structuredTextZipImportBusy || isPlaying || isPaused || independentPlayingId)));
   useAppNavigation(productionBook && !uatTable, {
     mode: appVisible ? mode : 'landing',
-    navigate(target) {
-      if (target === 'landing') return handleGoHome?.();
-      if (!handleModeSwitch(target)) return false;
-      showApp();
-      return true;
+    navigate: target => changeEnvironment(target, true),
+    warn: setNavigationWarning,
+    scope(kind) {
+      if (kind === 'sidebar') return mode;
+      if (mode === 'table') return deckRevision;
+      return connectionVisit + '/' + (activeTextDocumentTree?.uid ?? '');
     },
     reopen(kind) {
-      if (kind === 'tools' && isMobile) handleMobileTabSwitch('tools');
+      if (kind === 'sidebar' && (mode === 'table' || bookQaMode)) {
+        if (isMobile) handleMobileTabSwitch('tools');
+        else setIsSidebarOpen(true);
+        return;
+      }
+      if (kind === 'changes' && mode === 'table' && isCsvDirty) setIsChangeReviewOpen(true);
       if (!bookQaMode || bookQaRefreshing || bookQaSessionState?.pending) return;
       if (kind === 'data') onOpenBookQaData?.();
       if (kind === 'studio' && activeTextDocumentTree) handleOpenBookQaAudioStudio();
@@ -9412,7 +9453,7 @@ const MainApp = ({
   });
 
   return <NowPlayingContext.Provider value={readNowPlaying}>{renderMainAppShellView({
-    isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome: handleGoHome,
+    isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome: handleGoHome, navigationWarning,
     bookQaMode, productionBook, handleCreateBookQaSample: requestBookQaSample, bookQaRefreshError, onOpenBookQaData: bookQaMode ? onOpenBookQaData : null, uatTabSlot, uatTable,
     bookQaDatabaseName: productionBook ? '' : bookQaConnection?.dbName || '',
     bookQaRefreshing,

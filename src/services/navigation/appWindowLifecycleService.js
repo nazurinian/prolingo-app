@@ -64,7 +64,7 @@ export const executeResponsiveViewportLifecycleEffect = ({ isMobile, listContain
           // Do not recreate sidebar/row-height state for those height-only resize events.
           if (breakpointChanged) {
               setIsMobile(mobile);
-              setIsSidebarOpen(!mobile);
+              setIsSidebarOpen?.(!mobile);
               setRowHeights(mobile
                   ? { table: DEFAULT_ROW_HEIGHT_MOBILE, text: 100 }
                   : { table: DEFAULT_ROW_HEIGHT_PC, text: 70 });

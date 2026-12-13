@@ -26,8 +26,15 @@ function schedule() {
   queueMicrotask(() => { queued = false; owner?.sync(); });
 }
 
+export const isSurfaceTop = kind => top()?.kind === kind;
+
 export function requestVisit(commit) {
-  return owner ? owner.visit(commit) : commit();
+  if (!owner) return commit();
+  return owner.visit(() => {
+    let accepted;
+    flushSync(() => { accepted = commit(); });
+    return accepted;
+  });
 }
 
 // Ask the browser for its native warning only while work is at risk.

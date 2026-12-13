@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Header from './Header';
 import BottomPlayerBar from './BottomPlayerBar';
@@ -16,18 +16,14 @@ import ManualEditorModal from '../modals/ManualEditorModal';
 import { RevertAllConfirmModal, DeleteVocabularyModal, ClearViewModal, DeleteDeckModal } from '../modals/ConfirmDialog';
 import { createEmptySourcePack } from '../../utils/multiSourceUtils';
 import { MOBILE_AUX_TOP_OFFSET, MOBILE_BOTTOM_PLAYER_RESERVE_CSS, getMobilePlayerTopOffset } from '../../constants/layoutConstants';
-import { OVERLAY_SOURCES, subscribeOtherPresentationOverlayOpen } from '../text/presentation/sharedOverlayCoordinator.js';
+import { isSurfaceTop } from '../../services/navigation/appNavigation.js';
 import { usePresentationOverlayFocus } from '../text/presentation/usePresentationOverlayFocus.js';
 
-const MobileToolsSurface = ({ open, onClose, children, extraTop = 0 }) => {
+const MobileToolsSurface = ({ open, onClose, children, unified, extraTop = 0 }) => {
   const panelRef = useRef(null);
-  useEffect(() => {
-    if (open) return subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.MOBILE_TOOLS, source => {
-      if (source !== OVERLAY_SOURCES.AUDIO_STUDIO) onClose();
-    });
-  }, [open, onClose]);
   usePresentationOverlayFocus({
-    open, panelRef, onClose, kind: 'tools', priority: 10, contain: false,
+    open, panelRef, onClose, kind: 'tools', contain: false,
+    focusOnly: unified ? () => isSurfaceTop('sidebar') : false,
     returnFocus: () => document.querySelector('[data-mobile-controls-toggle]')
   });
   return (
@@ -49,7 +45,7 @@ import { getTextWorkspaceBadge } from '../../domain/text/textWorkspaceTaxonomyDo
 
 export const renderMainAppShellView = (props) => {
   const {
-    isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome, isSystemBusy,
+    isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome, navigationWarning, isSystemBusy,
     bookQaMode = false, bookQaDatabaseName = '', bookQaRefreshing = false, bookQaPending = false, onBookQaRefresh = null, onOpenBookQaData = null, bookQaRefreshError = null, handleCreateBookQaSample, uatTabSlot, uatTable, productionBook = false,
     savedDecks, selectedDeckId, handleLoadDeck, handleDeleteDeckInit, currentDeckName, setCurrentDeckName,
     handleSaveDeck, mode, isCsvDirty, csvChangeSummary, saveUpdatedCSV, folderInputRef, audioZipInputRef,
@@ -164,6 +160,7 @@ export const renderMainAppShellView = (props) => {
         onOpenBookQaAudioStudio={onOpenBookQaAudioStudio}
       />
 
+      {navigationWarning && <p role="alert" className="fixed bottom-24 left-3 right-3 z-[60] bg-amber-50 text-amber-900 p-2 text-xs">{navigationWarning}</p>}
       {bookQaRefreshError && <p role="alert" data-book-qa-refresh-error={bookQaRefreshError.code} className="fixed bottom-24 left-3 right-3 z-[60] rounded border border-amber-400 bg-amber-50 p-2 text-xs text-amber-900 md:absolute md:bottom-20">
         {bookQaRefreshError.code}: {bookQaRefreshError.message}
       </p>}
@@ -412,7 +409,7 @@ export const renderMainAppShellView = (props) => {
             {/* 4. TABLE WORKSPACE SHELL (Desktop) */}
             {!isMobile && mode === 'table' && renderWorkspaceTabs(false)}
 
-            {showWorkspaceControls && <MobileToolsSurface
+            {showWorkspaceControls && <MobileToolsSurface unified={productionBook}
               extraTop={uatTabHeight}
               open={isMobile && mobileTab === 'tools'}
               onClose={() => handleMobileTabSwitch?.('player')}

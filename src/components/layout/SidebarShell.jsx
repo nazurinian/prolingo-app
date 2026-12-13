@@ -11,7 +11,7 @@ const SidebarShell = ({ isMobile, isSidebarOpen, bookQaMode = false, children })
   const displayClass = bookQaMode ? 'hidden md:flex' : 'flex';
 
   return (
-    <div className={`border-r border-slate-200 dark:border-slate-700 ${displayClass} flex-col bg-white dark:bg-slate-800 overflow-hidden relative h-full z-40 transition-[width,border-color,box-shadow] duration-300 ease-out ${isSidebarOpen ? openWidthClass : 'w-0 border-r-0 shadow-none'}`}>
+    <div data-nav-sidebar="desktop" inert={!isSidebarOpen} className={`shrink-0 border-r border-slate-200 dark:border-slate-700 ${displayClass} flex-col bg-white dark:bg-slate-800 overflow-hidden relative h-full z-40 transition-[width,border-color,box-shadow] duration-300 ease-out ${isSidebarOpen ? openWidthClass : 'w-0 border-r-0 shadow-none'}`}>
       {children}
     </div>
   );

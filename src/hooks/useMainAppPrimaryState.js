@@ -11,7 +11,7 @@ import { createDefaultMemorySettings } from '../utils/memoryModeUtils';
 import { normalizeTextStructuredPreferences } from '../domain/text/textStructuredPlaybackPreferenceDomain.js';
 import { loadTextStructuredPreferences } from '../services/persistence/textStructuredPreferenceService.js';
 
-export const useMainAppPrimaryState = ({ initialMode = 'table', sessionOnly = false, skipText = false, initialTiming } = {}) => {
+export const useMainAppPrimaryState = ({ initialMode = 'table', sessionOnly = false, skipText = false, unifiedNavigation = false, initialTiming } = {}) => {
   // P4-A0: Part 4 development starts in the isolated Text workspace.
   const [mode, setMode] = useState(initialMode);
   const [tableViewMode, setTableViewMode] = useState('master'); 
@@ -114,8 +114,8 @@ export const useMainAppPrimaryState = ({ initialMode = 'table', sessionOnly = fa
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [lockedStates, setLockedStates] = useState({ table: false, text: true });
 
-  // FIX: Initialize sidebar state based on window width to prevent glitch/flash on mobile load
-  const [isSidebarOpen, setIsSidebarOpen] = useState(() => typeof window !== 'undefined' ? window.innerWidth >= 768 : true); 
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() => !unifiedNavigation &&
+    (typeof window === 'undefined' || window.innerWidth >= 768));
   // v5.11.6: one shared control category for desktop sidebar + mobile Tools.
   const [sidebarSection, setSidebarSection] = useState(() => sessionOnly ? 'data' : loadControlSectionPreference());
   const [showLogs, setShowLogs] = useState(false); 

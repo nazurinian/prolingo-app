@@ -44,11 +44,15 @@ export function BookQaNavigationContent({
   systemLogs = [],
   onCreateBookQaSample = null,
   onAfterNavigate = null,
+  navigationState,
   compact = true
 }) {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [systemOpen, setSystemOpen] = useState(false);
-  const [logsOpen, setLogsOpen] = useState(false);
+  const localsearchQuery = useState('');
+  const [searchQuery, setSearchQuery] = navigationState?.searchQuery ?? localsearchQuery;
+  const localsystemOpen = useState(false);
+  const [systemOpen, setSystemOpen] = navigationState?.systemOpen ?? localsystemOpen;
+  const locallogsOpen = useState(false);
+  const [logsOpen, setLogsOpen] = navigationState?.logsOpen ?? locallogsOpen;
   const [qaSamplesOpen, setQaSamplesOpen] = useState(false);
   const hasControlCenter = Boolean(bookQaConnection?.presetAudio);
   const coverageSystem = hasControlCenter ? readBookPlaybackSystem(packagePlaybackState?.value, packagePlaybackState?.fresh) : null;

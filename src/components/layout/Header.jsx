@@ -152,6 +152,7 @@ const Header = ({
           {!isMobile && workspaceControls && (
             <button
               type="button"
+              data-sidebar-trigger="true" aria-expanded={isSidebarOpen}
               onClick={() => setIsSidebarOpen(!isSidebarOpen)}
               aria-label={isSidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
               className={`p-2 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-600 dark:text-slate-300 ${SHARED_CONTROL_TOKENS.focusRing}`}

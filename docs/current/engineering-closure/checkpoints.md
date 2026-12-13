@@ -10,3 +10,4 @@ Owner approved D1 through D4 at baseline 15cc8e8. Rows record the preceding loca
 | 9eb7913 | C3 A06. Deferred materialization and live sample plus paused-equivalent lease verified through disposal. | C4. Real background playback pending. |
 | e59cd75 | C4 A02/E01/E06. Tested veto, stale consent and single commit. Includes hidden download and preset guards. | C5. Browser journeys follow C7. |
 | 8ea7deb | C5 A01/E05. Path, veto, skipped, stale, late and missing traversal cases passed. | C6. Integrate surface ownership and focus. |
+| 691322e | C6 A02/A03/E06/E07. Bound preset naming, contextual return and manual edits. C1-C5 cases passed. | C7. Rendered verification pending. |
