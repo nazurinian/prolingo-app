@@ -27,7 +27,8 @@ export default function DesktopSystemControls({
   isBatchDownloading, setIsBatchOpen, isBatchOpen, debugButtonRef,
   setShowLogs, showLogs, logContainerRef, systemLogs, storageRefreshToken,
   onDatasetCacheCleared, onMasteryReset, onStudyTrackingReset,
-  masteryByVocabId, activityByVocabId, currentVocabIds, onProgressRestored
+  masteryByVocabId, activityByVocabId, currentVocabIds, onProgressRestored,
+  pendingFolder = null, onApprovePendingFolder = null
 }) {
   const [clearZipConfirmOpen, setClearZipConfirmOpen] = React.useState(false);
   const [detachFolderConfirmOpen, setDetachFolderConfirmOpen] = React.useState(false);
@@ -49,10 +50,6 @@ export default function DesktopSystemControls({
   const textSystemSummary = getTextSystemBoundarySummary({ mode, activeTextEditorModel });
   return (
     <>
-              <div className="rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-900/55 p-3">
-                <StartupPreferenceControl compact />
-              </div>
-
               {tableGeneratorSupported ? (
               <div className="space-y-3 bg-slate-50/80 dark:bg-slate-900/55 p-3 rounded-xl border border-slate-200/80 dark:border-slate-800">
               {/* --- NEW: GENERATOR ENGINE SWITCHER --- */}
@@ -149,8 +146,18 @@ export default function DesktopSystemControls({
                 <TextSystemAudioCard summary={textSystemSummary} compact />
               )}
 
-              <div className="space-y-2 bg-slate-50 dark:bg-slate-700 p-3 rounded-lg border border-slate-100 dark:border-slate-600">
-                <p className="text-[10px] font-bold text-slate-400 uppercase">System Utilities</p>
+              <div className="space-y-2.5 bg-slate-50/80 dark:bg-slate-900/55 p-3 rounded-xl border border-slate-200/80 dark:border-slate-800">
+                <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Audio Sources &amp; Utilities</p>
+                {mode === 'table' && pendingFolder && typeof onApprovePendingFolder === 'function' && (
+                  <button
+                    type="button"
+                    disabled={isSystemBusy}
+                    onClick={onApprovePendingFolder}
+                    className="w-full min-h-9 rounded-lg bg-amber-600 hover:bg-amber-700 text-white px-2.5 text-xs font-semibold transition-colors disabled:opacity-50"
+                  >
+                    Review folder ({pendingFolder.count} pending)
+                  </button>
+                )}
                 {tableGeneratorSupported && (
                   <>
                     <input type="password" autoComplete="off" placeholder={geminiOwnerUnlocked ? "Owner Key Active (server)" : geminiByokRegistered ? "Your API key is registered" : "Your Gemini API Key"} className={`text-xs border border-slate-300 dark:border-slate-600 rounded px-2 py-2 w-full dark:bg-slate-800 dark:text-white ${geminiOwnerUnlocked ? 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800 text-green-700 dark:text-green-400' : ''}`} value={geminiOwnerUnlocked || geminiByokRegistered ? "" : userApiKey} disabled={geminiOwnerUnlocked || geminiByokRegistered || !geminiByokAvailable} onChange={onUserApiKeyChange} />
@@ -227,6 +234,10 @@ export default function DesktopSystemControls({
               ) : (
                 <TextSystemStorageCard summary={textSystemSummary} compact />
               )}
+
+              <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/55 p-3">
+                <StartupPreferenceControl compact />
+              </div>
 
       <SafetyConfirmDialog
         open={tableStorageSupported && detachFolderConfirmOpen}

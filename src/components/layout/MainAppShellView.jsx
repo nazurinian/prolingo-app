@@ -50,7 +50,7 @@ export const renderMainAppShellView = (props) => {
   const {
     isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome, navigationWarning, isSystemBusy,
     bookQaMode = false, bookQaDatabaseName = '', bookQaRefreshing = false, bookQaPending = false, onBookQaRefresh = null, onOpenBookQaData = null, onOpenTableData = null, tablePendingFolderCount = 0, bookQaRefreshError = null, handleCreateBookQaSample, uatTabSlot, uatTable, productionBook = false,
-    playerDetails, setPlayerDetails, dataCommands, detachTable, savedDecks, selectedDeckId, handleLoadDeck, handleDeleteDeckInit, currentDeckName, setCurrentDeckName,
+    playerDetails, setPlayerDetails, dataCommands, tableData = null, detachTable, savedDecks, selectedDeckId, handleLoadDeck, handleDeleteDeckInit, currentDeckName, setCurrentDeckName,
     handleSaveDeck, mode, isCsvDirty, csvChangeSummary, saveUpdatedCSV, folderInputRef, audioZipInputRef,
     sourceInputRef, fullPackInputRef, handleFolderSelect, handleAudioZipSelect, handleSourceUpload, handleFullPackUpload, mobileTab,
     handleMobileTabSwitch, renderWorkspaceTabs, theme, setTheme, handleModeSwitch, sidebarSection, setSidebarSection,
@@ -185,8 +185,8 @@ export const renderMainAppShellView = (props) => {
           bookQaMode={bookQaMode}
         >
           {bookQaMode && bookQaSidebarSlot ? bookQaSidebarSlot : (
-          <div className="flex flex-col h-full min-w-0 w-72 overflow-y-auto overscroll-contain custom-scrollbar" style={{ scrollbarGutter: 'stable' }}> 
-             <div className="p-4 border-b border-slate-100 dark:border-slate-700 space-y-4 flex-shrink-0">
+          <div className="flex flex-col h-full min-w-0 w-72 overflow-y-auto overscroll-contain custom-scrollbar pb-6" style={{ scrollbarGutter: 'stable' }}> 
+             <div className="p-3.5 border-b border-slate-200/80 dark:border-slate-800 space-y-3.5 flex-shrink-0">
               
               <SidebarTopControls
                 productionBook={productionBook}
@@ -214,6 +214,8 @@ export const renderMainAppShellView = (props) => {
                 setTableLocalAudioVoiceMode={setTableLocalAudioVoiceMode}
                 tableAudioVoicePriority={tableAudioVoicePriority}
                 moveTableLocalAudioVoicePriority={moveTableLocalAudioVoicePriority}
+                pendingFolder={tableData?.pendingFolder || null}
+                onApprovePendingFolder={tableData?.approveFolder || null}
               />
 
               </>}
@@ -269,6 +271,8 @@ export const renderMainAppShellView = (props) => {
                 activityByVocabId={activityByVocabId}
                 currentVocabIds={currentVocabIds}
                 onProgressRestored={onProgressRestored}
+                pendingFolder={tableData?.pendingFolder || null}
+                onApprovePendingFolder={tableData?.approveFolder || null}
               />}
 
               {sidebarSection === 'player' && mode === 'table' && <>

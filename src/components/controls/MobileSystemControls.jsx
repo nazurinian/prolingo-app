@@ -47,10 +47,6 @@ export default function MobileSystemControls({
   const textSystemSummary = getTextSystemBoundarySummary({ mode, activeTextEditorModel });
   return (
     <>
-              <div className="bg-white dark:bg-slate-900/80 p-3 rounded-xl border border-slate-200/90 dark:border-slate-700/80 shadow-xs">
-                <StartupPreferenceControl compact />
-              </div>
-
               <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs transition-colors">
                   <h3 className="text-sm font-bold text-slate-800 dark:text-white mb-3 flex items-center gap-2"><Settings className="w-4 h-4"/> {tableGeneratorSupported ? 'System & TTS' : 'Text System'}</h3>
                   {tableGeneratorSupported ? (
@@ -111,6 +107,10 @@ export default function MobileSystemControls({
               ) : (
                 <TextSystemStorageCard summary={textSystemSummary} />
               )}
+
+              <div className="bg-white dark:bg-slate-900/80 p-3 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs">
+                <StartupPreferenceControl compact />
+              </div>
 
               <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs">
                   <button

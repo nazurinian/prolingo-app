@@ -314,46 +314,8 @@ export function BookQaNavigationContent({
 
           {systemOpen && (
             <div data-book-qa-system-panel="true" className="mt-2 space-y-2.5 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-900/50 p-2.5 text-xs">
-              {/* Theme */}
-              {typeof setTheme === 'function' && (
-                <div className="space-y-1">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">Theme</span>
-                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-200/70 dark:bg-slate-800 p-0.5">
-                    {[
-                      { id: 'light', label: 'Light', icon: Sun },
-                      { id: 'system', label: 'Auto', icon: Laptop },
-                      { id: 'dark', label: 'Dark', icon: Moon }
-                    ].map(item => {
-                      const active = theme === item.id;
-                      const Icon = item.icon;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => setTheme(item.id)}
-                          className={`min-h-8 rounded-md px-1.5 text-[10px] font-semibold inline-flex items-center justify-center gap-1 transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
-                            active
-                              ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-200 shadow-xs'
-                              : 'text-slate-600 dark:text-slate-400'
-                          }`}
-                        >
-                          <Icon className="w-3 h-3 shrink-0" aria-hidden="true" />
-                          <span>{item.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Startup Preference */}
-              <div className="border-t border-slate-200/70 dark:border-slate-800 pt-2">
-                <StartupPreferenceControl compact />
-              </div>
-
               {/* Book Storage Monitor */}
-              <div className="border-t border-slate-200/70 dark:border-slate-800 pt-2">
+              <div>
                 <StorageMonitorSection scope="book" includeOrigin compact title="Book Storage Monitor" />
               </div>
 
@@ -475,6 +437,10 @@ export function BookQaNavigationContent({
                   )}
                 </div>
               )}
+              {/* Startup Preference (lower in System; also reachable in Settings) */}
+              <div className="border-t border-slate-200/70 dark:border-slate-800 pt-2">
+                <StartupPreferenceControl compact />
+              </div>
             </div>
           )}
         </div>
@@ -488,7 +454,7 @@ export default function BookQaSidebar(props) {
     <aside
       aria-label="Book navigation and quick audio"
       data-book-qa-sidebar="true"
-      className="flex flex-col h-full min-w-0 w-72 overflow-y-auto overscroll-contain custom-scrollbar bg-white dark:bg-slate-900"
+      className="flex flex-col h-full min-w-0 w-72 overflow-y-auto overscroll-contain custom-scrollbar bg-white dark:bg-slate-900 pb-6"
       style={{ scrollbarGutter: 'stable' }}
     >
       <BookQaNavigationContent {...props} compact />

@@ -9728,7 +9728,7 @@ const MainApp = ({
   });
 
   return <NowPlayingContext.Provider value={readNowPlaying}>{renderMainAppShellView({
-    playerDetails, setPlayerDetails, dataCommands, isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome: handleGoHome, navigationWarning,
+    playerDetails, setPlayerDetails, dataCommands, tableData, tablePendingFolderCount: tableData.pendingFolder?.count || 0, isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome: handleGoHome, navigationWarning,
     bookQaMode, productionBook, handleCreateBookQaSample: requestBookQaSample, bookQaRefreshError, onOpenBookQaData: bookQaMode ? onOpenBookQaData : null, uatTabSlot, uatTable,
     bookQaDatabaseName: productionBook ? '' : bookQaConnection?.dbName || '',
     bookQaRefreshing,
