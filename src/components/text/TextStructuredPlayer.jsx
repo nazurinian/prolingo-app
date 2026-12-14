@@ -323,7 +323,7 @@ const StructuredPlayerCard = ({
   return (<>
     <article
       ref={cardRef}
-      className={`${SHARED_SPACING_TOKENS.mobileScrollMargin} rounded-2xl border shadow-xs overflow-hidden transition-all duration-200 ease-out motion-reduce:transition-none hover:shadow-sm ${cardActiveVisible ? cardPlaybackTone.cardActive : isFocusCard ? 'border-amber-400 dark:border-amber-700 ring-2 ring-amber-100 dark:ring-amber-950/40' : 'border-slate-200/90 dark:border-slate-700/90'} bg-white dark:bg-slate-800`}
+      className={`${SHARED_SPACING_TOKENS.mobileScrollMargin} rounded-2xl border shadow-xs overflow-hidden transition-colors duration-150 motion-reduce:transition-none ${cardActiveVisible ? cardPlaybackTone.cardActive : isFocusCard ? 'border-amber-400 dark:border-amber-600/80 ring-2 ring-amber-400/20' : 'border-slate-200/85 dark:border-slate-800'} bg-white dark:bg-slate-900/95`}
       data-text-player-card={block.id}
       data-text-search-focus-card={isFocusCard ? 'true' : undefined}
       data-shared-card-id={useEmbeddedSharedParagraph ? block.id : undefined}
@@ -335,30 +335,29 @@ const StructuredPlayerCard = ({
       data-shared-card-precision={useEmbeddedSharedParagraph ? (effectiveSharedCursor ? effectiveSharedCursor.precision : 'none') : undefined}
       data-shared-card-expanded={useEmbeddedSharedParagraph ? (expanded ? 'true' : 'false') : undefined}
     >
-      <div className={`flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 px-3 py-2.5 sm:px-4 sm:py-3 transition-colors ${cardActiveVisible ? cardPlaybackTone.headerTint : 'bg-slate-50/70 dark:bg-slate-900/40 border-b border-slate-100 dark:border-slate-800/80'}`}>
+      <div className={`flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 px-3.5 py-3 sm:px-6 sm:py-3.5 transition-colors border-b ${cardActiveVisible ? `${cardPlaybackTone.headerTint} border-slate-200/70 dark:border-slate-800` : 'border-slate-100 dark:border-slate-800/85'}`}>
         <div className="flex items-start gap-2 min-w-0 flex-1">
           <button
             type="button"
             onClick={() => onToggleCardExpanded?.(block.id)}
             aria-expanded={expanded}
-            className={`w-8 h-8 shrink-0 rounded-lg border border-transparent hover:border-slate-200 dark:hover:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-indigo-600 hover:bg-white dark:hover:bg-slate-800 transition-all duration-150 active:scale-95 flex items-center justify-center ${SHARED_CONTROL_TOKENS.focusRing}`}
+            className={`w-8 h-8 -ml-1 shrink-0 rounded-lg text-slate-400 dark:text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-colors duration-150 flex items-center justify-center ${SHARED_CONTROL_TOKENS.focusRing}`}
             aria-label={expanded ? 'Collapse card' : 'Expand card'}
             title={expanded ? 'Collapse card' : 'Expand card'}
           >
-            <ChevronRight className={`w-4 h-4 transition-transform duration-200 ease-out ${expanded ? 'rotate-90 text-indigo-600 dark:text-indigo-400' : ''}`}/>
+            <ChevronRight className={`w-4 h-4 transition-transform duration-150 ${expanded ? 'rotate-90 text-indigo-600 dark:text-indigo-400' : ''}`}/>
           </button>
-          <div className="min-w-0 flex-1 pt-0.5 text-left">
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0">
-              <span className="inline-flex items-center justify-center rounded-md bg-slate-200/75 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-slate-600 dark:text-slate-300 shrink-0">#{index + 1}</span>
-              <span data-book-card-heading={bookHeading?.visible && bookHeading.en ? block.id : undefined} className="text-[13px] sm:text-sm font-bold text-slate-900 dark:text-white leading-snug break-words">
-                {bookHeading ? (bookHeading.visible && bookHeading.en) || bookHeading.fallback
-                  : block.title || (isParagraphCard && paragraphRole === TEXT_PARAGRAPH_CARD_ROLES.TITLE ? 'Title Card' : `${blockLabel(block.blockType)} Card`)}
-              </span>
-              <span className={`inline-flex text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md shrink-0 ${block.blockType === 'conversation' ? SHARED_SEMANTIC_COLORS.conversation.badge : paragraphRole === TEXT_PARAGRAPH_CARD_ROLES.TITLE ? 'bg-indigo-100/90 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-200' : SHARED_SEMANTIC_COLORS.paragraph.badge}`}>
+          <div className="min-w-0 flex-1 space-y-0.5 text-left">
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0 text-[11px]">
+              <span className="tabular-nums font-semibold text-slate-400 dark:text-slate-500 shrink-0">{String(index + 1).padStart(2, '0')}</span>
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+              <span className={`font-bold uppercase tracking-wider text-[10px] shrink-0 ${block.blockType === 'conversation' ? SHARED_SEMANTIC_COLORS.conversation.text : paragraphRole === TEXT_PARAGRAPH_CARD_ROLES.TITLE ? 'text-indigo-700 dark:text-indigo-300' : SHARED_SEMANTIC_COLORS.paragraph.text}`}>
                 {block.blockType === 'conversation' ? 'Conversation' : paragraphRoleLabel}
               </span>
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+              <span className="font-medium text-slate-400 dark:text-slate-500 tabular-nums shrink-0">{segments.length} {isParagraphCard ? 'sentence' : 'segment'}{segments.length === 1 ? '' : 's'}</span>
               {!useEmbeddedSharedParagraph && isActiveCard && !isCardSpeaking && (
-                <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-200 shrink-0">ACTIVE</span>
+                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-200 shrink-0">Active</span>
               )}
               {useEmbeddedSharedParagraph && sharedCursorAuthored?.isSpeakingCard ? (
                 <>
@@ -382,33 +381,39 @@ const StructuredPlayerCard = ({
                   )}
                 </>
               ) : (!useEmbeddedSharedParagraph && isCardSpeaking && (
-                <span className={`inline-flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full shrink-0 shadow-xs ${
+                <span className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 shadow-xs ${
                   isPaused ? cardPlaybackTone.badge : cardPlaybackTone.solid
                 }`}>
                   <span className={`h-1.5 w-1.5 rounded-full ${isPaused ? cardPlaybackTone.dot : 'bg-white'}`} />
                   {isPaused
-                    ? `PAUSED${activeChannelBadgeLabel ? ` • ${activeChannelBadgeLabel}` : ''}`
-                    : `PLAYING ${activeChannelBadgeLabel || 'AUDIO'} • ${isFullRepresentation ? 'FULL' : activeSegmentIndex >= 0 ? `S${activeSegmentIndex + 1}` : 'SPLIT'}`}
+                    ? `Paused${activeChannelBadgeLabel ? ` · ${activeChannelBadgeLabel}` : ''}`
+                    : `Playing ${activeChannelBadgeLabel || 'Audio'} · ${isFullRepresentation ? 'Full' : activeSegmentIndex >= 0 ? `S${activeSegmentIndex + 1}` : 'Split'}`}
                 </span>
               ))}
             </div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[10px] text-slate-500 dark:text-slate-400" data-text-card-compact-readiness="true">
-              <span className="font-medium tabular-nums">{segments.length} {isParagraphCard ? 'sentence' : 'segment'}{segments.length === 1 ? '' : 's'}</span>
-              <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+            <h3 data-book-card-heading={bookHeading?.visible && bookHeading.en ? block.id : undefined} className="text-[15px] sm:text-lg font-semibold tracking-[-0.01em] text-slate-900 dark:text-slate-100 leading-snug break-words">
+              {bookHeading ? (bookHeading.visible && bookHeading.en) || bookHeading.fallback
+                : block.title || (isParagraphCard && paragraphRole === TEXT_PARAGRAPH_CARD_ROLES.TITLE ? 'Title Card' : `${blockLabel(block.blockType)} Card`)}
+            </h3>
+            {bookHeading?.visible && bookHeading.id && <p lang="id" data-book-card-heading-id={block.id} className="text-xs text-slate-500 dark:text-slate-400">{bookHeading.id}</p>}
+            <div className="pt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-slate-400 dark:text-slate-500" data-text-card-compact-readiness="true">
               {bookQaAudioDisabled ? <BookSplitCoverageIndicator coverage={cardCoverage} label={bookCoverageLabel} /> : <>
-                <span className="rounded-md bg-emerald-50/90 dark:bg-emerald-950/40 px-1.5 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">Ready {cardCoverage.covered}/{cardCoverage.total}</span>
+                <span className="font-medium text-emerald-700 dark:text-emerald-300 tabular-nums">Ready {cardCoverage.covered}/{cardCoverage.total}</span>
                 {cardCoverage.needDownload ? (
-                  <span className="rounded-md bg-amber-50/90 dark:bg-amber-950/40 px-1.5 py-0.5 font-semibold text-amber-700 dark:text-amber-300 tabular-nums">Missing {cardCoverage.needDownload}</span>
-                ) : (
-                  <span className="rounded-md bg-emerald-50/90 dark:bg-emerald-950/40 px-1.5 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">Complete</span>
-                )}
+                  <>
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                    <span className="font-medium text-amber-700 dark:text-amber-300 tabular-nums">Missing {cardCoverage.needDownload}</span>
+                  </>
+                ) : null}
               </>}
               {!bookQaAudioDisabled && cardCoverage.stale > 0 && (
-                <span className="rounded-md bg-rose-50/90 dark:bg-rose-950/40 px-1.5 py-0.5 font-semibold text-rose-700 dark:text-rose-300 tabular-nums">Stale {cardCoverage.stale}</span>
+                <>
+                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                  <span className="font-medium text-rose-700 dark:text-rose-300 tabular-nums">Stale {cardCoverage.stale}</span>
+                </>
               )}
             </div>
-            {!expanded && <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300 line-clamp-2 animate-in fade-in duration-150">{preview}</p>}
-            {bookHeading?.visible && bookHeading.id && <p lang="id" data-book-card-heading-id={block.id} className="text-xs text-slate-500 dark:text-slate-400">{bookHeading.id}</p>}
+            {!expanded && <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 line-clamp-2">{preview}</p>}
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0 pl-10 sm:pl-0" data-text-card-quick-actions="true">
@@ -490,7 +495,7 @@ const StructuredPlayerCard = ({
         </div>
       </div>
 
-      {expanded && <div className="px-3.5 py-3.5 sm:px-5 sm:py-4 space-y-3 animate-in fade-in slide-in-from-top-1 duration-200">
+      {expanded && <div className="px-3.5 py-3.5 sm:px-6 sm:py-5 space-y-3">
         {!useEmbeddedSharedParagraph && segments.length === 0 && <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 p-4 text-center text-xs text-slate-400">No segments in this card.</div>}
         {useEmbeddedSharedParagraph && (
           <>
@@ -527,8 +532,8 @@ const StructuredPlayerCard = ({
               onDismissContextualTarget={onDismissSharedContextualTarget}
             />
             {segments.length > 0 && (
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-1 border-t border-slate-100 dark:border-slate-800/80">
-                <button type="button" data-sentence-list-toggle="true" onClick={toggleParagraphSentenceDetails} className={`shrink-0 min-h-8 px-2.5 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 transition-colors ${paragraphSentenceDetailsOpen ? 'border-violet-400 bg-violet-50 dark:border-violet-700 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300' : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/50 text-slate-600 dark:text-slate-300 hover:border-slate-300'}`} aria-expanded={paragraphSentenceDetailsOpen}>
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+                <button type="button" data-sentence-list-toggle="true" onClick={toggleParagraphSentenceDetails} className={`shrink-0 min-h-8 px-2.5 py-1 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${paragraphSentenceDetailsOpen ? 'border-indigo-300 bg-indigo-50/80 dark:border-indigo-700 dark:bg-indigo-950/45 text-indigo-700 dark:text-indigo-200' : 'border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600'}`} aria-expanded={paragraphSentenceDetailsOpen}>
                   <ChevronDown className={`w-3.5 h-3.5 transition-transform ${paragraphSentenceDetailsOpen ? 'rotate-180' : ''}`} />
                   {paragraphSentenceDetailsOpen ? 'Hide Sentence List' : `Sentence List (${segments.length})`}
                 </button>

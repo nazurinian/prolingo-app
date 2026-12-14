@@ -589,21 +589,21 @@ export const SharedNestedFocusCarousel = ({
             >
               <div
                 ref={isSelected ? activeSlideContentRef : null}
-                className={`prolingo-focus-slide-inner rounded-2xl border ${peekAccentBorder} ${
+                className={`prolingo-focus-slide-inner rounded-xl border ${peekAccentBorder} ${
                   isSelected
                     ? ((isAudible || selection?.isCardPrecisionPlaying) && !groupedPlayback
-                        ? `${playbackTone.cardActive} bg-white dark:bg-slate-900 shadow-md p-3.5 sm:p-5`
-                        : `${focusSurface} bg-white dark:bg-slate-900 shadow-sm p-3.5 sm:p-5`)
+                        ? `${playbackTone.cardActive} bg-white dark:bg-slate-900/95 p-3.5 sm:p-5`
+                        : 'border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/95 p-3.5 sm:p-5')
                     : `${isVertical && slot === 'previous' ? 'justify-end' : ''} ${
                         isAudible
                           ? `${playbackTone.border} ${playbackTone.bgSoft} p-3 sm:p-4 cursor-pointer select-none`
-                          : 'border-slate-200/85 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/60 p-3 sm:p-4 cursor-pointer select-none'
+                          : 'border-slate-200/80 dark:border-slate-800/90 bg-slate-50/75 dark:bg-slate-950/45 p-3 sm:p-4 cursor-pointer select-none'
                       }`
                 }`}
               >
                 {isSelected ? (
                   <>
-                    <div className="mb-2.5 pb-2 border-b border-slate-100/90 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                    <div className="mb-2 pb-1.5 border-b border-slate-100/90 dark:border-slate-800/75 flex flex-wrap items-center justify-between gap-2 shrink-0">
                       {renderUnitHeader({
                         unit,
                         unitIndex,

@@ -48,24 +48,20 @@ const FocusUnitTopHeader = ({
     : `Playing${cursorChannel === 'meaning' ? ' ID' : cursorChannel === 'text' ? ' EN' : ''}`;
   if (unit?.kind !== 'turn') {
     return (
-      <div className="flex flex-wrap items-center gap-2 text-xs min-w-0 text-left">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs min-w-0 text-left">
         <span
-          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
-            activeLabel ? `${playbackTone.bgSoft} ${playbackTone.text}` : emphasize
-              ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 ring-1 ring-teal-200/80 dark:ring-teal-800/70'
-              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+          className={`text-[11px] font-semibold uppercase tracking-wider ${
+            activeLabel ? playbackTone.text : emphasize
+              ? 'text-teal-700/90 dark:text-teal-300/90'
+              : 'text-slate-500 dark:text-slate-400'
           }`}
         >
-          {rolePrefix ? `${rolePrefix} · ` : ''}{shortCode} · {getSharedUnitHeading(unit, unitIndex)}
+          {!emphasize && rolePrefix ? `${rolePrefix} · ` : ''}{getSharedUnitHeading(unit, unitIndex)}
         </span>
-        <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+        <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+        <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums">
           {segCount} {segCount === 1 ? 'sentence' : 'sentences'}
         </span>
-        {totalUnits > 1 && (
-          <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums">
-            ({unitIndex + 1}/{totalUnits})
-          </span>
-        )}
         {isAudible && (
           <span
             data-shared-focus-audible-badge="true"
@@ -84,16 +80,10 @@ const FocusUnitTopHeader = ({
   const speakerInfo = resolveTurnSpeakerPresentation({ unit, appearanceMap: speakerAppearanceMap });
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 text-left">
-      <span
-        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold shrink-0 ${
-          activeLabel ? `${playbackTone.bgSoft} ${playbackTone.text}` : emphasize
-            ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 ring-1 ring-indigo-200/80 dark:ring-indigo-800/70'
-            : 'bg-slate-100/90 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300'
-        }`}
-      >
+      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold shrink-0 text-slate-600 dark:text-slate-300">
         <span aria-hidden="true" className={`h-2 w-2 rounded-full shrink-0 ${speakerInfo.palette.dot}`} />
-        <span>
-          {rolePrefix ? `${rolePrefix} · ` : ''}{shortCode}
+        <span className={activeLabel ? playbackTone.text : ''}>
+          {!emphasize && rolePrefix ? `${rolePrefix} · ` : ''}{shortCode}
         </span>
       </span>
       {showSpeakerInHeader && (
@@ -104,14 +94,10 @@ const FocusUnitTopHeader = ({
           {speakerInfo.displayName}
         </span>
       )}
-      <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+      <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+      <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
         {segCount} SG
       </span>
-      {totalUnits > 1 && emphasize && (
-        <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
-          ({unitIndex + 1}/{totalUnits})
-        </span>
-      )}
       {isRepeatedSpeaker && !emphasize && (
         <span className="text-[11px] text-slate-400 dark:text-slate-500">
           · consecutive
@@ -205,7 +191,7 @@ const FocusNavigationRail = ({
 
   return (
     <div
-      className="mb-3 pb-2.5 border-b border-slate-100 dark:border-slate-800/80 space-y-2 text-left"
+      className="mb-2 pb-2 border-b border-slate-100 dark:border-slate-800/80 space-y-1.5 text-left"
       data-shared-part-nav="true"
       data-shared-focus-nav="true"
       onKeyDown={handleKeyDown}
@@ -325,14 +311,14 @@ const FocusNavigationRail = ({
               data-shared-focus-rail-code={shortCode}
               data-shared-focus-rail-segments={segCount}
               onClick={() => onSelectUnit?.(unit.viewKey)}
-              className={`min-h-9 sm:min-h-8 shrink-0 max-w-full px-2.5 py-1 rounded-lg text-xs font-semibold tabular-nums inline-flex items-center gap-1.5 transition-all duration-150 motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+              className={`min-h-8 shrink-0 max-w-full px-2.5 py-1 rounded-lg text-xs font-semibold tabular-nums inline-flex items-center gap-1.5 transition-colors duration-150 motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                 selected
-                  ? (isAudible ? `${playbackTone.solid} shadow-xs` : (isTurnMode ? 'bg-indigo-600 text-white shadow-xs ring-1 ring-indigo-500/40' : 'bg-teal-600 text-white shadow-xs ring-1 ring-teal-500/40'))
+                  ? (isAudible ? `${playbackTone.solid} shadow-xs` : 'bg-indigo-600 text-white shadow-xs')
                   : isAudible
                     ? playbackTone.chipAudible
                     : segCount === 0
                       ? 'border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 hover:border-slate-400'
-                      : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/75 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
+                      : 'border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-800/70 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
               }`}
             >
               {unitSpeaker && (

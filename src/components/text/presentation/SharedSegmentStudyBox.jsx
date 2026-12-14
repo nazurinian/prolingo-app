@@ -328,13 +328,7 @@ export const SharedSegmentStudyBox = ({
   };
 
   const hasMultipleUnits = units.length > 1;
-  const studyBoxAccentBorder = resolvedStyle.showAccents
-    ? (activeUnitIsTurn && activeSpeakerInfo
-        ? `border-l-4 ${isSelectedAudible ? activeSpeakerInfo.palette.rail : activeSpeakerInfo.palette.railMuted}`
-        : card?.paragraphRole === TEXT_PARAGRAPH_CARD_ROLES.TITLE
-          ? 'border-l-4 border-l-indigo-500/70 dark:border-l-indigo-400/70'
-          : 'border-l-4 border-l-teal-500/60 dark:border-l-teal-400/55')
-    : '';
+  const studyBoxAccentBorder = '';
 
   const readingWidthClass = appearancePres.appearance.readingWidth === 'comfortable'
     ? 'max-w-[66ch]'
@@ -472,7 +466,7 @@ export const SharedSegmentStudyBox = ({
         className="space-y-1.5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 text-left">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 select-none">
+          <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 select-none">
             {contextLabel}
           </span>
         </div>
@@ -508,7 +502,7 @@ export const SharedSegmentStudyBox = ({
         data-shared-segment-local-index={localIndex >= 0 ? localIndex + 1 : undefined}
         data-shared-segment-focus-index={globalLogicalIndex >= 0 ? globalLogicalIndex + 1 : undefined}
         data-shared-turn-speaker-palette={activeSpeakerInfo?.palette?.id || undefined}
-        className={`rounded-2xl border ${studyBoxAccentBorder} bg-slate-50/85 dark:bg-slate-900/75 p-3 sm:p-4 space-y-2.5 sm:space-y-3 shadow-xs transition-colors motion-reduce:transition-none text-left ${
+        className={`rounded-xl border ${studyBoxAccentBorder} bg-slate-50/55 dark:bg-slate-950/45 p-3 sm:p-4 space-y-2.5 sm:space-y-3 transition-colors motion-reduce:transition-none text-left ${
           isSelectedPaused
             ? SHARED_SEMANTIC_COLORS.paused.cardActive
             : isSelectedPlayingMeaning
@@ -517,18 +511,19 @@ export const SharedSegmentStudyBox = ({
                 ? SHARED_SEMANTIC_COLORS.en.cardActive
                 : selection.isCardPrecisionPlaying
                   ? playbackTone.cardActive
-                  : 'border-slate-200/95 dark:border-slate-700/90'
+                  : 'border-slate-200/85 dark:border-slate-800'
         }`}
       >
         {/* Compact Study Box Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/75 dark:border-slate-800">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs min-w-0">
-            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider shrink-0 ${
-              isConversation ? SHARED_SEMANTIC_COLORS.conversation.badge : SHARED_SEMANTIC_COLORS.paragraph.badge
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/70 dark:border-slate-800/80">
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs min-w-0">
+            <span className={`inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider shrink-0 ${
+              isConversation ? SHARED_SEMANTIC_COLORS.conversation.text : SHARED_SEMANTIC_COLORS.paragraph.text
             }`}>
               <Target aria-hidden="true" className="w-3 h-3 shrink-0" />
               <span>Study Box</span>
             </span>
+            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
             <span
               className="font-semibold text-slate-800 dark:text-slate-100 tabular-nums shrink-0"
               data-shared-segment-unit-context="true"
@@ -646,12 +641,12 @@ export const SharedSegmentStudyBox = ({
                     onClick={() => onSelectUnit?.(unit.viewKey)}
                     className={`min-h-8 shrink-0 max-w-full px-2.5 py-0.5 rounded-lg text-xs font-semibold tabular-nums inline-flex items-center gap-1.5 transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
                       selected
-                        ? SHARED_SEMANTIC_COLORS.manual.pillActive
+                        ? 'bg-indigo-600 text-white shadow-xs'
                         : isAudible
                           ? playbackTone.chipAudible
                           : segCount === 0
                             ? 'border border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 hover:border-slate-400'
-                            : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
+                            : 'border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
                     }`}
                   >
                     {uSpeaker && (
@@ -709,10 +704,10 @@ export const SharedSegmentStudyBox = ({
                       onClick={() => onSelectSegment?.(seg.id)}
                       className={`min-h-8 min-w-8 shrink-0 px-2 rounded-lg text-xs font-semibold tabular-nums inline-flex items-center justify-center gap-1 transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
                         selected
-                          ? (isAudible ? `${playbackTone.solid} shadow-xs` : SHARED_SEMANTIC_COLORS.manual.pillActive)
+                          ? (isAudible ? `${playbackTone.solid} shadow-xs` : 'bg-indigo-600 text-white shadow-xs')
                           : isAudible
                             ? playbackTone.chipAudible
-                            : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
+                            : 'border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
                       }`}
                     >
                       <span>{idx + 1}</span>
@@ -757,7 +752,7 @@ export const SharedSegmentStudyBox = ({
 
         {/* Primary Bilingual Sentence Pair Display */}
         {segment ? (
-          <div className="rounded-xl border border-slate-200/85 dark:border-slate-800 bg-white dark:bg-slate-900/95 p-3.5 sm:p-4 space-y-2.5">
+          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/95 p-3.5 sm:p-4 space-y-2.5">
             {renderStudyChannelBlock(primaryChannel, 'primary')}
             {renderStudyChannelBlock(secondaryChannel, 'secondary')}
           </div>
