@@ -1052,7 +1052,7 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
       scope.assertCurrent();
       return { target: { ...target }, revision: expectedRevision, coverageRevision, rows };
     },
-    async verifyProfileCatalog({ scope, optionsByChannel, expectedRevision, signal, isCurrent } = {}) {
+    async verifyProfileCatalog({ scope, optionsByChannel, expectedRevision, signal, isCurrent, firstPlayable } = {}) {
       assertCurrent();
       assertReadable();
       if (!Number.isSafeInteger(expectedRevision) || typeof isCurrent !== 'function') {
@@ -1070,7 +1070,7 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
       const captured = structuredClone({ scope, optionsByChannel });
       const result = await exportAudio({ ...captured, signal }, async input => {
         assertScope();
-        return verifyBookRecordedProfileCatalog({ ...input, read: async (...args) => {
+        return verifyBookRecordedProfileCatalog({ ...input, firstPlayable, read: async (...args) => {
           assertScope();
           const verified = await input.read(...args);
           assertScope();
@@ -1136,6 +1136,26 @@ export const createBookQaAudioSession = ({ library, loadState, readCurrent, getS
       assertCurrent();
       assertReadable();
       return getSnapshot();
+    },
+    // A private review never hands out a URL or bytes. Certify the complete
+    // result after its last read, and never share this cache across reviews.
+    async reviewRecordings(assess, signal) {
+      const snapshot = getSnapshot();
+      const revision = coverageRevision;
+      const evidence = new Map();
+      const rows = await assess(async entry => {
+        signal?.throwIfAborted();
+        const key = canonicalJsonStringify([entry.target, entry.descriptor, entry.fingerprint]);
+        if (!evidence.has(key)) {
+          const { result } = await readVerifiedBinding(entry, snapshot);
+          evidence.set(key, { status: result.status });
+        }
+        return evidence.get(key);
+      });
+      signal?.throwIfAborted();
+      await verifyRead(snapshot, revision);
+      signal?.throwIfAborted();
+      return rows;
     },
     async readRuntime(entry, { withUrl = true } = {}) {
       assertCurrent();

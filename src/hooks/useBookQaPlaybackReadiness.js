@@ -36,8 +36,10 @@ const hasContent = ({ doc, block, segment, native }, channel) => native.slot
 export default function useBookQaPlaybackReadiness({ connection, workspace, snapshot, sessionState, playbackState, studioOpen, synth }) {
   const api = connection?.presetAudio;
   const value = playbackState?.value;
-  const localConfig = value?.ordinary?.local;
-  const browserConfig = value?.ordinary?.browser;
+  const localKey = useMemo(() => JSON.stringify(value?.ordinary?.local), [value?.ordinary?.local]);
+  const browserKey = useMemo(() => JSON.stringify(value?.ordinary?.browser), [value?.ordinary?.browser]);
+  const localConfig = useMemo(() => localKey && JSON.parse(localKey), [localKey]);
+  const browserConfig = useMemo(() => browserKey && JSON.parse(browserKey), [browserKey]);
   const assigned = Boolean(localConfig?.[localConfig.selected]?.entries.length);
   const remembered = readRememberedBookPreset(workspace, value);
   const presetService = api && connection.presetPlayback;
@@ -129,7 +131,8 @@ export default function useBookQaPlaybackReadiness({ connection, workspace, snap
     const controller = new AbortController();
     const publish = voices => setCatalog(prev => (
       prev?.synth === synth && prev.voices.length === voices.length
-      && prev.voices.every((v, idx) => v === voices[idx]) ? prev : { synth, voices }
+      && prev.voices.every((v, idx) => bookBrowserVoiceKey(v) === bookBrowserVoiceKey(voices[idx])
+          && v.default === voices[idx].default && v.localService === voices[idx].localService) ? prev : { synth, voices }
     ));
     const read = () => publish(readBrowserVoices(synth));
     const initial = readBrowserVoices(synth);
@@ -180,8 +183,9 @@ export default function useBookQaPlaybackReadiness({ connection, workspace, snap
   const legacyFallback = JSON.stringify([value?.policy, value?.policies, value?.tts]);
   const rememberedId = remembered?.packageId;
   const rememberedRevision = remembered?.revision;
-  const presetStamp = useMemo(() => ({ verified, rememberedId, rememberedRevision, catalog, overrideRevision, browserConfig, legacyFallback }),
-    [verified, rememberedId, rememberedRevision, catalog, overrideRevision, browserConfig, legacyFallback]);
+  const ordinaryActive = Boolean(value?.ordinary?.system);
+  const presetStamp = useMemo(() => ({ stamp, ordinaryActive, verified, rememberedId, rememberedRevision, catalog, overrideRevision, browserConfig, legacyFallback }),
+    [stamp, ordinaryActive, verified, rememberedId, rememberedRevision, catalog, overrideRevision, browserConfig, legacyFallback]);
   const [presetProof, setPresetProof] = useState(null);
   useEffect(() => {
     if (!presetService || !rememberedId || (!verified && !catalog && isBrowserTtsSpeechSupported({ synth }))) return undefined;
@@ -196,6 +200,8 @@ export default function useBookQaPlaybackReadiness({ connection, workspace, snap
   const preset = !rememberedId ? 'unavailable'
     : presetProof?.stamp !== presetStamp ? 'checking' : presetProof.ready ? 'ready'
       : verified || currentInventory?.status === 'error' ? 'unavailable' : 'checking';
-  return { browser, local: localProof.status, localChannels: localProof.channels, preset, voices: catalog?.voices ?? noVoices, inventory, inventoryStatus: currentInventory?.status ?? 'checking',
+  const refreshing = Boolean(cachedInventory && currentInventory?.status === 'checking');
+  return { browser, refreshing, previousSlots: refreshing ? cachedInventory.inventory.slots.length : null,
+    local: localProof.status, localChannels: localProof.channels, preset, voices: catalog?.voices ?? noVoices, inventory, inventoryStatus: currentInventory?.status ?? 'checking',
     inventoryError: currentInventory?.error, coverageRevision, verify };
 }

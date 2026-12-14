@@ -47,7 +47,13 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
   };
   let disposed = false;
   const overrideKey = context => JSON.stringify([context.workspaceUid, context.packageId, context.revision]);
-  const assess = async ({ request, snapshot, value, temporary, verified, signal }) => {
+  const assess = async args => {
+    if (!args.verified && audio.reviewRecordings) {
+      return audio.reviewRecordings(read => evaluate({ ...args, read }), args.signal);
+    }
+    return evaluate(args);
+  };
+  const evaluate = async ({ request, snapshot, value, temporary, verified, signal, read }) => {
     const { scope, channels, representations, packageContext } = request;
     const recipe = packageFor(snapshot, packageContext);
     if (!recipe) fail('STALE_AUDIO_PACKAGE', 'Review a current saved preset.');
@@ -83,7 +89,7 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
               if (step === 'recorded') primaryStatus = slot.local[0]?.status === 'compatible' ? 'missing' : slot.local[0]?.status ?? 'missing';
               for (const clip of clips) {
                 const result = verified ? verified(clip) ?? { status: 'missing' }
-                  : await audio.readRuntime(clip, { withUrl: false });
+                  : read ? await read(clip) : await audio.readRuntime(clip, { withUrl: false });
                 if (step === 'recorded') primaryStatus = result.status;
                 if (result.status === 'ready') {
                   effective = { source: 'recorded', origin: step, fingerprint: clip.fingerprint, rate: slot.rate };
@@ -130,7 +136,7 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
     pruneOverrides();
     if (overrides.size !== before) notifyOverrides();
   });
-  const inspect = async (input, activation) => {
+  const inspect = async (input, activation, signal) => {
     const request = captureBookGenerateMissing(input);
     if (!request.packageContext) fail('INVALID_AUDIO_PACKAGE', 'Select a saved preset and revision.');
     const snapshot = getSnapshot();
@@ -140,7 +146,7 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
     pruneOverrides();
     const key = overrideKey(request.packageContext);
     const temporary = overrides.get(key);
-    const assessment = await assess({ request, snapshot, value, temporary });
+    const assessment = await assess({ request, snapshot, value, temporary, signal });
     if (fingerprint !== (await getDurableSnapshot()).snapshotFingerprint || snapshot !== getSnapshot()
       || value !== preferences.get(workspaceUid).value || temporary !== overrides.get(key)) {
       fail('STALE_PRESET_ACTIVATION', 'Refresh before reviewing preset playability.');
@@ -210,6 +216,23 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
       }
     }
   };
+  function activateInternal(preview, signal, isCurrent) {
+      const approval = reviews.get(preview);
+      if (!approval || !preview.playable) fail('PRESET_NOT_PLAYABLE', 'Review a preset with a playable path in the selected scope.');
+      reviews.delete(preview);
+      const { workspaceUid, packageId, revision } = approval.request.packageContext;
+      signal ??= preferences.beginSelection?.(workspaceUid);
+      return preferences.activatePreset(workspaceUid, packageId, revision, approval.expected, async value => {
+        const current = await assess({ ...approval, value, signal });
+        const durable = await getDurableSnapshot();
+        signal?.throwIfAborted();
+        if ((isCurrent && !isCurrent()) || approval.snapshot !== getSnapshot() || approval.fingerprint !== durable.snapshotFingerprint
+          || approval.temporary !== overrides.get(overrideKey(approval.request.packageContext))
+          || !current.playable || canonicalJsonStringify(current.rows) !== canonicalJsonStringify(preview.rows)) {
+          fail('STALE_PRESET_ACTIVATION', 'Preset content or availability changed. Review activation again.');
+        }
+      });
+    }
   const playback = {
     inspect: input => inspect(input, false),
     previewActivation: input => inspect(input, true),
@@ -227,26 +250,15 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
     async activateRemembered(scope, isCurrent = () => true) {
       const request = rememberedRequest(scope);
       if (!request) fail('STALE_PRESET_ACTIVATION', 'Choose or review a saved preset in Player Settings.');
-      const preview = await playback.previewActivation(request);
+      const signal = preferences.beginSelection?.(scope.workspaceUid);
+      const preview = await inspect(request, true, signal);
+      signal?.throwIfAborted();
       if (!isCurrent()) return false;
       if (!preview.playable) fail('PRESET_NOT_PLAYABLE', 'The remembered preset has no playable audio. Review it in Player Settings.');
-      await playback.activate(preview);
+      await activateInternal(preview, signal, isCurrent);
       return true;
     },
-    activate(preview) {
-      const approval = reviews.get(preview);
-      if (!approval || !preview.playable) fail('PRESET_NOT_PLAYABLE', 'Review a preset with a playable path in the selected scope.');
-      reviews.delete(preview);
-      const { workspaceUid, packageId, revision } = approval.request.packageContext;
-      return preferences.activatePreset(workspaceUid, packageId, revision, approval.expected, async value => {
-        const current = await assess({ ...approval, value });
-        if (approval.snapshot !== getSnapshot() || approval.fingerprint !== (await getDurableSnapshot()).snapshotFingerprint
-          || approval.temporary !== overrides.get(overrideKey(approval.request.packageContext))
-          || !current.playable || canonicalJsonStringify(current.rows) !== canonicalJsonStringify(preview.rows)) {
-          fail('STALE_PRESET_ACTIVATION', 'Preset content or availability changed. Review activation again.');
-        }
-      });
-    },
+    activate: preview => activateInternal(preview),
     async assertStart(context) {
       const before = getSnapshot();
       if (!packageFor(before, context) || (await getDurableSnapshot()).snapshotFingerprint !== canonicalJsonStringify(before)

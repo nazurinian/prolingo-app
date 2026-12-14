@@ -7,6 +7,7 @@ import { bookArchiveFromCheckpoint, inspectBookCheckpoint, planBookCheckpointRes
 const filename = () => 'ProLingo-Book-Backup-' + new Date().toISOString().replace(/[:.]/gu, '-') + '.zip';
 
 export const createBookDatabaseManagement = ({ route, authority, capture, preferences }) => {
+  let measurement;
   const reviewed = new WeakMap();
   const previousReviews = new WeakMap();
   const decode = async file => {
@@ -33,10 +34,15 @@ export const createBookDatabaseManagement = ({ route, authority, capture, prefer
 
   return {
     async readInformation(signal) {
-      const [counts, storage] = await Promise.all([
-        inspectBookStorage(route, readBookLibraryInformation, signal),
+      signal?.throwIfAborted();
+      // One connection owns one route. Effect cleanup detaches a subscriber,
+      // never cancels a sibling's measurement or leaves a cached stale result.
+      measurement ??= Promise.all([
+        inspectBookStorage(route, readBookLibraryInformation),
         navigator.storage?.estimate?.().catch(() => null) ?? null
-      ]);
+      ]).finally(() => { measurement = null; });
+      const [counts, storage] = await measurement;
+      signal?.throwIfAborted();
       return { ...counts, storage };
     },
     exportBackup: ({ includePreferences = true } = {}) => authority.checkpoint(route, async state => {

@@ -135,14 +135,25 @@ const connectBook = (adapter, loaded, { authorized, production = false, preferen
     allowBrowserSpeed: presetIntent, durableStorage: preferenceStorage, runWrite,
     storage: preferenceStorage ? () => preferenceStorage : undefined,
     storageEvents: preferenceStorage ? null : undefined,
-    verifyLocalPlayback: presetIntent ? async (workspace, ordinary) => {
+    verifyLocalPlayback: presetIntent ? async (workspace, ordinary, signal, prepared) => {
+      const snapshot = session.getSnapshot();
+      const current = () => !signal?.aborted && session.getSnapshot() === snapshot
+        && session.getState().view?.selection?.workspaceId === workspace.id;
+      if (prepared?.snapshot === snapshot && prepared.config === canonicalJsonStringify(ordinary)
+          && prepared.revision === session.getState().revision && prepared.coverage === audio.getCoverageRevision()) {
+        const result = await audio.readRuntime(prepared.witness, { withUrl: false });
+        if (result.status === 'ready' && current() && prepared.coverage === audio.getCoverageRevision()
+            && (prepared.witness.descriptor.engine !== 'derived' || result.trustedComposition)) return;
+        throw failure('STALE_RESULT', 'Local recording changed. Select Local again.');
+      }
       const arrangement = ordinary?.local.selected;
       const bank = arrangement && ordinary.local[arrangement];
       const options = bank ? { ordinaryPlayback: readBookOrdinaryRuntime({ ...ordinary, system: 'local' }), audioSourceMode: 'custom-local' } : {};
       const result = await audio.verifyProfileCatalog({ scope: { workspaceId: workspace.id, workspaceUid: workspace.uid, includeHeadings: true },
         optionsByChannel: { text: options, meaning: options }, expectedRevision: session.getState().revision,
-        isCurrent: () => session.getState().view?.selection?.workspaceId === workspace.id });
-      if (bank?.entries.length && result.slots.some(slot => slot.representationStatus === 'ready')) return;
+        signal, isCurrent: current, firstPlayable: Boolean(bank?.entries.length) });
+      if (result.witness) return { witness: result.witness, snapshot, revision: result.revision,
+        coverage: result.coverageRevision, config: canonicalJsonStringify(ordinary) };
       const repair = result.slots.some(slot => slot.stored.some(row => !['ready', 'other-profile', 'missing'].includes(row.status)));
       const reason = result.profiles.length ? 'select' : repair ? 'repair' : 'download';
       const message = reason === 'select' ? 'Select a verified recording for the current arrangement.' : reason === 'repair'

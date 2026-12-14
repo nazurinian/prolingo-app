@@ -47,7 +47,18 @@ export function classifyRetained(names, state) {
   return counts;
 }
 
-export const inspectBookStorage = (route, read, signal) =>
+// Serialize only our own inspections. A real external writer still wins immediately.
+let inspectionTail = Promise.resolve();
+export function inspectBookStorage(route, read, signal) {
+  const result = inspectionTail.then(() => {
+    signal?.throwIfAborted();
+    return inspectExclusive(route, read, signal);
+  });
+  inspectionTail = result.catch(() => {});
+  return result;
+}
+
+const inspectExclusive = (route, read, signal) =>
   navigator.locks.request(BOOK_WRITER_LOCK, { mode: 'exclusive', ifAvailable: true }, async lock => {
     if (!lock) fail('blocked');
     signal?.throwIfAborted();

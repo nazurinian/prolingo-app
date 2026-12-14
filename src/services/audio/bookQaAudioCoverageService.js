@@ -121,7 +121,7 @@ export const verifyBookAudioCoverage = async ({ snapshot, workspaceId = null, ca
 };
 
 const outOfScope = () => { throw bookAudioError('OUT_OF_SCOPE', 'Choose a matching Book Workspace, Body Card, Speaker or Sentence'); };
-export const verifyBookRecordedProfileCatalog = async ({ snapshot, scope, optionsByChannel, read, signal }) => {
+export const verifyBookRecordedProfileCatalog = async ({ snapshot, scope, optionsByChannel, read, signal, firstPlayable }) => {
   const { workspaceId, workspaceUid, cardId, cardUid, segmentId, segmentUid, kind, speakerId,
     channels = BOOK_BODY_CHANNELS, includeHeadings = false, includeComposition = false } = scope ?? {};
   if (snapshot?.schemaVersion !== 2 || !snapshot.documents.some(item => item.id === workspaceId && item.uid === workspaceUid
@@ -188,7 +188,13 @@ export const verifyBookRecordedProfileCatalog = async ({ snapshot, scope, option
         return result;
       };
       const allowed = [];
-      for (const request of requests) allowed.push(await describe(request));
+      for (const request of requests) {
+        const proof = await describe(request);
+        if (firstPlayable && !rateConflict && proof.status === 'ready') {
+          return { workspaceId, workspaceUid, witness: request, slots: [], profiles: [] };
+        }
+        allowed.push(proof);
+      }
       const current = generation ? await describe(generation) : null;
       let composition;
       if (includeComposition && representation === 'full-conversation') {

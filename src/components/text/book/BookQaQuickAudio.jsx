@@ -156,7 +156,8 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
   return (
     <section ref={sectionRef} data-book-qa-quick-audio="true" data-d1-quick-system={system} aria-label="Quick Audio" className="space-y-2.5 text-xs"
       onKeyDown={event => { if (event.key === 'Escape' && inspecting && !busy) { event.preventDefault(); event.stopPropagation(); cancel(); } }}>
-      {anyReady ? <div className="space-y-1.5">
+      {readiness.refreshing && <p role="status">Refreshing {readiness.previousSlots} previously checked slots</p>}
+      {anyReady || checking ? <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[10px] font-black uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
             Playback System

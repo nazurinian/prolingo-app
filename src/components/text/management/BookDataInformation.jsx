@@ -39,13 +39,14 @@ export default function BookDataInformation({ management }) {
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     let current = true;
-    management.readInformation().then(
+    const controller = new AbortController();
+    management.readInformation(controller.signal).then(
       data => { if (current) setResult({ data, management }); },
       error => { if (current) setResult(previous => ({
         data: previous?.management === management ? previous.data : null, management, error: error.message
       })); }
     );
-    return () => { current = false; };
+    return () => { current = false; controller.abort(); };
   }, [management, refresh]);
 
   const data = result?.management === management ? result.data : null;
@@ -61,7 +62,7 @@ export default function BookDataInformation({ management }) {
           onClick={() => { setResult(previous => ({ ...previous, pending: true, error: null })); setRefresh(value => value + 1); }}>{pending && data ? 'Refreshing…' : 'Refresh counts'}</button>
       </div>
       {!result && <p role="status" className="text-slate-600 dark:text-slate-300">Reading library information.</p>}
-      {result?.error && <p role="alert" className="text-red-700 dark:text-red-300">{data && 'Showing previous counts. '}{result.error}</p>}
+      {result?.management === management && result.error && <p role="alert" className="text-red-700 dark:text-red-300">{data && 'Showing previous counts. '}{result.error}</p>}
       {data && <>
         <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {totals.map(([label, key]) => <div key={key} className="rounded-lg border border-slate-200/80 bg-slate-50 px-3 py-2 dark:border-slate-700/80 dark:bg-slate-900/70">

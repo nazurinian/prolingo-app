@@ -285,8 +285,21 @@ export const createBookQaPackagePlaybackPreferences = ({
     }
   };
 
-  const updateOrdinary = (uid, command) => {
+  const selections = new Map();
+  const beginSelection = uid => {
+    selections.get(uid)?.abort();
+    const controller = new AbortController();
+    selections.set(uid, controller);
+    return AbortSignal.any([controller.signal, lifetime.signal]);
+  };
+  const updateOrdinary = async (uid, command) => {
     const requested = structuredClone(command);
+    const signal = requested.type === 'select-system' ? beginSelection(uid) : lifetime.signal;
+    const initial = get(uid).value.ordinary;
+    const prepared = requested.type === 'select-system' && requested.value === 'local'
+      && initial?.system !== 'local' && verifyLocalPlayback && getWorkspace(uid)
+      ? await verifyLocalPlayback(getWorkspace(uid), initial, signal) : undefined;
+    signal.throwIfAborted();
     return runUpdate(uid, async (stored, locked) => {
       if (stored.warning && stored.warning !== memoryWarning) throw new Error(stored.warning);
       const speed = requested?.type === 'set-browser-speed';
@@ -305,10 +318,11 @@ export const createBookQaPackagePlaybackPreferences = ({
         }
         operation = { ...requested, expected: requested.expected.system };
         if (verifyLocalPlayback && requested.value === 'local' && ordinary?.system !== 'local') {
-          await verifyLocalPlayback(tree, ordinary);
+          await verifyLocalPlayback(tree, ordinary, signal, prepared);
           lifetime.signal.throwIfAborted();
         }
       }
+      signal.throwIfAborted();
       let ordinary = applyBookOrdinaryPlaybackCommand(stored.value.ordinary, operation, tree);
       if (allowBrowserSpeed && stored === empty && requested.type !== 'select-system') ordinary = { ...ordinary, system: 'browser' };
       return persist(uid, { ...stored.value, ordinary }, stored, locked, speed);
@@ -425,7 +439,7 @@ export const createBookQaPackagePlaybackPreferences = ({
         return persist(uid, { ...stored.value, ...(ordinary ? { ordinary } : {}), reading }, stored, locked);
       });
     },
-    updateOrdinary,
+    beginSelection, updateOrdinary,
     resetConfiguration,
     activatePreset,
     clearUnavailable,
