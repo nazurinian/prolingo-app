@@ -22,13 +22,21 @@ const buildSlides = (item) => {
   return slides;
 };
 
-const SourcePlayButton = ({ item, part, playId, independentPlayingId, handleIndependentPlay, active, source }) => {
+const SourcePlayButton = ({ item, part, playId, independentPlayingId, handleIndependentPlay, active, secondary = false, source }) => {
   const playing = independentPlayingId === playId;
   return (
     <button
       type="button"
       onClick={(event) => { event.stopPropagation(); handleIndependentPlay(item, part, playId); }}
-      className={`relative h-7 w-7 rounded-full border flex items-center justify-center flex-shrink-0 ${playing ? 'bg-red-50 dark:bg-red-900/30 border-red-200 dark:border-red-800 text-red-500' : active ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-600 text-slate-500 dark:text-slate-300'}`}
+      className={`relative h-7 w-7 rounded-full border flex items-center justify-center flex-shrink-0 transition-colors ${
+        playing
+          ? 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800 text-red-500'
+          : active
+            ? secondary
+              ? 'bg-violet-600 border-violet-600 text-white'
+              : 'bg-blue-600 border-blue-600 text-white'
+            : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-300'
+      }`}
       aria-label={`Play ${part}`}
     >
       {playing ? <X className="h-3 w-3" /> : <Play className="h-3 w-3 fill-current" />}
@@ -57,9 +65,17 @@ const ExpressionLine = ({
   if (!text) return null;
   return (
     <div className="grid grid-cols-[28px_1fr] items-start gap-2">
-      <SourcePlayButton item={item} part={part} playId={playId} independentPlayingId={independentPlayingId} handleIndependentPlay={handleIndependentPlay} active={active} source={source} />
+      <SourcePlayButton item={item} part={part} playId={playId} independentPlayingId={independentPlayingId} handleIndependentPlay={handleIndependentPlay} active={active} secondary={secondary} source={source} />
       <div className={hidden ? (revealed ? revealedClass : blurClass) : ''} onClick={(event) => hidden && toggleCellReveal(event, revealKey)}>
-        <p className={`${secondary ? 'text-[12px] italic text-slate-500 dark:text-slate-400' : 'text-[13px] md:text-sm text-slate-700 dark:text-slate-200'} leading-relaxed ${active ? 'font-black text-indigo-700 dark:text-indigo-300' : ''}`}>{text}</p>
+        <p className={`leading-relaxed transition-colors ${
+          active
+            ? secondary
+              ? 'rounded-md bg-violet-100/95 dark:bg-violet-950/80 text-violet-950 dark:text-violet-100 ring-1 ring-violet-400/70 px-1.5 py-0.5 text-[12px] italic font-semibold'
+              : 'rounded-md bg-blue-100/95 dark:bg-blue-950/80 text-blue-950 dark:text-blue-100 ring-1 ring-blue-400/70 px-1.5 py-0.5 text-[13px] md:text-sm font-semibold'
+            : secondary
+              ? 'text-[12px] italic text-slate-500 dark:text-slate-400'
+              : 'text-[13px] md:text-sm text-slate-800 dark:text-slate-200'
+        }`}>{text}</p>
       </div>
     </div>
   );
@@ -205,10 +221,10 @@ export default function AdvancedExpressionPanel({
         style={{ height: '100lvh' }}
       />
       <section
-        className="pointer-events-auto fixed inset-x-0 bottom-0 z-10 w-full rounded-t-2xl border border-violet-200 dark:border-violet-900 bg-white dark:bg-slate-800 shadow-2xl overflow-hidden flex flex-col md:relative md:inset-auto md:w-[min(920px,92vw)] md:rounded-2xl md:max-h-[86dvh]"
+        className="pointer-events-auto fixed inset-x-0 bottom-0 z-10 w-full rounded-t-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden flex flex-col md:relative md:inset-auto md:w-[min(920px,92vw)] md:rounded-2xl md:max-h-[86dvh]"
         style={{ maxHeight: `calc(100dvh - ${MOBILE_BOTTOM_PLAYER_RESERVE + 12}px - env(safe-area-inset-bottom, 0px))` }}
       >
-        <header className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-100 dark:border-slate-700 bg-violet-50/85 dark:bg-violet-950/30 flex-shrink-0">
+        <header className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/50 flex-shrink-0">
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-violet-700 dark:text-violet-300"><Layers className="h-4 w-4" /><span className="text-[10px] font-black uppercase tracking-wider">Advanced • {advancedCount} EXP</span></div>
             <p className="truncate text-sm font-black text-slate-800 dark:text-slate-100">{capitalizeDisplayText(item.word)}</p>

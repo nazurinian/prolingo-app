@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronUp, History, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, History, Maximize2, Minimize2, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
 import ProgressStatisticsSummary from '../progress/ProgressStatisticsSummary';
 import StudyActivitySummary from '../progress/StudyActivitySummary';
+import { SHARED_CONTROL_TOKENS } from '../text/presentation/sharedDesignTokens.js';
 
 const SearchField = ({ masterSearch, setMasterSearch }) => (
   <div className="relative flex-1 min-w-0">
@@ -90,8 +91,8 @@ export const MasterDataToolbar = ({
       </div>
 
       {/* Desktop keeps the full information-dense workspace in a compact layout. */}
-      <div className="hidden md:block space-y-1.5">
-        <div className="flex flex-row gap-2">
+      <div className="hidden md:block space-y-2">
+        <div className="flex flex-wrap items-center gap-1.5 lg:gap-2">
           <SearchField masterSearch={masterSearch} setMasterSearch={setMasterSearch} />
           <FilterSelects masterFilter={masterFilter} setMasterFilter={setMasterFilter} masteryFilter={masteryFilter} setMasteryFilter={setMasteryFilter} />
           {reviewButton}
@@ -103,15 +104,33 @@ export const MasterDataToolbar = ({
           </div>
           <StudyActivitySummary stats={studyActivityStats} />
         </div>
-        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-          <button type="button" className="hidden md:inline-flex shrink-0 underline" aria-pressed={tableLayout.expanded}
-            onClick={tableLayout.toggleWidth}>Expand layout</button>
-          <span>Showing <strong className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{masterFilteredPlaylist.length}</strong> / {totalStructured} · {isCsvDirty ? `+${csvChangeSummary.added} new · ~${csvChangeSummary.modified} edited · -${csvChangeSummary.deleted} deleted` : 'No CSV changes'}</span>
-          <div className="flex gap-2 items-center">
-            {!draftRequiresSave && lastDraftAutoSaveAt && isCsvDirty && <span>Draft autosaved {new Date(lastDraftAutoSaveAt).toLocaleTimeString()}</span>}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              data-table-layout-toggle="true"
+              aria-pressed={tableLayout.expanded}
+              onClick={tableLayout.toggleWidth}
+              title={tableLayout.expanded ? 'Use standard width' : 'Expand table width'}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
+                tableLayout.expanded
+                  ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50/80 dark:bg-indigo-950/45 text-indigo-700 dark:text-indigo-200'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600'
+              }`}
+            >
+              {tableLayout.expanded ? <Minimize2 aria-hidden="true" className="w-3 h-3" /> : <Maximize2 aria-hidden="true" className="w-3 h-3" />}
+              <span>{tableLayout.expanded ? 'Standard' : 'Expand'}</span>
+            </button>
+            <span className="truncate">
+              Showing <strong className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{masterFilteredPlaylist.length}</strong> / {totalStructured}
+              {isCsvDirty ? ` · +${csvChangeSummary.added} new · ~${csvChangeSummary.modified} edited · -${csvChangeSummary.deleted} deleted` : ''}
+            </span>
+          </div>
+          <div className="flex gap-2 items-center ml-auto">
+            {!draftRequiresSave && lastDraftAutoSaveAt && isCsvDirty && <span className="hidden xl:inline">Autosaved {new Date(lastDraftAutoSaveAt).toLocaleTimeString()}</span>}
             <div className="flex items-center gap-1.5">
               <span>Queue range:</span>
-              <input value={rangeInput} onChange={e => setRangeInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleRangeAdd()} aria-label="Queue range" placeholder="1-10, 15" className="w-28 px-2 py-1 text-xs rounded-lg border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-950/60 text-slate-800 dark:text-slate-100 placeholder:text-slate-400"/>
+              <input value={rangeInput} onChange={e => setRangeInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleRangeAdd()} aria-label="Queue range" placeholder="1-10, 15" className="w-24 lg:w-28 px-2 py-1 text-xs rounded-lg border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-950/60 text-slate-800 dark:text-slate-100 placeholder:text-slate-400"/>
               <button type="button" disabled={!rangeInput.trim()} onClick={handleRangeAdd} className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors disabled:bg-slate-200 disabled:text-slate-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-500">Add</button>
             </div>
           </div>

@@ -76,30 +76,64 @@ export const renderPlaylistViewport = ({
     
     // --- EMPTY STATE HANDLING (CENTERED & NO SCROLL) ---
     if (totalCount === 0) {
+        const hasUnderlyingData = playlist.some(item => item.isStructured);
         let emptyContent = null;
         if (mode === 'table' && tableViewMode === 'study') {
             emptyContent = (
-             <div className="text-center text-slate-400 dark:text-slate-400">
-                 <ListPlus className="w-16 h-16 mx-auto mb-4 opacity-20"/>
-                 <p className="font-medium text-slate-600 dark:text-slate-300">Study Queue is empty</p>
-                 <p className="text-xs mt-1 opacity-75">Add items from Master Data or use Queue range to build a study set.</p>
-                 <button type="button" onClick={() => setTableViewMode('master')} className="mt-4 px-4 py-2 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800 rounded-lg text-xs font-bold hover:bg-indigo-100 dark:hover:bg-indigo-900/50">
+             <div className="max-w-md w-full rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-6 text-center shadow-xs space-y-3" data-table-empty-state="queue-empty">
+                 <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-indigo-200/80 dark:border-indigo-900 bg-indigo-50/80 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300">
+                   <ListPlus className="w-6 h-6" aria-hidden="true" />
+                 </div>
+                 <div className="space-y-1">
+                   <p className="text-sm font-bold text-slate-900 dark:text-white">
+                     {hasUnderlyingData ? 'Study Queue is empty' : 'No vocabulary deck loaded'}
+                   </p>
+                   <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                     {hasUnderlyingData
+                       ? 'Add cards from Master Data or enter a range like 1-10 to focus your session.'
+                       : 'Open a saved deck, import CSV, or start a demo deck in Master Data before building a Study Queue.'}
+                   </p>
+                 </div>
+                 <button type="button" onClick={() => setTableViewMode('master')} className="inline-flex items-center justify-center min-h-9 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold transition-colors">
                      Go to Master Data
                  </button>
              </div>
             );
         } else if (mode === 'table' && tableViewMode === 'master') {
-             const hasUnderlyingData = playlist.some(item => item.isStructured);
+             const stateMeta = ({
+               inactive: {
+                 title: 'No active deck selected',
+                 body: 'Choose a saved deck from the Title Bar or Table Data, import a CSV, or start a Standard or Full + EXP demo.'
+               },
+               unavailable: {
+                 title: 'Saved decks temporarily unavailable',
+                 body: 'Browser storage could not be read. Keep site data intact for recovery and refresh when ready.'
+               },
+               retained: {
+                 title: 'Retained recordings found on this device',
+                 body: `${tableData.retained.length} local ${tableData.retained.length === 1 ? 'recording is' : 'recordings are'} still stored safely. Open Table Data → Audio to inspect, export, attach, or release them, or import a deck to resume.`
+               },
+               'selected-empty': {
+                 title: 'This deck has no vocabulary cards',
+                 body: 'Add cards manually, import a CSV, or try one of the demo templates below.'
+               },
+               'filtered-empty': {
+                 title: 'No matching vocabulary found',
+                 body: 'Clear your search query or reset source and mastery filters above to view the full deck.'
+               }
+             })[tableData.state] || {
+               title: 'Start your vocabulary Table',
+               body: 'Import a CSV, add your first card manually, or create an explicit Standard or Full + EXP demo deck.'
+             };
              emptyContent = (
-             <div className="text-center text-slate-400 dark:text-slate-400">
-                 <Table className="w-16 h-16 mx-auto mb-4 opacity-20"/>
-                 <p className="font-medium text-slate-600 dark:text-slate-300">{({
-                   inactive: 'Open a saved deck or start another', unavailable: 'Saved decks unavailable',
-                   retained: 'Recordings retained on this device', 'selected-empty': 'This deck is empty',
-                   'filtered-empty': 'No matching vocabulary found'
-                 })[tableData.state] || 'No vocabulary data yet'}</p>
-                 <p className="text-xs mt-2 opacity-75">{hasUnderlyingData ? 'Adjust your search or filters to display entries.' : tableData.state === 'unavailable' ? 'Keep browser storage intact for recovery.' :
-                   tableData.retained.length ? 'Use Data to inspect retained recordings.' : 'Import a CSV or create your first deck.'}</p>
+             <div className="max-w-md w-full rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-6 text-center shadow-xs space-y-3" data-table-empty-state={tableData.state}>
+                 <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-sky-200/80 dark:border-sky-900 bg-sky-50/80 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300">
+                   <Table className="w-6 h-6" aria-hidden="true" />
+                 </div>
+                 <div className="space-y-1">
+                   <p className="text-sm font-bold text-slate-900 dark:text-white">{stateMeta.title}</p>
+                   <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">{stateMeta.body}</p>
+                 </div>
                  {!hasUnderlyingData && emptyCommands}
              </div>
             );
@@ -140,11 +174,12 @@ export const renderPlaylistViewport = ({
                      </div>
                  )}
                  
-                 {mode === 'table' && tableViewMode === 'master' && (
-                     <div className="w-full mb-6 z-10">{renderMasterDataToolbar()}</div>
+                 {/* Only show search/filter toolbar when underlying learning data exists (e.g. filtered-empty) */}
+                 {mode === 'table' && tableViewMode === 'master' && hasUnderlyingData && (
+                     <div className="w-full mb-4 z-10">{renderMasterDataToolbar()}</div>
                  )}
 
-                 <div className="flex-1 flex items-center justify-center w-full">
+                 <div className="flex-1 flex items-center justify-center w-full py-6">
                     {emptyContent}
                  </div>
             </div>
@@ -204,7 +239,7 @@ export const renderPlaylistViewport = ({
         {mode === 'table' && tableViewMode === 'master' && (
              <div
                  data-master-toolbar-shell="true"
-                 className={`motion-safe:transition-transform ${isMobile && (isPlaying || independentPlayingId !== null) && playingContext === tableViewMode ? 'relative' : 'sticky top-0'} z-10 bg-slate-50 dark:bg-slate-900 pb-2 px-1`}
+                 className={`motion-safe:transition-transform duration-200 ${isMobile && (isPlaying || independentPlayingId !== null) && playingContext === tableViewMode ? 'relative' : 'sticky top-0'} z-10 bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur-xs pb-2 px-1`}
              >
                  {renderMasterDataToolbar()}
              </div>
