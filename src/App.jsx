@@ -200,8 +200,8 @@ import { buildProLingoTextAudioManifest, TEXT_AUDIO_MANIFEST_FILENAME } from './
 import { buildTextAudioIndexCsv, TEXT_AUDIO_INDEX_FILENAME } from './domain/text/textAudioIndexDomain.js';
 import { buildTextStructuredFullArtifactRecord, getTextStructuredFullAudioArtifacts } from './domain/text/textStructuredSplitFullDomain.js';
 import { triggerBrowserZipDownload } from './services/audio/browserZipService.js';
-import { exportStagedAudioZipGroups, exportTableAudioRecordZipGroups, DIRECT_MP3_BATCH_LIMIT } from './services/audio/audioBatchExportService.js';
-import { clearAudioStagingExportHistoryForMode, clearAudioStagingRuntimeCacheForMode, deleteAudioBatchSession, getAudioStagingBlob, getAudioStagingObjectUrl, listAudioBatchSessions, listAudioStagingMetadata, markAudioStagingExported, putAudioStagingBlob, recoverInterruptedAudioBatchSessions, releaseAudioStagingBlobs, requestPersistentAudioStorage, saveAudioBatchSession } from './services/persistence/audioStagingIndexedDbService.js';
+import { dispatchTableZip, DIRECT_MP3_BATCH_LIMIT } from './services/audio/audioBatchExportService.js';
+import { currentTableSelection, observeTableRelease, releaseReviewedTableAudio, clearAudioStagingExportHistoryForMode, clearAudioStagingRuntimeCacheForMode, deleteAudioBatchSession, getAudioStagingBlob, getAudioStagingObjectUrl, listAudioBatchSessions, listAudioStagingMetadata, markAudioStagingExported, putAudioStagingBlob, recoverInterruptedAudioBatchSessions, releaseAudioStagingBlobs, requestPersistentAudioStorage, saveAudioBatchSession } from './services/persistence/audioStagingIndexedDbService.js';
 import { executeTextStructuredEdgeHealthCheck } from './services/audio/textStructuredEdgeAudioDownloadService.js';
 import {
   executeStructuredTextBatchConsolidatedZipExport,
@@ -453,8 +453,14 @@ const MainApp = ({
   // database. React keeps metadata only; binary Blobs are resolved lazily.
   const [deckStatus, setDeckStatus] = useState('available');
   const [playerDetails, setPlayerDetails] = useState(false);
+  const [pendingFolder, setPendingFolder] = useState(null);
   const [legacyAttachment, setLegacyAttachment] = useState({});
   const [tableAudioStagingRecords, setTableAudioStagingRecords] = useState([]);
+  useEffect(() => observeTableRelease(ids => {
+    setTableAudioStagingRecords(rows => rows.map(row => ids.has(row.id) ? { ...row, hasBlob: false } : row));
+    setLegacyAttachment(prev => Object.fromEntries(Object.entries(prev)
+      .map(([key, list]) => [key, list.filter(v => !ids.has(v.stagingId))])));
+  }), []);
   const [tableAudioBatchSessions, setTableAudioBatchSessions] = useState([]);
   const tableAudioScrollFrameRef = useRef(null);
   const tableAudioPendingScrollTopRef = useRef(0);
@@ -1898,11 +1904,17 @@ const MainApp = ({
     return Object.values(localAudioMapTable || {}).reduce((count, url) => count + (url && !folderUrls.has(url) ? 1 : 0), 0);
   }, [localAudioMapTable, tableAudioFolderVariantInventory]);
   const tableAudioVariantInventory = useMemo(() => playableInventory(mergeTableAudioVariantInventories(
-    tableAudioStagingVariantInventory, legacyAttachment,
+    legacyAttachment, tableAudioStagingVariantInventory,
     tableAudioGeneratedVariantInventory,
     activeTableAudioFolderVariantInventory,
     activeTableAudioZipVariantInventory
   ), playlist), [playlist, legacyAttachment, tableAudioStagingVariantInventory, tableAudioGeneratedVariantInventory, activeTableAudioFolderVariantInventory, activeTableAudioZipVariantInventory]);
+  const externalCounts = useMemo(() => {
+    const counts = { folder: 0, zip: 0 };
+    for (const list of Object.values(tableAudioVariantInventory))
+      for (const v of list) if (Object.hasOwn(counts, v.sourceType)) counts[v.sourceType]++;
+    return counts;
+  }, [tableAudioVariantInventory]);
   const tableAudioVoiceOptions = useMemo(() => buildTableAudioVoiceOptions({
     inventory: tableAudioVariantInventory,
     edgeVoices
@@ -1940,11 +1952,11 @@ const MainApp = ({
   }), [tableAudioVariantInventory]);
   const tableAudioZipSummary = useMemo(() => ({
     archiveCount: tableAudioZipSources.length,
-    matchedCount: tableAudioZipSources.reduce((sum, archive) => sum + Number(archive?.matchedCount || 0), 0),
+    matchedCount: externalCounts.zip,
     audioFileCount: tableAudioZipSources.reduce((sum, archive) => sum + Number(archive?.audioFileCount || 0), 0),
     unsupportedCount: tableAudioZipSources.reduce((sum, archive) => sum + Number(archive?.unsupportedCount || 0), 0),
     names: tableAudioZipSources.map(archive => archive.name)
-  }), [tableAudioZipSources]);
+  }), [tableAudioZipSources, externalCounts.zip]);
   const setTableLocalAudioVoiceMode = useCallback((voiceMode) => {
     setTableLocalAudioPlaybackPreference(prev => ({ ...prev, voiceMode: voiceMode || 'auto' }));
   }, []);
@@ -2084,6 +2096,7 @@ const MainApp = ({
 
   const resetFullState = () => {
     setLegacyAttachment({});
+    setPendingFolder(null);
     // C3.4.1 Table archive/variant state is session runtime state and must leave
     // together with the legacy local-audio maps on a full reset.
     clearTableAudioZipRuntimeCache();
@@ -7522,6 +7535,7 @@ const MainApp = ({
     setMasteryFilter('all');
     setTableViewMode('master');
     setLegacyAttachment({});
+    setPendingFolder(null);
     return executeLoadDeckCacheService({
       e,
       savedDecks: latest,
@@ -8029,7 +8043,7 @@ const MainApp = ({
     if (!spec?.mapKey || !variant) return null;
     return {
       id: variant.stagingId || `${variant.sourceType || 'local'}:${variant.sourceId || 'source'}:${spec.mapKey}:${variant.voiceId || 'unknown'}`,
-      mapKey: spec.mapKey,
+      render: spec.render, mapKey: spec.mapKey,
       part: spec.part || variant.part || null,
       vocabId: spec.vocabId || variant.vocabId || null,
       bookId: spec.bookId || resolveTableAudioBookId(spec.stableId || spec.mapKey),
@@ -8127,40 +8141,32 @@ const MainApp = ({
       };
       const variant = resolveTableAudioVariantForSpec(spec);
       if (!variant) { unavailable.push(spec); continue; }
-      const key = `${spec.mapKey}|${String(variant.voiceId || '').toLowerCase()}|${String(spec.vocabId || spec.bookId || '').toUpperCase()}`;
+      const key = spec.render;
       if (logicalSeen.has(key)) continue;
       logicalSeen.add(key);
       const record = buildExportRecordFromSpec(spec, variant);
       if (record) exportRecords.push(record);
     }
     if (unavailable.length || exportRecords.length !== slots.length) {
-      alert(`Full consolidated ZIP belum aman: ${exportRecords.length}/${slots.length} audio Ready. Load ZIP/Folder lama atau jalankan DOWNLOAD MISSING untuk ${Math.max(unavailable.length, slots.length - exportRecords.length)} slot yang belum tersedia.`);
-      return { status: 'incomplete', ready: exportRecords.length, total: slots.length, unavailableCount: unavailable.length };
+      const missing = slots.length - exportRecords.length;
+      alert('Consolidated ZIP requires exact recordings. ' + missing + ' missing. No files dispatched.');
+      return { status: 'incomplete', ready: exportRecords.length, total: slots.length, available: exportRecords.length,
+        missing, unavailableCount: missing, unreadable: 0, packaged: 0, dispatched: 0, exportedCount: 0 };
     }
 
     const sessionId = `CONSOLIDATE_${Date.now()}`;
     setBatchStatusText(`Consolidate ZIP • ${exportRecords.length} Ready audio`);
-    const results = await exportTableAudioRecordZipGroups({
-      records: exportRecords,
-      sessionId,
+    const outcome = await dispatchTableZip({
+      records: exportRecords, total: slots.length, sessionId,
       readBlob: record => readTableAudioVariantBlob(record.variant),
-      onProgress: info => { if (info.phase === 'zip') setBatchStatusText(`Consolidate • ${info.filename}`); },
-      onChunkExported: async ({ records: chunkRecords, filename }) => {
-        const stagingIds = chunkRecords
-          .filter(record => record.variant?.sourceType === 'staging' && record.variant?.stagingId)
-          .map(record => record.variant.stagingId);
-        if (stagingIds.length) await markAudioStagingExported(stagingIds, { kind: 'zip', sessionId, filename });
-      }
+      recordHistory: recordAudioDownloadHistoryDurably
     });
-    await recordAudioDownloadHistoryDurably(exportRecords.map(record => ({
-      mode: 'table', mapKey: record.mapKey, part: record.part, engine: record.engine,
-      voice: record.voiceId, vocabId: record.vocabId || null, bookId: record.bookId || null,
-      displayId: record.displayId ?? null, filename: record.filename, delivery: 'browser-zip'
-    })));
-    setBatchStatusText('');
+    const message = 'ZIP ' + outcome.status + ' - dispatched ' + outcome.dispatched + '/' + outcome.total;
+    setBatchStatusText(message);
+    addLog('Batch', message);
+    if (outcome.status !== 'completed') window.alert(message + (outcome.error ? ' - ' + outcome.error.message : ''));
     await refreshTableAudioStaging();
-    addLog('Batch', `Consolidated ZIP: ${exportRecords.length}/${slots.length} Ready audio from Staging/Folder/ZIP → ${results.length} ZIP group(s).`);
-    return { status: 'completed', results, exportedCount: exportRecords.length, total: slots.length };
+    return outcome;
   }, [tableAudioBatchCoverage, resolveTableAudioVariantForSpec, buildExportRecordFromSpec, readTableAudioVariantBlob, refreshTableAudioStaging, addLog, setBatchStatusText, recordAudioDownloadHistoryDurably, bookQaMode]);
 
   const exportBatchSessions = useCallback(async (sessionIds) => {
@@ -8178,56 +8184,37 @@ const MainApp = ({
     });
 
     const exportRecords = [];
-    const unavailable = [];
     for (const spec of specMap.values()) {
       const variant = resolveTableAudioVariantForSpec(spec);
-      if (!variant) {
-        unavailable.push(spec);
-        continue;
-      }
+      if (!variant) continue;
       const record = buildExportRecordFromSpec(spec, variant);
       if (record) exportRecords.push(record);
     }
-    if (!exportRecords.length) {
-      alert('Audio Batch ini sedang tidak tersedia dari IndexedDB Staging, Folder, maupun ZIP attached. Riwayat Batch tetap disimpan, tetapi binary perlu direconnect terlebih dahulu.');
-      return { status: 'unavailable', unavailableCount: unavailable.length };
-    }
-
-    setBatchStatusText(`Export ${exportRecords.length} Ready audio...`);
-    const mergedSessionId = ids.length === 1 ? ids[0] : `MERGE_${Date.now()}`;
-    const results = await exportTableAudioRecordZipGroups({
-      records: exportRecords,
-      sessionId: mergedSessionId,
+    const outcome = await dispatchTableZip({
+      records: exportRecords, total: specMap.size, sessionId: ids.length === 1 ? ids[0] : 'MERGE_' + Date.now(),
       readBlob: record => readTableAudioVariantBlob(record.variant),
-      onProgress: info => { if (info.phase === 'zip') setBatchStatusText(`ZIP • ${info.filename}`); },
-      onChunkExported: async ({ records: chunkRecords, filename }) => {
-        const stagingIds = chunkRecords
-          .filter(record => record.variant?.sourceType === 'staging' && record.variant?.stagingId)
-          .map(record => record.variant.stagingId);
-        if (stagingIds.length) await markAudioStagingExported(stagingIds, { kind: 'zip', sessionId: mergedSessionId, filename });
-      }
+      recordHistory: recordAudioDownloadHistoryDurably
     });
+    const message = 'ZIP ' + outcome.status + ' - dispatched ' + outcome.dispatched + '/' + outcome.total;
+    setBatchStatusText(message);
+    addLog('Batch', message);
+    if (outcome.status !== 'completed') window.alert(message + (outcome.error ? ' - ' + outcome.error.message : ''));
+    await refreshTableAudioStaging();
 
-    const now = Date.now();
     for (const session of sessions) {
+      const specs = session.requestedSpecs || [];
+      const targets = new Set(specs.map(spec => spec.render).filter(Boolean));
+      const groups = outcome.results.filter(group => group.records.some(row => targets.has(row.render)));
+      const sent = groups.flatMap(group => group.records).filter(row => targets.has(row.render));
       await saveAudioBatchSession({
-        ...session,
-        status: String(session.status || '').startsWith('running') ? 'interrupted-recovered' : session.status,
-        lastManualZipExportAt: now,
-        manualZipExportCount: Number(session.manualZipExportCount || 0) + results.length,
-        lastManualZipUnavailableCount: unavailable.length
+        ...session, ...(sent.length ? { lastManualZipExportAt: Date.now() } : {}),
+        manualZipExportCount: Number(session.manualZipExportCount || 0) + groups.length,
+        lastManualZipDispatchedCount: sent.length,
+        lastManualZipUnavailableCount: targets.size + specs.filter(spec => !spec.render).length - sent.length
       });
     }
-    await recordAudioDownloadHistoryDurably(exportRecords.map(record => ({
-      mode: 'table', mapKey: record.mapKey, part: record.part, engine: record.engine,
-      voice: record.voiceId, vocabId: record.vocabId || null, bookId: record.bookId || null,
-      displayId: record.displayId ?? null, filename: record.filename, delivery: 'browser-zip'
-    })));
-    setBatchStatusText('');
-    await refreshTableAudioStaging();
     await refreshTableAudioBatchSessions();
-    addLog('Batch', `Batch Library export: ${exportRecords.length} Ready audio → ${results.length} ZIP${unavailable.length ? ` • ${unavailable.length} unavailable skipped` : ''}.`);
-    return { status: 'completed', results, exportedCount: exportRecords.length, unavailableCount: unavailable.length };
+    return outcome;
   }, [resolveTableAudioVariantForSpec, buildExportRecordFromSpec, readTableAudioVariantBlob, refreshTableAudioStaging, refreshTableAudioBatchSessions, addLog, setBatchStatusText, recordAudioDownloadHistoryDurably, bookQaMode]);
 
   const clearBatchSessionStaging = useCallback(async sessionId => {
@@ -8296,12 +8283,15 @@ const MainApp = ({
     clearTableAudioFolderRuntimeCache();
   };
 
+  const currentRows = useRef(playlist);
+  currentRows.current = playlist;
   const loadAudioFolderFiles = async (files, _folderName = '', options = {}) => {
     const liveScope = latestAudioFolderScopeRef.current;
     if (
       !isLegacyAudioFolderSupported({ mode, activeTextEditorModel })
       || !isLegacyAudioFolderSupported(liveScope)
       || liveScope.mode !== mode
+      || (mode === 'table' && currentRows.current !== playlist)
       || (mode === 'text' && (
         liveScope.activeTextEditorModel !== activeTextEditorModel
         || (activeTextDocumentId && liveScope.activeTextDocumentId !== activeTextDocumentId)
@@ -8332,10 +8322,13 @@ const MainApp = ({
     });
     if (mode === 'table') {
       const inventory = tableAudioVariantsFromRecords(result?.variants || []);
-      setTableAudioFolderVariantInventory(!options.automatic && result?.variants?.length &&
-        window.confirm('Use these external recordings for the current rows? File names cannot verify spoken content. Only confirm a matching dataset.')
-        ? attachToRows(inventory, playlist) : {});
-
+      const candidates = attachToRows(inventory, playlist);
+      const count = Object.values(candidates).flat().length;
+      const approved = count && !options.automatic && window.confirm('Attach ' + count + ' folder recordings to ' +
+        currentDeckName + ' for playback? Verify the spoken text first. Filenames alone cannot prove a match.');
+      setPendingFolder(!approved && count ? { playlist, candidates, count, name: _folderName } : null);
+      setTableAudioFolderVariantInventory(approved ? candidates : {});
+      setAudioStatusTable(approved ? 'success' : 'empty');
     }
     return result;
   };
@@ -8358,8 +8351,11 @@ const MainApp = ({
         getStableAudioIdentity,
         edgeVoices
       });
-      if (!window.confirm('Use this archive for the current rows? Only confirm a matching dataset.')) return;
+      if (playlist !== currentRows.current || latestAudioFolderScopeRef.current.mode !== 'table') return;
       const attached = attachToRows(scan.inventory, playlist);
+      const matches = Object.values(attached).flat().length;
+      if (!matches) return window.alert('No unambiguous matching recordings.');
+      if (!window.confirm('Attach ' + matches + ' archive recordings to ' + currentDeckName + ' for playback? Verify spoken text first.')) return;
       setTableAudioZipVariantInventory(prev => mergeTableAudioVariantInventories(attached, prev));
       setTableAudioZipSources(prev => {
         const byIdentity = new Map((prev || []).map(item => [item.id, item]));
@@ -8438,6 +8434,7 @@ const MainApp = ({
   const detachTableAudioFolderSource = async () => {
     if (bookQaMode || !await clearTableAudioCoverageHistory()) return;
     revokeTableFolderVariantUrls();
+    setPendingFolder(null);
     setTableAudioFolderVariantInventory({});
     // Legacy Table folder scan still owns the one-URL-per-slot map. Clear it so
     // detached folder files cannot survive through that compatibility path.
@@ -8613,7 +8610,7 @@ const MainApp = ({
   folderInputRef.tableGeneratedAudioSummary = { count: tableGeneratedSessionAudioCount };
   folderInputRef.tableAudioStagingSummary = tableAudioStagingSummary;
   folderInputRef.tableAudioBatchHistoryCount = activeTableAudioBatchSessions.length;
-  folderInputRef.tableAudioFolderSummary = { active: Object.keys(tableAudioFolderVariantInventory || {}).length > 0, matchedCount: Object.values(tableAudioFolderVariantInventory || {}).reduce((sum, list) => sum + (Array.isArray(list) ? list.length : 0), 0) };
+  folderInputRef.tableAudioFolderSummary = { active: externalCounts.folder > 0, matchedCount: externalCounts.folder };
   folderInputRef.tableAudioZipSummary = tableAudioZipSummary;
 
   useEffect(() => {
@@ -8710,7 +8707,7 @@ const MainApp = ({
   const structuredTextRuntimeAudioCount = Object.keys(structuredTextAudioRuntimeUrls || {}).length;
   const currentAudioStatus = structuredTextModeActive
     ? (structuredTextRuntimeAudioCount > 0 ? 'success' : 'idle')
-    : (mode === 'table' ? audioStatusTable : audioStatusText);
+    : (mode === 'table' ? (externalCounts.folder || externalCounts.zip ? 'success' : audioStatusTable === 'success' ? 'empty' : audioStatusTable) : audioStatusText);
   const currentMapCount = structuredTextModeActive
     ? structuredTextRuntimeAudioCount
     : (mode === 'table' ? Number(tableAudioInventorySummary?.variants || 0) : Object.keys(localAudioMapText).length);
@@ -9070,7 +9067,51 @@ const MainApp = ({
   };
 
   const retained = useMemo(() => tableAudioStagingRecords.filter(row => row.hasBlob).reverse(), [tableAudioStagingRecords]);
+  const legacyMatches = useMemo(() => {
+    const inventory = buildTableAudioStagingVariantInventory(retained.filter(row => !row.publication));
+    return Object.values(attachToRows(inventory, playlist)).flat();
+  }, [retained, playlist]);
   const tableData = {
+    pendingFolder: pendingFolder?.playlist === playlist ? pendingFolder : null,
+    approveFolder() {
+      if (playlist !== currentRows.current || pendingFolder?.playlist !== playlist) return;
+      if (!window.confirm('Trust ' + pendingFolder.count + ' files from ' + pendingFolder.name +
+        ' for playback in ' + currentDeckName + '? Verify speech before attaching.')) return;
+      setTableAudioFolderVariantInventory(pendingFolder.candidates);
+      setPendingFolder(null);
+    },
+    legacyMatches,
+    async release(rows) {
+      if (!rows.length || rows.length > 30 || !window.confirm('Permanently remove these ' + rows.length +
+        ' local recordings from all decks? Other decks and historical jobs may use them. Files outside ProLingo stay intact.\n' +
+        rows.map(row => (row.filename || row.mapKey) + ' / ' + row.id).join('\n'))) return;
+      const count = await releaseReviewedTableAudio(rows);
+      window.alert(typeof count === 'number' ? 'Released ' + count + ' of ' + rows.length + '. Changed or protected items were kept.' :
+        'Release blocked. Stop playback and finish active work first.');
+      await refreshTableAudioStaging();
+    },
+    async reviewLegacy(action, selectedId) {
+      const variants = legacyMatches.filter(v => !selectedId || v.stagingId === selectedId);
+      const ids = new Set(variants.map(v => v.stagingId));
+      const rows = retained.filter(row => ids.has(row.id));
+      if (!rows.length) return window.alert('Load matching rows first. Ambiguous files cannot be attached.');
+      const voices = [...new Set(rows.map(row => row.voiceId || 'unknown'))];
+      if (!window.confirm((action === 'attach' ? 'Trust for session playback' : 'Export ZIP') + ' - ' +
+        rows.length + ' unverified files for ' + currentDeckName + ' (' + voices.join(', ') +
+        '). Check speech and dataset first. No generation credit will be given.')) return;
+      const result = await tableOperation(async () => {
+        if (!await currentTableSelection(rows) || playlist !== currentRows.current) return { status: 'changed' };
+        if (action === 'attach') {
+          setLegacyAttachment(prev => mergeTableAudioVariantInventories(tableAudioVariantsFromRecords(variants), prev));
+          return { status: 'attached' };
+        }
+        return dispatchTableZip({ records: rows, total: rows.length, sessionId: 'LEGACY_' + Date.now(),
+          readBlob: row => getAudioStagingBlob(row.id), recordHistory: recordAudioDownloadHistoryDurably });
+      });
+      if (result.status !== 'attached') window.alert('Legacy selection - ' + result.status +
+        (result.total ? ' (' + result.dispatched + '/' + result.total + ' dispatched)' : ''));
+      await refreshTableAudioStaging();
+    },
     busy: isSystemBusy, available: deckStatus === 'available', selected: selectedDeckId, retained,
     state: deckStatus !== 'available' ? 'unavailable' : currentPlayerList.length ? 'populated'
       : tableViewMode === 'study' ? 'queue-empty' : playlist.length ? 'filtered-empty'
@@ -9102,14 +9143,7 @@ const MainApp = ({
         setTimeout(() => URL.revokeObjectURL(url), 30000);
       });
     },
-    attach(row) {
-      const candidates = buildTableAudioStagingVariantInventory([row], { playlist });
-      const attached = attachToRows(candidates, playlist);
-      if (!Object.keys(attached).length) return window.alert('Load the matching dataset before attaching this recording.');
-      if (window.confirm('Have you checked this file against the current spoken text? Attach for this session only?')) {
-        setLegacyAttachment(prev => ({ ...prev, ...attached }));
-      }
-    }
+
   };
   const dataCommands = mode === 'table' ? <TableDataCommands data={tableData} /> : null;
 

@@ -296,6 +296,27 @@ export const restoreAudioStagingSnapshotRecords = async snapshots => {
 };
 
 const objectUrlCache = new Map();
+const peers = typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined'
+  ? new BroadcastChannel('prolingo-table-released') : null;
+const observers = new Set();
+export function observeTableRelease(listener) {
+  observers.add(listener);
+  return () => observers.delete(listener);
+}
+function invalidate(ids) {
+  clearAudioStagingRuntimeCacheForIds(ids);
+  for (const listener of observers) listener(new Set(ids));
+}
+if (peers) peers.onmessage = async ({ data }) => {
+  if (!Array.isArray(data)) return;
+  // Treat messages as hints. Never revoke a still-live publication.
+  const ids = data.filter(id => typeof id === 'string' && id.startsWith('table|'));
+  const missing = await withTableStores(async (meta, blobs) => {
+    const keys = await Promise.all(ids.map(id => waitRequest(blobs.getKey(id))));
+    return ids.filter((id, i) => !keys[i]);
+  });
+  if (missing.length) invalidate(missing);
+};
 export const sharedStagingUsage = () => ({ count: objectUrlCache.size, capacity: { entries: HOT_CACHE_LIMIT } });
 const touchCache = id => {
   const entry = objectUrlCache.get(id);
@@ -315,12 +336,17 @@ const trimCache = () => {
 export const getAudioStagingObjectUrl = async stagingRecordOrId => {
   const id = typeof stagingRecordOrId === 'string' ? stagingRecordOrId : stagingRecordOrId?.id;
   if (!id) return null;
+  const blob = objectUrlCache.has(id) ? null : await getAudioStagingBlob(id);
+  // The last asynchronous step before cache publication also checks warm hits.
+  if (id.startsWith('table|') && !(await hasStagedBinary(id))) {
+    invalidate([id]);
+    return null;
+  }
   const cached = objectUrlCache.get(id);
   if (cached?.url) {
     touchCache(id);
     return cached.url;
   }
-  const blob = await getAudioStagingBlob(id);
   if (!blob) return null;
   const url = URL.createObjectURL(blob);
   objectUrlCache.set(id, { url, createdAt: Date.now() });
@@ -356,35 +382,72 @@ export const clearAudioStagingRuntimeCacheForIds = ids => {
   });
 };
 
-export const releaseAudioStagingBlobs = async (ids, { reason = 'manual-release', tableOwner } = {}) => {
+async function withTableStores(read) {
+  const db = await openDb();
+  try {
+    const tx = db.transaction([META_STORE, BLOB_STORE], 'readonly');
+    return await read(tx.objectStore(META_STORE), tx.objectStore(BLOB_STORE));
+  } finally { db.close(); }
+}
+
+export function currentTableSelection(rows) {
+  return withTableStores(async (meta, blobs) => {
+    const matches = await Promise.all(rows.map(async row => {
+      const current = await waitRequest(meta.get(row.id));
+      return current?.mode === 'table' && current.hasBlob && JSON.stringify(current) === JSON.stringify(row)
+        && Boolean(await waitRequest(blobs.getKey(row.id)));
+    }));
+    return matches.every(Boolean);
+  });
+}
+
+// Only this entry point can override historical (settled) references.
+// Capture the reviewed metadata before waiting for either lock.
+export function releaseReviewedTableAudio(rows) {
+  const reviewed = new Map(rows.map(row => [row.id, JSON.stringify(row)]));
+  return tableOperation(() => release([...reviewed.keys()], {
+    reviewed, reason: 'reviewed-table-release'
+  }), { release: true });
+}
+
+export const releaseAudioStagingBlobs = (ids, { reason, tableOwner } = {}) => release(ids, { reason, tableOwner });
+async function release(ids, { reason = 'manual-release', tableOwner, reviewed }) {
   const list = [...new Set((Array.isArray(ids) ? ids : [ids]).filter(Boolean))];
   if (!list.length) return 0;
   const db = await openDb();
-  let released = 0;
+  const removed = [];
   try {
     const tx = db.transaction([META_STORE, BLOB_STORE, BATCH_STORE], 'readwrite');
     const metaStore = tx.objectStore(META_STORE);
     const blobStore = tx.objectStore(BLOB_STORE);
-    const sessions = tableOwner === undefined ? [] : await waitRequest(tx.objectStore(BATCH_STORE).getAll());
+    const sessions = !reviewed && tableOwner === undefined ? [] : await waitRequest(tx.objectStore(BATCH_STORE).getAll());
+    const active = sessions.filter(s => s.status?.startsWith('running') || s.status === 'interrupted');
+    const activeOwners = new Set(active.map(s => s.id));
+    const protectedIds = new Set(active
+      .flatMap(s => [...(s.audioIds || []), ...(s.outcomes || []).map(outcome => outcome.id)]));
     const shared = new Set(sessions.filter(s => s.id !== tableOwner).flatMap(s => s.audioIds || []));
     for (const id of list) {
       const previous = await waitRequest(metaStore.get(id));
       if (!previous?.hasBlob) continue;
-      if (previous.mode === 'table') {
+      if (reviewed) {
+        if (activeOwners.has(previous.batchSessionId) || previous.mode !== 'table' || !id.startsWith('table|') || protectedIds.has(id)
+          || reviewed.get(id) !== JSON.stringify(previous)
+          || (previous.publication && !id.endsWith('|' + previous.publication))
+          || !(await waitRequest(blobStore.getKey(id)))) continue;
+      } else if (previous.mode === 'table') {
         if (tableOwner === undefined || previous.batchSessionId !== tableOwner || !previous.publication
           || !id.endsWith('|' + previous.publication) || !previous.metadata?.render || shared.has(id)) continue;
       } else if (tableOwner !== undefined) continue;
       blobStore.delete(id);
       metaStore.put({ ...previous, hasBlob: false, status: 'released', releaseReason: reason, releasedAt: Date.now(), updatedAt: Date.now() });
-      const cached = objectUrlCache.get(id);
-      if (cached?.url) {
-        try { URL.revokeObjectURL(cached.url); } catch { /* noop */ }
-        objectUrlCache.delete(id);
-      }
-      released += 1;
+      removed.push(id);
     }
     await waitTransaction(tx);
-    return released;
+    if (removed.length && (reviewed || tableOwner !== undefined)) {
+      invalidate(removed);
+      peers?.postMessage(removed);
+    } else clearAudioStagingRuntimeCacheForIds(removed);
+    return removed.length;
   } finally {
     db.close();
   }

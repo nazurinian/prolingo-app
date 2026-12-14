@@ -36,7 +36,7 @@ export const exportTableAudioRecordZipGroups = async ({
   sessionId = null,
   maxBytes = DEFAULT_AUDIO_ZIP_MAX_BYTES,
   onProgress = null,
-  stopped, onSent, onChunkExported = null
+  stopped, onSent, onChunkExported = null, onUnreadable, onPacked
 }) => {
   if (typeof readBlob !== 'function') throw new Error('ZIP export requires a readBlob(record) function.');
   // The grouping domain only needs metadata + size. `hasBlob` here means the
@@ -55,8 +55,10 @@ export const exportTableAudioRecordZipGroups = async ({
         if (stopped?.()) throw Error('Export stopped');
         const record = chunk.records[index];
         onProgress?.({ phase: 'read', group, chunk, index: index + 1, total: chunk.records.length, record });
-        const blob = await readBlob(record);
-        if (!blob) continue;
+        let blob;
+        try { blob = await readBlob(record); }
+        catch (error) { if (!onUnreadable || error.name === 'AbortError') throw error; }
+        if (!blob?.size) { onUnreadable?.(record); continue; }
         entries.push({ filename: record.filename || `${record.mapKey}.mp3`, blob });
         exportedRecords.push({ ...record, size: Number(blob.size || record.size || 0) });
       }
@@ -64,7 +66,7 @@ export const exportTableAudioRecordZipGroups = async ({
       const filename = buildTableAudioZipFilename({ ...chunk, records: exportedRecords });
       onProgress?.({ phase: 'zip', group, chunk, total: entries.length, filename });
       if (stopped?.()) throw Error('Export stopped');
-      const result = await triggerBrowserZipDownload({ entries, filename, stopped });
+      const result = await triggerBrowserZipDownload({ entries, filename, stopped, onPacked: () => onPacked?.(entries.length) });
       onSent?.(exportedRecords.length);
       await onChunkExported?.({ records: exportedRecords, filename, sessionId, group, chunk, result });
       results.push({ ...result, records: exportedRecords, ids: exportedRecords.map(record => record.id).filter(Boolean), groupKey: group.key, partNo: chunk.partNo, range: resolveStagedGroupRange(exportedRecords) });
@@ -121,3 +123,33 @@ export const exportSmallStagedMp3Batch = async ({ records, sessionId = null, lim
   }
   return results;
 };
+
+// A dispatched chunk is irreversible, even when the next read or history write fails.
+export async function dispatchTableZip({ records, total, sessionId, readBlob, onProgress, recordHistory }) {
+  let packaged = 0, unreadable = 0, error;
+  const results = [];
+  try {
+    await exportTableAudioRecordZipGroups({
+      records, sessionId, readBlob, onProgress,
+      onUnreadable: () => unreadable++,
+      onPacked: count => { packaged += count; },
+      onChunkExported: async ({ records: sent, filename, result }) => {
+        results.push({ ...result, records: sent });
+        const ids = sent.map(row => row.variant?.stagingId || row.id);
+        await Promise.all([
+          markAudioStagingExported(ids, { kind: 'zip', sessionId, filename }),
+          recordHistory(sent.map(row => ({
+            mode: 'table', mapKey: row.mapKey, part: row.part, engine: row.engine,
+            voice: row.voiceId, vocabId: row.vocabId, bookId: row.bookId,
+            displayId: row.displayId, filename: row.filename, delivery: 'browser-zip'
+          })))
+        ]);
+      }
+    });
+  } catch (cause) { error = cause; }
+  const dispatched = results.reduce((sum, group) => sum + group.records.length, 0);
+  const status = error ? (dispatched ? 'partial' : 'error') :
+    !dispatched ? 'unavailable' : dispatched === total ? 'completed' : 'partial';
+  return { status, error, results, total, available: records.length, missing: total - records.length,
+    unreadable, packaged, dispatched, exportedCount: dispatched, unavailableCount: total - dispatched };
+}

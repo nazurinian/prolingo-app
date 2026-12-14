@@ -133,8 +133,9 @@ export const buildStoredZipBlob = async (entries, { onProgress = null, relativeP
   return new Blob([...localParts, ...centralParts, end], { type: 'application/zip' });
 };
 
-export const triggerBrowserZipDownload = async ({ entries, filename, onProgress = null, stopped }) => {
+export const triggerBrowserZipDownload = async ({ entries, filename, onProgress = null, stopped, onPacked }) => {
   const blob = await buildStoredZipBlob(entries, { onProgress });
+  onPacked?.();
   if (stopped?.()) throw Error('Export stopped');
   const url = URL.createObjectURL(blob);
   const safeFilename = sanitizeFilename(filename || 'ProLingo_Audio_Batch.zip');
