@@ -7406,11 +7406,11 @@ const MainApp = ({
     if (bookQaMode) return null;
       if (isSystemBusy) return;
       if (isCsvDirty) {
-          alert('Simpan atau Revert perubahan working copy dulu sebelum mengganti source file. Ini mencegah perubahan tercampur dengan baseline baru.');
+          alert('Save or revert your unsaved working copy changes before replacing a source file so changes do not mix with the new baseline.');
           return;
       }
       if (key !== 'main' && !sourcePack.main?.baselineContent) {
-          alert('Load MAIN terlebih dahulu. MAIN adalah pemilik VOCAB_ID, NO dan urutan audio.');
+          alert('Load the MAIN CSV first. MAIN owns the Vocabulary IDs, audio slot numbers, and row order.');
           return;
       }
       setSourceUploadKey(key);
@@ -7907,12 +7907,12 @@ const MainApp = ({
     const mapKey = `${getStableAudioIdentity(item)}_${part}`;
     const variant = resolveSelectedTableAudioVariant(item, part);
     if (!variant) {
-      alert('Audio belum tersedia. Generate atau load Folder/ZIP terlebih dahulu.');
+      alert('No exact matching recording is ready for the current voice and speed/pitch settings. Generate audio first, or open Table Data → Audio to export retained or legacy recordings.');
       return { status: 'missing' };
     }
     try {
       const blob = await readTableAudioVariantBlob(variant);
-      if (!blob) throw new Error('Audio binary tidak tersedia.');
+      if (!blob) throw new Error('Audio binary is currently unavailable.');
       const filename = variant.filename || `${sanitizeFilename(getAudioFilenameIdentity(item))}_${sanitizeFilename(part)}.mp3`;
       const url = URL.createObjectURL(blob);
       triggerBrowserDownload(url, filename);
@@ -7930,7 +7930,7 @@ const MainApp = ({
       return { status: 'download-triggered', filename, sourceType: variant.sourceType };
     } catch (error) {
       addLog('Error', `MP3 export failed: ${error?.message || error}`);
-      alert(`MP3 export gagal: ${error?.message || error}`);
+      alert(`MP3 export failed: ${error?.message || error}`);
       return { status: 'error', error };
     }
   }, [resolveSelectedTableAudioVariant, readTableAudioVariantBlob, refreshTableAudioStaging, addLog, recordAudioDownloadHistoryDurably, bookQaMode]);
@@ -8078,7 +8078,7 @@ const MainApp = ({
       selected.push({ spec, variant });
     }
     if (!selected.length) {
-      alert('Belum ada audio Ready pada pilihan batch ini. Generate audio atau attach Folder/ZIP terlebih dahulu.');
+      alert('No exact matching recordings are ready for the current Batch selection and generator settings. Generate missing audio first, or open Table Data → Audio to export retained or legacy recordings.');
       return { status: 'empty' };
     }
 
@@ -8339,7 +8339,7 @@ const MainApp = ({
     if (event?.target) event.target.value = '';
     if (!selectedFiles.length) return;
     if (mode !== 'table') {
-      alert('Audio ZIP C3.4.1 saat ini difokuskan untuk Table. Text belum diubah.');
+      alert('Audio ZIP import is currently available for Table decks.');
       return;
     }
     try {
@@ -8365,12 +8365,12 @@ const MainApp = ({
       setAudioStatusTable(scan.matchedCount > 0 ? 'success' : (Object.keys(tableAudioFolderVariantInventory || {}).length ? 'success' : 'empty'));
 
       addLog('System', `Table Audio ZIP: ${scan.archiveCount} archive, ${scan.matchedCount} matched audio, ${scan.orphanCount} orphan, ${scan.unsupportedCount} unsupported.`);
-      alert(`[Table] Audio ZIP scan: ${scan.archiveCount} archive. Matched: ${scan.matchedCount}. Orphan: ${scan.orphanCount}. Unsupported: ${scan.unsupportedCount}.\nZIP dibaca sebagai archive index; audio diekstrak hanya saat diputar.`);
+      alert(`Table Audio ZIP attached: ${scan.archiveCount} archive(s) · ${scan.matchedCount} matched · ${scan.orphanCount} unmatched · ${scan.unsupportedCount} unsupported.\nProLingo reads recordings lazily from the archive during playback.`);
       return scan;
     } catch (error) {
       console.error(error);
-      addLog('Error', `Table Audio ZIP gagal: ${error?.message || error}`);
-      alert(`Audio ZIP gagal dibaca: ${error?.message || error}`);
+      addLog('Error', `Table Audio ZIP failed: ${error?.message || error}`);
+      alert(`Could not read Audio ZIP: ${error?.message || error}`);
       return { status: 'error', error };
     }
   };
@@ -8888,6 +8888,15 @@ const MainApp = ({
   // A4-UI Package A (Book QA only): session-only Global Audio mutations, Quick Audio popover,
   // single Audio Control Center overlay section, and explicit on-demand Edge Health check.
   const [bookQaQuickAudioOpen, setBookQaQuickAudioOpen] = useState(false);
+  const [tableDataOpen, setTableDataOpen] = useState(false);
+  const [tableDataTab, setTableDataTab] = useState('library');
+  useEffect(() => {
+    if (mode !== 'table') setTableDataOpen(false);
+  }, [mode]);
+  const openTableDataManager = useCallback((tab = 'library') => {
+    setTableDataTab(typeof tab === 'string' ? tab : 'library');
+    setTableDataOpen(true);
+  }, []);
   const [bookQaAudioStudioRequest, setBookQaAudioStudioRequest] = useState(null);
   const [bookAudioLibraryFilters, setBookAudioLibraryFilters] = useState({});
   const [bookQaEdgeHealth, setBookQaEdgeHealth] = useState({ status: 'idle', message: 'Not checked' });
@@ -9728,7 +9737,7 @@ const MainApp = ({
   });
 
   return <NowPlayingContext.Provider value={readNowPlaying}>{renderMainAppShellView({
-    playerDetails, setPlayerDetails, dataCommands, tableData, tablePendingFolderCount: tableData.pendingFolder?.count || 0, isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome: handleGoHome, navigationWarning,
+    playerDetails, setPlayerDetails, dataCommands, tableData, tablePendingFolderCount: tableData.pendingFolder?.count || 0, onOpenTableData: mode === 'table' ? openTableDataManager : null, tableDataOpen, tableDataTab, onCloseTableData: () => setTableDataOpen(false), isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome: handleGoHome, navigationWarning,
     bookQaMode, productionBook, handleCreateBookQaSample: requestBookQaSample, bookQaRefreshError, onOpenBookQaData: bookQaMode ? onOpenBookQaData : null, uatTabSlot, uatTable,
     bookQaDatabaseName: productionBook ? '' : bookQaConnection?.dbName || '',
     bookQaRefreshing,

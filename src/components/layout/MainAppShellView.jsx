@@ -17,6 +17,7 @@ import DesktopSystemControls from '../controls/DesktopSystemControls';
 import ChangeReviewModal from '../modals/ChangeReviewModal';
 import ManualEditorModal from '../modals/ManualEditorModal';
 import { RevertAllConfirmModal, DeleteVocabularyModal, ClearViewModal, DeleteDeckModal } from '../modals/ConfirmDialog';
+import TableDataManagerModal from '../table/TableDataManagerModal.jsx';
 import { createEmptySourcePack } from '../../utils/multiSourceUtils';
 import { MOBILE_AUX_TOP_OFFSET, MOBILE_BOTTOM_PLAYER_RESERVE_CSS, getMobilePlayerTopOffset } from '../../constants/layoutConstants';
 import { isSurfaceTop } from '../../services/navigation/appNavigation.js';
@@ -49,7 +50,7 @@ import { getTextWorkspaceBadge } from '../../domain/text/textWorkspaceTaxonomyDo
 export const renderMainAppShellView = (props) => {
   const {
     isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome, navigationWarning, isSystemBusy,
-    bookQaMode = false, bookQaDatabaseName = '', bookQaRefreshing = false, bookQaPending = false, onBookQaRefresh = null, onOpenBookQaData = null, onOpenTableData = null, tablePendingFolderCount = 0, bookQaRefreshError = null, handleCreateBookQaSample, uatTabSlot, uatTable, productionBook = false,
+    bookQaMode = false, bookQaDatabaseName = '', bookQaRefreshing = false, bookQaPending = false, onBookQaRefresh = null, onOpenBookQaData = null, onOpenTableData = null, tableDataOpen = false, tableDataTab = 'library', onCloseTableData = null, tablePendingFolderCount = 0, bookQaRefreshError = null, handleCreateBookQaSample, uatTabSlot, uatTable, productionBook = false,
     playerDetails, setPlayerDetails, dataCommands, tableData = null, detachTable, savedDecks, selectedDeckId, handleLoadDeck, handleDeleteDeckInit, currentDeckName, setCurrentDeckName,
     handleSaveDeck, mode, isCsvDirty, csvChangeSummary, saveUpdatedCSV, folderInputRef, audioZipInputRef,
     sourceInputRef, fullPackInputRef, handleFolderSelect, handleAudioZipSelect, handleSourceUpload, handleFullPackUpload, mobileTab,
@@ -347,6 +348,7 @@ export const renderMainAppShellView = (props) => {
             
             {sidebarSection === 'data' && <DesktopDataWorkspace
               onCreateBookQaSample={handleCreateBookQaSample}
+              onOpenTableData={mode === 'table' ? onOpenTableData : null}
               mode={mode}
               bookQaMode={bookQaMode}
               textareaRef={textareaRef}
@@ -545,6 +547,41 @@ export const renderMainAppShellView = (props) => {
         />
       )}
 
+      {mode === 'table' && tableData && (
+        <TableDataManagerModal
+          open={Boolean(tableDataOpen)}
+          initialTab={tableDataTab}
+          onClose={onCloseTableData}
+          tableData={tableData}
+          savedDecks={savedDecks}
+          selectedDeckId={selectedDeckId}
+          currentDeckName={currentDeckName}
+          setCurrentDeckName={setCurrentDeckName}
+          handleSaveDeck={handleSaveDeck}
+          isSystemBusy={isSystemBusy}
+          playlist={playlist}
+          tableViewMode={tableViewMode}
+          isCsvDirty={isCsvDirty}
+          csvChangeSummary={csvChangeSummary}
+          saveUpdatedCSV={saveUpdatedCSV}
+          setIsChangeReviewOpen={setIsChangeReviewOpen}
+          undoStack={undoStack}
+          undoLastDataChange={undoLastDataChange}
+          isMultiSourceMode={isMultiSourceMode}
+          dirtySourceKeys={dirtySourceKeys}
+          sourcePack={sourcePack}
+          sourceDiagnostics={sourceDiagnostics}
+          sourceChangeSummaries={sourceChangeSummaries}
+          openFullPackPicker={openFullPackPicker}
+          openSourcePicker={openSourcePicker}
+          removeSourceLayer={removeSourceLayer}
+          saveUpdatedSource={saveUpdatedSource}
+          exportMergedDataset={exportMergedDataset}
+          folderInputRef={folderInputRef}
+          lastDraftAutoSaveAt={lastDraftAutoSaveAt}
+        />
+      )}
+
       {bookQaMode && mode === 'text' && typeof onToggleBookQaQuickAudio === 'function' && (!isMobile || mobileTab === 'player') && !playerDetails && (
         <button
           type="button"
@@ -574,8 +611,42 @@ export const renderMainAppShellView = (props) => {
 
 function RunningJob({ open, stop }) {
   const job = React.useSyncExternalStore(subscribeTableBatchTelemetry, getTableBatchTelemetrySnapshot);
-  return <div className="fixed right-3 top-16 z-[90] flex gap-3 rounded bg-slate-900 px-3 text-xs text-white">
-    <button type="button" className="min-h-10" onClick={open}>Batch {job.percent ?? 0}% / {job.status}</button>
-    <button type="button" onClick={stop}>Stop</button>
-  </div>;
+  const total = Number(job?.total || 0);
+  const processed = Number(job?.processed || 0);
+  const percent = total > 0
+    ? Math.min(100, Math.max(0, Math.round((processed / total) * 100)))
+    : Number.isFinite(Number(job?.percent))
+      ? Number(job.percent)
+      : 0;
+  const phaseLabel = job?.packaging?.status && job.packaging.status !== 'idle'
+    ? `ZIP ${job.packaging.status}`
+    : String(job?.status || 'running').replaceAll('-', ' ');
+  return (
+    <div
+      role="status"
+      data-table-running-job-chip="true"
+      className="fixed right-3 top-[70px] z-[90] flex items-center gap-2 rounded-xl border border-indigo-400/50 bg-slate-900/95 px-3 py-2 text-xs text-white shadow-lg backdrop-blur-xs"
+    >
+      <button
+        type="button"
+        onClick={open}
+        className="flex flex-col items-start gap-1 text-left hover:text-indigo-200 transition-colors"
+      >
+        <span className="font-semibold tabular-nums">
+          Batch {percent}% &middot; <span className="capitalize text-slate-300">{phaseLabel}</span>
+          {total > 0 ? ` (${processed}/${total})` : ''}
+        </span>
+        <span className="h-1.5 w-36 overflow-hidden rounded-full bg-slate-700">
+          <span className="block h-full rounded-full bg-indigo-400 transition-[width] duration-200" style={{ width: `${percent}%` }} />
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={stop}
+        className="min-h-8 rounded-lg bg-red-600 hover:bg-red-700 px-2.5 text-[11px] font-semibold text-white transition-colors"
+      >
+        Stop
+      </button>
+    </div>
+  );
 }

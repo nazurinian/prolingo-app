@@ -9,11 +9,12 @@ export default function TableDataCommands({ data, compact = false }) {
   const records = retained.slice(offset, offset + 30);
   const reviewed = records.filter(row => selection.includes(row));
   const record = records.find(row => row.id === id);
-  const button = 'min-h-9 rounded-md border border-slate-300 px-2 text-xs disabled:opacity-50 dark:border-slate-600';
-  return <fieldset disabled={busy} className="flex min-w-0 flex-wrap justify-center gap-2 p-2 text-slate-700 dark:text-slate-200"
+  const button = 'min-h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors disabled:opacity-45';
+  const primaryButton = 'min-h-9 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3 text-xs font-semibold text-white transition-colors disabled:opacity-45';
+  return <fieldset disabled={busy} className="flex min-w-0 flex-wrap justify-center gap-2 pt-1 text-slate-700 dark:text-slate-200"
     data-table-data-state={state} aria-label="Table data">
     {compact && <>
-      <button type="button" className={button} onClick={data.importCsv}>Import CSV</button>
+      <button type="button" className={primaryButton} onClick={data.importCsv}>Import CSV</button>
       <button type="button" className={button} onClick={data.add}>Add Manual</button>
     </>}
     <button type="button" disabled={!available} className={button} onClick={() => data.demo(false)}>Standard demo</button>

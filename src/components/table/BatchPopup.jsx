@@ -1,5 +1,8 @@
 import React from 'react';
-import { X, CheckSquare, Square, XCircle, Loader2, Lock, FileArchive, Music, Trash2, Database, History, HardDrive } from 'lucide-react';
+import {
+  X, CheckSquare, Square, XCircle, Loader2, Lock, FileArchive,
+  Music, Trash2, Database, History, HardDrive, RotateCcw, Play
+} from 'lucide-react';
 import { SafetyConfirmDialog } from '../modals/ConfirmDialog';
 import { clampBatchRangeNumber, resolveBatchRangeConfig } from '../../domain/audio/batchRangeDomain.js';
 import { resolveTableBatchUnavailableVoices } from '../../domain/audio/audioDownloadCoverageDomain.js';
@@ -7,6 +10,7 @@ import { getTableBatchTelemetrySnapshot, subscribeTableBatchTelemetry } from '..
 import { EdgeVoiceOptgroups } from '../common/GroupedVoiceSelect';
 import { initialEdgeVoices } from '../../constants/voiceConstants';
 import { formatEdgeVoiceLabel } from '../../domain/audio/voicePresentationDomain';
+import { SHARED_CONTROL_TOKENS } from '../text/presentation/sharedDesignTokens.js';
 
 const getExpressionSelection = (batchConfig, lang) => {
   const key = lang === 'idn' ? 'expIdn' : 'expEn';
@@ -52,30 +56,28 @@ const compactVoiceLabel = value => {
 
 const summarizeSessionSpecs = session => {
   const specs = Array.isArray(session?.requestedSpecs) ? session.requestedSpecs : [];
-  const books = [...new Set(specs.map(spec => String(spec?.bookId || '').trim()).filter(Boolean))];
+  const decks = [...new Set(specs.map(spec => String(spec?.bookId || '').trim()).filter(Boolean))];
   const voices = [...new Set(specs.map(spec => compactVoiceLabel(spec?.voiceId || spec?.requiredVoiceId)).filter(value => value && value !== '—'))];
   const parts = [...new Set(specs.map(spec => String(spec?.part || '').trim().toUpperCase()).filter(Boolean))];
   return {
-    book: books.length === 1 ? books[0] : books.length > 1 ? `${books[0]} +${books.length - 1}` : 'Current book',
+    deck: decks.length === 1 ? decks[0] : decks.length > 1 ? `${decks[0]} +${decks.length - 1}` : 'Current deck',
     voice: voices.length === 1 ? voices[0] : voices.length > 1 ? voices.join(' + ') : '—',
     parts: parts.length <= 3 ? parts.join(', ') : `${parts.slice(0, 3).join(', ')} +${parts.length - 3}`
   };
 };
 
-const ToggleRow = ({ checked, disabled = false, onClick, children, tone = 'indigo' }) => {
-  const activeClass = tone === 'amber'
-    ? 'text-amber-600 dark:text-amber-400'
-    : tone === 'violet'
-      ? 'text-violet-600 dark:text-violet-400'
-      : 'text-indigo-600 dark:text-indigo-400';
+const ToggleRow = ({ checked, disabled = false, onClick, children, tone = 'blue' }) => {
+  const activeClass = tone === 'violet'
+    ? 'text-violet-700 dark:text-violet-300'
+    : 'text-blue-700 dark:text-blue-300';
   return (
     <button
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className={`flex min-w-0 items-center gap-1.5 text-left text-[11px] font-semibold ${checked ? activeClass : 'text-slate-400 dark:text-slate-500'} ${disabled ? 'cursor-not-allowed opacity-40' : 'hover:opacity-80'}`}
+      className={`flex min-w-0 items-center gap-1.5 text-left text-xs font-semibold ${checked ? activeClass : 'text-slate-400 dark:text-slate-500'} ${disabled ? 'cursor-not-allowed opacity-40' : 'hover:opacity-85'}`}
     >
-      {disabled ? <Lock className="h-3.5 w-3.5 flex-shrink-0"/> : checked ? <CheckSquare className="h-4 w-4 flex-shrink-0"/> : <Square className="h-4 w-4 flex-shrink-0"/>}
+      {disabled ? <Lock className="h-3.5 w-3.5 flex-shrink-0" /> : checked ? <CheckSquare className="h-4 w-4 flex-shrink-0" /> : <Square className="h-4 w-4 flex-shrink-0" />}
       <span className="truncate">{children}</span>
     </button>
   );
@@ -94,7 +96,6 @@ export const BatchPopup = ({
   edgeIndonesianVoice = null,
   aiVoiceName = null,
   advancedDatasetStats,
-  handleBatchRangeBlur,
   runBatchDownload,
   isBatchStopping,
   batchStatusText,
@@ -137,25 +138,25 @@ export const BatchPopup = ({
   const tableSlots = Array.isArray(tableCoverage?.slots) ? tableCoverage.slots : null;
   const tableMissingUnavailableVoices = !isStructuredTextBatch && mode === 'table' && !isGemini
     ? resolveTableBatchUnavailableVoices({
-        batchConfig,
-        generatorEngine,
-        edgeVoice: tableDownloadVoiceEn,
-        edgeIndonesianVoice: tableDownloadVoiceId,
-        edgeVoices,
-        slots: tableSlots,
-        missingOnly: true
-      })
+      batchConfig,
+      generatorEngine,
+      edgeVoice: tableDownloadVoiceEn,
+      edgeIndonesianVoice: tableDownloadVoiceId,
+      edgeVoices,
+      slots: tableSlots,
+      missingOnly: true
+    })
     : [];
   const tableRedownloadUnavailableVoices = !isStructuredTextBatch && mode === 'table' && !isGemini
     ? resolveTableBatchUnavailableVoices({
-        batchConfig,
-        generatorEngine,
-        edgeVoice: tableDownloadVoiceEn,
-        edgeIndonesianVoice: tableDownloadVoiceId,
-        edgeVoices,
-        slots: tableSlots,
-        missingOnly: false
-      })
+      batchConfig,
+      generatorEngine,
+      edgeVoice: tableDownloadVoiceEn,
+      edgeIndonesianVoice: tableDownloadVoiceId,
+      edgeVoices,
+      slots: tableSlots,
+      missingOnly: false
+    })
     : [];
   const tableUnavailableVoices = [...new Set([...tableMissingUnavailableVoices, ...tableRedownloadUnavailableVoices])];
   const hasTableMissingUnavailableVoice = tableMissingUnavailableVoices.length > 0;
@@ -179,264 +180,540 @@ export const BatchPopup = ({
       max: rangeMax
     }));
   };
+
+  // Truthful measurable progress (0–100%) from incremental telemetry counters only
+  const liveTotal = Number(liveBatchTelemetry?.total || 0);
+  const liveProcessed = Number(liveBatchTelemetry?.processed || 0);
+  const livePercent = liveTotal > 0
+    ? Math.min(100, Math.max(0, Math.round((liveProcessed / liveTotal) * 100)))
+    : null;
+  const packagingStatus = liveBatchTelemetry?.packaging?.status || 'idle';
+
   const panelClass = inline
-    ? 'w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden flex flex-col animate-in fade-in duration-150'
-    : 'absolute top-full left-0 mt-2 w-64 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xl rounded-xl z-[100] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200';
+    ? 'w-full bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col animate-in fade-in duration-150'
+    : 'absolute top-full left-0 mt-2 w-72 bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-2xl rounded-2xl z-[100] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200';
 
   return (
     <div ref={batchPanelRef} className={panelClass}>
-      <div className="bg-slate-800 text-white px-3 py-2 text-xs font-bold flex items-center justify-between gap-2">
-        <span>Batch Download ({isStructuredTextBatch ? 'Structured Text' : mode})</span>
-        <span className={`ml-auto rounded-full px-2 py-0.5 text-[8px] font-black uppercase ${isGemini ? 'bg-purple-500/25 text-purple-100' : 'bg-teal-500/25 text-teal-100'}`}>{isStructuredTextBatch ? 'Edge Download Profile' : isGemini ? 'Gemini • EN only' : 'Edge • EN + IDN'}</span>
-        {showClose && <button type="button" onClick={() => setIsBatchOpen(false)} className="rounded p-1 hover:bg-white/10" aria-label="Close batch"><X className="w-3.5 h-3.5"/></button>}
+      <div className="border-b border-slate-200/90 dark:border-slate-800 bg-slate-50/85 dark:bg-slate-950/60 px-4 py-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-sm font-bold text-slate-900 dark:text-white truncate">
+            Batch Audio Download
+          </span>
+          <span className={`rounded-md px-2 py-0.5 text-[10px] font-semibold shrink-0 ${isGemini ? 'bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-200' : 'bg-teal-100 text-teal-800 dark:bg-teal-950/60 dark:text-teal-200'}`}>
+            {isStructuredTextBatch ? 'Edge Profile' : isGemini ? 'Gemini · EN only' : 'Edge · EN + ID'}
+          </span>
+        </div>
+        {showClose && (
+          <button
+            type="button"
+            onClick={() => setIsBatchOpen(false)}
+            className={`h-8 w-8 inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 ${SHARED_CONTROL_TOKENS.focusRing}`}
+            aria-label="Close Batch Download"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
-      <div className="p-3 space-y-3">
+      <div className="p-3.5 sm:p-4 space-y-3.5">
         {isStructuredTextBatch ? (
           <>
             <div className="grid gap-2">
-              <label className="text-[9px] font-bold text-slate-500">Global Edge EN download
-                <select disabled={structuredTextBatch?.running} value={structuredTextBatch?.preferences?.edgeTextVoiceId || ''} onChange={e => structuredTextBatch?.onPreferencesChange?.({ edgeTextVoiceId: e.target.value })} className="mt-1 w-full rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-xs dark:text-white">
+              <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Global Edge EN download
+                <select disabled={structuredTextBatch?.running} value={structuredTextBatch?.preferences?.edgeTextVoiceId || ''} onChange={e => structuredTextBatch?.onPreferencesChange?.({ edgeTextVoiceId: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs dark:text-white">
                   {structuredTextBatch?.preferences?.edgeTextVoiceId && !(structuredTextBatch?.voices || []).some(v => v.id === structuredTextBatch.preferences.edgeTextVoiceId) && <option value={structuredTextBatch.preferences.edgeTextVoiceId} disabled>Unavailable · {structuredTextBatch.preferences.edgeTextVoiceId}</option>}
                   <EdgeVoiceOptgroups voices={structuredTextBatch?.voices} context="main" />
                 </select>
               </label>
-              <label className="text-[9px] font-bold text-slate-500">Global Edge ID / Meaning download
-                <select disabled={structuredTextBatch?.running} value={structuredTextBatch?.preferences?.edgeMeaningVoiceId || ''} onChange={e => structuredTextBatch?.onPreferencesChange?.({ edgeMeaningVoiceId: e.target.value })} className="mt-1 w-full rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-xs dark:text-white">
+              <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Global Edge ID / Meaning download
+                <select disabled={structuredTextBatch?.running} value={structuredTextBatch?.preferences?.edgeMeaningVoiceId || ''} onChange={e => structuredTextBatch?.onPreferencesChange?.({ edgeMeaningVoiceId: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs dark:text-white">
                   {structuredTextBatch?.preferences?.edgeMeaningVoiceId && !(structuredTextBatch?.voices || []).some(v => v.id === structuredTextBatch.preferences.edgeMeaningVoiceId) && <option value={structuredTextBatch.preferences.edgeMeaningVoiceId} disabled>Unavailable · {structuredTextBatch.preferences.edgeMeaningVoiceId}</option>}
                   <EdgeVoiceOptgroups voices={structuredTextBatch?.voices} context="meaning" />
                 </select>
               </label>
             </div>
-            <div className="flex gap-3 rounded-lg border border-slate-100 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/30 p-2.5">
-              <ToggleRow checked={structuredTextBatch?.preferences?.generateText !== false} disabled={structuredTextBatch?.running} onClick={() => structuredTextBatch?.onPreferencesChange?.({ generateText: structuredTextBatch?.preferences?.generateText === false })}>EN</ToggleRow>
-              <ToggleRow checked={structuredTextBatch?.preferences?.generateMeaning !== false} disabled={structuredTextBatch?.running} onClick={() => structuredTextBatch?.onPreferencesChange?.({ generateMeaning: structuredTextBatch?.preferences?.generateMeaning === false })} tone="amber">ID</ToggleRow>
+            <div className="flex gap-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-950/40 p-2.5">
+              <ToggleRow checked={structuredTextBatch?.preferences?.generateText !== false} disabled={structuredTextBatch?.running} onClick={() => structuredTextBatch?.onPreferencesChange?.({ generateText: structuredTextBatch?.preferences?.generateText === false })} tone="blue">English (EN)</ToggleRow>
+              <ToggleRow checked={structuredTextBatch?.preferences?.generateMeaning !== false} disabled={structuredTextBatch?.running} onClick={() => structuredTextBatch?.onPreferencesChange?.({ generateMeaning: structuredTextBatch?.preferences?.generateMeaning === false })} tone="violet">Indonesian (ID)</ToggleRow>
             </div>
-            <div className="rounded-lg border border-violet-100 dark:border-violet-900 bg-violet-50/50 dark:bg-violet-950/15 p-2.5 text-[9px]" data-audio-coverage-summary="text">
-              <div className="flex justify-between font-black text-violet-700 dark:text-violet-300"><span>Audio Coverage</span><span>{coverage?.covered || 0}/{coverage?.total || 0}</span></div>
-              <div className="mt-1 grid grid-cols-2 gap-1 text-slate-500 dark:text-slate-400">
-                <span>Ready: {coverage?.ready || 0}</span><span>Exported history*: {coverage?.downloaded || 0}</span>
-                <span>Other voice: {coverage?.otherVoice || 0}</span><span>Stale: {coverage?.stale || 0}</span>
-                <span>Missing: {coverage?.missing || 0}</span><span className="font-black text-amber-600 dark:text-amber-300">Need: {coverage?.needDownload || 0}</span>
+            <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-950/40 p-3 text-xs" data-audio-coverage-summary="text">
+              <div className="flex justify-between font-bold text-slate-800 dark:text-slate-100">
+                <span>Audio Coverage</span>
+                <span className="tabular-nums">{coverage?.covered || 0}/{coverage?.total || 0}</span>
               </div>
-              <p className="mt-1.5 text-[8px] text-slate-400">Export history records a browser request. Attached files are for playback only.</p>
+              <div className="mt-1.5 grid grid-cols-2 gap-1 text-[11px] text-slate-600 dark:text-slate-400">
+                <span>Ready: {coverage?.ready || 0}</span>
+                <span>Exported history*: {coverage?.downloaded || 0}</span>
+                <span>Other voice: {coverage?.otherVoice || 0}</span>
+                <span>Stale: {coverage?.stale || 0}</span>
+                <span>Missing: {coverage?.missing || 0}</span>
+                <span className="font-bold text-amber-700 dark:text-amber-300">Need generation: {coverage?.needDownload || 0}</span>
+              </div>
             </div>
-            {structuredTextBatch?.running ? <button type="button" onClick={structuredTextBatch?.cancel} className="w-full rounded bg-red-500 py-2 text-xs font-bold text-white"><Loader2 className="mr-1 inline h-3 w-3 animate-spin"/>{structuredTextBatch?.statusText || 'STOP BATCH'}</button> : <>
-              <button type="button" disabled={!(coverage?.needDownload || 0)} onClick={structuredTextBatch?.downloadMissing} className="w-full rounded bg-indigo-600 py-2 text-xs font-bold text-white disabled:opacity-35"><DownloadCloudIcon className="mr-1 inline h-3 w-3"/>DOWNLOAD MISSING ({coverage?.needDownload || 0})</button>
-              <button type="button" disabled={!(coverage?.total || 0)} onClick={structuredTextBatch?.redownloadAll} className="w-full rounded border border-slate-200 dark:border-slate-700 py-2 text-[10px] font-bold text-slate-600 dark:text-slate-300 disabled:opacity-35">REDOWNLOAD ALL ({coverage?.total || 0})</button>
-            </>}
+            {structuredTextBatch?.running ? (
+              <button type="button" onClick={structuredTextBatch?.cancel} className="w-full min-h-10 rounded-lg bg-red-600 hover:bg-red-700 text-xs font-semibold text-white">
+                <Loader2 className="mr-1.5 inline h-3.5 w-3.5 animate-spin" />{structuredTextBatch?.statusText || 'Stop Batch'}
+              </button>
+            ) : (
+              <div className="space-y-2">
+                <button type="button" disabled={!(coverage?.needDownload || 0)} onClick={structuredTextBatch?.downloadMissing} className="w-full min-h-10 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-xs font-semibold text-white disabled:opacity-35">
+                  <DownloadCloudIcon className="mr-1.5 inline h-3.5 w-3.5" />Download Missing ({coverage?.needDownload || 0})
+                </button>
+                <button type="button" disabled={!(coverage?.total || 0)} onClick={structuredTextBatch?.redownloadAll} className="w-full min-h-9 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 disabled:opacity-35">
+                  Regenerate All ({coverage?.total || 0})
+                </button>
+              </div>
+            )}
           </>
         ) : mode === 'table' ? (
           <>
-            <div className="rounded-lg border border-cyan-100 dark:border-cyan-900 bg-cyan-50/50 dark:bg-cyan-950/15 px-2.5 py-2 text-[9px]">
-              <div className="font-black uppercase tracking-wide text-cyan-700 dark:text-cyan-300">Current download voices</div>
-              <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-slate-500 dark:text-slate-400">
-                <span><strong className="text-slate-700 dark:text-slate-200">EN:</strong> {compactVoiceLabel(tableDownloadVoiceEn)}</span>
-                <span><strong className="text-slate-700 dark:text-slate-200">ID:</strong> {isGemini ? 'locked' : compactVoiceLabel(tableDownloadVoiceId)}</span>
+            {/* Active Download Voices */}
+            <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-950/40 px-3 py-2.5 text-[11px] space-y-1">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-bold text-slate-800 dark:text-slate-100">Active generator voices</span>
+                <span className="text-slate-600 dark:text-slate-300">EN: <strong className="text-blue-700 dark:text-blue-300">{compactVoiceLabel(tableDownloadVoiceEn)}</strong></span>
+                <span className="text-slate-600 dark:text-slate-300">ID: <strong className="text-violet-700 dark:text-violet-300">{isGemini ? 'Locked' : compactVoiceLabel(tableDownloadVoiceId)}</strong></span>
               </div>
-              <p className="mt-1 text-[8px] text-slate-400">Changing the System download voice recalculates Ready/Missing for that voice; older voice variants remain stored.</p>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                Changing generator voices or speed/pitch recalculates exact-match eligibility; previous recordings remain stored and playable.
+              </p>
             </div>
-            <div className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg border border-slate-100 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/30 p-2.5">
-              <ToggleRow checked={batchConfig.doWord} disabled={isBatchDownloading} onClick={() => setBatchConfig(p => ({ ...p, doWord: !p.doWord }))}>Word EN</ToggleRow>
-              <ToggleRow checked={batchConfig.doWordTranslation} disabled={isBatchDownloading || isGemini} onClick={() => setBatchConfig(p => ({ ...p, doWordTranslation: !p.doWordTranslation }))} tone="amber">Word IDN</ToggleRow>
-              <ToggleRow checked={batchConfig.doSentence} disabled={isBatchDownloading} onClick={() => setBatchConfig(p => ({ ...p, doSentence: !p.doSentence }))}>Sentence EN</ToggleRow>
-              <ToggleRow checked={batchConfig.doMeaning} disabled={isBatchDownloading || isGemini} onClick={() => setBatchConfig(p => ({ ...p, doMeaning: !p.doMeaning }))} tone="amber">Meaning IDN</ToggleRow>
+
+            {/* Part Selection */}
+            <div className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-950/40 p-3">
+              <ToggleRow checked={batchConfig.doWord} disabled={isBatchDownloading} onClick={() => setBatchConfig(p => ({ ...p, doWord: !p.doWord }))} tone="blue">Word (EN)</ToggleRow>
+              <ToggleRow checked={batchConfig.doWordTranslation} disabled={isBatchDownloading || isGemini} onClick={() => setBatchConfig(p => ({ ...p, doWordTranslation: !p.doWordTranslation }))} tone="violet">Meaning (ID)</ToggleRow>
+              <ToggleRow checked={batchConfig.doSentence} disabled={isBatchDownloading} onClick={() => setBatchConfig(p => ({ ...p, doSentence: !p.doSentence }))} tone="blue">Sentence (EN)</ToggleRow>
+              <ToggleRow checked={batchConfig.doMeaning} disabled={isBatchDownloading || isGemini} onClick={() => setBatchConfig(p => ({ ...p, doMeaning: !p.doMeaning }))} tone="violet">Translation (ID)</ToggleRow>
             </div>
 
             {advancedDatasetStats.hasAdvanced && (
-              <div className="rounded-lg border border-violet-100 dark:border-violet-900 bg-violet-50/40 dark:bg-violet-950/10 p-2.5 space-y-2">
+              <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-950/40 p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[9px] font-black uppercase tracking-wider text-violet-600 dark:text-violet-300">Expressions</span>
-                  <div className="flex items-center gap-1.5 text-[9px] font-bold">
-                    <button type="button" disabled={isBatchDownloading} onClick={() => setAllExpressions(setBatchConfig, 'en', !expEn.every(Boolean))} className="rounded border border-violet-200 dark:border-violet-800 px-1.5 py-0.5 text-violet-600 dark:text-violet-300 disabled:opacity-40">{expEn.every(Boolean) ? 'EN none' : 'EN all'}</button>
-                    <button type="button" disabled={isBatchDownloading || isGemini} onClick={() => setAllExpressions(setBatchConfig, 'idn', !expIdn.every(Boolean))} className="rounded border border-amber-200 dark:border-amber-800 px-1.5 py-0.5 text-amber-600 dark:text-amber-300 disabled:opacity-40">{isGemini ? 'IDN locked' : expIdn.every(Boolean) ? 'IDN none' : 'IDN all'}</button>
+                  <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Advanced Expressions</span>
+                  <div className="flex items-center gap-1.5 text-[10px] font-semibold">
+                    <button type="button" disabled={isBatchDownloading} onClick={() => setAllExpressions(setBatchConfig, 'en', !expEn.every(Boolean))} className="rounded-md border border-blue-200 dark:border-blue-800 px-2 py-0.5 text-blue-700 dark:text-blue-300 disabled:opacity-40">
+                      {expEn.every(Boolean) ? 'EN none' : 'EN all'}
+                    </button>
+                    <button type="button" disabled={isBatchDownloading || isGemini} onClick={() => setAllExpressions(setBatchConfig, 'idn', !expIdn.every(Boolean))} className="rounded-md border border-violet-200 dark:border-violet-800 px-2 py-0.5 text-violet-700 dark:text-violet-300 disabled:opacity-40">
+                      {isGemini ? 'ID locked' : expIdn.every(Boolean) ? 'ID none' : 'ID all'}
+                    </button>
                   </div>
                 </div>
-                <div className="grid grid-cols-[1fr_1fr] gap-x-3 gap-y-1.5">
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
                   {[0, 1, 2, 3, 4].map(index => (
                     <React.Fragment key={index}>
-                      <ToggleRow checked={expEn[index]} disabled={isBatchDownloading} onClick={() => toggleExpression(setBatchConfig, 'en', index)} tone="violet">EXP{index + 1} EN</ToggleRow>
-                      <ToggleRow checked={expIdn[index]} disabled={isBatchDownloading || isGemini} onClick={() => toggleExpression(setBatchConfig, 'idn', index)} tone="amber">EXP{index + 1} IDN</ToggleRow>
+                      <ToggleRow checked={expEn[index]} disabled={isBatchDownloading} onClick={() => toggleExpression(setBatchConfig, 'en', index)} tone="blue">EXP{index + 1} (EN)</ToggleRow>
+                      <ToggleRow checked={expIdn[index]} disabled={isBatchDownloading || isGemini} onClick={() => toggleExpression(setBatchConfig, 'idn', index)} tone="violet">EXP{index + 1} (ID)</ToggleRow>
                     </React.Fragment>
                   ))}
                 </div>
-                {isGemini && <p className="text-[9px] leading-relaxed text-purple-500 dark:text-purple-300">Gemini hanya menghasilkan audio English. Semua field IDN dikunci dan tidak ikut batch.</p>}
+                {isGemini && (
+                  <p className="text-[10px] text-amber-700 dark:text-amber-300">
+                    Gemini generates English audio only. Indonesian fields are locked and excluded from the batch.
+                  </p>
+                )}
               </div>
             )}
           </>
         ) : (
-          <div className="text-xs text-slate-400 italic">Legacy Text batch.</div>
+          <div className="text-xs text-slate-500 italic">Legacy Text batch.</div>
         )}
 
-        {!isStructuredTextBatch && mode === 'table' && liveBatchTelemetry?.sessionId && <div className="rounded-lg border border-cyan-100 dark:border-cyan-900 bg-cyan-50/60 dark:bg-cyan-950/15 p-2.5 text-[9px]" data-live-batch-telemetry="table">
-          <div className="flex items-center justify-between gap-2 font-black text-cyan-700 dark:text-cyan-300"><span>Live Batch • {String(liveBatchTelemetry.status || 'idle').replaceAll('-', ' ')}</span><span>{liveBatchTelemetry.processed || 0}/{liveBatchTelemetry.total || 0}</span></div>
-          <div className="mt-1 grid grid-cols-2 gap-1 text-slate-500 dark:text-slate-400"><span>Ready est.: {liveBatchTelemetry.readyEstimate || 0}</span><span>Need est.: {liveBatchTelemetry.missingEstimate || 0}</span><span>Generated: {liveBatchTelemetry.generated || 0}</span><span>Skipped Ready: {liveBatchTelemetry.skippedReady || 0}</span><span>Failed: {liveBatchTelemetry.failed || 0}</span><span>Remaining: {liveBatchTelemetry.remaining || 0}</span></div>
-          <p className="mt-1 text-[8px] text-cyan-600/80 dark:text-cyan-300/80">Cancelled {liveBatchTelemetry.cancelled || 0} / Pending {liveBatchTelemetry.unstarted || 0} / In flight {liveBatchTelemetry.inFlight || 0} / ZIP {liveBatchTelemetry.packaging?.status || 'idle'}</p>
-        </div>}
+        {/* Truthful 0–100% Live Telemetry & Progress Bar */}
+        {!isStructuredTextBatch && mode === 'table' && liveBatchTelemetry?.sessionId && (
+          <div className="rounded-xl border border-indigo-200/90 dark:border-indigo-800/80 bg-indigo-50/50 dark:bg-indigo-950/25 p-3 space-y-2" data-live-batch-telemetry="table">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-bold text-indigo-900 dark:text-indigo-100 capitalize">
+                  {String(liveBatchTelemetry.status || 'idle').replaceAll('-', ' ')}
+                </span>
+                {packagingStatus && packagingStatus !== 'idle' && (
+                  <span className="rounded bg-white/80 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
+                    ZIP: {packagingStatus}
+                  </span>
+                )}
+              </div>
+              <span className="font-mono text-xs font-bold tabular-nums text-indigo-700 dark:text-indigo-200">
+                {livePercent !== null ? `${livePercent}%` : '—'} ({liveProcessed}/{liveTotal})
+              </span>
+            </div>
 
-        {!isStructuredTextBatch && mode === 'table' && <div className="rounded-lg border border-indigo-100 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/15 p-2.5 text-[9px]" data-audio-coverage-summary="table">
-          <div className="flex justify-between font-black text-indigo-700 dark:text-indigo-300"><span>Audio Coverage</span><span>{coverage?.covered || 0}/{coverage?.total || 0}</span></div>
-          <div className="mt-1 grid grid-cols-2 gap-1 text-slate-500 dark:text-slate-400"><span>Ready: {coverage?.ready || 0}</span><span>Exported history*: {coverage?.downloaded || 0}</span><span>Other voice: {coverage?.otherVoice || 0}</span><span>Missing: {coverage?.missing || 0}</span></div>
-          <p className="mt-1 font-black text-amber-600 dark:text-amber-300">Need source/current voice: {coverage?.needDownload || 0}</p>
-        </div>}
+            {livePercent !== null && (
+              <div
+                role="progressbar"
+                aria-label="Batch download progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={livePercent}
+                className="h-2 w-full overflow-hidden rounded-full bg-indigo-100 dark:bg-slate-800"
+              >
+                <div
+                  className="h-full rounded-full bg-indigo-600 dark:bg-indigo-400 transition-[width] duration-200"
+                  style={{ width: `${livePercent}%` }}
+                />
+              </div>
+            )}
 
-        {!isStructuredTextBatch && <div className="flex gap-2 items-center text-xs">
-          <span className="text-slate-500">Range:</span>
-          <input
-            type="number"
-            className="w-14 border rounded p-1 dark:bg-slate-700 dark:border-slate-600 dark:text-white"
-            min={1}
-            max={rangeMax}
-            step={1}
-            inputMode="numeric"
-            value={batchConfig.start}
-            onChange={e => updateTableRange('start', e.target.value)}
-            onBlur={e => updateTableRange('start', e.target.value, true)}
-            onWheel={e => e.currentTarget.blur()}
-            disabled={isBatchDownloading}
-          />
-          <span className="dark:text-slate-400">-</span>
-          <input
-            type="number"
-            className="w-14 border rounded p-1 dark:bg-slate-700 dark:border-slate-600 dark:text-white"
-            min={1}
-            max={rangeMax}
-            step={1}
-            inputMode="numeric"
-            value={batchConfig.end}
-            onChange={e => updateTableRange('end', e.target.value)}
-            onBlur={e => updateTableRange('end', e.target.value, true)}
-            onWheel={e => e.currentTarget.blur()}
-            disabled={isBatchDownloading}
-          />
-          {mode === 'table' && <span className="ml-auto text-[9px] font-bold text-slate-400">1–{rangeMax}</span>}
-        </div>}
+            {(liveBatchTelemetry.currentDisplayId != null || liveBatchTelemetry.currentLabel) && (
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                Current target: {liveBatchTelemetry.currentDisplayId != null ? `#${liveBatchTelemetry.currentDisplayId}` : ''} {liveBatchTelemetry.currentLabel || ''}
+              </p>
+            )}
 
-        {!isStructuredTextBatch && mode === 'table' && <div className="rounded-lg border border-emerald-100 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/15 p-2.5 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <ToggleRow checked={batchConfig?.autoExportZip !== false} disabled={isBatchDownloading} onClick={() => setBatchConfig(prev => ({ ...prev, autoExportZip: prev?.autoExportZip === false }))}>Auto Export ZIP</ToggleRow>
-            <span className="text-[8px] font-bold text-slate-400">Dataset staged {stagingSummary?.count || 0} • {formatBytes(stagingSummary?.bytes || 0)}</span>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px] tabular-nums">
+              <div className="rounded-lg bg-white/85 dark:bg-slate-900/60 px-2 py-1">
+                <span className="text-slate-500 dark:text-slate-400">Generated:</span> <strong className="text-emerald-700 dark:text-emerald-300">{liveBatchTelemetry.generated || 0}</strong>
+              </div>
+              <div className="rounded-lg bg-white/85 dark:bg-slate-900/60 px-2 py-1">
+                <span className="text-slate-500 dark:text-slate-400">Skipped ready:</span> <strong className="text-slate-800 dark:text-slate-100">{liveBatchTelemetry.skippedReady || 0}</strong>
+              </div>
+              <div className="rounded-lg bg-white/85 dark:bg-slate-900/60 px-2 py-1">
+                <span className="text-slate-500 dark:text-slate-400">Failed:</span> <strong className={liveBatchTelemetry.failed ? 'text-rose-600 dark:text-rose-400' : 'text-slate-800 dark:text-slate-100'}>{liveBatchTelemetry.failed || 0}</strong>
+              </div>
+              <div className="rounded-lg bg-white/85 dark:bg-slate-900/60 px-2 py-1">
+                <span className="text-slate-500 dark:text-slate-400">Remaining:</span> <strong className="text-slate-800 dark:text-slate-100">{liveBatchTelemetry.remaining || 0}</strong>
+              </div>
+            </div>
+
+            {((liveBatchTelemetry.cancelled || 0) > 0 || (liveBatchTelemetry.inFlight || 0) > 0) && (
+              <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                Cancelled: {liveBatchTelemetry.cancelled || 0} &middot; Pending: {liveBatchTelemetry.unstarted || 0} &middot; In flight: {liveBatchTelemetry.inFlight || 0}
+              </p>
+            )}
           </div>
-          <p className="text-[8px] leading-relaxed text-slate-400">ZIP export keeps recordings in staging. Low space pauses generation. Check saved files before releasing audio.</p>
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-100 dark:border-emerald-900 bg-white/65 dark:bg-slate-900/30 px-2 py-2 text-[8px]">
-            <span className="min-w-0 text-slate-500 dark:text-slate-400"><HardDrive className="mr-1 inline h-3 w-3"/>All Table: <strong>{allStagingSummary?.count || 0}</strong> • {formatBytes(allStagingSummary?.bytes || 0)}</span>
-            <button type="button" disabled={isBatchDownloading || !onClearAllStaging || !(allStagingSummary?.count > 0)} onClick={() => setClearAllStagingConfirmOpen(true)} className="shrink-0 rounded border border-rose-200 dark:border-rose-900 px-2 py-1 font-black text-rose-700 dark:text-rose-300 disabled:opacity-35">RELEASE STANDALONE</button>
+        )}
+
+        {/* Coverage & Range */}
+        {!isStructuredTextBatch && mode === 'table' && (
+          <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-950/40 p-3 space-y-2.5" data-audio-coverage-summary="table">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-slate-800 dark:text-slate-100">
+                Exact Coverage ({coverage?.covered || 0}/{coverage?.total || 0})
+              </span>
+              <span className="font-semibold text-amber-700 dark:text-amber-300 tabular-nums">
+                Need generation: {coverage?.needDownload || 0}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
+              <span>Ready: <strong className="text-slate-800 dark:text-slate-100">{coverage?.ready || 0}</strong></span>
+              <span>Exported*: <strong className="text-slate-800 dark:text-slate-100">{coverage?.downloaded || 0}</strong></span>
+              <span>Other voice: <strong className="text-slate-800 dark:text-slate-100">{coverage?.otherVoice || 0}</strong></span>
+              <span>Missing: <strong className="text-slate-800 dark:text-slate-100">{coverage?.missing || 0}</strong></span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200/70 dark:border-slate-800 text-xs">
+              <span className="font-semibold text-slate-600 dark:text-slate-300">Card range:</span>
+              <input
+                type="number"
+                aria-label="Start card number"
+                className="w-16 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-xs font-mono text-slate-900 dark:text-white"
+                min={1}
+                max={rangeMax}
+                step={1}
+                inputMode="numeric"
+                value={batchConfig.start}
+                onChange={e => updateTableRange('start', e.target.value)}
+                onBlur={e => updateTableRange('start', e.target.value, true)}
+                onWheel={e => e.currentTarget.blur()}
+                disabled={isBatchDownloading}
+              />
+              <span className="text-slate-400">to</span>
+              <input
+                type="number"
+                aria-label="End card number"
+                className="w-16 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-xs font-mono text-slate-900 dark:text-white"
+                min={1}
+                max={rangeMax}
+                step={1}
+                inputMode="numeric"
+                value={batchConfig.end}
+                onChange={e => updateTableRange('end', e.target.value)}
+                onBlur={e => updateTableRange('end', e.target.value, true)}
+                onWheel={e => e.currentTarget.blur()}
+                disabled={isBatchDownloading}
+              />
+              <span className="ml-auto text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">1–{rangeMax}</span>
+            </div>
           </div>
-          <button type="button" disabled={isBatchDownloading || !onExportCurrentMp3 || !(coverage?.ready > 0)} onClick={() => setDirectMp3ConfirmOpen(true)} className="w-full rounded border border-emerald-200 dark:border-emerald-800 py-2 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 disabled:opacity-35"><Music className="mr-1 inline h-3 w-3"/>EXPORT READY MP3 • {coverage?.ready || 0} available</button>
-          <p className="text-[8px] leading-relaxed text-slate-400">Uses the current Batch range, selected audio types, and active download voices. All Ready files are exported; browser downloads are throttled in waves of max {directMp3Limit}.</p>
-          <button type="button" disabled={isBatchDownloading || !onExportCurrentZip || !(coverage?.total > 0) || coverage?.ready !== coverage?.total} onClick={() => setConsolidatedZipConfirmOpen(true)} className="w-full rounded border border-sky-200 dark:border-sky-800 py-2 text-[10px] font-bold text-sky-700 dark:text-sky-300 disabled:opacity-35"><FileArchive className="mr-1 inline h-3 w-3"/>{coverage?.ready === coverage?.total && coverage?.total > 0 ? `BUILD CONSOLIDATED ZIP • ${coverage.ready}/${coverage.total} Ready` : `FULL ZIP PENDING • ${coverage?.needDownload || 0} need source`}</button>
-          <p className="text-[8px] leading-relaxed text-slate-400">Only exact generated recordings qualify. Attached files remain available for playback. Full export unlocks only when every selected slot is truly Ready now.</p>
-        </div>}
+        )}
+
+        {/* Export & Staging Options */}
+        {!isStructuredTextBatch && mode === 'table' && (
+          <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-950/40 p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <ToggleRow checked={batchConfig?.autoExportZip !== false} disabled={isBatchDownloading} onClick={() => setBatchConfig(prev => ({ ...prev, autoExportZip: prev?.autoExportZip === false }))} tone="blue">
+                Auto Export ZIP after batch
+              </ToggleRow>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Deck staged: {stagingSummary?.count || 0} ({formatBytes(stagingSummary?.bytes || 0)})
+              </span>
+            </div>
+            <p className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">
+              Browser ZIP export retains staged copies until you release them. Low storage pauses generation safely.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={isBatchDownloading || !onExportCurrentMp3 || !(coverage?.ready > 0)}
+                onClick={() => setDirectMp3ConfirmOpen(true)}
+                className="min-h-9 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-800 px-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300 disabled:opacity-35 inline-flex items-center justify-center gap-1.5"
+              >
+                <Music className="h-3.5 w-3.5" /> Export Ready MP3 ({coverage?.ready || 0})
+              </button>
+              <button
+                type="button"
+                disabled={isBatchDownloading || !onExportCurrentZip || !(coverage?.total > 0) || coverage?.ready !== coverage?.total}
+                onClick={() => setConsolidatedZipConfirmOpen(true)}
+                className="min-h-9 rounded-lg border border-sky-200 dark:border-sky-800 bg-white dark:bg-slate-800 px-3 text-xs font-semibold text-sky-700 dark:text-sky-300 disabled:opacity-35 inline-flex items-center justify-center gap-1.5"
+              >
+                <FileArchive className="h-3.5 w-3.5" />
+                {coverage?.ready === coverage?.total && coverage?.total > 0
+                  ? `Build Full ZIP (${coverage.ready}/${coverage.total})`
+                  : `Full ZIP (${coverage?.needDownload || 0} missing)`}
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/50 px-2.5 py-2 text-[11px]">
+              <span className="text-slate-600 dark:text-slate-300">
+                <HardDrive className="mr-1 inline h-3.5 w-3.5 text-slate-400" />
+                All Table staged: <strong>{allStagingSummary?.count || 0}</strong> ({formatBytes(allStagingSummary?.bytes || 0)})
+              </span>
+              <button
+                type="button"
+                disabled={isBatchDownloading || !onClearAllStaging || !(allStagingSummary?.count > 0)}
+                onClick={() => setClearAllStagingConfirmOpen(true)}
+                className="rounded-md border border-rose-200 dark:border-rose-900 px-2 py-1 text-[10px] font-semibold text-rose-700 dark:text-rose-300 disabled:opacity-35"
+              >
+                Release Standalone
+              </button>
+            </div>
+          </div>
+        )}
 
         {!isStructuredTextBatch && hasTableUnavailableVoice && (
-          <div className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-2.5 py-2 text-[9px] font-bold text-amber-800 dark:text-amber-200" role="alert" data-table-batch-unavailable-warning="true">
-            Unavailable Edge voice selected ({tableUnavailableVoices.map(id => formatEdgeVoiceLabel(id, { edgeVoices })).join(', ')}). {hasTableMissingUnavailableVoice ? 'Switch to an available voice before downloading (no silent substitution).' : 'Download Missing does not require this voice; switch before re-downloading Ready slots.'}
+          <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200" role="alert" data-table-batch-unavailable-warning="true">
+            Unavailable Edge voice selected ({tableUnavailableVoices.map(id => formatEdgeVoiceLabel(id, { edgeVoices })).join(', ')}).{' '}
+            {hasTableMissingUnavailableVoice
+              ? 'Switch to an available voice before generating (no silent substitution).'
+              : 'Download Missing does not require this voice; switch before regenerating Ready slots.'}
           </div>
         )}
 
-        {!isStructuredTextBatch && <button
-          type="button"
-          disabled={!isBatchDownloading && (hasTableMissingUnavailableVoice || !(coverage?.needDownload || 0))}
-          onClick={isBatchDownloading ? runBatchDownload : () => runBatchDownload?.({ missingOnly: true })}
-          className={`w-full py-2 rounded text-xs font-bold flex items-center justify-center gap-2 text-white transition-colors
-            ${isBatchStopping ? 'bg-slate-300 text-slate-500 cursor-not-allowed' : ''}
-            ${isBatchDownloading && !isBatchStopping ? 'bg-red-500 hover:bg-red-600' : ''}
-            ${!isBatchDownloading && !isBatchStopping && !hasTableMissingUnavailableVoice && (coverage?.needDownload || 0) ? 'bg-indigo-600 hover:bg-indigo-700' : ''}
-            ${!isBatchDownloading && (hasTableMissingUnavailableVoice || !(coverage?.needDownload || 0)) ? 'bg-slate-300 dark:bg-slate-700 text-slate-500 cursor-not-allowed opacity-60' : ''}
-          `}
-        >
-          {isBatchDownloading ? (
-            <>
-              {isBatchStopping ? <XCircle className="w-3 h-3"/> : <Loader2 className="w-3 h-3 animate-spin"/>}
-              {isBatchStopping ? 'Stopping...' : (batchStatusText || 'STOP BATCH')}
-            </>
-          ) : (
-            <><DownloadCloudIcon className="w-3 h-3"/>DOWNLOAD MISSING ({coverage?.needDownload ?? '—'})</>
-          )}
-        </button>}
-        {!isStructuredTextBatch && mode === 'table' && !isBatchDownloading && <button type="button" disabled={hasTableRedownloadUnavailableVoice || !(coverage?.total || 0)} onClick={() => setRedownloadConfirmOpen(true)} className="w-full rounded border border-slate-200 dark:border-slate-700 py-2 text-[10px] font-bold text-slate-600 dark:text-slate-300 disabled:opacity-35">REDOWNLOAD SELECTED ({coverage?.total || 0})</button>}
+        {/* Primary Action Buttons */}
+        {!isStructuredTextBatch && (
+          <div className="space-y-2">
+            <button
+              type="button"
+              disabled={!isBatchDownloading && (hasTableMissingUnavailableVoice || !(coverage?.needDownload || 0))}
+              onClick={isBatchDownloading ? runBatchDownload : () => runBatchDownload?.({ missingOnly: true })}
+              className={`w-full min-h-10 rounded-xl text-xs font-bold flex items-center justify-center gap-2 text-white transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
+                isBatchStopping
+                  ? 'bg-slate-400 cursor-not-allowed'
+                  : isBatchDownloading
+                    ? 'bg-red-600 hover:bg-red-700'
+                    : !hasTableMissingUnavailableVoice && (coverage?.needDownload || 0)
+                      ? 'bg-indigo-600 hover:bg-indigo-700'
+                      : 'bg-slate-300 dark:bg-slate-700 text-slate-500 cursor-not-allowed opacity-60'
+              }`}
+            >
+              {isBatchDownloading ? (
+                <>
+                  {isBatchStopping ? <XCircle className="w-4 h-4" /> : <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>{isBatchStopping ? 'Stopping batch…' : (batchStatusText || 'Stop Batch')}</span>
+                </>
+              ) : (
+                <>
+                  <DownloadCloudIcon className="w-4 h-4" />
+                  <span>Download Missing ({coverage?.needDownload ?? '—'})</span>
+                </>
+              )}
+            </button>
+            {mode === 'table' && !isBatchDownloading && (
+              <button
+                type="button"
+                disabled={hasTableRedownloadUnavailableVoice || !(coverage?.total || 0)}
+                onClick={() => setRedownloadConfirmOpen(true)}
+                className="w-full min-h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-300 disabled:opacity-35"
+              >
+                Regenerate Selected ({coverage?.total || 0})
+              </button>
+            )}
+          </div>
+        )}
 
-        {!isStructuredTextBatch && mode === 'table' && <button type="button" onClick={() => setLibraryOpen(prev => !prev)} className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 px-3 py-2.5 flex items-center justify-between gap-3 text-left hover:border-indigo-300 dark:hover:border-indigo-700">
-          <span className="min-w-0"><span className="block text-[10px] font-black text-slate-700 dark:text-slate-200"><History className="mr-1 inline h-3.5 w-3.5"/>Batch Library</span><span className="mt-0.5 block text-[8px] text-slate-400">History, re-export, merge selection, release staged binary.</span></span>
-          <span className="flex shrink-0 items-center gap-1"><span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[9px] font-black text-white">{batchSessions?.length || 0}</span><span className="text-[9px] font-black text-slate-400">{libraryOpen ? 'HIDE' : 'SHOW'}</span></span>
-        </button>}
+        {/* Batch Library Disclosure */}
+        {!isStructuredTextBatch && mode === 'table' && (
+          <button
+            type="button"
+            aria-expanded={libraryOpen}
+            onClick={() => setLibraryOpen(prev => !prev)}
+            className="w-full rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/45 px-3 py-2.5 flex items-center justify-between gap-3 text-left hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors"
+          >
+            <span className="min-w-0">
+              <span className="block text-xs font-bold text-slate-800 dark:text-slate-100">
+                <History className="mr-1.5 inline h-3.5 w-3.5 text-slate-400" />
+                Batch Library &amp; Recovery
+              </span>
+              <span className="mt-0.5 block text-[10px] text-slate-500 dark:text-slate-400">
+                Retry failed/remaining items, re-export ZIPs, or release job-owned audio.
+              </span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1.5">
+              <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white tabular-nums">
+                {batchSessions?.length || 0}
+              </span>
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                {libraryOpen ? 'Hide' : 'Show'}
+              </span>
+            </span>
+          </button>
+        )}
 
-        {!isStructuredTextBatch && mode === 'table' && libraryOpen && <section className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/25">
-              <header className="flex items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-700 px-3 py-2.5"><div><div className="text-[10px] font-black text-slate-800 dark:text-white"><Database className="mr-1 inline h-3.5 w-3.5"/>Batch Library</div><div className="text-[8px] text-slate-400">Shows up to ~3 sessions before scrolling • current book</div></div></header>
-              <div className="max-h-[300px] overflow-y-auto custom-scrollbar">
-                {(batchSessions || []).length ? (batchSessions || []).map(session => {
-                  const audioIds = Array.isArray(session?.audioIds) ? session.audioIds : [];
-                  const available = audioIds.filter(id => activeStagingById.has(id));
-                  const bytes = available.reduce((sum, id) => sum + Number(activeStagingById.get(id)?.size || 0), 0);
-                  const availability = batchAvailabilityById?.[session.id] || null;
-                  const selected = selectedSessionIds.includes(session.id);
-                  const summary = summarizeSessionSpecs(session);
-                  const readyCount = Number(availability?.ready || 0);
-                  return <div key={session.id} className="border-b border-slate-100 dark:border-slate-700 px-3 py-3 text-[9px] last:border-b-0">
-                    <div className="flex items-start gap-2">
-                      <button type="button" disabled={isBatchDownloading} onClick={() => toggleSessionSelection(session.id)} className="mt-0.5 text-indigo-600 disabled:opacity-40">{selected ? <CheckSquare className="h-4 w-4"/> : <Square className="h-4 w-4"/>}</button>
-                      <div className="min-w-0 flex-1"><div className="truncate font-black text-slate-700 dark:text-slate-200">{summary.book} • {sessionRangeLabel(session)} • {summary.voice}</div><div className="mt-0.5 truncate text-[8px] font-bold text-indigo-500 dark:text-indigo-300">{summary.parts || 'Audio selection'}</div><div className="mt-1 text-slate-400">Ready {readyCount}/{availability?.total ?? audioIds.length ?? session.requestedCount ?? 0} • Staged {availability?.staged ?? available.length} • External {availability?.external ?? 0} • Unavailable {availability?.unavailable ?? 0} • {formatBytes(bytes)} • Failed {session.failedCount || 0} • Exported ZIP* {session.exportedZipCount || session.manualZipExportCount || 0}</div></div>
-                    </div>
-                    {session.outcomes && <div className="flex gap-3">
-                      {session.failedCount > 0 && <button type="button" disabled={isBatchDownloading}
-                        onClick={() => runBatchDownload({ retry: { session, kind: 'failed' } })}>Retry failed</button>}
-                      {session.outcomes.some(row => ['unstarted', 'cancelled', 'inFlight'].includes(row.state)) &&
-                        <button type="button" disabled={isBatchDownloading}
-                          onClick={() => runBatchDownload({ retry: { session, kind: 'remaining' } })}>Continue remaining</button>}
-                    </div>}
-                    <div className="mt-2 grid grid-cols-3 gap-1.5"><button type="button" disabled={isBatchDownloading || !readyCount} onClick={() => onExportBatchSessions?.([session.id])} className="rounded border border-indigo-200 dark:border-indigo-800 px-1 py-2 font-bold text-indigo-700 dark:text-indigo-300 disabled:opacity-30"><FileArchive className="mr-0.5 inline h-3 w-3"/>ZIP</button><button type="button" disabled={isBatchDownloading || !available.length} onClick={() => setSessionConfirm({ type: 'release', id: session.id, available: available.length })} className="rounded border border-amber-200 dark:border-amber-800 px-1 py-2 font-bold text-amber-700 dark:text-amber-300 disabled:opacity-30">Release</button><button type="button" disabled={isBatchDownloading} onClick={() => setSessionConfirm({ type: 'delete', id: session.id })} className="rounded border border-rose-200 dark:border-rose-900 px-1 py-2 font-bold text-rose-700 dark:text-rose-300 disabled:opacity-30"><Trash2 className="mr-0.5 inline h-3 w-3"/>History</button></div>
-                  </div>;
-                }) : <div className="px-4 py-8 text-center text-[10px] italic text-slate-400">No batch session yet.</div>}
+        {!isStructuredTextBatch && mode === 'table' && libraryOpen && (
+          <section className="overflow-hidden rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/50">
+            <header className="flex items-center justify-between gap-3 border-b border-slate-200/80 dark:border-slate-800 px-3 py-2.5 bg-slate-50/75 dark:bg-slate-950/40">
+              <div>
+                <div className="text-xs font-bold text-slate-800 dark:text-white">
+                  <Database className="mr-1.5 inline h-3.5 w-3.5 text-slate-400" />
+                  Batch History (Current Deck)
+                </div>
+                <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                  Interrupted or failed jobs can be retried without automatic paid regeneration.
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-2 border-t border-slate-100 dark:border-slate-700 p-3"><button type="button" disabled={isBatchDownloading || !selectedSessionIds.length || !selectedSessionReadyCount} onClick={() => onExportBatchSessions?.(selectedSessionIds)} className="rounded bg-indigo-600 py-2 text-[9px] font-black text-white disabled:opacity-35">EXPORT SELECTED ZIP</button><button type="button" disabled={isBatchDownloading || !selectedSessionIds.length} onClick={() => setSelectedSessionIds([])} className="rounded border border-slate-200 dark:border-slate-700 py-2 text-[9px] font-bold text-slate-500 dark:text-slate-300 disabled:opacity-35">CLEAR SELECT</button></div>
-            </section>
-        }
+            </header>
+            <div className="max-h-[300px] overflow-y-auto custom-scrollbar divide-y divide-slate-200/80 dark:divide-slate-800">
+              {(batchSessions || []).length ? (batchSessions || []).map(session => {
+                const audioIds = Array.isArray(session?.audioIds) ? session.audioIds : [];
+                const available = audioIds.filter(id => activeStagingById.has(id));
+                const bytes = available.reduce((sum, id) => sum + Number(activeStagingById.get(id)?.size || 0), 0);
+                const availability = batchAvailabilityById?.[session.id] || null;
+                const selected = selectedSessionIds.includes(session.id);
+                const summary = summarizeSessionSpecs(session);
+                const readyCount = Number(availability?.ready || 0);
+                const hasRemaining = Boolean(session.outcomes?.some(row => ['unstarted', 'cancelled', 'inFlight'].includes(row.state)));
+                return (
+                  <div key={session.id} className="px-3 py-3 text-[11px] space-y-2">
+                    <div className="flex items-start gap-2">
+                      <button type="button" disabled={isBatchDownloading} onClick={() => toggleSessionSelection(session.id)} className="mt-0.5 text-indigo-600 dark:text-indigo-400 disabled:opacity-40">
+                        {selected ? <CheckSquare className="h-4 w-4" /> : <Square className="h-4 w-4" />}
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-bold text-slate-800 dark:text-slate-100">
+                          {summary.deck} &middot; #{sessionRangeLabel(session)} &middot; {summary.voice}
+                        </div>
+                        <div className="mt-0.5 truncate text-[10px] font-semibold text-indigo-600 dark:text-indigo-300">
+                          {summary.parts || 'Audio selection'}
+                        </div>
+                        <div className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                          Ready {readyCount}/{availability?.total ?? audioIds.length ?? session.requestedCount ?? 0} &middot; Staged {availability?.staged ?? available.length} &middot; External {availability?.external ?? 0} &middot; Unavailable {availability?.unavailable ?? 0} &middot; {formatBytes(bytes)} &middot; Failed {session.failedCount || 0} &middot; ZIP* {session.exportedZipCount || session.manualZipExportCount || 0}
+                        </div>
+                      </div>
+                    </div>
+
+                    {session.outcomes && ((session.failedCount || 0) > 0 || hasRemaining) && (
+                      <div className="flex flex-wrap gap-1.5 pl-6">
+                        {(session.failedCount || 0) > 0 && (
+                          <button
+                            type="button"
+                            disabled={isBatchDownloading}
+                            onClick={() => runBatchDownload({ retry: { session, kind: 'failed' } })}
+                            className="min-h-7 rounded-md border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/35 px-2.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200 inline-flex items-center gap-1 disabled:opacity-40"
+                          >
+                            <RotateCcw className="w-3 h-3" /> Retry failed ({session.failedCount})
+                          </button>
+                        )}
+                        {hasRemaining && (
+                          <button
+                            type="button"
+                            disabled={isBatchDownloading}
+                            onClick={() => runBatchDownload({ retry: { session, kind: 'remaining' } })}
+                            className="min-h-7 rounded-md border border-indigo-300 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/35 px-2.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-200 inline-flex items-center gap-1 disabled:opacity-40"
+                          >
+                            <Play className="w-3 h-3" /> Continue remaining
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-3 gap-1.5 pl-6">
+                      <button type="button" disabled={isBatchDownloading || !readyCount} onClick={() => onExportBatchSessions?.([session.id])} className="min-h-8 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 px-2 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 disabled:opacity-30">
+                        <FileArchive className="mr-1 inline h-3 w-3" />Retry ZIP
+                      </button>
+                      <button type="button" disabled={isBatchDownloading || !available.length} onClick={() => setSessionConfirm({ type: 'release', id: session.id, available: available.length })} className="min-h-8 rounded-lg border border-amber-200 dark:border-amber-800 bg-white dark:bg-slate-800 px-2 text-[11px] font-semibold text-amber-700 dark:text-amber-300 disabled:opacity-30">
+                        Release
+                      </button>
+                      <button type="button" disabled={isBatchDownloading} onClick={() => setSessionConfirm({ type: 'delete', id: session.id })} className="min-h-8 rounded-lg border border-rose-200 dark:border-rose-900 bg-white dark:bg-slate-800 px-2 text-[11px] font-semibold text-rose-700 dark:text-rose-300 disabled:opacity-30">
+                        <Trash2 className="mr-1 inline h-3 w-3" />History
+                      </button>
+                    </div>
+                  </div>
+                );
+              }) : (
+                <div className="px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                  No batch sessions recorded for this deck yet.
+                </div>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2 border-t border-slate-200/80 dark:border-slate-800 p-3 bg-slate-50/60 dark:bg-slate-950/30">
+              <button type="button" disabled={isBatchDownloading || !selectedSessionIds.length || !selectedSessionReadyCount} onClick={() => onExportBatchSessions?.(selectedSessionIds)} className="min-h-8 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-xs font-semibold text-white disabled:opacity-35">
+                Export Selected ZIP
+              </button>
+              <button type="button" disabled={isBatchDownloading || !selectedSessionIds.length} onClick={() => setSelectedSessionIds([])} className="min-h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 disabled:opacity-35">
+                Clear Selection
+              </button>
+            </div>
+          </section>
+        )}
 
         <SafetyConfirmDialog
           open={consolidatedZipConfirmOpen}
-          title="Build consolidated ZIP from all Ready sources?"
-          message={`Range ${clampRangeValue(batchConfig?.start)}–${clampRangeValue(batchConfig?.end)} • Ready ${coverage?.ready || 0}/${coverage?.total || 0} • EN ${compactVoiceLabel(tableDownloadVoiceEn)} • ID ${isGemini ? 'locked' : compactVoiceLabel(tableDownloadVoiceId)}. ProLingo will read the exact current-voice binaries from Staging, Folder, and mounted ZIP sources, then build fresh complete ZIP group(s). Existing ZIP files are not modified and no TTS is generated.`}
+          title="Build consolidated ZIP from ready sources?"
+          message={`Range ${clampRangeValue(batchConfig?.start)}–${clampRangeValue(batchConfig?.end)} · Ready ${coverage?.ready || 0}/${coverage?.total || 0} · EN ${compactVoiceLabel(tableDownloadVoiceEn)} · ID ${isGemini ? 'locked' : compactVoiceLabel(tableDownloadVoiceId)}. ProLingo will package exact current-voice recordings from Staging, Folder, and ZIP sources without modifying existing files or generating new audio.`}
           confirmLabel="Build Full ZIP"
           onCancel={() => setConsolidatedZipConfirmOpen(false)}
           onConfirm={() => { setConsolidatedZipConfirmOpen(false); onExportCurrentZip?.(); }}
         />
         <SafetyConfirmDialog
           open={directMp3ConfirmOpen}
-          title="Export all Ready audio as direct MP3?"
-          message={`Range ${clampRangeValue(batchConfig?.start)}–${clampRangeValue(batchConfig?.end)} • Ready ${coverage?.ready || 0}/${coverage?.total || 0} • EN ${compactVoiceLabel(tableDownloadVoiceEn)} • ID ${isGemini ? 'locked' : compactVoiceLabel(tableDownloadVoiceId)}. Semua audio Ready pada jenis yang dipilih akan di-download langsung dalam gelombang maksimal ${directMp3Limit} file. Missing audio dilewati dan tidak akan di-generate.`}
+          title="Export all ready recordings as MP3?"
+          message={`Range ${clampRangeValue(batchConfig?.start)}–${clampRangeValue(batchConfig?.end)} · Ready ${coverage?.ready || 0}/${coverage?.total || 0} · EN ${compactVoiceLabel(tableDownloadVoiceEn)} · ID ${isGemini ? 'locked' : compactVoiceLabel(tableDownloadVoiceId)}. Ready recordings will dispatch in browser download waves of up to ${directMp3Limit} files. Missing parts are skipped and never generated.`}
           confirmLabel={`Export ${coverage?.ready || 0} MP3`}
           onCancel={() => setDirectMp3ConfirmOpen(false)}
           onConfirm={() => { setDirectMp3ConfirmOpen(false); onExportCurrentMp3?.(); }}
         />
         <SafetyConfirmDialog
           open={!isStructuredTextBatch && mode === 'table' && redownloadConfirmOpen}
-          title="Redownload selected audio?"
-          message={`Range ${clampRangeValue(batchConfig?.start)}–${clampRangeValue(batchConfig?.end)} akan dibuat ulang untuk ${coverage?.total || 0} slot audio yang dipilih. File lama di folder/ZIP tidak dihapus; hasil baru dikirim sebagai batch baru.`}
-          confirmLabel="Redownload"
+          title="Regenerate selected audio slots?"
+          message={`Range ${clampRangeValue(batchConfig?.start)}–${clampRangeValue(batchConfig?.end)} will regenerate ${coverage?.total || 0} selected audio slot(s) into a new batch. External Folder and ZIP files are never overwritten or deleted.`}
+          confirmLabel="Regenerate"
           onCancel={() => setRedownloadConfirmOpen(false)}
           onConfirm={() => { setRedownloadConfirmOpen(false); runBatchDownload?.({ missingOnly: false }); }}
         />
         <SafetyConfirmDialog
           open={sessionConfirm?.type === 'release'}
           title="Release staged audio for this batch?"
-          message="Release only recordings created by this job. Shared, unverified and protected recordings stay in staging. Confirm you have saved the files you need."
+          message="Releases only recordings owned by this batch session. Shared, unverified, and protected recordings stay in staging. Confirm you have saved the files you need."
           confirmLabel="Release Staging"
           onCancel={() => setSessionConfirm(null)}
           onConfirm={() => { const id = sessionConfirm?.id; setSessionConfirm(null); onClearBatchStaging?.(id); }}
         />
         <SafetyConfirmDialog
           open={sessionConfirm?.type === 'delete'}
-          title="Delete Batch history?"
-          message="Hanya catatan Batch Session ini yang dihapus. Binary Staging tidak ikut dihapus supaya audio yang masih Ready tidak hilang tanpa sengaja."
-          confirmLabel="Delete History"
+          title="Remove batch history entry?"
+          message="Removes only this history entry. Staged audio binaries remain stored safely so ready recordings are not lost."
+          confirmLabel="Remove History"
           onCancel={() => setSessionConfirm(null)}
           onConfirm={() => { const id = sessionConfirm?.id; setSessionConfirm(null); setSelectedSessionIds(prev => prev.filter(value => value !== id)); onDeleteBatchHistory?.(id); }}
         />
         <SafetyConfirmDialog
           open={clearAllStagingConfirmOpen}
           title="Release standalone Table recordings?"
-          message="All datasets. Only standalone generated recordings without Batch references will be released. External files and unverified audio are preserved."
-          confirmLabel="Clear Staging"
+          message="Only standalone generated recordings without active Batch references will be released. External files and unverified legacy recordings stay intact."
+          confirmLabel="Release Standalone"
           onCancel={() => setClearAllStagingConfirmOpen(false)}
           onConfirm={() => { setClearAllStagingConfirmOpen(false); onClearAllStaging?.(); }}
         />
