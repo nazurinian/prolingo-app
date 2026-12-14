@@ -1,3 +1,4 @@
+import { recordingIntent } from '../../domain/audio/tableRecording.js';
 import React from 'react';
 import { FileText, ListPlus, Send, Table } from 'lucide-react';
 import { OVERSCAN } from '../../constants/datasetConstants';
@@ -58,7 +59,7 @@ export const renderPlaylistViewport = ({
   masteryByVocabId,
   cycleMasteryState,
   playbackSequence,
-  tableAudioVariantInventory = {},
+  tableAudioVariantInventory = {}, edgeRate, edgePitch,
   tableLocalAudioVoiceMode = 'auto',
   tableAudioVoicePriority = [],
   edgeVoice = null,
@@ -237,8 +238,9 @@ export const renderPlaylistViewport = ({
                        const requiredDownloadVoice = generatorEngine === 'edge'
                          ? (isIndonesianAudioPart(part) ? edgeIndonesianVoice : edgeVoice)
                          : (isIndonesianAudioPart(part) ? null : aiVoiceName);
+                       const expected = recordingIntent(item, part, { generatorEngine, edgeVoice, edgeIndonesianVoice, aiVoiceName, edgeRate, edgePitch });
                        const downloadSelected = requiredDownloadVoice ? resolveTableAudioPlaybackVariant({
-                         variants: scopedVariants.filter(variant => variant.render && variant.engine === generatorEngine && String(variant?.voiceId || '').toLowerCase() === String(requiredDownloadVoice).toLowerCase()),
+                         variants: scopedVariants.filter(variant => variant.render && variant.render === expected?.render && variant.engine === generatorEngine && String(variant?.voiceId || '').toLowerCase() === String(requiredDownloadVoice).toLowerCase()),
                          voiceMode: requiredDownloadVoice,
                          voicePriority: [requiredDownloadVoice]
                        }) : null;

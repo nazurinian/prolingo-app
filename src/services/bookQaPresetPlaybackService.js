@@ -236,6 +236,7 @@ export const createBookQaPresetPlayback = ({ getSnapshot, getDurableSnapshot, au
   const playback = {
     inspect: input => inspect(input, false),
     previewActivation: input => inspect(input, true),
+    hasOverrides: context => Boolean(overrides.get(overrideKey(context))?.size),
     getOverrideRevision: () => overrideRevision,
     subscribeOverrides(listener) { overrideListeners.add(listener); return () => overrideListeners.delete(listener); },
     async isRememberedPlayable(scope, verified, signal) {

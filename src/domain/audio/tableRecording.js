@@ -1,3 +1,4 @@
+import { resolveTableAudioBookId } from './audioStagingDomain.js';
 import { getItemPartText, getStableAudioIdentity, getVocabIdentity, isIndonesianAudioPart } from '../../utils/audioUtils.js';
 import { sha256Hex } from '../text/textCanonicalFingerprintDomain.js';
 
@@ -19,15 +20,25 @@ export function recordingIntent(item, part, settings) {
 }
 
 function project(inventory, playlist, map) {
-  const rows = new Map(playlist.map(item => [getStableAudioIdentity(item), item]));
+  const rows = new Map();
+  for (const item of playlist) {
+    const address = getStableAudioIdentity(item);
+    if (!rows.has(address)) rows.set(address, []);
+    rows.get(address).push(item);
+  }
   const out = {};
   for (const [key, variants] of Object.entries(inventory)) {
     for (const variant of variants) {
       const part = variant.part || key.match(/_(word_idn|word|sentence|meaning|exp[1-5]_(?:en|idn))$/)?.[1];
       if (!part || !key.endsWith('_' + part)) continue;
-      const item = rows.get(key.slice(0, -part.length - 1));
-      if (!item) continue;
-      const result = map(variant, item, part);
+      const candidates = rows.get(key.slice(0, -part.length - 1)) || [];
+      const scope = value => String(value || '').trim().toUpperCase();
+      const matches = candidates.filter(item =>
+        (!variant.vocabId || scope(variant.vocabId) === scope(getVocabIdentity(item))) &&
+        (!variant.bookId || scope(variant.bookId) === scope(resolveTableAudioBookId(item))));
+      if (matches.length !== 1) continue;
+      const item = matches[0];
+      const result = map({ ...variant, vocabId: getVocabIdentity(item), bookId: resolveTableAudioBookId(item) }, item, part);
       if (result) (out[key] ??= []).push(result);
     }
   }
@@ -36,12 +47,17 @@ function project(inventory, playlist, map) {
 
 // Explicit file attachment grants playback for this exact input only. It proves no generation parameters.
 export const attachToRows = (inventory, playlist) => project(inventory, playlist, (v, item, part) =>
-  ({ ...v, part, attachedSpeech: spokenKey(item, part), verified: false }));
+  spokenKey(item, part) ? { ...v, part, attachedSpeech: spokenKey(item, part), render: null, verified: false } : null);
 
-export const playableInventory = (inventory, playlist, settings) => project(inventory, playlist, (v, item, part) => {
-  if (v.attachedSpeech) return v.attachedSpeech === spokenKey(item, part) ? v : null;
+export const playableInventory = (inventory, playlist) => project(inventory, playlist, (v, item, part) => {
+  const speech = spokenKey(item, part);
+  if (!speech) return null;
+  if (v.attachedSpeech) return v.attachedSpeech === speech ? v : null;
   if (!v.render || !v.voiceId) return null;
-  const intent = recordingIntent(item, part, { ...settings, generatorEngine: v.engine,
-    edgeVoice: v.voiceId, edgeIndonesianVoice: v.voiceId, aiVoiceName: v.voiceId });
-  return intent?.render === v.render ? v : null;
+  try {
+    const key = JSON.parse(v.render);
+    if (!Array.isArray(key) || key[0] !== 1 || key[1] !== speech || key[2] !== v.engine || key[3] !== v.voiceId) return null;
+    return (v.engine === 'edge' && key.length === 6) ||
+      (v.engine === 'gemini' && key.length === 4 && !isIndonesianAudioPart(part)) ? v : null;
+  } catch { return null; }
 });

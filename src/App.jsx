@@ -1902,7 +1902,7 @@ const MainApp = ({
     tableAudioGeneratedVariantInventory,
     activeTableAudioFolderVariantInventory,
     activeTableAudioZipVariantInventory
-  ), playlist, { edgeRate, edgePitch }), [playlist, edgeRate, edgePitch, legacyAttachment, tableAudioStagingVariantInventory, tableAudioGeneratedVariantInventory, activeTableAudioFolderVariantInventory, activeTableAudioZipVariantInventory]);
+  ), playlist), [playlist, legacyAttachment, tableAudioStagingVariantInventory, tableAudioGeneratedVariantInventory, activeTableAudioFolderVariantInventory, activeTableAudioZipVariantInventory]);
   const tableAudioVoiceOptions = useMemo(() => buildTableAudioVoiceOptions({
     inventory: tableAudioVariantInventory,
     edgeVoices
@@ -7858,13 +7858,14 @@ const MainApp = ({
   };
 
   const resolveSelectedTableAudioVariant = useCallback((item, part) => {
+    const expectedRender = recordingIntent(item, part, { generatorEngine, edgeVoice, edgeIndonesianVoice, aiVoiceName, edgeRate, edgePitch })?.render;
     const mapKey = `${getStableAudioIdentity(item)}_${part}`;
     const wanted = { vocabId: getVocabIdentity(item), bookId: resolveTableAudioBookId(item) };
     const requiredVoiceId = generatorEngine === 'edge'
       ? (isIndonesianAudioPart(part) ? edgeIndonesianVoice : edgeVoice)
       : aiVoiceName;
     const scoped = (tableAudioVariantInventory?.[mapKey] || []).filter(variant =>
-      variant.render && variant.engine === generatorEngine && isTableAudioScopeMatch(variant, wanted)
+      variant.render && variant.render === expectedRender && variant.engine === generatorEngine && isTableAudioScopeMatch(variant, wanted)
       && String(variant?.voiceId || '').toLowerCase() === String(requiredVoiceId || '').toLowerCase()
     );
     return resolveTableAudioPlaybackVariant({
@@ -7872,7 +7873,7 @@ const MainApp = ({
       voiceMode: requiredVoiceId || 'auto',
       voicePriority: requiredVoiceId ? [requiredVoiceId] : tableAudioVoicePriority
     });
-  }, [tableAudioVariantInventory, generatorEngine, edgeVoice, edgeIndonesianVoice, aiVoiceName, tableAudioVoicePriority]);
+  }, [tableAudioVariantInventory, generatorEngine, edgeRate, edgePitch, edgeVoice, edgeIndonesianVoice, aiVoiceName, tableAudioVoicePriority]);
 
   const readTableAudioVariantBlob = useCallback(async variant => {
     if (!variant) return null;
@@ -7990,13 +7991,14 @@ const MainApp = ({
 
   const removeTableStagedAudio = useCallback(async (item, part) => {
     if (bookQaMode) return null;
+    const expectedRender = recordingIntent(item, part, { generatorEngine, edgeVoice, edgeIndonesianVoice, aiVoiceName, edgeRate, edgePitch })?.render;
     const mapKey = `${getStableAudioIdentity(item)}_${part}`;
     const wanted = { vocabId: getVocabIdentity(item), bookId: resolveTableAudioBookId(item) };
     const requiredVoiceId = generatorEngine === 'edge'
       ? (isIndonesianAudioPart(part) ? edgeIndonesianVoice : edgeVoice)
       : aiVoiceName;
     const candidates = (tableAudioVariantInventory?.[mapKey] || []).filter(variant =>
-      variant.render && variant.engine === generatorEngine && variant?.sourceType === 'staging'
+      variant.render && variant.render === expectedRender && variant.engine === generatorEngine && variant?.sourceType === 'staging'
       && isTableAudioScopeMatch(variant, wanted)
       && String(variant?.voiceId || '').toLowerCase() === String(requiredVoiceId || '').toLowerCase()
     );
@@ -8008,7 +8010,7 @@ const MainApp = ({
     await refreshTableAudioStaging();
     addLog('Audio', `Staged audio released: ${mapKey}.`);
     return { status: 'released', id: selected.stagingId };
-  }, [tableAudioVariantInventory, generatorEngine, edgeVoice, edgeIndonesianVoice, aiVoiceName, tableAudioVoicePriority, refreshTableAudioStaging, addLog, bookQaMode]);
+  }, [tableAudioVariantInventory, generatorEngine, edgeRate, edgePitch, edgeVoice, edgeIndonesianVoice, aiVoiceName, tableAudioVoicePriority, refreshTableAudioStaging, addLog, bookQaMode]);
 
   const resolveTableAudioVariantForSpec = useCallback((spec) => {
     if (!spec?.mapKey) return null;
@@ -8056,7 +8058,7 @@ const MainApp = ({
       };
       const variant = resolveTableAudioVariantForSpec(spec);
       if (!variant) continue;
-      const key = `${slot.mapKey}|${String(variant.voiceId || '').toLowerCase()}`;
+      const key = spec.render;
       if (logicalSeen.has(key)) continue;
       logicalSeen.add(key);
       selected.push({ spec, variant });
@@ -9438,7 +9440,7 @@ const MainApp = ({
     cycleMasteryState,
     playbackSequence,
     generatedAudioMeta,
-    tableAudioVariantInventory,
+    tableAudioVariantInventory, edgeRate, edgePitch,
     tableLocalAudioVoiceMode,
     tableAudioVoicePriority,
     edgeVoice,

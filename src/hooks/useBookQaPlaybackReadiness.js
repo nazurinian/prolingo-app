@@ -183,7 +183,8 @@ export default function useBookQaPlaybackReadiness({ connection, workspace, snap
   const legacyFallback = JSON.stringify([value?.policy, value?.policies, value?.tts]);
   const rememberedId = remembered?.packageId;
   const rememberedRevision = remembered?.revision;
-  const ordinaryActive = Boolean(value?.ordinary?.system);
+  const ordinaryActive = Boolean(value?.ordinary?.system &&
+    (presetService?.hasOverrides?.({ workspaceUid, packageId: rememberedId, revision: rememberedRevision }) ?? true));
   const presetStamp = useMemo(() => ({ stamp, ordinaryActive, verified, rememberedId, rememberedRevision, catalog, overrideRevision, browserConfig, legacyFallback }),
     [stamp, ordinaryActive, verified, rememberedId, rememberedRevision, catalog, overrideRevision, browserConfig, legacyFallback]);
   const [presetProof, setPresetProof] = useState(null);
