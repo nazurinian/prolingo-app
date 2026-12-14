@@ -206,6 +206,7 @@ export const resolveBatchSessionAvailability = ({ session, inventory = {} }) => 
   for (const spec of unique.values()) {
     const wantedVoice = lower(spec?.voiceId || spec?.requiredVoiceId);
     const variants = (Array.isArray(inventory?.[spec.mapKey]) ? inventory[spec.mapKey] : []).filter(variant => {
+      if (!spec.render || spec.render !== variant.render) return false;
       if (wantedVoice && lower(variant?.voiceId) !== wantedVoice) return false;
       const specVocab = upper(spec?.vocabId);
       const variantVocab = upper(variant?.vocabId);

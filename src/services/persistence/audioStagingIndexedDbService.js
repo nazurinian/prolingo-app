@@ -1,3 +1,4 @@
+import { tableOperation } from '../audio/tableOperation.js';
 const DB_NAME = 'prolingo_audio_staging_v1';
 const DB_VERSION = 1;
 const META_STORE = 'audioMeta';
@@ -477,42 +478,44 @@ export const requestPersistentAudioStorage = async () => {
   }
 };
 
-const batchRequestedSpecMatchesRecord = (record, spec) => {
-  if (!record?.mapKey || record.mapKey !== spec?.mapKey) return false;
-  const wantedVoice = lower(spec?.voiceId || spec?.requiredVoiceId);
-  if (!wantedVoice) return true;
-  return lower(record?.voiceId) === wantedVoice;
-};
+export async function hasStagedBinary(id) {
+  const db = await openDb();
+  try {
+    return Boolean(await waitRequest(db.transaction(BLOB_STORE).objectStore(BLOB_STORE).getKey(id)));
+  } finally { db.close(); }
+}
 
-export const recoverInterruptedAudioBatchSessions = async ({ mode = 'table' } = {}) => {
-  const [sessions, staging] = await Promise.all([
-    listAudioBatchSessions({ mode }),
-    listAudioStagingMetadata({ mode, includeReleased: true })
-  ]);
-  const recovered = [];
-  for (const session of sessions) {
-    const requestedSpecs = Array.isArray(session?.requestedSpecs) ? session.requestedSpecs : [];
-    const relevant = requestedSpecs.length
-      ? staging.filter(record => requestedSpecs.some(spec => batchRequestedSpecMatchesRecord(record, spec)))
-      : staging.filter(record => session?.audioIds?.includes?.(record.id));
-    const active = relevant.filter(record => record?.hasBlob);
-    const wasInterrupted = String(session?.status || '').startsWith('running');
-    const next = {
-      ...session,
-      audioIds: [...new Set([...(session?.audioIds || []), ...relevant.map(record => record.id)])],
-      stagedCount: active.length,
-      stagedBytes: active.reduce((sum, record) => sum + Number(record?.size || 0), 0),
-      ...(wasInterrupted ? {
-        status: 'interrupted-recovered',
-        recoveredAt: Date.now(),
-        recoveredStagedCount: active.length
-      } : {})
-    };
-    const changed = wasInterrupted || next.audioIds.length !== (session?.audioIds || []).length || Number(next.stagedCount || 0) !== Number(session?.stagedCount || 0) || Number(next.stagedBytes || 0) !== Number(session?.stagedBytes || 0);
-    recovered.push(changed ? await saveAudioBatchSession(next) : session);
-  }
-  return recovered.sort((a, b) => Number(b?.createdAt || 0) - Number(a?.createdAt || 0));
-};
+// A matching slot is never a publication receipt. Only this job's immutable records
+// can fill gaps between successful commits and the last outcome checkpoint.
+export async function recoverInterruptedAudioBatchSessions({ mode = 'table' } = {}) {
+  const result = await tableOperation(async () => {
+    const sessions = await listAudioBatchSessions({ mode });
+    const unfinished = sessions.filter(s => s.status?.startsWith('running') || s.status === 'interrupted');
+    if (!unfinished.length || mode !== 'table') return sessions;
+    const receipts = new Map();
+    for (const row of await listAudioStagingMetadata({ mode, includeReleased: false })) {
+      if (row.batchSessionId && row.publication && row.metadata?.render)
+        receipts.set(row.batchSessionId + ':' + row.metadata.render, row);
+    }
+    for (const session of unfinished) {
+      if (session.outcomes) {
+        session.requestedSpecs.forEach((spec, i) => {
+          const row = receipts.get(session.id + ':' + spec.render);
+          if (row) session.outcomes[i] = { state: 'generated', id: row.id };
+          else if (session.outcomes[i]?.state === 'inFlight') session.outcomes[i] = { state: 'cancelled' };
+        });
+        session.audioIds = session.outcomes.map(row => row.id).filter(Boolean);
+        session.generatedCount = session.outcomes.filter(row => row.state === 'generated').length;
+        session.stagedCount = session.audioIds.length;
+      }
+      session.status = 'interrupted-recovered';
+      session.recoveredAt = Date.now();
+      await saveAudioBatchSession(session);
+    }
+    return sessions;
+  });
+  return Array.isArray(result) ? result : listAudioBatchSessions({ mode });
+}
 
 export const clearAudioStagingExportHistoryForMode = async (mode = 'table') => {
   const rows = await listAudioStagingMetadata({ mode, includeReleased: true });

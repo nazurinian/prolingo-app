@@ -36,7 +36,7 @@ export const exportTableAudioRecordZipGroups = async ({
   sessionId = null,
   maxBytes = DEFAULT_AUDIO_ZIP_MAX_BYTES,
   onProgress = null,
-  onChunkExported = null
+  stopped, onSent, onChunkExported = null
 }) => {
   if (typeof readBlob !== 'function') throw new Error('ZIP export requires a readBlob(record) function.');
   // The grouping domain only needs metadata + size. `hasBlob` here means the
@@ -51,6 +51,7 @@ export const exportTableAudioRecordZipGroups = async ({
       const entries = [];
       const exportedRecords = [];
       for (let index = 0; index < chunk.records.length; index += 1) {
+        if (stopped?.()) throw Error('Export stopped');
         const record = chunk.records[index];
         onProgress?.({ phase: 'read', group, chunk, index: index + 1, total: chunk.records.length, record });
         const blob = await readBlob(record);
@@ -61,7 +62,9 @@ export const exportTableAudioRecordZipGroups = async ({
       if (!entries.length) continue;
       const filename = buildTableAudioZipFilename({ ...chunk, records: exportedRecords });
       onProgress?.({ phase: 'zip', group, chunk, total: entries.length, filename });
+      if (stopped?.()) throw Error('Export stopped');
       const result = await triggerBrowserZipDownload({ entries, filename });
+      onSent?.(exportedRecords.length);
       await onChunkExported?.({ records: exportedRecords, filename, sessionId, group, chunk, result });
       results.push({ ...result, records: exportedRecords, ids: exportedRecords.map(record => record.id).filter(Boolean), groupKey: group.key, partNo: chunk.partNo, range: resolveStagedGroupRange(exportedRecords) });
     }
@@ -73,8 +76,9 @@ export const exportStagedAudioZipGroups = async ({
   records,
   sessionId = null,
   maxBytes = DEFAULT_AUDIO_ZIP_MAX_BYTES,
-  onProgress = null
+  onProgress = null, stopped, onSent
 }) => exportTableAudioRecordZipGroups({
+  stopped, onSent,
   records,
   sessionId,
   maxBytes,

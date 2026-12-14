@@ -235,7 +235,7 @@ export const renderPlaylistViewport = ({
                          ? (isIndonesianAudioPart(part) ? edgeIndonesianVoice : edgeVoice)
                          : (isIndonesianAudioPart(part) ? null : aiVoiceName);
                        const downloadSelected = requiredDownloadVoice ? resolveTableAudioPlaybackVariant({
-                         variants: scopedVariants.filter(variant => String(variant?.voiceId || '').toLowerCase() === String(requiredDownloadVoice).toLowerCase()),
+                         variants: scopedVariants.filter(variant => variant.render && variant.engine === generatorEngine && String(variant?.voiceId || '').toLowerCase() === String(requiredDownloadVoice).toLowerCase()),
                          voiceMode: requiredDownloadVoice,
                          voicePriority: [requiredDownloadVoice]
                        }) : null;

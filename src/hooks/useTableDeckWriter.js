@@ -1,3 +1,4 @@
+import { tableBusy } from '../services/audio/tableOperation.js';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { readDecks, updateDeck, withTableWriter } from '../services/persistence/tableWriter.js';
 import { PROLINGO_DEMO_DECK_NAME, buildProLingoDemoDeckEntry } from '../services/persistence/deckCacheLifecycleService.js';
@@ -63,6 +64,7 @@ export function useTableDeckWriter({ enabled, selectedDeckId, currentDeckName, t
     }
     try {
       return await withTableWriter(() => {
+        if (tableBusy() && (importing || !entry || entry.content !== tableContent)) throw Error('Finish Table audio work first.');
         const current = working.current;
         if (current.tableContent !== tableContent || current.currentDeckName !== currentDeckName
           || current.sourcePack !== sourcePack || current.selectedDeckId !== selectedDeckId) {

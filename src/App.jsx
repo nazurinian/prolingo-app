@@ -948,6 +948,17 @@ const MainApp = ({
     return () => { cancelled = true; };
   }, [addLog, isolatedBook]);
 
+  useEffect(() => {
+    if (mode !== 'table' || isolatedBook) return;
+    const sync = async () => {
+      if (document.hidden || tableBusy()) return;
+      await recoverInterruptedAudioBatchSessions().catch(error => addLog('Warn', error.message));
+      if (!tableBusy()) await Promise.all([refreshTableAudioStaging(), refreshTableAudioBatchSessions()]);
+    };
+    document.addEventListener('visibilitychange', sync);
+    return () => document.removeEventListener('visibilitychange', sync);
+  }, [mode, isolatedBook, refreshTableAudioStaging, refreshTableAudioBatchSessions, addLog]);
+
   // E: Gemini access is resolved by server-side OWNER/BYOK sessions.
   const geminiRequested = useRef(false);
   useEffect(() => {
@@ -2091,16 +2102,16 @@ const MainApp = ({
       setUndoStack(prev => [...prev.slice(-19), { label, content: snapshot, at: Date.now() }]);
   }, [tableContent]);
 
-  const undoLastDataChange = () => executeUndoLastDataChange({
+  const undoLastDataChange = () => !tableBusy() && executeUndoLastDataChange({
       undoStack, forceStopAll, setTableContent, setStudyQueue, setUndoStack, addLog
   });
 
-  const applyChangeRevert = (id, type) => executeApplyChangeRevert({
+  const applyChangeRevert = (id, type) => !tableBusy() && executeApplyChangeRevert({
       id, type, csvBaselineContent, tableContent, pushUndoSnapshot, forceStopAll,
       setUndoStack, setStudyQueue, setTableContent, addLog
   });
 
-  const revertAllChanges = () => executeRevertAllChanges({
+  const revertAllChanges = () => !tableBusy() && executeRevertAllChanges({
       pushUndoSnapshot, csvBaselineContent, forceStopAll, setTableContent, setStudyQueue,
       setIsRevertAllConfirmOpen, setIsChangeReviewOpen, addLog
   });
@@ -2118,7 +2129,7 @@ const MainApp = ({
     setIsManualEditorOpen, setManualEditingId, setManualAdvancedOpen, setManualForm
   });
 
-  const saveManualVocabulary = () => executeSaveManualVocabulary({
+  const saveManualVocabulary = () => !tableBusy() && executeSaveManualVocabulary({
       manualForm, tableContent, manualEditingId, sequenceHighWater, manualIdHighWater,
       pushUndoSnapshot, setTableContent, setSequenceHighWater, setManualIdHighWater,
       setLockedStates, mode, handleModeSwitch, addLog, closeManualEditor
@@ -2126,7 +2137,7 @@ const MainApp = ({
 
   const deleteStructuredItem = (item) => executeDeleteStructuredItemPrompt({ item, setPendingDeleteItem });
 
-  const confirmDeleteStructuredItem = () => executeConfirmDeleteStructuredItem({
+  const confirmDeleteStructuredItem = () => !tableBusy() && executeConfirmDeleteStructuredItem({
       pendingDeleteItem, setPendingDeleteItem, pushUndoSnapshot, tableContent,
       forceStopAll: () => {
         if (['master', 'study'].includes(playbackContextRef.current?.context)) forceStopAll();
@@ -2153,6 +2164,7 @@ const MainApp = ({
 
   const saveUpdatedCSV = async () => {
     if (bookQaMode) return null;
+    if (tableBusy()) return;
     return executeSaveUpdatedCsvService({
       isMultiSourceMode,
       exportMergedDataset,
@@ -2177,7 +2189,7 @@ const MainApp = ({
       field, batchConfig, mode, sequenceHighWater, playlist, setBatchConfig
   });
 
-  const handleInsertTab = () => executeInsertTab({ mode, setTableContent, setTextContent, textareaRef });
+  const handleInsertTab = () => !tableBusy() && executeInsertTab({ mode, setTableContent, setTextContent, textareaRef });
   
   const handleAddTextItem = () => executeAddTextItem({
     newTextItem, textContent, setTextContent, setNewTextItem, newItemTextareaRef, addLog
@@ -7292,7 +7304,7 @@ const MainApp = ({
     if (targetMode === mode && appVisible) return traverse ? () => true : true;
     const home = targetMode === 'landing';
     if (!(home && goHome) && !['table', 'text', 'legacy'].includes(targetMode)) return false;
-    if ((isolatedBook && targetMode !== 'text') || (uatTable && targetMode !== 'table') || isSystemBusy) return false;
+    if ((isolatedBook && targetMode !== 'text') || (uatTable && targetMode !== 'table') || isSystemBusy || tableBusy()) return false;
     const accept = productionBook ? prepareDeparture('environment') : () => true;
     if (!accept) return false;
     const commit = () => {
@@ -7412,6 +7424,7 @@ const MainApp = ({
 
   const removeSourceLayer = (key) => {
     if (bookQaMode) return null;
+    if (tableBusy()) return;
     return executeRemoveSourceLayerService({
       key,
       isCsvDirty,
@@ -7431,6 +7444,7 @@ const MainApp = ({
 
   const saveUpdatedSource = async (key) => {
     if (bookQaMode) return null;
+    if (tableBusy()) return;
     return executeSaveUpdatedSourceService({
       key,
       sourcePack,
@@ -7483,6 +7497,7 @@ const MainApp = ({
     if (bookQaMode) return null;
     const latest = selectDeck(e.target.value);
     if (!latest) return;
+    if (tableBusy()) return;
     return executeLoadDeckCacheService({
       e,
       savedDecks: latest,
@@ -7673,6 +7688,7 @@ const MainApp = ({
         setGeneratedAudioMeta(prev => ({ ...prev, [metaKey]: scopedMeta }));
       },
       persistGeneratedAudio: mode === 'table' ? async ({ mapKey: generatedMapKey, stableId: generatedStableId, part: generatedPart, engine, voice, filename, blob }) => {
+        if (!blob?.size) throw Error('Empty audio response');
         const stagingRecord = await putAudioStagingBlob({
           mode: 'table',
           mapKey: generatedMapKey,
@@ -7689,7 +7705,7 @@ const MainApp = ({
           batchSessionId: options.batchSessionId || null,
           metadata: { ...recordingIntent(item, generatedPart, { generatorEngine, edgeRate, edgePitch, edgeVoice, edgeIndonesianVoice, aiVoiceName }),
             generatedAt: Date.now(), source: 'tts-r2-staging' }
-        });
+        }).catch(error => { throw Object.assign(new Error(error.message), { code: 'storage-failed' }); });
         if (!batchQuietMode) {
           setTableAudioStagingRecords(prev => [...(prev || []).filter(record => record.id !== stagingRecord.id), stagingRecord]);
         }
@@ -7739,7 +7755,17 @@ const MainApp = ({
     generationAbortControllerRef.current?.abort();
   }, []);
 
+  const stopTableJob = () => {
+    if (!isBatchDownloading) return;
+    batchStopSignalRef.current = true;
+    generationAbortControllerRef.current?.abort();
+    setIsBatchStopping(true);
+    setBatchStatusText('Stopping...');
+  };
   const runBatchDownload = async (options = {}) => {
+    if (isBatchDownloading) return stopTableJob();
+    if (tableBusy()) return;
+
     if (bookQaMode) return null;
     if (mode !== 'table') {
       addLog?.('Info', 'Blocked Table Batch download outside Table mode.');
@@ -7749,7 +7775,7 @@ const MainApp = ({
       alert('Gemini terkunci. Daftarkan API key Anda atau unlock Owner Access.');
       return;
     }
-    if (generatorEngine === 'edge') {
+    if (generatorEngine === 'edge' && !options.card && !options.retry) {
       const blockedVoices = resolveTableBatchUnavailableVoices({
         batchConfig,
         generatorEngine,
@@ -7769,6 +7795,8 @@ const MainApp = ({
       }
     }
     return executeAudioBatchDownloadService({
+      settings: { generatorEngine, edgeVoice, edgeIndonesianVoice, aiVoiceName, edgeRate, edgePitch },
+      retry: options.retry, card: options.card,
       isBatchDownloading,
       batchStopSignalRef,
       generationAbortControllerRef,
@@ -7783,8 +7811,7 @@ const MainApp = ({
       edgeIndonesianVoice,
       setIsBatchDownloading,
       generateAIAudio,
-      coverageByMapKey: tableAudioBatchCoverage?.byMapKey || null,
-      coverageByScopedKey: tableAudioBatchCoverage?.byScopedKey || null,
+
       missingOnly: options.missingOnly !== false,
       onBatchSessionsChanged: refreshTableAudioBatchSessions,
       onStagingChanged: refreshTableAudioStaging,
@@ -8753,8 +8780,10 @@ const MainApp = ({
     isBatchStopping, batchStatusText,
     tableCoverage: tableAudioBatchCoverage, structuredTextBatch: structuredTextBatchControls,
     batchSessions: activeTableAudioBatchSessions, stagingRecords: activeTableAudioStagingRecords, stagingSummary: activeTableAudioStagingSummary, allStagingSummary: tableAudioStagingSummary, batchAvailabilityById: tableAudioBatchAvailabilityById,
-    onExportCurrentMp3: exportCurrentSelectionMp3, onExportCurrentZip: exportCurrentSelectionZip, onExportBatchSessions: exportBatchSessions,
-    onClearBatchStaging: id => tableOperation(() => clearBatchSessionStaging(id), { release: true }), onClearAllStaging: clearTableAudioStaging, onDeleteBatchHistory: deleteBatchSessionHistory, directMp3Limit: DIRECT_MP3_BATCH_LIMIT,
+    onExportCurrentMp3: () => tableOperation(() => exportCurrentSelectionMp3()),
+    onExportCurrentZip: () => tableOperation(() => exportCurrentSelectionZip()),
+    onExportBatchSessions: ids => tableOperation(() => exportBatchSessions(ids)),
+    onClearBatchStaging: id => tableOperation(() => clearBatchSessionStaging(id), { release: true }), onClearAllStaging: clearTableAudioStaging, onDeleteBatchHistory: id => tableOperation(() => deleteBatchSessionHistory(id)), directMp3Limit: DIRECT_MP3_BATCH_LIMIT,
     edgeVoices,
     inline: Boolean(options.inline),
     showClose: options.showClose !== false
@@ -9045,7 +9074,9 @@ const MainApp = ({
     setEdgePitch, testEdgeBackend, edgeHealth, folderInputRef, isBatchDownloading, isBatchStopping, batchStatusText,
     batchConfig, setBatchConfig, runBatchDownload, tableCoverage: tableAudioBatchCoverage, structuredTextBatch: structuredTextBatchControls,
     batchSessions: activeTableAudioBatchSessions, stagingRecords: activeTableAudioStagingRecords, stagingSummary: activeTableAudioStagingSummary, batchAvailabilityById: tableAudioBatchAvailabilityById,
-    onExportCurrentMp3: exportCurrentSelectionMp3, onExportCurrentZip: exportCurrentSelectionZip, onExportBatchSessions: exportBatchSessions, onClearBatchStaging: id => tableOperation(() => clearBatchSessionStaging(id), { release: true }), onDeleteBatchHistory: deleteBatchSessionHistory, directMp3Limit: DIRECT_MP3_BATCH_LIMIT,
+    onExportCurrentMp3: () => tableOperation(() => exportCurrentSelectionMp3()),
+    onExportCurrentZip: () => tableOperation(() => exportCurrentSelectionZip()),
+    onExportBatchSessions: ids => tableOperation(() => exportBatchSessions(ids)), onClearBatchStaging: id => tableOperation(() => clearBatchSessionStaging(id), { release: true }), onDeleteBatchHistory: id => tableOperation(() => deleteBatchSessionHistory(id)), directMp3Limit: DIRECT_MP3_BATCH_LIMIT,
     isBatchOpen: effectiveIsBatchOpen, setIsBatchOpen: setBatchOpenGuarded, showLogs, setShowLogs,
     systemLogs, logContainerRef, storageRefreshToken,
     onDatasetCacheCleared: handleStorageDatasetCacheCleared, onMasteryReset: handleStorageMasteryReset,
@@ -9314,7 +9345,10 @@ const MainApp = ({
     revealedCells,
     toggleCellReveal,
     preferLocalAudio,
-    generateAIAudio,
+    generateAIAudio: mode !== 'table' ? generateAIAudio : (item, part, options) => runBatchDownload({
+      card: { id: item.id, displayId: item.displayId, parts: Array.isArray(part) ? part : [part] },
+      missingOnly: !options?.skipReplaceConfirm
+    }),
     aiLoadingId,
     activeMenuId,
     handleMenuToggle,
@@ -9337,11 +9371,11 @@ const MainApp = ({
     edgeIndonesianVoice,
     aiVoiceName,
     audioDownloadHistory,
-    exportTableAudioMp3,
-    exportTableCardMp3,
-    exportTableCardZip,
+    exportTableAudioMp3: (...args) => tableOperation(() => exportTableAudioMp3(...args)),
+    exportTableCardMp3: item => tableOperation(() => exportTableCardMp3(item)),
+    exportTableCardZip: item => tableOperation(() => exportTableCardZip(item)),
     removeTableStagedAudio,
-    cancelActiveAudioGeneration
+    cancelActiveAudioGeneration: mode === 'table' ? stopTableJob : cancelActiveAudioGeneration
     });
   };
 
@@ -9598,7 +9632,7 @@ const MainApp = ({
     onGeminiOwnerUnlock: handleGeminiOwnerUnlock, onGeminiOwnerLock: handleGeminiOwnerLock, geminiByokAvailable: geminiOwnerState.byokAvailable,
     geminiByokRegistered: geminiOwnerState.byokRegistered, onGeminiByokRegister: handleGeminiByokRegister,
     onGeminiByokClear: handleGeminiByokClear, batchButtonRef,
-    isBatchDownloading, setIsBatchOpen: setBatchOpenGuarded, isBatchOpen: effectiveIsBatchOpen, renderBatchPopup, debugButtonRef,
+    stopTableJob, isBatchDownloading, setIsBatchOpen: setBatchOpenGuarded, isBatchOpen: effectiveIsBatchOpen, renderBatchPopup, debugButtonRef,
     setShowLogs, showLogs, logContainerRef, systemLogs, voices,
     selectedVoice: activeBrowserTtsVoice, setSelectedVoice: handleActiveBrowserTtsVoiceChange,
     indonesianVoices, selectedIndonesianVoice: activeBrowserTtsIndonesianVoice,

@@ -97,13 +97,9 @@ export default function AudioDownloadPanel({
   const [actionPart, setActionPart] = React.useState(null);
   const [actionBusy, setActionBusy] = React.useState(null);
   const [bulkBusy, setBulkBusy] = React.useState(false);
-  const [bulkProgress, setBulkProgress] = React.useState(null);
+
   const [cardExportConfirm, setCardExportConfirm] = React.useState(null);
   const [cardExportBusy, setCardExportBusy] = React.useState(null);
-  const bulkStopRef = React.useRef(false);
-  const bulkRunningRef = React.useRef(false);
-  const ownedGenerationRef = React.useRef(false);
-
   React.useEffect(() => {
     if (!open) {
       setActionPart(null);
@@ -112,21 +108,7 @@ export default function AudioDownloadPanel({
     }
   }, [open]);
 
-  React.useEffect(() => () => {
-    if (bulkRunningRef.current || ownedGenerationRef.current) {
-      bulkStopRef.current = true;
-      cancelActiveGeneration?.();
-    }
-  }, [cancelActiveGeneration]);
-
-  const runOwnedGeneration = async (targetItem, part, options = {}) => {
-    ownedGenerationRef.current = true;
-    try {
-      return await generateAIAudio(targetItem, part, options);
-    } finally {
-      ownedGenerationRef.current = false;
-    }
-  };
+  const runOwnedGeneration = generateAIAudio;
 
   if (!open || !item || typeof document === 'undefined') return null;
 
@@ -159,32 +141,13 @@ export default function AudioDownloadPanel({
 
   const stageMissingAll = async () => {
     if (bulkBusy || isSystemBusy || !stageableMissingParts.length) return;
-    bulkStopRef.current = false;
-    bulkRunningRef.current = true;
     setBulkBusy(true);
     try {
-      for (let index = 0; index < stageableMissingParts.length; index += 1) {
-        if (bulkStopRef.current) break;
-        const part = stageableMissingParts[index];
-        setBulkProgress({ current: index + 1, total: stageableMissingParts.length, part });
-        const result = await runOwnedGeneration(item, part, {
-          skipReplaceConfirm: true,
-          deferBrowserDownload: true,
-          suppressFailureAlert: true
-        });
-        if (bulkStopRef.current || result?.status === 'cancelled') break;
-      }
-    } finally {
-      bulkRunningRef.current = false;
-      setBulkBusy(false);
-      setBulkProgress(null);
-    }
+      await generateAIAudio(item, stageableMissingParts);
+    } finally { setBulkBusy(false); }
   };
 
-  const stopCardGeneration = () => {
-    bulkStopRef.current = true;
-    cancelActiveGeneration?.();
-  };
+  const stopCardGeneration = () => cancelActiveGeneration?.();
 
   const runCardExport = async type => {
     if (cardExportBusy || isSystemBusy || !readyParts.length) return;
@@ -255,7 +218,7 @@ export default function AudioDownloadPanel({
               </div>
               <button type="button" disabled={!bulkBusy && (isSystemBusy || !stageableMissingParts.length)} onClick={bulkBusy ? stopCardGeneration : stageMissingAll} className={`shrink-0 rounded-lg px-3 py-2 text-[9px] font-black text-white disabled:opacity-40 ${bulkBusy ? 'bg-red-500 hover:bg-red-600' : 'bg-blue-600'}`}>
                 {bulkBusy ? <X className="mr-1 inline h-3 w-3"/> : <Download className="mr-1 inline h-3 w-3"/>}
-                {bulkBusy ? `STOP ${bulkProgress ? `${bulkProgress.current}/${bulkProgress.total}` : ''}` : stageableMissingParts.length ? `${stageableMissingParts.length} MISSING` : 'READY'}
+                {bulkBusy ? 'STOP' : stageableMissingParts.length ? `${stageableMissingParts.length} MISSING` : 'READY'}
               </button>
             </div>
           </div>

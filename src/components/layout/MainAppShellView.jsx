@@ -1,3 +1,4 @@
+import { getTableBatchTelemetrySnapshot, subscribeTableBatchTelemetry } from '../../services/audio/audioBatchTelemetryService.js';
 import React, { useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Header from './Header';
@@ -56,7 +57,7 @@ export const renderMainAppShellView = (props) => {
     setEdgeVoice, edgeIndonesianVoice, setEdgeIndonesianVoice, edgeRate, setEdgeRate, edgePitch,
     setEdgePitch, edgeHealth, testEdgeBackend, userApiKey, onUserApiKeyChange,
     geminiOwnerConfigured, geminiOwnerUnlocked, onGeminiOwnerUnlock, onGeminiOwnerLock, geminiByokAvailable, geminiByokRegistered, onGeminiByokRegister, onGeminiByokClear,
-    batchButtonRef, isBatchDownloading, setIsBatchOpen, isBatchOpen, renderBatchPopup, debugButtonRef,
+    batchButtonRef, stopTableJob, isBatchDownloading, setIsBatchOpen, isBatchOpen, renderBatchPopup, debugButtonRef,
     setShowLogs, showLogs, logContainerRef, systemLogs, voices, selectedVoice,
     setSelectedVoice, indonesianVoices, selectedIndonesianVoice, setSelectedIndonesianVoice, rate, setRate, meaningRate, setMeaningRate, ratesLinked, setRatesLinked, showIndonesianBrowserVoice,
     textStructuredPreferences, defaultStructuredTextVoiceId, defaultStructuredMeaningVoiceId, handleStructuredTextDocumentVoiceChange, handleStructuredTextSpeakerVoiceChange, handleStructuredTextDisplayModeChange, handleStructuredTextPlaybackChannelModeChange, handleStructuredTextPlaybackFeelChange,
@@ -380,6 +381,8 @@ export const renderMainAppShellView = (props) => {
           )}
         </SidebarShell>}
 
+        {mode === 'table' && isBatchDownloading && !isBatchOpen &&
+          <RunningJob open={() => setIsBatchOpen(true)} stop={stopTableJob} />}
         {isBatchOpen && typeof document !== 'undefined' && (() => {
           const batchPopupNode = renderBatchPopup({ inline: true, showClose: true });
           if (!batchPopupNode) return null;
@@ -534,3 +537,11 @@ export const renderMainAppShellView = (props) => {
     </div>
   );
 };
+
+function RunningJob({ open, stop }) {
+  const job = React.useSyncExternalStore(subscribeTableBatchTelemetry, getTableBatchTelemetrySnapshot);
+  return <div className="fixed right-3 top-16 z-[90] flex gap-3 rounded bg-slate-900 px-3 text-xs text-white">
+    <button type="button" className="min-h-10" onClick={open}>Batch {job.percent ?? 0}% / {job.status}</button>
+    <button type="button" onClick={stop}>Stop</button>
+  </div>;
+}
