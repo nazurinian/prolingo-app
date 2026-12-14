@@ -752,7 +752,7 @@ export default function BottomPlayerBar({
                       role="menu"
                       aria-label="Table repeat mode"
                       data-table-repeat-popover="true"
-                      className="absolute bottom-full right-0 mb-2 z-[65] w-48 rounded-xl border border-slate-200/95 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 shadow-xl space-y-0.5"
+                      className="absolute bottom-full right-0 mb-2 z-[65] w-48 rounded-xl border border-slate-200/95 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 shadow-xl space-y-0.5 focus:outline-none"
                     >
                       <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                         Repeat mode

@@ -516,7 +516,7 @@ const Header = ({
             data-appbar-settings-popover={isMobile ? 'mobile' : 'desktop'}
             data-mobile-appbar-overflow-menu={isMobile ? 'true' : undefined}
             onKeyDown={handleOverflowMenuKeyDown}
-            className={`fixed z-[75] w-64 max-w-[calc(100vw-1.25rem)] overflow-y-auto overscroll-contain rounded-xl border border-slate-200/95 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 shadow-xl space-y-2.5 text-left ${
+            className={`fixed z-[75] w-64 max-w-[calc(100vw-1.25rem)] overflow-y-auto overscroll-contain rounded-xl border border-slate-200/95 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 shadow-xl space-y-2.5 text-left focus:outline-none ${
               isMobile
                 ? 'right-2.5 top-[52px] max-h-[calc(100dvh-60px)]'
                 : 'right-3 top-[68px] max-h-[calc(100dvh-80px)]'
