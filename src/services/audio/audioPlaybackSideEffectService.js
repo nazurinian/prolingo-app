@@ -229,7 +229,7 @@ export const executeAudioSourcePlaybackService = ({
     const fallbackToBrowserTts = () => {
       if (!isCurrent()) return Promise.resolve();
       const fallbackVoice = resolveAudioFallbackVoice(part, selectedIndonesianVoiceRef.current);
-      return playTTS(textToRead, fallbackVoice, onNowPlaying);
+      return playTTS(textToRead, fallbackVoice, onNowPlaying, part);
     };
 
     if (!isCurrent() || !String(textToRead || '').trim()) return Promise.resolve();

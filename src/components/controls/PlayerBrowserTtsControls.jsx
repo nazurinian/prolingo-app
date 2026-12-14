@@ -1,3 +1,4 @@
+import { browserSelectionKey } from '../../domain/audio/browserTtsVoiceDecisionDomain.js';
 import React from 'react';
 import { Link2, Unlink } from 'lucide-react';
 import { GroupedVoiceSelect } from '../common/GroupedVoiceSelect';
@@ -28,11 +29,11 @@ const PlayerBrowserTtsControls = memoComponent(function PlayerBrowserTtsControls
   const safeVoices = Array.isArray(voices) ? voices : EMPTY_VOICES;
   const safeIndonesianVoices = Array.isArray(indonesianVoices) ? indonesianVoices : EMPTY_VOICES;
   const handleEnglishChange = React.useCallback(
-    e => setSelectedVoice?.(safeVoices.find(v => v.name === e.target.value)),
+    e => setSelectedVoice?.(safeVoices.find(v => browserSelectionKey(v) === e.target.value)),
     [setSelectedVoice, safeVoices]
   );
   const handleIndonesianChange = React.useCallback(
-    e => setSelectedIndonesianVoice?.(safeIndonesianVoices.find(v => v.name === e.target.value)),
+    e => setSelectedIndonesianVoice?.(safeIndonesianVoices.find(v => browserSelectionKey(v) === e.target.value)),
     [setSelectedIndonesianVoice, safeIndonesianVoices]
   );
   const selectClassName = `w-full min-h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-100 ${SHARED_CONTROL_TOKENS.focusRing} ${isSystemBusy ? 'opacity-50 cursor-not-allowed' : ''}`;
@@ -99,7 +100,7 @@ const PlayerBrowserTtsControls = memoComponent(function PlayerBrowserTtsControls
         </span>
         <GroupedVoiceSelect
           voices={safeVoices}
-          selectedValue={selectedVoice?.name || ''}
+          browserKey={browserSelectionKey} requestedName={selectedVoice?.name} selectedValue={browserSelectionKey(selectedVoice)}
           onChange={handleEnglishChange}
           disabled={isSystemBusy}
           className={selectClassName}
@@ -112,10 +113,10 @@ const PlayerBrowserTtsControls = memoComponent(function PlayerBrowserTtsControls
           <span className="block text-[10px] font-semibold text-violet-700 dark:text-violet-300">
             Indonesian Voice (ID)
           </span>
-          {safeIndonesianVoices.length > 0 ? (
+          {safeIndonesianVoices.length > 0 || selectedIndonesianVoice ? (
             <GroupedVoiceSelect
               voices={safeIndonesianVoices}
-              selectedValue={selectedIndonesianVoice?.name || ''}
+              browserKey={browserSelectionKey} requestedName={selectedIndonesianVoice?.name} selectedValue={browserSelectionKey(selectedIndonesianVoice)}
               onChange={handleIndonesianChange}
               disabled={isSystemBusy}
               className={selectClassName}

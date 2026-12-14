@@ -71,7 +71,7 @@ export const BrowserTtsVoiceOptgroups = memoComponent(({
 
 export const GroupedVoiceSelect = memoComponent(({
   voices,
-  selectedValue,
+  selectedValue, browserKey, requestedName,
   onChange,
   className,
   context = 'general',
@@ -88,13 +88,15 @@ export const GroupedVoiceSelect = memoComponent(({
       : groupBrowserTtsVoicesByRegion(voiceList, context);
     const groupEntries = Object.entries(grouped);
     const anyOptions = groupEntries.some(([, items]) => items.length > 0);
+    const names = new Map();
+    if (browserKey) for (const voice of voiceList) names.set(voice.name, (names.get(voice.name) || 0) + 1);
     const valuesSet = new Set();
     const elements = groupEntries.map(([groupName, items]) => {
       if (items.length === 0) return false;
       return (
         <optgroup key={groupName} label={groupName}>
           {items.map(v => {
-            const optionValue = v.id || v.name;
+            const optionValue = browserKey ? browserKey(v) : v.id || v.name;
             if (optionValue) valuesSet.add(optionValue);
             const edgeUnavailable = detectedEdgeList && isEdgeVoiceUnavailable(v, voiceList);
             const optionLabel = detectedEdgeList
@@ -106,7 +108,7 @@ export const GroupedVoiceSelect = memoComponent(({
                 value={optionValue}
                 disabled={disableUnavailable && edgeUnavailable}
               >
-                {optionLabel}
+                {optionLabel}{browserKey && names.get(v.name) > 1 ? ' / ' + v.lang + ' / ' + v.voiceURI : ''}
               </option>
             );
           })}
@@ -119,7 +121,7 @@ export const GroupedVoiceSelect = memoComponent(({
       isEdgeVoiceList: detectedEdgeList,
       optgroupElements: elements
     };
-  }, [voiceList, context, disableUnavailable]);
+  }, [voiceList, context, disableUnavailable, browserKey]);
 
   const missingSavedValue = hasOptions && selectedValue && !availableValues.has(selectedValue)
     ? selectedValue
@@ -128,7 +130,7 @@ export const GroupedVoiceSelect = memoComponent(({
   if (!hasOptions) {
     return (
       <div className={`${className} opacity-50 text-slate-500 italic flex items-center px-2`}>
-        No voices available
+        {requestedName ? requestedName + " unavailable" : "No named voices available"}
       </div>
     );
   }
@@ -144,7 +146,7 @@ export const GroupedVoiceSelect = memoComponent(({
         <option value={missingSavedValue} disabled={isEdgeVoiceList && disableUnavailable}>
           {isEdgeVoiceList
             ? `Unavailable · ${missingSavedValue}`
-            : `Unavailable in browser · ${formatVoiceLabel({ name: missingSavedValue }) || missingSavedValue}`}
+            : `Unavailable in browser · ${formatVoiceLabel({ name: requestedName || missingSavedValue }) || missingSavedValue}`}
         </option>
       )}
       {optgroupElements}

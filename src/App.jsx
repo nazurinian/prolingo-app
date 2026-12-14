@@ -1,3 +1,4 @@
+import { resolveTableSpeech } from './domain/audio/browserTtsVoiceDecisionDomain.js';
 import TableDataCommands from './components/table/TableDataCommands.jsx';
 import { useTableViewport } from './hooks/useTableViewport.js';
 import { attachToRows, playableInventory, recordingIntent } from './domain/audio/tableRecording.js';
@@ -1998,7 +1999,8 @@ const MainApp = ({
       handleStructuredTextGlobalBrowserTtsVoiceChange(voice, 'text');
       return;
     }
-    selectedVoiceExplicitRef.current = true;
+    selectedVoiceRef.current = voice;
+    selectedVoiceExplicitRef.current = Boolean(voice);
     setSelectedVoice(voice);
   };
   const handleActiveBrowserTtsIndonesianVoiceChange = (voice) => {
@@ -2006,7 +2008,8 @@ const MainApp = ({
       handleStructuredTextGlobalBrowserTtsVoiceChange(voice, 'meaning');
       return;
     }
-    selectedIndonesianVoiceExplicitRef.current = true;
+    selectedIndonesianVoiceRef.current = voice;
+    selectedIndonesianVoiceExplicitRef.current = Boolean(voice);
     setSelectedIndonesianVoice(voice);
   };
   const handleActiveBrowserTtsRateChange = (value, channel = 'text') => {
@@ -2377,10 +2380,23 @@ const MainApp = ({
     durationMs, sessionId, playbackSessionRef, waitWhilePaused, stopSignalRef, pauseStateRef
   });
 
-  const playTTS = (textToRead, overrideVoice = null, onNowPlaying = null) => {
+  const playTTS = async (textToRead, overrideVoice = null, onNowPlaying = null, part) => {
+    const id = isIndonesianAudioPart(part);
+    const requested = (id ? selectedIndonesianVoiceExplicitRef : selectedVoiceExplicitRef).current
+      ? (id ? selectedIndonesianVoiceRef : selectedVoiceRef).current : null;
+    const session = playbackSessionRef.current;
+    const resolveVoice = () => resolveTableSpeech(readBrowserVoices(synth), id, requested);
+    if (mode === 'table' && !resolveVoice() && (requested || !readBrowserVoices(synth).length)) {
+      await waitForBrowserVoices(synth, { ready: voices => resolveTableSpeech(voices, id, requested) });
+      if (session !== playbackSessionRef.current || stopSignalRef.current) return;
+    }
     return executeBrowserTtsPlaybackService({
       textToRead,
       overrideVoice,
+      ...(mode === 'table' && {
+        resolveVoice, allowNativeDefault: !requested, language: id ? 'id-ID' : 'en-GB',
+        onError: reason => addLog('Warn', (requested?.name || 'Browser TTS') + ' - ' + reason)
+      }),
       selectedVoiceRef,
       stopSignalRef,
       playbackSessionRef,

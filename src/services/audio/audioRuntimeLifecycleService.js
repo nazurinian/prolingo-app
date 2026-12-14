@@ -1,5 +1,5 @@
 import { encodeWAV } from '../../utils/audioUtils.js';
-import { resolveBrowserTtsVoiceState } from '../../domain/audio/browserTtsVoiceDecisionDomain.js';
+import { resolveBrowserTtsVoiceState, resolveTableSpeech } from '../../domain/audio/browserTtsVoiceDecisionDomain.js';
 
 export const executeSilentAudioAnchorEffect = ({ silentWavUrlRef, silentAudioRef }) => {
   const sampleRate = 24000;
@@ -37,43 +37,30 @@ export const executeBrowserTtsVoiceLifecycleEffect = ({
       setIndonesianVoices([]);
       return () => {};
     }
-    let autoSelectedEngName = '';
-    let autoSelectedIdName = '';
     const loadVoices = () => {
-      const allVoices = synth.getVoices();
-      const voiceState = resolveBrowserTtsVoiceState(allVoices);
-      if (!voiceState) return;
-
-      setVoices(voiceState.engVoices);
-      const currentEngName = String(selectedVoiceRef.current?.name || '').trim();
-      const canAutoUpdateEng = !currentEngName || (
-        !selectedVoiceExplicitRef?.current
-        && Boolean(autoSelectedEngName)
-        && currentEngName === autoSelectedEngName
-      );
-      if (canAutoUpdateEng && voiceState.defaultEng && voiceState.defaultEng.name !== currentEngName) {
-        autoSelectedEngName = String(voiceState.defaultEng.name || '').trim();
-        setSelectedVoice(voiceState.defaultEng);
-      }
-
-      setIndonesianVoices(voiceState.idVoices);
-      const currentIdName = String(selectedIndonesianVoiceRef.current?.name || '').trim();
-      const canAutoUpdateId = !currentIdName || (
-        !selectedIndonesianVoiceExplicitRef?.current
-        && Boolean(autoSelectedIdName)
-        && currentIdName === autoSelectedIdName
-      );
-      if (canAutoUpdateId && voiceState.defaultId && voiceState.defaultId.name !== currentIdName) {
-        autoSelectedIdName = String(voiceState.defaultId.name || '').trim();
-        setSelectedIndonesianVoice(voiceState.defaultId);
-      }
+      const all = readBrowserVoices(synth);
+      const state = resolveBrowserTtsVoiceState(all);
+      setVoices(state?.engVoices ?? []);
+      setIndonesianVoices(state?.idVoices ?? []);
+      const sync = (id, ref, explicit, set) => {
+        // Preserve an unavailable explicit request for display and later rebinding only.
+        const request = explicit?.current ? ref.current : null;
+        const next = resolveTableSpeech(all, id, request) ?? request;
+        if (next !== ref.current) {
+          ref.current = next;
+          set(next);
+        }
+      };
+      sync(false, selectedVoiceRef, selectedVoiceExplicitRef, setSelectedVoice);
+      sync(true, selectedIndonesianVoiceRef, selectedIndonesianVoiceExplicitRef, setSelectedIndonesianVoice);
     };
-    
+    const previous = synth.onvoiceschanged;
+    if (synth.addEventListener) synth.addEventListener('voiceschanged', loadVoices);
+    else synth.onvoiceschanged = loadVoices;
     loadVoices();
-    if (synth.onvoiceschanged !== undefined) synth.onvoiceschanged = loadVoices;
 
     const pollInterval = setInterval(() => {
-        const voices = synth.getVoices();
+        const voices = readBrowserVoices(synth);
         if (voices.length > 0) {
             loadVoices();
             if (voices.length > 5) clearInterval(pollInterval); 
@@ -85,6 +72,8 @@ export const executeBrowserTtsVoiceLifecycleEffect = ({
     return () => {
         clearInterval(pollInterval);
         clearTimeout(timeoutId);
+        if (synth.addEventListener) synth.removeEventListener('voiceschanged', loadVoices);
+        else if (synth.onvoiceschanged === loadVoices) synth.onvoiceschanged = previous;
     };
 };
 export const readBrowserVoices = synth => {
@@ -92,7 +81,7 @@ export const readBrowserVoices = synth => {
   catch { return []; }
 };
 
-export const waitForBrowserVoices = (synth, { signal, timeoutMs = 750 } = {}) => new Promise(resolve => {
+export const waitForBrowserVoices = (synth, { signal, timeoutMs = 750, ready = voices => voices.length } = {}) => new Promise(resolve => {
   if (signal?.aborted) { resolve([]); return; }
   let timer;
   const finish = voices => {
@@ -103,7 +92,7 @@ export const waitForBrowserVoices = (synth, { signal, timeoutMs = 750 } = {}) =>
   };
   const check = () => {
     const voices = readBrowserVoices(synth);
-    if (voices.length) finish(voices);
+    if (ready(voices)) finish(voices);
   };
   const cancel = () => finish([]);
   timer = setTimeout(() => finish(readBrowserVoices(synth)), timeoutMs);

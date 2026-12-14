@@ -66,7 +66,7 @@ const describeBookTarget = ({ identity, channel }, label) => {
 
 export const describeBookMedia = ({ source, voice, recordingProfiles } = {}) => ({
   source: !source ? null : source === 'tts' ? 'Browser TTS' : BOOK_LOCAL_AUDIO_LABEL,
-  voice: recordingProfiles?.length > 1 ? 'Multiple recording profiles' : voice
+  voice: recordingProfiles?.length > 1 ? 'Multiple recording profiles' : voice || (source === 'tts' ? 'Browser default' : source ? 'Unknown recording voice' : null)
 });
 
 const resolveBookPlaybackRole = (nowPlaying, speaker) => {

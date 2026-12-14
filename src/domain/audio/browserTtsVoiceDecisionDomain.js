@@ -116,3 +116,14 @@ export const resolveBrowserTtsVoiceState = (allVoices, browser) => {
 
   return { engVoices, defaultEng, idVoices, defaultId };
 };
+
+export const browserSelectionKey = voice => voice
+  ? JSON.stringify([voice.voiceURI || '', voice.name, voice.lang]) : '';
+
+export function resolveTableSpeech(inventory, indonesian, requested) {
+  const state = resolveBrowserTtsVoiceState(inventory);
+  if (!requested) return (indonesian ? state?.defaultId : state?.defaultEng) ?? null;
+  const candidates = (indonesian ? state?.idVoices : state?.engVoices) ?? [];
+  const matches = candidates.filter(v => browserSelectionKey(v) === browserSelectionKey(requested));
+  return matches.length === 1 ? matches[0] : null;
+}
