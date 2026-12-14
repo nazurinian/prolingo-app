@@ -37,7 +37,7 @@ const Editor = ({
 
   useWorkOwner(reason => reason === 'environment' ? { question, token: manualForm, commit: closeManualEditor } : null);
   useUnloadGuard(dirty);
-  usePresentationOverlayFocus({ open: !confirmDiscardOpen, onClose: requestClose, kind: 'editor', panelRef });
+  usePresentationOverlayFocus({ open: true, onClose: requestClose, kind: 'editor', panelRef });
 
   return (
     <>

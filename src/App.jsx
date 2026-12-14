@@ -131,7 +131,7 @@ import { executeGlobalPlaybackSessionService } from './services/playback/globalP
 import { bindNowPlayingRuntime, matchesStructuredPlaybackControl, readBookTargetIdentity, readOwnedNowPlaying, readOwnedNowPlayingMedia, seekOwnedNowPlayingMedia } from './domain/playback/nowPlayingDomain.js';
 import { resolveGlobalPlayerTransport } from './domain/playback/globalPlayerPresentationDomain.js';
 import { NowPlayingContext } from './components/playback/NowPlayingContext.js';
-import { OVERLAY_SOURCES, announcePresentationOverlayOpen } from './components/text/presentation/sharedOverlayCoordinator.js';
+import { OVERLAY_SOURCES, announcePresentationOverlayOpen, subscribeOtherPresentationOverlayOpen } from './components/text/presentation/sharedOverlayCoordinator.js';
 import { executeMediaSessionLifecycleService } from './services/playback/mediaSessionLifecycleService';
 import { executeForceStopPlaybackService, executeGlobalPlayInteraction, executeIndependentPlaybackInteraction, executeManualRowPlaybackInteraction, executeSmartPlaybackNavigation, stopPlaybackStep } from './services/playback/playbackInteractionService';
 import { executeMobileTabSwitch, executeModeSwitch, executeTableViewTabSwitch } from './services/navigation/viewNavigationService';
@@ -2246,7 +2246,13 @@ const MainApp = ({
       e, cellKey, isMemoryMode, revealedCells, setRevealedCells
   });
 
-  const handleMenuToggle = (rowId) => executeMenuToggle({ rowId, setActiveMenuId });
+  useEffect(() => subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.CARD_AUDIO, source => {
+    if (source === OVERLAY_SOURCES.GLOBAL_PLAYER) setActiveMenuId(null);
+  }), [setActiveMenuId]);
+  const handleMenuToggle = rowId => {
+    if (rowId != null && rowId !== activeMenuId) announcePresentationOverlayOpen(OVERLAY_SOURCES.CARD_AUDIO);
+    executeMenuToggle({ rowId, setActiveMenuId });
+  };
 
   // --- AUDIO ENGINE v5.8 ---
   const mediaSessionBindingRef = useRef(null);
@@ -7544,7 +7550,7 @@ const MainApp = ({
     if (bookQaMode) return null;
     if (tableBusy()) return;
     const latest = selectDeck(e.target.value);
-    if (latest) loadTableEntry(e.target.value, latest);
+    return Boolean(latest && loadTableEntry(e.target.value, latest));
   };
   const loadTableEntry = (name, latest) => {
     const e = { target: { value: name } };
@@ -9148,7 +9154,7 @@ const MainApp = ({
     removeSourceLayer, saveUpdatedSource, exportTableCSV, exportMergedDataset,
     async demo(full) {
       const result = await manageDeck(full ? 'Demo Full + EXP' : 'Demo Standard', buildProLingoDemoDeckEntry(full));
-      if (result) loadTableEntry(result.name, result.next);
+      return Boolean(result && loadTableEntry(result.name, result.next));
     },
     async rename() {
       const name = window.prompt('New deck name', selectedDeckId);

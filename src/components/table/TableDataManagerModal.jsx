@@ -381,7 +381,7 @@ export default function TableDataManagerModal({
                               <button
                                 type="button"
                                 disabled={isSystemBusy}
-                                onClick={() => { tableData?.load?.(name); onClose(); }}
+                                onClick={() => { if (tableData?.load?.(name)) onClose(); }}
                                 className={`min-h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-300 disabled:opacity-50 ${SHARED_CONTROL_TOKENS.focusRing}`}
                               >
                                 Open
@@ -848,7 +848,7 @@ export default function TableDataManagerModal({
                   <button
                     type="button"
                     disabled={isSystemBusy || !tableData?.available}
-                    onClick={async () => { await tableData?.demo?.(false); onClose(); }}
+                    onClick={async () => { if (await tableData?.demo?.(false)) onClose(); }}
                     className={`min-h-9 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 text-xs font-semibold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
                   >
                     Create Standard Demo
@@ -864,7 +864,7 @@ export default function TableDataManagerModal({
                   <button
                     type="button"
                     disabled={isSystemBusy || !tableData?.available}
-                    onClick={async () => { await tableData?.demo?.(true); onClose(); }}
+                    onClick={async () => { if (await tableData?.demo?.(true)) onClose(); }}
                     className={`min-h-9 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 text-xs font-semibold disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
                   >
                     Create Full + EXP Demo

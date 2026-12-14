@@ -199,7 +199,9 @@ export const executeLoadDeckCacheService = ({
           setMasterIndex(null);
           setStudyIndex(null);
           addLog("Success", `Deck "${deckName}" loaded.`);
+          return true;
       }
+      return false;
 };
 
 export const executeDeleteDeckCacheService = async ({
