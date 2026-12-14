@@ -219,7 +219,7 @@ export const BatchPopup = ({
                 <span>Other voice: {coverage?.otherVoice || 0}</span><span>Stale: {coverage?.stale || 0}</span>
                 <span>Missing: {coverage?.missing || 0}</span><span className="font-black text-amber-600 dark:text-amber-300">Need: {coverage?.needDownload || 0}</span>
               </div>
-              <p className="mt-1.5 text-[8px] text-slate-400">Downloaded* = delivery history; reconnect/scan local files to verify them.</p>
+              <p className="mt-1.5 text-[8px] text-slate-400">Export history records a browser request. Attached files are for playback only.</p>
             </div>
             {structuredTextBatch?.running ? <button type="button" onClick={structuredTextBatch?.cancel} className="w-full rounded bg-red-500 py-2 text-xs font-bold text-white"><Loader2 className="mr-1 inline h-3 w-3 animate-spin"/>{structuredTextBatch?.statusText || 'STOP BATCH'}</button> : <>
               <button type="button" disabled={!(coverage?.needDownload || 0)} onClick={structuredTextBatch?.downloadMissing} className="w-full rounded bg-indigo-600 py-2 text-xs font-bold text-white disabled:opacity-35"><DownloadCloudIcon className="mr-1 inline h-3 w-3"/>DOWNLOAD MISSING ({coverage?.needDownload || 0})</button>
@@ -317,10 +317,10 @@ export const BatchPopup = ({
             <ToggleRow checked={batchConfig?.autoExportZip !== false} disabled={isBatchDownloading} onClick={() => setBatchConfig(prev => ({ ...prev, autoExportZip: prev?.autoExportZip === false }))}>Auto Export ZIP</ToggleRow>
             <span className="text-[8px] font-bold text-slate-400">Dataset staged {stagingSummary?.count || 0} • {formatBytes(stagingSummary?.bytes || 0)}</span>
           </div>
-          <p className="text-[8px] leading-relaxed text-slate-400">OFF = hasil batch tetap di IndexedDB untuk testing. Jika storage pressure terjadi, batch berhenti aman; ON dapat safety-export range aktif lalu melepas binary yang sudah diexport.</p>
+          <p className="text-[8px] leading-relaxed text-slate-400">ZIP export keeps recordings in staging. Low space pauses generation. Check saved files before releasing audio.</p>
           <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-100 dark:border-emerald-900 bg-white/65 dark:bg-slate-900/30 px-2 py-2 text-[8px]">
             <span className="min-w-0 text-slate-500 dark:text-slate-400"><HardDrive className="mr-1 inline h-3 w-3"/>All Table: <strong>{allStagingSummary?.count || 0}</strong> • {formatBytes(allStagingSummary?.bytes || 0)}</span>
-            <button type="button" disabled={isBatchDownloading || !onClearAllStaging || !(allStagingSummary?.count > 0)} onClick={() => setClearAllStagingConfirmOpen(true)} className="shrink-0 rounded border border-rose-200 dark:border-rose-900 px-2 py-1 font-black text-rose-700 dark:text-rose-300 disabled:opacity-35">CLEAR STAGING</button>
+            <button type="button" disabled={isBatchDownloading || !onClearAllStaging || !(allStagingSummary?.count > 0)} onClick={() => setClearAllStagingConfirmOpen(true)} className="shrink-0 rounded border border-rose-200 dark:border-rose-900 px-2 py-1 font-black text-rose-700 dark:text-rose-300 disabled:opacity-35">RELEASE STANDALONE</button>
           </div>
           <button type="button" disabled={isBatchDownloading || !onExportCurrentMp3 || !(coverage?.ready > 0)} onClick={() => setDirectMp3ConfirmOpen(true)} className="w-full rounded border border-emerald-200 dark:border-emerald-800 py-2 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 disabled:opacity-35"><Music className="mr-1 inline h-3 w-3"/>EXPORT READY MP3 • {coverage?.ready || 0} available</button>
           <p className="text-[8px] leading-relaxed text-slate-400">Uses the current Batch range, selected audio types, and active download voices. All Ready files are exported; browser downloads are throttled in waves of max {directMp3Limit}.</p>
@@ -419,7 +419,7 @@ export const BatchPopup = ({
         <SafetyConfirmDialog
           open={sessionConfirm?.type === 'release'}
           title="Release staged audio for this batch?"
-          message={`Menghapus ${sessionConfirm?.available || 0} binary audio yang masih Staged dari IndexedDB untuk session ini. Metadata Batch/Export tetap disimpan; Folder/ZIP dan file download tidak dihapus.`}
+          message="Release only recordings created by this job. Shared, unverified and protected recordings stay in staging. Confirm you have saved the files you need."
           confirmLabel="Release Staging"
           onCancel={() => setSessionConfirm(null)}
           onConfirm={() => { const id = sessionConfirm?.id; setSessionConfirm(null); onClearBatchStaging?.(id); }}

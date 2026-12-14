@@ -46,7 +46,8 @@ export const exportTableAudioRecordZipGroups = async ({
   const groups = groupStagedAudioForZipExport(readableRecords);
   const results = [];
   for (const group of groups) {
-    const chunks = splitStagedAudioGroupByBytes(group, maxBytes);
+    const chunks = splitStagedAudioGroupByBytes(group, maxBytes,
+      record => sanitizeFilename(record.filename || `${record.mapKey}.mp3`));
     for (const chunk of chunks) {
       const entries = [];
       const exportedRecords = [];
@@ -63,7 +64,7 @@ export const exportTableAudioRecordZipGroups = async ({
       const filename = buildTableAudioZipFilename({ ...chunk, records: exportedRecords });
       onProgress?.({ phase: 'zip', group, chunk, total: entries.length, filename });
       if (stopped?.()) throw Error('Export stopped');
-      const result = await triggerBrowserZipDownload({ entries, filename });
+      const result = await triggerBrowserZipDownload({ entries, filename, stopped });
       onSent?.(exportedRecords.length);
       await onChunkExported?.({ records: exportedRecords, filename, sessionId, group, chunk, result });
       results.push({ ...result, records: exportedRecords, ids: exportedRecords.map(record => record.id).filter(Boolean), groupKey: group.key, partNo: chunk.partNo, range: resolveStagedGroupRange(exportedRecords) });

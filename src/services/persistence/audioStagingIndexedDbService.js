@@ -391,6 +391,8 @@ export const releaseAudioStagingBlobs = async (ids, { reason = 'manual-release',
 };
 
 export const clearAudioStagingForMode = async (mode = 'table', { clearHistory = false } = {}) => {
+  // Table publication deletion always requires a specific owner and the media lock.
+  if (safeMode(mode) === 'table') return { status: 'protected', released: 0, deletedMetadata: 0 };
   const rows = await listAudioStagingMetadata({ mode, includeReleased: true });
   if (!rows.length) return { released: 0, deletedMetadata: 0 };
   const ids = rows.map(row => row.id);
@@ -525,8 +527,10 @@ export const clearAudioStagingExportHistoryForMode = async (mode = 'table') => {
   try {
     const tx = db.transaction(META_STORE, 'readwrite');
     const store = tx.objectStore(META_STORE);
-    for (const row of rows) {
-      if (!(row?.mp3ExportedAt || row?.zipExportedAt || row?.lastExportKind || row?.lastExportFilename || row?.lastExportSessionId)) continue;
+  for (const snapshot of rows) {
+    // A peer may have released the binary since enumeration. Never restore stale metadata.
+    const row = await waitRequest(store.get(snapshot.id));
+    if (!(row?.mp3ExportedAt || row?.zipExportedAt || row?.lastExportKind || row?.lastExportFilename || row?.lastExportSessionId)) continue;
       const next = { ...row };
       delete next.mp3ExportedAt;
       delete next.zipExportedAt;

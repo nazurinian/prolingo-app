@@ -38,7 +38,7 @@ async function executeJob(args) {
   const outcomes = Array.from({ length: total }, () => ({ state: 'unstarted' }));
   const counts = Object.fromEntries(stages.map(key => [key, key === 'unstarted' ? total : 0]));
   const records = [];
-  const autoExportZip = !card && batchConfig.autoExportZip !== false;
+  const autoExportZip = args.retry?.session.autoExportZip ?? (!card && batchConfig.autoExportZip !== false);
   let phase = 'running';
   let packaging = { status: 'not-requested', attempted: 0, groups: 0 };
   const stopped = () => batchStopSignalRef.current;
@@ -59,7 +59,7 @@ async function executeJob(args) {
   const checkpoint = () => saveAudioBatchSession({
     id: sessionId, mode: 'table', status: phase, generatorEngine: settings.generatorEngine,
     start: card?.displayId ?? specs[0].displayId, end: card?.displayId ?? specs.at(-1).displayId,
-    requestedCount: total, requestedSpecs: specs, outcomes, autoExportZip, packaging,
+    requestedCount: total, requestedSpecs: specs, outcomes, missingOnly, autoExportZip, packaging,
     audioIds: records.map(r => r.id), stagedCount: records.length,
     stagedBytes: records.reduce((sum, row) => sum + row.size, 0),
     generatedCount: counts.generated, failedCount: counts.failed, skippedCount: counts.skippedReady,

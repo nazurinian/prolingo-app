@@ -6,7 +6,6 @@ import { getStableAudioIdentity, getVocabIdentity, isIndonesianAudioPart } from 
 import { resolveMasteryState } from '../../domain/progress/masteryStateDomain.js';
 import { resolveTableAudioPlaybackVariant } from '../../domain/audio/tableAudioVariantInventoryDomain.js';
 import { isTableAudioScopeMatch, resolveTableAudioBookId } from '../../domain/audio/audioStagingDomain.js';
-import { getAudioDownloadHistoryRecord } from '../../services/persistence/audioDownloadHistoryService.js';
 import { MemoizedRow } from './MemoizedRow';
 import { MemoizedTextRow } from './MemoizedTextRow';
 
@@ -59,14 +58,12 @@ export const renderPlaylistViewport = ({
   masteryByVocabId,
   cycleMasteryState,
   playbackSequence,
-  generatedAudioMeta = {},
   tableAudioVariantInventory = {},
   tableLocalAudioVoiceMode = 'auto',
   tableAudioVoicePriority = [],
   edgeVoice = null,
   edgeIndonesianVoice = null,
   aiVoiceName = null,
-  audioDownloadHistory = {},
   exportTableAudioMp3 = null,
   exportTableCardMp3 = null,
   exportTableCardZip = null,
@@ -245,20 +242,16 @@ export const renderPlaylistViewport = ({
                          voiceMode: requiredDownloadVoice,
                          voicePriority: [requiredDownloadVoice]
                        }) : null;
-                       const rawMeta = generatedAudioMeta?.[`table:${mapKey}`] || null;
-                       const meta = rawMeta && isTableAudioScopeMatch(rawMeta, rowScope) ? rawMeta : null;
-                       const rawHistory = getAudioDownloadHistoryRecord(audioDownloadHistory, { mode: 'table', mapKey, ...rowScope });
-                       const history = rawHistory && isTableAudioScopeMatch(rawHistory, rowScope) ? rawHistory : {};
                        const sourceType = selected?.sourceType || ''; // R2.3: per-row scoped inventory only
                        const downloadSourceType = downloadSelected?.sourceType || '';
-                       const engine = String(selected?.engine || meta?.engine || '').toLowerCase();
+                       const engine = String(selected?.engine || '').toLowerCase();
                        const dotSource = ['folder', 'zip', 'legacy'].includes(sourceType) ? 'local' : engine === 'gemini' ? 'gemini' : engine === 'edge' ? 'edge' : sourceType ? 'local' : '';
                        return [part, {
                          sourceType,
                          dotSource,
                          downloadSourceType,
-                         downloadMp3Exported: Boolean(downloadSelected?.mp3ExportedAt || (String(history?.voice || '').toLowerCase() === String(requiredDownloadVoice || '').toLowerCase() && history?.mp3ExportedAt)),
-                         downloadZipExported: Boolean(downloadSelected?.zipExportedAt || (String(history?.voice || '').toLowerCase() === String(requiredDownloadVoice || '').toLowerCase() && history?.zipExportedAt)),
+                         downloadMp3Exported: Boolean(downloadSelected?.mp3ExportedAt),
+                         downloadZipExported: Boolean(downloadSelected?.zipExportedAt),
                          downloadVoiceId: downloadSelected?.voiceId || requiredDownloadVoice || null
                        }];
                    }));

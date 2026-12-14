@@ -7787,8 +7787,10 @@ const MainApp = ({
     setBatchStatusText('Stopping...');
   };
   const runBatchDownload = async (options = {}) => {
-    if (isBatchDownloading) return stopTableJob();
+    if (isBatchDownloading) return options.card || options.retry ? undefined : stopTableJob();
     if (tableBusy()) return;
+    if (options.retry?.session.missingOnly === false &&
+        !window.confirm('Regenerate these targets even if a recording is ready? This can incur provider charges.')) return;
 
     if (bookQaMode) return null;
     if (mode !== 'table') {
@@ -7836,7 +7838,7 @@ const MainApp = ({
       setIsBatchDownloading,
       generateAIAudio,
 
-      missingOnly: options.missingOnly !== false,
+      missingOnly: options.retry?.session.missingOnly ?? (options.missingOnly !== false),
       onBatchSessionsChanged: refreshTableAudioBatchSessions,
       onStagingChanged: refreshTableAudioStaging,
       onBatchDelivered: async (records) => {
@@ -7862,7 +7864,7 @@ const MainApp = ({
       ? (isIndonesianAudioPart(part) ? edgeIndonesianVoice : edgeVoice)
       : aiVoiceName;
     const scoped = (tableAudioVariantInventory?.[mapKey] || []).filter(variant =>
-      isTableAudioScopeMatch(variant, wanted)
+      variant.render && variant.engine === generatorEngine && isTableAudioScopeMatch(variant, wanted)
       && String(variant?.voiceId || '').toLowerCase() === String(requiredVoiceId || '').toLowerCase()
     );
     return resolveTableAudioPlaybackVariant({
@@ -7994,7 +7996,7 @@ const MainApp = ({
       ? (isIndonesianAudioPart(part) ? edgeIndonesianVoice : edgeVoice)
       : aiVoiceName;
     const candidates = (tableAudioVariantInventory?.[mapKey] || []).filter(variant =>
-      variant.engine === generatorEngine && variant?.sourceType === 'staging'
+      variant.render && variant.engine === generatorEngine && variant?.sourceType === 'staging'
       && isTableAudioScopeMatch(variant, wanted)
       && String(variant?.voiceId || '').toLowerCase() === String(requiredVoiceId || '').toLowerCase()
     );

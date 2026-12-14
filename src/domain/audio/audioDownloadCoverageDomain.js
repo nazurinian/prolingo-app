@@ -2,7 +2,6 @@ import { recordingIntent } from './tableRecording.js';
 import { initialEdgeVoices, isEdgeVoiceUnavailable } from '../../constants/voiceConstants.js';
 import { getAdvancedExpressionPairs, getStableAudioIdentity, getVocabIdentity, isIndonesianAudioPart } from '../../utils/audioUtils.js';
 import { isTableAudioScopeMatch, resolveTableAudioBookId } from './audioStagingDomain.js';
-import { getAudioDownloadHistoryRecord } from '../../services/persistence/audioDownloadHistoryService.js';
 
 export const AUDIO_DOWNLOAD_COVERAGE_STATUS = Object.freeze({
   READY: 'ready',
@@ -57,7 +56,7 @@ export const buildTableAudioBatchSlots = ({ playlist, batchConfig, generatorEngi
   return slots;
 };
 
-export const resolveTableAudioCoverageSlot = ({ slot, localAudioMapTable, generatedAudioMeta, tableAudioVariantInventory, downloadHistory, stagingRecords = [] }) => {
+export const resolveTableAudioCoverageSlot = ({ slot, tableAudioVariantInventory, stagingRecords = [] }) => {
   const slotHasScope = Boolean(slot?.vocabId || slot?.bookId);
   const variants = (tableAudioVariantInventory?.[slot.mapKey] || []).filter(variant =>
     Boolean(variant) && (!slotHasScope || isTableAudioScopeMatch(variant, slot))
@@ -121,24 +120,7 @@ export const resolveTableAudioCoverageSlot = ({ slot, localAudioMapTable, genera
     };
   }
 
-  // Legacy compatibility for old one-URL-per-slot state when no C3.4.1
-  // variant metadata exists yet.
-  const rawMeta = generatedAudioMeta?.[`table:${slot.mapKey}`] || null;
-  const rawHistory = getAudioDownloadHistoryRecord(downloadHistory, { mode: 'table', ...slot });
-  // Table mapKey intentionally remains NO-based. Old unscoped runtime/history
-  // data therefore cannot be trusted after a deck switch. R2.2 fails closed
-  // unless the record proves the same VOCAB_ID / book scope as the active slot.
-  const meta = rawMeta && isTableAudioScopeMatch(rawMeta, slot) ? rawMeta : null;
-  const history = rawHistory && isTableAudioScopeMatch(rawHistory, slot) ? rawHistory : null;
-  const loaded = Boolean(localAudioMapTable?.[slot.mapKey]) && Boolean(meta);
-  if (history) {
-    if (!slot.requiredVoiceId || !history.voice || same(history.voice, slot.requiredVoiceId)) return { ...slot, status: AUDIO_DOWNLOAD_COVERAGE_STATUS.DOWNLOADED, verified: false, filename: history.filename || null, voiceId: history.voice || null };
-    return { ...slot, status: AUDIO_DOWNLOAD_COVERAGE_STATUS.OTHER_VOICE, verified: false, filename: history.filename || null, voiceId: history.voice || null };
-  }
-  if (loaded && meta && ['browser-direct-triggered', 'browser-package-triggered'].includes(meta.deliveryStatus)) {
-    if (!slot.requiredVoiceId || !meta.voice || same(meta.voice, slot.requiredVoiceId)) return { ...slot, status: AUDIO_DOWNLOAD_COVERAGE_STATUS.DOWNLOADED, verified: false, filename: meta.filename || null, voiceId: meta.voice || null };
-    return { ...slot, status: AUDIO_DOWNLOAD_COVERAGE_STATUS.OTHER_VOICE, verified: false, filename: meta.filename || null, voiceId: meta.voice || null };
-  }
+  // Legacy export history is retained separately. It cannot identify this input.
   return { ...slot, status: AUDIO_DOWNLOAD_COVERAGE_STATUS.MISSING, verified: false, filename: null, voiceId: null };
 };
 

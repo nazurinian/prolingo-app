@@ -123,7 +123,7 @@ export default function AudioDownloadPanel({
     ...expressions.map(pair => ({ key: `exp${pair.number}`, label: `EXP${pair.number}`, enPart: `exp${pair.number}_en`, idnPart: `exp${pair.number}_idn` }))
   ];
   const engineLabel = generatorEngine === 'edge' ? 'Edge TTS' : 'Gemini';
-  const currentCardGenerationActive = !isBatchDownloading && String(aiLoadingId || '').startsWith(`${item.id}-`);
+  const tableJobActive = isBatchDownloading || String(aiLoadingId || '').startsWith(`${item.id}-`);
   const allParts = rows.flatMap(row => [row.enPart, row.idnPart]).filter(Boolean);
   const readyParts = allParts.filter(part => loadedSet.has(part));
   const stageableMissingParts = allParts.filter(part => {
@@ -177,12 +177,12 @@ export default function AudioDownloadPanel({
               <Download className="h-4 w-4" />
               <h3 className="text-sm font-black">Audio</h3>
               <span className={`rounded-full px-2 py-0.5 text-[9px] font-black ${generatorEngine === 'edge' ? 'bg-teal-100 text-teal-700 dark:bg-teal-900/30 dark:text-teal-300' : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300'}`}>{engineLabel}</span>
-              {currentCardGenerationActive && <span className="rounded-full bg-amber-100 dark:bg-amber-900/30 px-2 py-0.5 text-[8px] font-black text-amber-700 dark:text-amber-300">RUNNING</span>}
+              {tableJobActive && <span className="rounded-full bg-amber-100 dark:bg-amber-900/30 px-2 py-0.5 text-[8px] font-black text-amber-700 dark:text-amber-300">TABLE JOB RUNNING</span>}
             </div>
             <p className="mt-0.5 truncate text-[10px] text-slate-500 dark:text-slate-400">{capitalizeDisplayText(item.word || item.text || 'Item')} • first click stages • loaded click opens actions</p>
           </div>
           <div className="flex items-center gap-2">
-            {currentCardGenerationActive && <button type="button" onClick={stopCardGeneration} className="h-9 rounded-full bg-red-500 px-3 text-[9px] font-black text-white hover:bg-red-600"><X className="mr-1 inline h-3 w-3"/>STOP</button>}
+            {tableJobActive && !bulkBusy && <button type="button" onClick={stopCardGeneration} className="h-9 rounded-full bg-red-500 px-3 text-[9px] font-black text-white hover:bg-red-600"><X className="mr-1 inline h-3 w-3"/>Stop Table job</button>}
             <button type="button" onClick={onClose} className="h-9 w-9 rounded-full border border-slate-200 dark:border-slate-600 flex items-center justify-center text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"><X className="h-4 w-4" /></button>
           </div>
         </header>

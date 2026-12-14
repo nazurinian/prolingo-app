@@ -165,23 +165,27 @@ export const groupStagedAudioForZipExport = records => {
   }));
 };
 
-export const splitStagedAudioGroupByBytes = (group, maxBytes) => {
+export const splitStagedAudioGroupByBytes = (group, maxBytes, entryName) => {
   const limit = Number(maxBytes || 0);
-  if (!limit || Number(group?.bytes || 0) <= limit) return [{ ...group, partNo: null }];
+  const names = new Set();
   const chunks = [];
   let records = [];
   let bytes = 0;
   (group?.records || []).forEach(record => {
     const size = Number(record?.size || 0);
-    if (records.length && bytes + size > limit) {
+    // Keep original attachable filenames, even for colliding names on case-insensitive disks.
+    const key = entryName?.(record)?.normalize('NFC').toLowerCase();
+    if (records.length && ((limit > 0 && bytes + size > limit) || names.has(key))) {
       chunks.push({ ...group, records, bytes, partNo: chunks.length + 1 });
       records = [];
       bytes = 0;
+      names.clear();
     }
+    if (key) names.add(key);
     records.push(record);
     bytes += size;
   });
-  if (records.length) chunks.push({ ...group, records, bytes, partNo: chunks.length + 1 });
+  if (records.length) chunks.push({ ...group, records, bytes, partNo: chunks.length ? chunks.length + 1 : null });
   return chunks;
 };
 
