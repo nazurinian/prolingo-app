@@ -36,7 +36,7 @@ const FilterSelects = ({ masterFilter, setMasterFilter, masteryFilter, setMaster
 );
 
 export const MasterDataToolbar = ({
-  extraClass = '', masterSearch, setMasterSearch, masterFilter, setMasterFilter,
+  tableLayout, extraClass = '', masterSearch, setMasterSearch, masterFilter, setMasterFilter,
   masteryFilter, setMasteryFilter, masteryProgressStats, studyActivityStats, isCsvDirty, draftRequiresSave,
   setIsChangeReviewOpen, csvChangeSummary, undoStack, undoLastDataChange,
   masterFilteredPlaylist, totalStructured, lastDraftAutoSaveAt, rangeInput,
@@ -104,6 +104,8 @@ export const MasterDataToolbar = ({
           <StudyActivitySummary stats={studyActivityStats} />
         </div>
         <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+          <button type="button" className="hidden md:inline-flex shrink-0 underline" aria-pressed={tableLayout.expanded}
+            onClick={tableLayout.toggleWidth}>Expand layout</button>
           <span>Showing <strong className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{masterFilteredPlaylist.length}</strong> / {totalStructured} · {isCsvDirty ? `+${csvChangeSummary.added} new · ~${csvChangeSummary.modified} edited · -${csvChangeSummary.deleted} deleted` : 'No CSV changes'}</span>
           <div className="flex gap-2 items-center">
             {!draftRequiresSave && lastDraftAutoSaveAt && isCsvDirty && <span>Draft autosaved {new Date(lastDraftAutoSaveAt).toLocaleTimeString()}</span>}

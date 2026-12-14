@@ -300,7 +300,7 @@ export const renderWorkspaceTabsView = ({ mobileContext = false, handleTabSwitch
 );
 
 export const renderMasterDataToolbarView = ({
-  extraClass = '', mode, tableViewMode, playlist, masterSearch, setMasterSearch,
+  tableLayout, extraClass = '', mode, tableViewMode, playlist, masterSearch, setMasterSearch,
   masterFilter, setMasterFilter, masteryFilter, setMasteryFilter, masteryProgressStats, studyActivityStats,
   isCsvDirty, draftRequiresSave, setIsChangeReviewOpen, csvChangeSummary,
   undoStack, undoLastDataChange, masterFilteredPlaylist, lastDraftAutoSaveAt,
@@ -309,7 +309,7 @@ export const renderMasterDataToolbarView = ({
       if (mode !== 'table' || tableViewMode !== 'master') return null;
       const totalStructured = playlist.filter(item => item.isStructured).length;
       return (
-          <MasterDataToolbar
+          <MasterDataToolbar tableLayout={tableLayout}
               extraClass={extraClass}
               masterSearch={masterSearch}
               setMasterSearch={setMasterSearch}

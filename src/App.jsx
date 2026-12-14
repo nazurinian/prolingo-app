@@ -1,3 +1,4 @@
+import { useTableViewport } from './hooks/useTableViewport.js';
 import { attachToRows, playableInventory, recordingIntent } from './domain/audio/tableRecording.js';
 import { tableBusy, tableOperation, withTableMedia } from './services/audio/tableOperation.js';
 import { navigationId } from './services/navigation/navigationPath.js';
@@ -717,6 +718,13 @@ const MainApp = ({
   }), [playlist, mode, tableViewMode, studyQueueSet, masterFilteredPlaylist]);
 
 
+  const tableLayout = useTableViewport({
+    active: mode === 'table' && appVisible && (!isMobile || mobileTab === 'player'),
+    isMobile, listContainerRef, rowHeights, setRowHeights, setContainerHeight, setScrollTop,
+    isAutoScrolling, tableViewMode, count: currentPlayerList.length,
+    activeIndex: (isPlaying || independentPlayingId) && playingContext === tableViewMode
+      ? currentPlayerList.findIndex(item => item.id === playingIndex) : -1
+  });
   useEffect(() => executeUnsavedCsvBeforeUnloadEffect({ isCsvDirty }), [isCsvDirty]);
 
   useEffect(() => { setLastDraftAutoSaveAt(null); }, [tableContent, selectedDeckId]);
@@ -2546,7 +2554,7 @@ const MainApp = ({
   const handleTabSwitch = (targetTab) => executeTableViewTabSwitch({
     targetTab, tableViewMode, getScrollPos, viewScrollPosRef, isPlaying, playingContext,
     isMobile, setShowAppBar, setMasterIndex, currentIndex, setStudyIndex, playingIndex,
-    playlist, studyQueueSet, rowHeights, mode, justSwitchedTab, masterIndex, studyIndex,
+    playlist, masterFilteredPlaylist, studyQueueSet, rowHeights, mode, justSwitchedTab, masterIndex, studyIndex,
     pendingScrollRestoration, isAutoScrolling, setScrollTop, setTableViewMode,
     setCurrentIndex, addLog
   });
@@ -9094,7 +9102,7 @@ const MainApp = ({
   });
 
   const renderMasterDataToolbar = (extraClass = '') => renderMasterDataToolbarView({
-    extraClass, mode, tableViewMode, playlist, masterSearch, setMasterSearch,
+    tableLayout, extraClass, mode, tableViewMode, playlist, masterSearch, setMasterSearch,
     masterFilter, setMasterFilter, masteryFilter, setMasteryFilter, masteryProgressStats, studyActivityStats,
     isCsvDirty, draftRequiresSave, setIsChangeReviewOpen, csvChangeSummary,
     undoStack, undoLastDataChange, masterFilteredPlaylist, lastDraftAutoSaveAt,
@@ -9311,7 +9319,10 @@ const MainApp = ({
         onResetSegmentAudioPreferences={handleStructuredTextResetSegmentAudioPreferences}
       />;
     }
+    const observed = mode === 'table' ? readNowPlaying() : null;
+    const audible = observed?.state === 'playing' && observed.item?.id === playingIndex && observed.source;
     return renderPlaylistViewport({
+    tableLayout,
     rowHeights,
     mode,
     currentPlayerList,
@@ -9339,7 +9350,7 @@ const MainApp = ({
     toggleStudyItem,
     handleIndependentPlay,
     handleManualRowClick,
-    speakingPart,
+    speakingPart: mode === 'table' ? (audible ? observed.item.part : null) : speakingPart,
     isMemoryMode,
     memorySettings,
     revealedCells,

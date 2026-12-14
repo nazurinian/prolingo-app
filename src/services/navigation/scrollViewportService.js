@@ -83,7 +83,11 @@ export const cancelActiveRowVisualFollow = ({ isAutoScrolling, followRuntimeRef,
 };
 
 const resolveTargetScroll = ({ idx, rowH, mode, isMobile }) => {
-  if (!isMobile) return Math.max(0, idx * rowH);
+  if (!isMobile) {
+    const toolbar = mode === 'table' && document.querySelector('[data-master-toolbar-shell]');
+    const offset = toolbar && getComputedStyle(toolbar).position === 'relative' ? toolbar.offsetHeight : 0;
+    return Math.max(0, idx * rowH + offset);
+  }
   const targetIdx = mode === 'table' ? idx : Math.max(0, idx - 1);
   const containerPadding = getMobilePlayerTopOffset(mode);
   const masterToolbarHeight = mode === 'table'
@@ -144,6 +148,7 @@ const scrollToResolvedIndex = ({
     else setShowAppBar(true);
   }
 
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) behavior = 'auto';
   const target = resolveTargetScroll({ idx, rowH, mode, isMobile });
   if (isMobile) {
     window.scrollTo({ top: target, behavior });

@@ -117,6 +117,13 @@ export default function InlineLearningCarousel({
     if (scrollFrameRef.current) window.cancelAnimationFrame(scrollFrameRef.current);
   }, []);
 
+  useEffect(() => {
+    const line = trackRef.current?.querySelector('[data-speaking-language]');
+    if (!line) return;
+    const slide = line.closest('article');
+    const top = line.getBoundingClientRect().top - slide.getBoundingClientRect().top;
+    if (top < 0 || top + line.offsetHeight > slide.clientHeight) slide.scrollTop += top - 4;
+  }, [isActive, speakingPart, slides]);
   if (!slides.length) return null;
 
   const visibleIndex = Math.max(0, slides.findIndex(slide => slide.key === visibleSlideKey));
@@ -190,7 +197,7 @@ export default function InlineLearningCarousel({
                   <div className="flex items-start gap-1.5">
                     <SourcePlayButton item={item} part={slide.enPart} playId={`${rowId}-${slide.key}-en`} independentPlayingId={independentPlayingId} handleIndependentPlay={handleIndependentPlay} isActive={isActive} source={audioSourceByPart[slide.enPart]} />
                     <div className={`min-w-0 flex-1 ${enHidden ? (enReveal ? revealedClass : blurClass) : ''}`} onClick={(event) => enHidden && toggleCellReveal(event, enRevealKey)}>
-                      <p className={`text-[12px] md:text-sm leading-snug ${enActive ? 'font-bold text-white line-clamp-none' : `line-clamp-2 ${isActive ? 'text-blue-50' : 'text-slate-700 dark:text-slate-200'}`}`}>
+                      <p data-speaking-language={enActive ? "en" : undefined} className={`text-[12px] md:text-sm leading-snug ${enActive ? 'bg-blue-900 rounded font-bold text-white line-clamp-none' : `line-clamp-2 ${isActive ? 'text-blue-50' : 'text-slate-700 dark:text-slate-200'}`}`}>
                         <HighlightedText text={slide.en} highlight={item.word} />
                       </p>
                     </div>
@@ -201,7 +208,7 @@ export default function InlineLearningCarousel({
                   <div className="flex items-start gap-1.5 pl-1 md:pl-5">
                     <SourcePlayButton item={item} part={slide.idnPart} playId={`${rowId}-${slide.key}-idn`} independentPlayingId={independentPlayingId} handleIndependentPlay={handleIndependentPlay} isActive={isActive} source={audioSourceByPart[slide.idnPart]} small />
                     <div className={`min-w-0 flex-1 ${idHidden ? (idReveal ? revealedClass : blurClass) : ''}`} onClick={(event) => idHidden && toggleCellReveal(event, idRevealKey)}>
-                      <p className={`text-[10px] md:text-xs italic leading-snug ${idnActive ? 'font-bold text-white line-clamp-none' : `line-clamp-2 ${isActive ? 'text-blue-50' : 'text-slate-500 dark:text-slate-400'}`}`}>
+                      <p data-speaking-language={idnActive ? "id" : undefined} className={`text-[10px] md:text-xs italic leading-snug ${idnActive ? 'bg-purple-800 rounded font-bold text-white line-clamp-none' : `line-clamp-2 ${isActive ? 'text-blue-50' : 'text-slate-500 dark:text-slate-400'}`}`}>
                         <HighlightedText text={slide.idn} highlight={item.meaningWord || item.word} />
                         <Globe className="ml-1 inline-block h-2.5 w-2.5 opacity-45" />
                       </p>

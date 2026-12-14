@@ -447,7 +447,7 @@ export const renderMainAppShellView = (props) => {
       </div>
 
       {/* BOTTOM BAR - FIXED BOTTOM */}
-      {showWorkspaceControls && <BottomPlayerBar
+      {showWorkspaceControls && <BottomPlayerBar tableMode={mode === 'table'}
         isMobile={isMobile}
         readPlayer={readGlobalPlayer}
         handleSmartNav={handleSmartNav}

@@ -2,7 +2,7 @@ import { getMobilePlayerTopOffset } from '../../constants/layoutConstants';
 export const executeTableViewTabSwitch = ({
   targetTab, tableViewMode, getScrollPos, viewScrollPosRef, isPlaying, playingContext,
   isMobile, setShowAppBar, setMasterIndex, currentIndex, setStudyIndex, playingIndex,
-  playlist, studyQueueSet, rowHeights, mode, justSwitchedTab, masterIndex, studyIndex,
+  playlist, masterFilteredPlaylist = playlist, studyQueueSet, rowHeights, mode, justSwitchedTab, masterIndex, studyIndex,
   pendingScrollRestoration, isAutoScrolling, setScrollTop, setTableViewMode,
   setCurrentIndex, addLog
 }) => {
@@ -34,7 +34,7 @@ export const executeTableViewTabSwitch = ({
           const _activeItem = playlist.find(p => p.id === playingIndex); // Note: playlist used directly might need filtering context logic if complex
           
           // Filter playlist based on target tab to get correct index
-          const targetList = targetTab === 'study' ? playlist.filter(item => studyQueueSet.has(item.id)) : playlist;
+          const targetList = targetTab === 'study' ? playlist.filter(item => studyQueueSet.has(item.id)) : masterFilteredPlaylist;
           const targetItem = targetList.find(p => p.id === playingIndex);
 
           if (targetItem) {
@@ -44,7 +44,7 @@ export const executeTableViewTabSwitch = ({
               // Hitung posisi (Mobile vs Desktop logic)
               if (isMobile) {
                   const containerPadding = getMobilePlayerTopOffset(mode);
-                  const targetIdx = Math.max(0, idx - 1);
+                  const targetIdx = mode === 'table' ? idx : Math.max(0, idx - 1);
                   nextPos = containerPadding + (targetIdx * rowH);
                   setShowAppBar(false); // Force hide header
               } else {
@@ -106,7 +106,7 @@ export const executeMobileTabSwitch = ({
                   const idx = currentPlayerList.indexOf(activeItem);
                   const rowH = rowHeights[mode];
                   const containerPadding = getMobilePlayerTopOffset(mode);
-                  const targetIdx = Math.max(0, idx - 1);
+                  const targetIdx = mode === 'table' ? idx : Math.max(0, idx - 1);
                   targetPos = containerPadding + (targetIdx * rowH);
                   
                   // Hide header explicitly saat kembali ke player yang sedang jalan

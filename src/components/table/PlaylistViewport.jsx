@@ -11,7 +11,7 @@ import { MemoizedRow } from './MemoizedRow';
 import { MemoizedTextRow } from './MemoizedTextRow';
 
 export const renderPlaylistViewport = ({
-  rowHeights,
+  tableLayout, rowHeights,
   mode,
   currentPlayerList,
   tableViewMode,
@@ -172,7 +172,7 @@ export const renderPlaylistViewport = ({
          className={`${isMobile ? 'overflow-visible' : 'h-full overflow-y-auto pb-0 custom-scrollbar'} relative w-full touch-pan-y`}
          style={isMobile ? { paddingBottom: MOBILE_BOTTOM_PLAYER_RESERVE_CSS } : undefined}
       >
-        <div className={!isMobile && mode === 'table' ? 'max-w-4xl mx-auto px-2 md:px-4 pt-2 md:pt-4' : 'w-full'}>
+        <div className={!isMobile && mode === 'table' ? (tableLayout.expanded ? 'w-full p-4' : 'max-w-4xl mx-auto px-2 md:px-4 pt-2 md:pt-4') : 'w-full'}>
         {mode === 'text' && (
              <div className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900 pb-2 px-1">
                  <div className="bg-white dark:bg-slate-800 p-3 rounded-xl border border-indigo-100 dark:border-slate-700 shadow-sm flex gap-2 items-start">
@@ -200,7 +200,7 @@ export const renderPlaylistViewport = ({
         {mode === 'table' && tableViewMode === 'master' && (
              <div
                  data-master-toolbar-shell="true"
-                 className={`${isMobile && (isPlaying || independentPlayingId !== null) && playingContext === tableViewMode ? 'relative' : 'sticky top-0'} z-10 bg-slate-50 dark:bg-slate-900 pb-2 px-1`}
+                 className={`motion-safe:transition-transform ${isMobile && (isPlaying || independentPlayingId !== null) && playingContext === tableViewMode ? 'relative' : 'sticky top-0'} z-10 bg-slate-50 dark:bg-slate-900 pb-2 px-1`}
              >
                  {renderMasterDataToolbar()}
              </div>

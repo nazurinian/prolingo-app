@@ -15,7 +15,7 @@ import {
   MessagesSquare,
   Pause,
   Play,
-  Repeat1,
+  Repeat1, Repeat2, CirclePlay,
   Shuffle,
   SkipBack,
   SkipForward,
@@ -40,7 +40,7 @@ import { usePresentationOverlayFocus } from '../text/presentation/usePresentatio
 const mediaEvents = ['timeupdate', 'durationchange', 'loadedmetadata', 'ratechange', 'progress', 'seeking', 'seeked', 'emptied'];
 
 const repeatLabels = { once: 'Once', sequence: 'Sequence', repeat_2x: 'Repeat twice', loop_one: 'Loop one', random: 'Random' };
-const repeatIcons = { sequence: List, loop_one: Repeat1, random: Shuffle };
+const repeatIcons = { once: CirclePlay, repeat_2x: Repeat2, sequence: List, loop_one: Repeat1, random: Shuffle };
 const languages = { 'text-only': 'EN', 'meaning-only': 'ID', 'text-meaning': 'EN → ID', 'meaning-text': 'ID → EN' };
 const idle = { transport: { phase: 'idle', navKind: 'item', canNavigate: true } };
 
@@ -153,7 +153,8 @@ const recordingPercent = timeline => timeline?.elapsedSeconds != null && timelin
   ? Math.max(0, Math.min(100, timeline.elapsedSeconds / timeline.durationSeconds * 100))
   : 0;
 
-const PlayerTimeline = ({ timeline, progressFill, reserveSlot, phase, source, seek }) => {
+const PlayerTimeline = ({ timeline, progressFill, reserveSlot, phase, source, seek, media }) => {
+  const drag = useRef(null);
   if (!timeline && !reserveSlot) return null;
   const { elapsedSeconds, durationSeconds } = timeline ?? {};
   const hasElapsed = elapsedSeconds != null;
@@ -173,6 +174,7 @@ const PlayerTimeline = ({ timeline, progressFill, reserveSlot, phase, source, se
           {hasElapsed ? `${formatTime(elapsedSeconds)} / ${formatTime(durationSeconds)}` : `Duration ${formatTime(durationSeconds)}`}
         </span> : <span>{phase === 'waiting' ? 'Waiting for audio' : (source === 'TTS' || source === 'Browser TTS') ? 'Timing unavailable for Browser TTS' : 'No active media timing'}</span>}
       </div>
+      <div className="flex h-8 items-center">
       {hasElapsed && timeline.seekable && seek ? (
         <input
           type="range"
@@ -182,7 +184,11 @@ const PlayerTimeline = ({ timeline, progressFill, reserveSlot, phase, source, se
           value={elapsedSeconds}
           aria-label="Seek recording"
           aria-valuetext={`${formatTime(elapsedSeconds)} of ${formatTime(durationSeconds)}`}
-          onChange={event => seek(event.currentTarget.valueAsNumber)}
+          onPointerDown={() => { drag.current = media; }}
+          onKeyDown={() => { drag.current = null; }}
+          onChange={event => {
+            if (!drag.current || drag.current === media) seek(event.currentTarget.valueAsNumber);
+          }}
           className="block min-h-8 w-full accent-indigo-600 dark:accent-indigo-400"
         />
       ) : hasElapsed && (
@@ -200,7 +206,7 @@ const PlayerTimeline = ({ timeline, progressFill, reserveSlot, phase, source, se
           />
         </div>
       )}
-      {reserveSlot && !hasElapsed && <div aria-hidden="true" className="h-2" />}
+      </div>
     </div>
   );
 };
@@ -216,7 +222,7 @@ const StatusGlyph = ({ phase, betweenSteps, dotClass }) => {
 };
 
 export default function BottomPlayerBar({
-  isMobile, readPlayer, handleSmartNav, handleGlobalPlay, forceStopAll, playbackMode, cyclePlaybackMode, setPlaybackMode,
+  tableMode, isMobile, readPlayer, handleSmartNav, handleGlobalPlay, forceStopAll, playbackMode, cyclePlaybackMode, setPlaybackMode,
   structuredTextModeActive, textPlaybackRepresentationMode, textPlaybackOrder, textPlaybackChannelMode,
   onTextPlaybackRepresentationModeChange, onOpenTextPlayer, bookQaMode = false
 }) {
@@ -238,6 +244,8 @@ export default function BottomPlayerBar({
   const recording = active && media && !player.betweenSteps && !snapshot.transport?.itemTarget
     && player.phase !== 'pending' && snapshot.nowPlaying?.source !== 'tts'
     && player.timeline?.elapsedSeconds != null ? player.timeline : null;
+  const speech = player.phase === 'playing' && !player.betweenSteps && !snapshot.nowPlaying?.waitingForAudio
+    && snapshot.nowPlaying?.state === 'playing' && snapshot.nowPlaying.source === 'tts' && !media;
   const clock = recording && (
     <span data-player-recording-time title="Current recording" className="shrink-0 text-[11px] font-semibold tabular-nums text-slate-700 dark:text-slate-200">
       <span className="sr-only">Current recording </span>
@@ -454,9 +462,11 @@ export default function BottomPlayerBar({
         isMobile ? 'fixed inset-x-0 bottom-0 px-3 pt-1.5 prolingo-mobile-bottom-safe' : 'relative px-4 py-2'
       }`}
     >
-      {recording && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-slate-200 dark:bg-slate-700">
-        <div className={`h-full ${accent.progressFill}`} style={{ width: `${recordingPercent(recording)}%` }} />
-      </div>}
+      <div aria-hidden="true" data-player-track={recording ? 'recording' : speech ? 'speech' : 'idle'}
+        className="pointer-events-none absolute inset-x-0 -top-0.5 h-0.5 bg-slate-200 dark:bg-slate-700">
+        {recording && <div className={`h-full ${accent.progressFill}`} style={{ width: `${recordingPercent(recording)}%` }} />}
+        {speech && <div className={`h-full w-full ${accent.progressFill}`} />}
+      </div>
       <div className="relative mx-auto max-w-4xl">
         {/* Accessible Notice Overlay Popover (anchored cleanly above the compact player bar) */}
         {isNoticePopoverVisible && (
@@ -670,6 +680,11 @@ export default function BottomPlayerBar({
               >
                 <Square aria-hidden="true" size={14} className="fill-current" />
               </button>
+              {tableMode && <select aria-label="Table repeat mode" value={playbackMode}
+                onChange={event => setPlaybackMode(event.target.value)}
+                className="h-9 max-w-28 rounded-lg border border-slate-300 bg-transparent px-1 text-xs dark:border-slate-600 dark:bg-slate-900">
+                {Object.entries(repeatLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>}
               <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-slate-200 dark:bg-slate-700/80" />
               <button
                 type="button"
@@ -704,6 +719,7 @@ export default function BottomPlayerBar({
           ref={detailsRef}
           tabIndex={-1}
           hidden={!expanded}
+          style={active ? { height: isMobile ? 'min(44dvh, 21rem)' : 'min(43dvh, 22rem)' } : undefined}
           className="mt-2.5 max-h-[52dvh] overflow-y-auto overscroll-contain border-t border-slate-200/85 pt-2.5 dark:border-slate-800 md:max-h-[54dvh] custom-scrollbar"
         >
           {expanded && (
@@ -833,8 +849,8 @@ export default function BottomPlayerBar({
               )}
 
               {/* 2. Actual Media Timeline (D4 — strictly real owned media only) */}
-              <PlayerTimeline timeline={player.timeline} progressFill={accent.progressFill} reserveSlot={player.timelineSlot}
-                phase={player.phase} source={player.sourceLabel} seek={bookQaMode && snapshot.seek ? seconds => {
+              <PlayerTimeline timeline={player.timeline} progressFill={accent.progressFill} media={media} reserveSlot={active || player.timelineSlot}
+                phase={player.phase} source={player.sourceLabel} seek={(bookQaMode || (tableMode && player.domain === 'table')) && recording && snapshot.seek ? seconds => {
                   if (snapshot.seek(seconds)) refresh();
                 } : undefined} />
 
