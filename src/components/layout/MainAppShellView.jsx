@@ -547,7 +547,7 @@ export const renderMainAppShellView = (props) => {
         />
       )}
 
-      {mode === 'table' && tableData && (
+      {mode === 'table' && tableDataOpen && tableData && (
         <TableDataManagerModal
           open={Boolean(tableDataOpen)}
           initialTab={tableDataTab}

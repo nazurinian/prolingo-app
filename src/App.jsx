@@ -9098,10 +9098,45 @@ const MainApp = ({
   };
 
   const retained = useMemo(() => tableAudioStagingRecords.filter(row => row.hasBlob).reverse(), [tableAudioStagingRecords]);
-  const legacyMatches = useMemo(() => {
-    const inventory = buildTableAudioStagingVariantInventory(retained.filter(row => !row.publication));
-    return Object.values(attachToRows(inventory, playlist)).flat();
+  const readLegacyMatches = useMemo(() => {
+    let cached;
+    return () => {
+      if (cached) return cached;
+      const inventory = buildTableAudioStagingVariantInventory(retained.filter(row => !row.publication));
+      cached = Object.values(attachToRows(inventory, playlist)).flat();
+      return cached;
+    };
   }, [retained, playlist]);
+  const reviewRecordings = useCallback(() => {
+    const settings = { generatorEngine, edgeVoice, edgeIndonesianVoice, aiVoiceName, edgeRate, edgePitch };
+    const rows = new Map(playlist.map(item => [getVocabIdentity(item), item]));
+    const playable = new Map();
+    const intents = new Map();
+    for (const variants of Object.values(tableAudioVariantInventory)) {
+      for (const v of variants) {
+        if (!v.stagingId) continue;
+        const item = rows.get(v.vocabId);
+        const key = JSON.stringify([v.vocabId, v.part]);
+        if (item && !intents.has(key)) intents.set(key, recordingIntent(item, v.part, settings)?.render);
+        playable.set(v.stagingId, v.attachedSpeech ? 'Attached for playback' :
+          v.render && v.render === intents.get(key) ? 'Exact generation match' : 'Playback compatible');
+      }
+    }
+    const protectedIds = new Set();
+    const owners = new Set();
+    for (const job of tableAudioBatchSessions) {
+      if (!job.status?.startsWith('running') && job.status !== 'interrupted') continue;
+      owners.add(job.id);
+      for (const id of job.audioIds || []) protectedIds.add(id);
+      for (const outcome of job.outcomes || []) if (outcome.id) protectedIds.add(outcome.id);
+    }
+    return retained.map(row => ({
+      row, isGenerated: Boolean(row.publication), label: playable.get(row.id),
+      protectedJob: owners.has(row.batchSessionId) || protectedIds.has(row.id),
+      category: !row.publication ? 'legacy' : playable.has(row.id) ? 'active' : 'other'
+    }));
+  }, [playlist, retained, tableAudioVariantInventory, tableAudioBatchSessions, generatorEngine,
+    edgeVoice, edgeIndonesianVoice, aiVoiceName, edgeRate, edgePitch]);
   const tableData = {
     pendingFolder: pendingFolder?.playlist === playlist ? pendingFolder : null,
     approveFolder() {
@@ -9111,7 +9146,8 @@ const MainApp = ({
       setTableAudioFolderVariantInventory(pendingFolder.candidates);
       setPendingFolder(null);
     },
-    legacyMatches,
+    reviewRecordings,
+    get legacyMatches() { return readLegacyMatches(); },
     async release(rows) {
       if (!rows.length || rows.length > 30 || !window.confirm('Permanently remove these ' + rows.length +
         ' local recordings from all decks? Other decks and historical jobs may use them. Files outside ProLingo stay intact.\n' +
@@ -9122,7 +9158,7 @@ const MainApp = ({
       await refreshTableAudioStaging();
     },
     async reviewLegacy(action, selectedId) {
-      const variants = legacyMatches.filter(v => !selectedId || v.stagingId === selectedId);
+      const variants = readLegacyMatches().filter(v => !selectedId || v.stagingId === selectedId);
       const ids = new Set(variants.map(v => v.stagingId));
       const rows = retained.filter(row => ids.has(row.id));
       if (!rows.length) return window.alert('Load matching rows first. Ambiguous files cannot be attached.');

@@ -6,7 +6,6 @@ import {
   Pencil, Plus, RotateCcw, Save, Sparkles, Square, Trash2, Upload, Volume2, X
 } from 'lucide-react';
 import { V510_SOURCE_KEYS, V510_SOURCE_LABELS } from '../../constants/datasetConstants';
-import { getStableAudioIdentity, getVocabIdentity } from '../../utils/audioUtils';
 import DataFormatGuide from '../controls/DataFormatGuide.jsx';
 import StorageMonitorSection from '../common/StorageMonitorSection.jsx';
 import { usePresentationOverlayFocus } from '../text/presentation/usePresentationOverlayFocus.js';
@@ -64,13 +63,13 @@ export default function TableDataManagerModal({
   const panelRef = useRef(null);
   const [activeTab, setActiveTab] = useState(initialTab || 'library');
   const [audioFilter, setAudioFilter] = useState('all');
-  const [selectedIds, setSelectedIds] = useState([]);
+  const [selection, setSelection] = useState([]);
   const [pageOffset, setPageOffset] = useState(0);
 
   useEffect(() => {
     if (open) {
       setActiveTab(TABS.some(t => t.id === initialTab) ? initialTab : 'library');
-      setSelectedIds([]);
+      setSelection([]);
       setPageOffset(0);
     }
   }, [open, initialTab]);
@@ -84,42 +83,9 @@ export default function TableDataManagerModal({
   });
 
   const structuredRows = useMemo(() => (Array.isArray(playlist) ? playlist.filter(row => row?.isStructured) : []), [playlist]);
-  const activeDatasetKeys = useMemo(() => {
-    const vocabIds = new Set();
-    const mapPrefixes = new Set();
-    for (const row of structuredRows) {
-      const vid = String(getVocabIdentity(row) || '').trim();
-      if (vid) vocabIds.add(vid);
-      const stable = String(getStableAudioIdentity(row) || '').trim();
-      if (stable) mapPrefixes.add(`${stable}_`);
-    }
-    return { vocabIds, mapPrefixes };
-  }, [structuredRows]);
-
-  const legacyMatchIdSet = useMemo(() => new Set(
-    (tableData?.legacyMatches || []).map(v => v?.stagingId).filter(Boolean)
-  ), [tableData?.legacyMatches]);
-
-  const categorizedRetained = useMemo(() => {
-    const rows = Array.isArray(tableData?.retained) ? tableData.retained : [];
-    return rows.map(row => {
-      const isGenerated = Boolean(row?.publication);
-      const mapKey = String(row?.mapKey || '');
-      const vocabId = String(row?.vocabId || '').trim();
-      const matchesActive = isGenerated
-        ? Boolean(
-          (vocabId && activeDatasetKeys.vocabIds.has(vocabId))
-          || [...activeDatasetKeys.mapPrefixes].some(prefix => mapKey.startsWith(prefix))
-        )
-        : legacyMatchIdSet.has(row.id);
-      const category = !isGenerated
-        ? 'legacy'
-        : matchesActive
-          ? 'active'
-          : 'other';
-      return { row, isGenerated, matchesActive, category };
-    });
-  }, [tableData?.retained, activeDatasetKeys, legacyMatchIdSet]);
+  const review = tableData?.reviewRecordings;
+  const categorizedRetained = useMemo(() => activeTab === 'audio' ? review?.() ?? [] : [], [activeTab, review]);
+  const retainedCount = tableData?.retained?.length ?? 0;
 
   const audioCounts = useMemo(() => {
     let active = 0;
@@ -141,25 +107,22 @@ export default function TableDataManagerModal({
       : categorizedRetained.filter(entry => entry.category === audioFilter)
   ), [categorizedRetained, audioFilter]);
 
+  useEffect(() => {
+    setPageOffset(offset => Math.min(offset, Math.max(0, Math.ceil(filteredRetained.length / PAGE_SIZE) - 1) * PAGE_SIZE));
+  }, [filteredRetained.length]);
+
   const pagedRetained = useMemo(
     () => filteredRetained.slice(pageOffset, pageOffset + PAGE_SIZE),
     [filteredRetained, pageOffset]
   );
 
-  const selectedRows = useMemo(
-    () => pagedRetained.filter(entry => selectedIds.includes(entry.row.id)).map(entry => entry.row),
-    [pagedRetained, selectedIds]
-  );
-
-  const toggleSelectRow = id => {
-    setSelectedIds(prev => (prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]));
-  };
-
-  const toggleSelectPage = () => {
-    const pageIds = pagedRetained.map(entry => entry.row.id);
-    const allSelected = pageIds.length > 0 && pageIds.every(id => selectedIds.includes(id));
-    setSelectedIds(allSelected ? [] : pageIds);
-  };
+  // Never substitute a newer metadata object for a checked record.
+  const selectable = useMemo(() => pagedRetained.filter(entry => !entry.protectedJob).map(entry => entry.row), [pagedRetained]);
+  const selectedRows = selectable.filter(row => selection.includes(row));
+  useEffect(() => { setSelection([]); }, [selectable]);
+  const toggleSelectRow = row => setSelection(prev => prev.includes(row)
+    ? prev.filter(item => item !== row) : [...prev, row]);
+  const toggleSelectPage = () => setSelection(selectedRows.length === selectable.length ? [] : selectable);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -222,8 +185,8 @@ export default function TableDataManagerModal({
           {TABS.map(tab => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
-            const badge = tab.id === 'audio' && (pendingFolder?.count || audioCounts.all)
-              ? (pendingFolder ? `${pendingFolder.count}!` : audioCounts.all)
+            const badge = tab.id === 'audio' && (pendingFolder?.count || retainedCount)
+              ? (pendingFolder ? `${pendingFolder.count}!` : retainedCount)
               : tab.id === 'library' && deckNames.length
                 ? deckNames.length
                 : null;
@@ -652,7 +615,7 @@ export default function TableDataManagerModal({
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                      Retained Recordings ({audioCounts.all} &middot; {formatBytes(audioCounts.totalBytes)})
+                      Retained Recordings ({retainedCount} &middot; {formatBytes(audioCounts.totalBytes)})
                     </h3>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
                       Clearing RAM, releasing idle URLs, or removing Batch history never deletes durable recordings here.
@@ -684,7 +647,7 @@ export default function TableDataManagerModal({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap gap-1">
                     {[
-                      ['all', `All (${audioCounts.all})`],
+                      ['all', `All (${retainedCount})`],
                       ['active', `Active deck (${audioCounts.active})`],
                       ['other', `Other retained (${audioCounts.other})`],
                       ['legacy', `Unverified legacy (${audioCounts.legacy})`]
@@ -692,7 +655,7 @@ export default function TableDataManagerModal({
                       <button
                         key={id}
                         type="button"
-                        onClick={() => { setAudioFilter(id); setPageOffset(0); setSelectedIds([]); }}
+                        onClick={() => { setAudioFilter(id); setPageOffset(0); setSelection([]); }}
                         className={`min-h-8 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors ${
                           audioFilter === id
                             ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-200'
@@ -712,7 +675,7 @@ export default function TableDataManagerModal({
                         onClick={toggleSelectPage}
                         className="min-h-8 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:border-indigo-300 disabled:opacity-50"
                       >
-                        {pagedRetained.every(e => selectedIds.includes(e.row.id)) ? 'Clear page' : 'Select page'}
+                        {selectedRows.length === selectable.length ? 'Clear page' : 'Select page'}
                       </button>
                       {selectedRows.length > 0 && (
                         <button
@@ -734,16 +697,16 @@ export default function TableDataManagerModal({
                   </p>
                 ) : (
                   <div className="divide-y divide-slate-200/80 dark:divide-slate-800 rounded-xl border border-slate-200/90 dark:border-slate-800 overflow-hidden">
-                    {pagedRetained.map(({ row, isGenerated, category }) => {
-                      const checked = selectedIds.includes(row.id);
+                    {pagedRetained.map(({ row, isGenerated, category, label, protectedJob }) => {
+                      const checked = selectedRows.includes(row);
                       return (
                         <div key={row.id} className="flex flex-wrap items-center gap-2.5 px-3 py-2 text-xs">
                           <button
                             type="button"
                             aria-label={`Select ${row.filename || row.mapKey} for release`}
                             aria-pressed={checked}
-                            disabled={isSystemBusy}
-                            onClick={() => toggleSelectRow(row.id)}
+                            disabled={isSystemBusy || protectedJob}
+                            onClick={() => toggleSelectRow(row)}
                             className={`shrink-0 ${checked ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'}`}
                           >
                             {checked ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
@@ -760,7 +723,7 @@ export default function TableDataManagerModal({
                                     ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-200'
                                     : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
                               }`}>
-                                {category === 'active' ? 'Active deck' : category === 'legacy' ? 'Unverified legacy' : 'Other retained'}
+                                {label || (category === 'legacy' ? 'Unverified legacy' : 'Other retained')}{protectedJob && ' / Job protected'}
                               </span>
                               {row.mp3ExportedAt && <span className="text-[10px] text-slate-400">MP3*</span>}
                               {row.zipExportedAt && <span className="text-[10px] text-slate-400">ZIP*</span>}
@@ -804,7 +767,7 @@ export default function TableDataManagerModal({
                       <button
                         type="button"
                         disabled={pageOffset === 0}
-                        onClick={() => { setSelectedIds([]); setPageOffset(Math.max(0, pageOffset - PAGE_SIZE)); }}
+                        onClick={() => { setSelection([]); setPageOffset(Math.max(0, pageOffset - PAGE_SIZE)); }}
                         className="min-h-8 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 font-semibold disabled:opacity-40"
                       >
                         Previous
@@ -812,7 +775,7 @@ export default function TableDataManagerModal({
                       <button
                         type="button"
                         disabled={pageOffset + PAGE_SIZE >= filteredRetained.length}
-                        onClick={() => { setSelectedIds([]); setPageOffset(pageOffset + PAGE_SIZE); }}
+                        onClick={() => { setSelection([]); setPageOffset(pageOffset + PAGE_SIZE); }}
                         className="min-h-8 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 font-semibold disabled:opacity-40"
                       >
                         Next
@@ -888,7 +851,7 @@ export default function TableDataManagerModal({
                 </div>
                 <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3">
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">Retained Audio</p>
-                  <p className="mt-0.5 text-lg font-bold tabular-nums text-slate-900 dark:text-white">{audioCounts.all}</p>
+                  <p className="mt-0.5 text-lg font-bold tabular-nums text-slate-900 dark:text-white">{retainedCount}</p>
                 </div>
                 <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3">
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">Unsaved Edits</p>
