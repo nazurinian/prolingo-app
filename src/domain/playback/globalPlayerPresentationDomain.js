@@ -194,6 +194,7 @@ export const presentGlobalPlayer = ({ nowPlaying: evidence = {}, transport, book
     ['Rate', nowPlaying.rate > 0 && `${nowPlaying.rate}×`],
     ['Scope', scope],
     ['Queue', queueSummary],
+    ['Requested voice', nowPlaying.requestedVoice],
     ['Voice', voice],
     ['Voice fallback', nowPlaying.fallbackReason]
   ].filter(([, value]) => value);

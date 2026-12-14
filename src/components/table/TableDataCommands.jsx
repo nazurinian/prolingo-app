@@ -15,7 +15,7 @@ export default function TableDataCommands({ data, compact = false }) {
     data-table-data-state={state} aria-label="Table data">
     {compact && <>
       <button type="button" className={primaryButton} onClick={data.importCsv}>Import CSV</button>
-      <button type="button" className={button} onClick={data.add}>Add Manual</button>
+      <button type="button" className={button} data-table-add-manual onClick={data.add}>Add Manual</button>
     </>}
     <button type="button" disabled={!available} className={button} onClick={() => data.demo(false)}>Standard demo</button>
     <button type="button" disabled={!available} className={button} onClick={() => data.demo(true)}>Full + EXP demo</button>

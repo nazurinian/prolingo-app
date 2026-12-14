@@ -37,7 +37,18 @@ const Editor = ({
 
   useWorkOwner(reason => reason === 'environment' ? { question, token: manualForm, commit: closeManualEditor } : null);
   useUnloadGuard(dirty);
-  usePresentationOverlayFocus({ open: true, onClose: requestClose, kind: 'editor', panelRef });
+  const opener = React.useRef(document.activeElement);
+  usePresentationOverlayFocus({
+    open: true, onClose: requestClose, kind: 'editor', panelRef,
+    returnFocus: () => {
+      const trigger = opener.current;
+      if (trigger?.isConnected && trigger !== document.body && trigger.getClientRects().length) return trigger;
+      const replacement = manualEditingId
+        ? document.getElementById('row-' + manualEditingId)?.querySelector('[title="Edit vocabulary"]')
+        : document.querySelector('[data-table-add-manual]');
+      return replacement || document.querySelector('[data-table-data-trigger]');
+    }
+  });
 
   return (
     <>

@@ -2414,7 +2414,11 @@ const MainApp = ({
       rateRef,
       rate,
       pitch,
-      onNowPlaying
+      onNowPlaying: mode === 'table' ? runtime => onNowPlaying?.(runtime && {
+        ...runtime, requestedVoice: requested?.name ?? 'Automatic',
+        fallbackReason: [preferLocalAudio && 'Local recording unavailable',
+          !runtime.voice && 'No compatible named voice'].filter(Boolean).join(' / ') || null
+      }) : onNowPlaying
     });
   };
 

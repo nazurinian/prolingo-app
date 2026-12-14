@@ -261,6 +261,7 @@ export const readOwnedNowPlaying = (refs, owner, { isPlaying = false, current = 
     source: source?.source ?? null, provider: source?.provider ?? null, voice: source?.voice ?? null,
     ...(context.book && source?.voiceLocale ? { voiceLocale: source.voiceLocale } : {}),
     ...(source?.profiles ? { recordingProfiles: Object.freeze(source.profiles.map(profile => Object.freeze({ ...profile }))) } : {}),
+    ...(source?.requestedVoice ? { requestedVoice: source.requestedVoice } : {}),
     fallbackReason: source?.fallbackReason ?? null,
     rate: Number.isFinite(rate) && rate > 0 ? rate : null,
     scope: context.scope ?? (context.kind === 'independent' ? 'item' : 'queue'),
