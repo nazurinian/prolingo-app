@@ -21,7 +21,12 @@ export const usePresentationOverlayFocus = ({ open, panelRef, onClose, contain =
     if (!open || !panel) return undefined;
     const opening = ++mostRecentOpening;
     const opener = document.activeElement;
-    panel.focus({ preventScroll: true });
+    const keyboardInitiated = Boolean(opener?.matches?.(':focus-visible'));
+    const preferFirstControl = keyboardInitiated && (kind === 'quick' || kind === 'overflow' || kind === 'repeat');
+    const firstStop = preferFirstControl
+      ? [...panel.querySelectorAll(focusable)].find(element => element.tabIndex >= 0 && canFocus(element))
+      : null;
+    (firstStop || panel).focus({ preventScroll: true });
 
     const onKeyDown = event => {
       if (!isTop()) return;

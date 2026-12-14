@@ -479,12 +479,34 @@ export default function BottomPlayerBar({
     ? (snapshot.bookControlCenter ? [bookWarning, bookPlaybackInfo?.title].filter(Boolean).join(' ') : bookPlaybackInfo?.title)
     : null;
 
+  const playerBarRef = useRef(null);
+
+  useEffect(() => {
+    const el = playerBarRef.current;
+    if (!el || typeof document === 'undefined') return undefined;
+    const syncHeight = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      if (h > 0) document.documentElement.style.setProperty('--prolingo-player-height', `${h}px`);
+    };
+    syncHeight();
+    if (typeof ResizeObserver !== 'function') return () => {
+      document.documentElement.style.removeProperty('--prolingo-player-height');
+    };
+    const observer = new ResizeObserver(syncHeight);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      document.documentElement.style.removeProperty('--prolingo-player-height');
+    };
+  }, [isMobile]);
+
   const hasNowPlayingBody = active && Boolean(
     player.workspaceTitle || player.cardTitle || player.context || player.speaker || player.segmentText || player.playedText || player.channelLabel
   );
 
   return (
     <section
+      ref={playerBarRef}
       aria-label="Global player"
       aria-busy={player.phase === 'pending'}
       data-global-player
@@ -752,7 +774,7 @@ export default function BottomPlayerBar({
                       role="menu"
                       aria-label="Table repeat mode"
                       data-table-repeat-popover="true"
-                      className="absolute bottom-full right-0 mb-2 z-[65] w-48 rounded-xl border border-slate-200/95 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 shadow-xl space-y-0.5 focus:outline-none"
+                      className="absolute bottom-full right-0 mb-2 z-[65] w-48 rounded-xl border border-slate-200/95 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 shadow-xl space-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/75"
                     >
                       <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                         Repeat mode

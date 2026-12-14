@@ -590,10 +590,13 @@ export const renderMainAppShellView = (props) => {
           title={bookQaQuickAudioSpeedLabel === 'Choose audio' ? 'Quick Audio — Choose audio' : `Quick Audio (${bookQaQuickAudioSpeedLabel})`}
           aria-expanded={bookQaQuickAudioOpen}
           data-book-qa-quick-audio-trigger={isMobile ? 'mobile' : 'desktop'}
+          style={{
+            bottom: isMobile
+              ? 'calc(var(--prolingo-player-height, 108px) + 10px)'
+              : 'calc(var(--prolingo-player-height, 74px) + 14px)'
+          }}
           className={`fixed z-30 h-11 w-11 rounded-full border inline-flex items-center justify-center shadow-lg transition-colors motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
-            isMobile
-              ? 'right-3.5 bottom-[calc(114px+env(safe-area-inset-bottom,0px))]'
-              : 'right-5 bottom-[84px]'
+            isMobile ? 'right-3.5' : 'right-5'
           } ${
             bookQaQuickAudioOpen
               ? 'border-indigo-600 bg-indigo-600 text-white'
