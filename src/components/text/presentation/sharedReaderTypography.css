@@ -14,22 +14,14 @@
 }
 
 @media (max-width: 480px) {
+  /* Display-only narrow-viewport safeguard: prevent stretched word-spacing rivers
+   * on small mobile screens without altering persisted Workspace Style preferences. */
   [data-shared-reading-body="true"][data-shared-reading-align="justify"] {
-    hyphens: auto;
-    -webkit-hyphens: auto;
-    hyphenate-limit-chars: 6 3 2;
+    text-align: left !important;
+    text-align-last: auto;
     overflow-wrap: break-word;
     word-spacing: normal;
     text-wrap: pretty;
-  }
-
-  /* Local narrow-viewport safeguard: avoid extreme word-spacing rivers when enlarged
-   * typography (L/XL) combines with Justify on narrow mobile screens, without shrinking
-   * font size or altering the persisted Workspace Style alignment preference. */
-  [data-shared-reading-body="true"][data-shared-reading-align="justify"][data-shared-reading-size="lg"],
-  [data-shared-reading-body="true"][data-shared-reading-align="justify"][data-shared-reading-size="xl"] {
-    text-align: left !important;
-    text-align-last: auto;
   }
 
   [data-shared-reading-body="true"][data-shared-reading-kind="paragraph"][data-shared-reading-size="lg"],

@@ -995,21 +995,11 @@ export const SharedCardReadingSurface = ({
     ? playbackTone.cardActive
     : isFocusCard
       ? 'border-amber-400/90 dark:border-amber-600/80 ring-2 ring-amber-400/20'
-      : 'border-slate-200/90 dark:border-slate-800';
+      : 'border-slate-200/85 dark:border-slate-800';
 
-  const cardTopAccent = resolvedWorkspaceStyle.showAccents
-    ? (isTitleRole
-        ? 'border-t-2 border-t-indigo-600/80 dark:border-t-indigo-400/80'
-        : isConversationScene
-          ? 'border-t-2 border-t-indigo-500/75 dark:border-t-indigo-400/70'
-          : 'border-t-2 border-t-teal-500/75 dark:border-t-teal-400/70')
-    : '';
+  const cardTopAccent = '';
 
-  const cardBackground = isTitleRole
-    ? 'bg-gradient-to-b from-slate-50/95 via-white to-white dark:from-slate-800/45 dark:via-slate-900/95 dark:to-slate-900/95'
-    : isConversationScene
-      ? 'bg-gradient-to-b from-indigo-50/20 via-white to-white dark:from-slate-800/35 dark:via-slate-900/95 dark:to-slate-900/95'
-      : 'bg-white dark:bg-slate-900/90';
+  const cardBackground = 'bg-white dark:bg-slate-900/95';
 
   return (
     <article

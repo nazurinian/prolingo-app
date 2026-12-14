@@ -898,6 +898,25 @@ export const SharedBilingualLayoutToolbar = ({
             })}
           </div>
         )}
+        {supportsFourModes && activeReaderMode === 'full' && (
+          <div className="flex items-center justify-between gap-2 pt-1" data-book-full-sub-toolbar="mobile">
+            <label htmlFor={`${settingsPanelId}-mobile-full-style`} className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Full Style
+            </label>
+            <select
+              id={`${settingsPanelId}-mobile-full-style`}
+              aria-label="Full reading presentation style"
+              value={activeState.fullPresentation}
+              onChange={event => emitPatch({ fullPresentation: event.target.value })}
+              data-book-full-presentation-select="mobile"
+              className={`min-h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 ${SHARED_CONTROL_TOKENS.focusRing}`}
+            >
+              {SHARED_FULL_PRESENTATION_OPTIONS.map(option => (
+                <option key={option.id} value={option.id}>{option.label}</option>
+              ))}
+            </select>
+          </div>
+        )}
         {supportsFourModes && book?.segmentAllowed === false && (
           <p data-segment-full-mode-notice="mobile" className="text-[11px] text-slate-500 dark:text-slate-400">
             Segment Study Box is available in Split audio mode.
@@ -1432,8 +1451,8 @@ export const SharedBilingualLayoutToolbar = ({
 
           <div className="px-2 py-1.5 sm:px-3 sm:py-1.5">
             <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1.5" data-book-reader-main-toolbar={readerInteractionSlot ? '' : undefined}>
-              {/* Reader Mode (Full | Card | Focus | Segment) */}
-              <div className="flex items-center gap-1.5 min-w-0 w-full sm:w-auto">
+              {/* Reader Mode (Full | Card | Focus | Segment) + Inline Contextual Full Style Dropdown */}
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0 w-full sm:w-auto">
                 <span className="hidden 2xl:inline text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 shrink-0">
                   {supportsFourModes ? SHARED_UI_TERMINOLOGY.readerMode : 'View'}
                 </span>
@@ -1455,13 +1474,13 @@ export const SharedBilingualLayoutToolbar = ({
                           disabled={modeDisabled(item.id)}
                           title={modeDisabled(item.id) ? 'Segment is available with Split audio' : item.description}
                           data-shared-reader-mode-option={item.id}
-                          className={`min-h-9 sm:min-h-8 px-1.5 sm:px-2 py-1 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors duration-150 motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
+                          className={`h-9 sm:h-8 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors duration-150 motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
                             active
                               ? SHARED_CONTROL_TOKENS.segmentActivePrimary
                               : SHARED_CONTROL_TOKENS.segmentInactive
                           }`}
                         >
-                          <Icon aria-hidden="true" className="hidden md:inline-block w-3.5 h-3.5 shrink-0" />
+                          <Icon aria-hidden="true" className="hidden lg:inline-block w-3.5 h-3.5 shrink-0" />
                           <span className="truncate">{item.label}</span>
                         </button>
                       );
@@ -1484,18 +1503,34 @@ export const SharedBilingualLayoutToolbar = ({
                           onClick={() => emitPatch({ level: option.id })}
                           title={describe(option)}
                           data-shared-card-level-option={option.id}
-                          className={`min-h-9 sm:min-h-8 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors duration-150 motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
+                          className={`h-9 sm:h-8 px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors duration-150 motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
                             active
                               ? SHARED_CONTROL_TOKENS.segmentActivePrimary
                               : SHARED_CONTROL_TOKENS.segmentInactive
                           }`}
                         >
-                          <Icon aria-hidden="true" className="hidden sm:inline-block w-3.5 h-3.5 shrink-0" />
+                          <Icon aria-hidden="true" className="hidden lg:inline-block w-3.5 h-3.5 shrink-0" />
                           <span className="truncate">{option.label}</span>
                         </button>
                       );
                     })}
                   </div>
+                )}
+
+                {supportsFourModes && activeReaderMode === 'full' && (
+                  <select
+                    aria-label="Full reading presentation style"
+                    title="Full view presentation style"
+                    value={activeState.fullPresentation}
+                    onChange={event => emitPatch({ fullPresentation: event.target.value })}
+                    data-book-full-presentation-select="desktop"
+                    data-shared-full-presentation-option={activeState.fullPresentation}
+                    className={`h-9 sm:h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer shrink-0 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                  >
+                    {SHARED_FULL_PRESENTATION_OPTIONS.map(option => (
+                      <option key={option.id} value={option.id}>{option.shortLabel || option.label}</option>
+                    ))}
+                  </select>
                 )}
               </div>
 
@@ -1519,7 +1554,7 @@ export const SharedBilingualLayoutToolbar = ({
                         title={option.description}
                         data-shared-reading-language-option={option.id}
                         data-shared-card-layout-option={option.legacyLayoutId || undefined}
-                        className={`min-h-9 sm:min-h-8 px-1 sm:px-2 py-1 rounded-lg text-[11px] sm:text-xs font-semibold whitespace-nowrap inline-flex items-center justify-center transition-colors duration-150 motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
+                        className={`h-9 sm:h-8 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-semibold whitespace-nowrap inline-flex items-center justify-center transition-colors duration-150 motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
                           active
                             ? SHARED_CONTROL_TOKENS.segmentActiveNeutral
                             : SHARED_CONTROL_TOKENS.segmentInactive
@@ -1586,7 +1621,7 @@ export const SharedBilingualLayoutToolbar = ({
                   data-shared-reading-settings-toggle="true"
                   data-shared-appearance-toggle="true"
                   title="Open Reading Settings: Reading Style, Typography, Card Visibility, and Workspace Style"
-                  className={`min-h-9 sm:min-h-8 px-2 sm:px-2.5 py-1 rounded-xl border text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors duration-150 motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
+                  className={`h-9 sm:h-8 px-2 sm:px-2.5 rounded-xl border text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors duration-150 motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
                     settingsOpen || hasSettingsCustomizations
                       ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50/85 dark:bg-indigo-950/55 text-indigo-800 dark:text-indigo-200'
                       : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-indigo-300 dark:hover:border-indigo-700'
@@ -1623,43 +1658,6 @@ export const SharedBilingualLayoutToolbar = ({
             {readerInteractionSlot && focusOrientationControls && (
               <div className="mt-1.5 border-t border-slate-200/80 pt-1.5 dark:border-slate-700/80" data-book-focus-sub-toolbar>
                 {focusOrientationControls}
-              </div>
-            )}
-            {supportsFourModes && activeReaderMode === 'full' && (
-              <div
-                className="mt-1.5 border-t border-slate-200/80 pt-1.5 dark:border-slate-700/80 flex flex-wrap items-center gap-2 text-left"
-                data-book-full-sub-toolbar="true"
-              >
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0">
-                  Full View
-                </span>
-                <div
-                  role="group"
-                  aria-label="Full reading presentation style (display only)"
-                  className={`inline-flex items-center gap-0.5 ${SHARED_SURFACE_TOKENS.segmentedTrackCompact}`}
-                >
-                  {SHARED_FULL_PRESENTATION_OPTIONS.map(option => {
-                    const active = activeState.fullPresentation === option.id;
-                    return (
-                      <button
-                        key={option.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => emitPatch({ fullPresentation: option.id })}
-                        title={option.description}
-                        data-shared-full-presentation-option={option.id}
-                        className={`min-h-8 sm:min-h-7 px-2.5 py-0.5 rounded-md text-xs font-semibold transition-colors duration-150 motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
-                          active
-                            ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-200 shadow-xs ring-1 ring-indigo-200/70 dark:ring-slate-600'
-                            : SHARED_CONTROL_TOKENS.segmentInactive
-                        }`}
-                      >
-                        <span className="sm:hidden">{option.shortLabel}</span>
-                        <span className="hidden sm:inline">{option.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
               </div>
             )}
             {supportsFourModes && book?.segmentAllowed === false && readerMode === 'segment' && (
