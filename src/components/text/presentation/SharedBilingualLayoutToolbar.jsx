@@ -919,7 +919,7 @@ export const SharedBilingualLayoutToolbar = ({
         )}
       </div>
 
-      {!readerInteractionSlot && focusOrientationControls}
+      {!readerInteractionSlot && legacyPartLayoutSubbar}
 
       {/* Reading Language */}
       <div className="space-y-1 text-left">
