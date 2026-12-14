@@ -1,3 +1,5 @@
+import { getTableBatchTelemetrySnapshot, subscribeTableBatchTelemetry, tableJobLabel } from '../../services/audio/audioBatchTelemetryService.js';
+import { spokenKey } from '../../domain/audio/tableRecording.js';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Download, FileArchive, FileAudio, Loader2, Lock, RefreshCw, Trash2, X } from 'lucide-react';
@@ -75,8 +77,11 @@ const AudioCellButton = ({ item, part, loaded, generatorEngine, isSystemBusy, ai
   );
 };
 
-export default function AudioDownloadPanel({
-  open,
+export default function AudioDownloadPanel(props) {
+  return props.open && props.item && typeof document !== 'undefined' ? <OpenAudioDownloadPanel {...props} /> : null;
+}
+
+function OpenAudioDownloadPanel({
   onClose,
   item,
   generatorEngine,
@@ -101,17 +106,7 @@ export default function AudioDownloadPanel({
 
   const [cardExportConfirm, setCardExportConfirm] = React.useState(null);
   const [cardExportBusy, setCardExportBusy] = React.useState(null);
-  React.useEffect(() => {
-    if (!open) {
-      setActionPart(null);
-      setActionBusy(null);
-      setCardExportConfirm(null);
-    }
-  }, [open]);
-
   const runOwnedGeneration = generateAIAudio;
-
-  if (!open || !item || typeof document === 'undefined') return null;
 
   const loadedSet = new Set(String(loadedAudioParts || '').split('|').filter(Boolean));
   const actionState = parseActionState(audioActionParts);
@@ -124,7 +119,10 @@ export default function AudioDownloadPanel({
     ...expressions.map(pair => ({ key: `exp${pair.number}`, label: `EXP${pair.number}`, enPart: `exp${pair.number}_en`, idnPart: `exp${pair.number}_idn` }))
   ];
   const engineLabel = generatorEngine === 'edge' ? 'Edge TTS' : 'Gemini';
-  const tableJobActive = isBatchDownloading || String(aiLoadingId || '').startsWith(`${item.id}-`);
+  const job = React.useSyncExternalStore(subscribeTableBatchTelemetry, getTableBatchTelemetrySnapshot);
+  const ownsCard = React.useMemo(() => job.card && job.card.id === item.id &&
+    job.card.targets.every(target => spokenKey(item, target.part) === target.speech), [job.card, item]);
+  const tableJobActive = isBatchDownloading && job.status.startsWith('running');
   const allParts = rows.flatMap(row => [row.enPart, row.idnPart]).filter(Boolean);
   const readyParts = allParts.filter(part => loadedSet.has(part));
   const stageableMissingParts = allParts.filter(part => {
@@ -148,7 +146,9 @@ export default function AudioDownloadPanel({
     } finally { setBulkBusy(false); }
   };
 
-  const stopCardGeneration = () => cancelActiveGeneration?.();
+  const stopCardGeneration = () => {
+    if (ownsCard && tableJobActive && job.sessionId === getTableBatchTelemetrySnapshot().sessionId) cancelActiveGeneration?.();
+  };
 
   const runCardExport = async type => {
     if (cardExportBusy || isSystemBusy || !readyParts.length) return;
@@ -188,7 +188,7 @@ export default function AudioDownloadPanel({
               </span>
               {tableJobActive && (
                 <span className="rounded-md bg-amber-100 dark:bg-amber-950/60 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200">
-                  Running
+                  {ownsCard ? 'Running' : tableJobLabel(job) + ' running'}
                 </span>
               )}
             </div>
@@ -197,7 +197,7 @@ export default function AudioDownloadPanel({
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {tableJobActive && !bulkBusy && (
+            {tableJobActive && ownsCard && !bulkBusy && (
               <button type="button" onClick={stopCardGeneration} className="h-8 rounded-lg bg-red-600 hover:bg-red-700 px-2.5 text-[11px] font-semibold text-white">
                 Stop job
               </button>
@@ -212,6 +212,12 @@ export default function AudioDownloadPanel({
             </button>
           </div>
         </header>
+        {ownsCard && <div className="px-4 py-2 text-xs tabular-nums" data-card-job={job.sessionId}>
+          <div role="status">{tableJobLabel(job)} / {job.status} / {job.percent}% ({job.processed}/{job.total}) {job.currentLabel}</div>
+          <progress className="w-full" aria-label="Card processing" value={job.processed} max={job.total} />
+          Generated {job.generated} / Already ready {job.skippedReady} / Failed {job.failed} / Cancelled {job.cancelled}
+          <div>Remaining {job.remaining} / In flight {job.inFlight} / Unstarted {job.unstarted}</div>
+        </div>}
 
         <div className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar p-3.5 md:p-4 space-y-3">
           {actionPart && (

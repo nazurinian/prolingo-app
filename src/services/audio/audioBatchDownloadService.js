@@ -1,6 +1,6 @@
 import { getAudioOriginStorageEstimate, listAudioStagingMetadata, saveAudioBatchSession, hasStagedBinary } from '../persistence/audioStagingIndexedDbService.js';
 import { exportStagedAudioZipGroups } from './audioBatchExportService.js';
-import { publishTableBatchTelemetry, resetTableBatchTelemetry } from './audioBatchTelemetryService.js';
+import { tableJobPercent, publishTableBatchTelemetry, resetTableBatchTelemetry } from './audioBatchTelemetryService.js';
 import { buildTableAudioBatchSlots } from '../../domain/audio/audioDownloadCoverageDomain.js';
 import { recordingIntent } from '../../domain/audio/tableRecording.js';
 import { tableOperation } from './tableOperation.js';
@@ -35,6 +35,11 @@ async function executeJob(args) {
   const total = specs.length;
   if (!total) throw Error('No eligible targets in this selection.');
   const sessionId = 'BATCH_' + crypto.randomUUID();
+  const origin = card || args.retry?.session.origin === 'card' ? 'card' : 'batch';
+  const identity = origin === 'card' ? {
+    id: specs[0].itemId, displayId: specs[0].displayId,
+    targets: specs.map(({ part, speech }) => ({ part, speech }))
+  } : null;
   const outcomes = Array.from({ length: total }, () => ({ state: 'unstarted' }));
   const counts = Object.fromEntries(stages.map(key => [key, key === 'unstarted' ? total : 0]));
   const records = [];
@@ -45,8 +50,8 @@ async function executeJob(args) {
   const publish = slot => {
     const { generated, skippedReady, failed } = counts;
     const processed = generated + skippedReady + failed;
-    publishTableBatchTelemetry({ sessionId, total, processed, ...counts, remaining: total - processed,
-      percent: Math.floor(100 * processed / total), currentDisplayId: slot?.displayId ?? null,
+    publishTableBatchTelemetry({ sessionId, origin, card: identity, total, processed, ...counts, remaining: total - processed,
+      percent: tableJobPercent(processed, total), currentDisplayId: slot?.displayId ?? null,
       currentLabel: slot?.part ?? null, status: phase, readyEstimate: records.length,
       missingEstimate: total - records.length, packaging, reconciled: !phase.startsWith('running') });
     setBatchStatusText(phase + ' ' + processed + '/' + total);
@@ -57,7 +62,7 @@ async function executeJob(args) {
     outcomes[i] = { state, ...detail };
   };
   const checkpoint = () => saveAudioBatchSession({
-    id: sessionId, mode: 'table', status: phase, generatorEngine: settings.generatorEngine,
+    id: sessionId, origin, mode: 'table', status: phase, generatorEngine: settings.generatorEngine,
     start: card?.displayId ?? specs[0].displayId, end: card?.displayId ?? specs.at(-1).displayId,
     requestedCount: total, requestedSpecs: specs, outcomes, missingOnly, autoExportZip, packaging,
     audioIds: records.map(r => r.id), stagedCount: records.length,
@@ -109,7 +114,7 @@ async function executeJob(args) {
         }
         if (!stopped() && phase === 'running') await delay(250);
       }
-      publish(spec);
+      publish();
       if (phase !== 'running') break;
       if ((i + 1) % 50 === 0) await checkpoint();
     }
@@ -147,6 +152,7 @@ async function executeJob(args) {
 export async function executeAudioBatchDownloadService(args) {
   if (args.mode !== 'table' || args.isBatchDownloading) return { status: 'busy' };
   args.batchStopSignalRef.current = false;
+  resetTableBatchTelemetry({ status: 'starting' });
   args.setIsBatchDownloading(true);
   try {
     const result = await tableOperation(() => executeJob(args));

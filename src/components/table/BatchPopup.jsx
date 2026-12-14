@@ -6,7 +6,7 @@ import {
 import { SafetyConfirmDialog } from '../modals/ConfirmDialog';
 import { clampBatchRangeNumber, resolveBatchRangeConfig } from '../../domain/audio/batchRangeDomain.js';
 import { resolveTableBatchUnavailableVoices } from '../../domain/audio/audioDownloadCoverageDomain.js';
-import { getTableBatchTelemetrySnapshot, subscribeTableBatchTelemetry } from '../../services/audio/audioBatchTelemetryService.js';
+import { tableJobLabel, getTableBatchTelemetrySnapshot, subscribeTableBatchTelemetry } from '../../services/audio/audioBatchTelemetryService.js';
 import { EdgeVoiceOptgroups } from '../common/GroupedVoiceSelect';
 import { initialEdgeVoices } from '../../constants/voiceConstants';
 import { formatEdgeVoiceLabel } from '../../domain/audio/voicePresentationDomain';
@@ -184,9 +184,7 @@ export const BatchPopup = ({
   // Truthful measurable progress (0–100%) from incremental telemetry counters only
   const liveTotal = Number(liveBatchTelemetry?.total || 0);
   const liveProcessed = Number(liveBatchTelemetry?.processed || 0);
-  const livePercent = liveTotal > 0
-    ? Math.min(100, Math.max(0, Math.round((liveProcessed / liveTotal) * 100)))
-    : null;
+  const livePercent = liveTotal > 0 ? liveBatchTelemetry.percent : null;
   const packagingStatus = liveBatchTelemetry?.packaging?.status || 'idle';
 
   const panelClass = inline
@@ -329,9 +327,9 @@ export const BatchPopup = ({
             <div className="flex items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="font-bold text-indigo-900 dark:text-indigo-100 capitalize">
-                  {String(liveBatchTelemetry.status || 'idle').replaceAll('-', ' ')}
+                  {tableJobLabel(liveBatchTelemetry)} / {String(liveBatchTelemetry.status || 'idle').replaceAll('-', ' ')}
                 </span>
-                {packagingStatus && packagingStatus !== 'idle' && (
+                {packagingStatus && !['idle', 'not-requested'].includes(packagingStatus) && (
                   <span className="rounded bg-white/80 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
                     ZIP: {packagingStatus}
                   </span>

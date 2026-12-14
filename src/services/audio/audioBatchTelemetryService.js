@@ -1,5 +1,5 @@
 const EMPTY_TELEMETRY = Object.freeze({
-  sessionId: null,
+  sessionId: null, origin: null, card: null, percent: 0, cancelled: 0, unstarted: 0, inFlight: 0,
   status: 'idle',
   mode: 'table',
   total: 0,
@@ -42,3 +42,7 @@ export const resetTableBatchTelemetry = patch => {
   });
   return snapshot;
 };
+
+export const tableJobPercent = (processed, total) => total > 0
+  ? Math.max(0, Math.min(100, Math.floor(100 * processed / total))) : 0;
+export const tableJobLabel = job => job?.origin === 'card' ? 'Card #' + job.card.displayId : 'Batch';

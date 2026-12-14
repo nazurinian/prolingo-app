@@ -1,4 +1,4 @@
-import { getTableBatchTelemetrySnapshot, subscribeTableBatchTelemetry } from '../../services/audio/audioBatchTelemetryService.js';
+import { tableJobLabel, getTableBatchTelemetrySnapshot, subscribeTableBatchTelemetry } from '../../services/audio/audioBatchTelemetryService.js';
 import React, { useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { SlidersHorizontal } from 'lucide-react';
@@ -613,12 +613,8 @@ function RunningJob({ open, stop }) {
   const job = React.useSyncExternalStore(subscribeTableBatchTelemetry, getTableBatchTelemetrySnapshot);
   const total = Number(job?.total || 0);
   const processed = Number(job?.processed || 0);
-  const percent = total > 0
-    ? Math.min(100, Math.max(0, Math.round((processed / total) * 100)))
-    : Number.isFinite(Number(job?.percent))
-      ? Number(job.percent)
-      : 0;
-  const phaseLabel = job?.packaging?.status && job.packaging.status !== 'idle'
+  const percent = job.percent;
+  const phaseLabel = job.packaging?.status === 'packing'
     ? `ZIP ${job.packaging.status}`
     : String(job?.status || 'running').replaceAll('-', ' ');
   return (
@@ -633,7 +629,7 @@ function RunningJob({ open, stop }) {
         className="flex flex-col items-start gap-1 text-left hover:text-indigo-200 transition-colors"
       >
         <span className="font-semibold tabular-nums">
-          Batch {percent}% &middot; <span className="capitalize text-slate-300">{phaseLabel}</span>
+          {tableJobLabel(job)} {percent}% &middot; <span className="capitalize text-slate-300">{phaseLabel}</span>
           {total > 0 ? ` (${processed}/${total})` : ''}
         </span>
         <span className="h-1.5 w-36 overflow-hidden rounded-full bg-slate-700">
