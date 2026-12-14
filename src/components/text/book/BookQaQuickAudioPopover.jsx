@@ -63,7 +63,7 @@ export default function BookQaQuickAudioPopover({
         data-book-qa-quick-audio-popover={isMobile ? 'mobile' : 'desktop'}
         className={isMobile
           ? 'fixed inset-x-2 bottom-20 z-[85] max-h-[calc(100dvh-7.5rem)] overflow-y-auto overscroll-contain custom-scrollbar rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 p-3.5 shadow-2xl space-y-3 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))]'
-          : 'fixed left-3 top-[68px] z-[85] w-80 max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain custom-scrollbar rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 p-4 shadow-2xl space-y-3'}
+          : 'fixed right-5 bottom-[140px] z-[85] w-80 max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-10rem)] overflow-y-auto overscroll-contain custom-scrollbar rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 p-4 shadow-2xl space-y-3'}
       >
         <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
           <div className="min-w-0">

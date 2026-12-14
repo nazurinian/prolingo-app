@@ -1,7 +1,9 @@
 import { getTableBatchTelemetrySnapshot, subscribeTableBatchTelemetry } from '../../services/audio/audioBatchTelemetryService.js';
 import React, { useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { SlidersHorizontal } from 'lucide-react';
 import Header from './Header';
+import { SHARED_CONTROL_TOKENS } from '../text/presentation/sharedDesignTokens.js';
 import BottomPlayerBar from './BottomPlayerBar';
 import SidebarShell from './SidebarShell';
 import SidebarTopControls from './SidebarTopControls';
@@ -47,7 +49,7 @@ import { getTextWorkspaceBadge } from '../../domain/text/textWorkspaceTaxonomyDo
 export const renderMainAppShellView = (props) => {
   const {
     isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome, navigationWarning, isSystemBusy,
-    bookQaMode = false, bookQaDatabaseName = '', bookQaRefreshing = false, bookQaPending = false, onBookQaRefresh = null, onOpenBookQaData = null, bookQaRefreshError = null, handleCreateBookQaSample, uatTabSlot, uatTable, productionBook = false,
+    bookQaMode = false, bookQaDatabaseName = '', bookQaRefreshing = false, bookQaPending = false, onBookQaRefresh = null, onOpenBookQaData = null, onOpenTableData = null, tablePendingFolderCount = 0, bookQaRefreshError = null, handleCreateBookQaSample, uatTabSlot, uatTable, productionBook = false,
     playerDetails, setPlayerDetails, dataCommands, detachTable, savedDecks, selectedDeckId, handleLoadDeck, handleDeleteDeckInit, currentDeckName, setCurrentDeckName,
     handleSaveDeck, mode, isCsvDirty, csvChangeSummary, saveUpdatedCSV, folderInputRef, audioZipInputRef,
     sourceInputRef, fullPackInputRef, handleFolderSelect, handleAudioZipSelect, handleSourceUpload, handleFullPackUpload, mobileTab,
@@ -123,6 +125,12 @@ export const renderMainAppShellView = (props) => {
         bookQaRefreshing={bookQaRefreshing}
         bookQaPending={bookQaPending}
         onOpenBookQaData={onOpenBookQaData}
+        onOpenTableData={onOpenTableData || (() => {
+          setSidebarSection?.('data');
+          if (isMobile) handleMobileTabSwitch?.('tools');
+          else setIsSidebarOpen?.(true);
+        })}
+        tablePendingFolderCount={tablePendingFolderCount}
         uatTabSlot={uatTabSlot}
         uatTable={uatTable}
         onBookQaRefresh={onBookQaRefresh}
@@ -533,6 +541,27 @@ export const renderMainAppShellView = (props) => {
         />
       )}
 
+      {bookQaMode && mode === 'text' && typeof onToggleBookQaQuickAudio === 'function' && (!isMobile || mobileTab === 'player') && !playerDetails && (
+        <button
+          type="button"
+          onClick={onToggleBookQaQuickAudio}
+          aria-label="Quick Audio"
+          title={bookQaQuickAudioSpeedLabel === 'Choose audio' ? 'Quick Audio — Choose audio' : `Quick Audio (${bookQaQuickAudioSpeedLabel})`}
+          aria-expanded={bookQaQuickAudioOpen}
+          data-book-qa-quick-audio-trigger={isMobile ? 'mobile' : 'desktop'}
+          className={`fixed z-30 h-11 w-11 rounded-full border inline-flex items-center justify-center shadow-lg transition-colors motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
+            isMobile
+              ? 'right-3.5 bottom-[calc(114px+env(safe-area-inset-bottom,0px))]'
+              : 'right-5 bottom-[84px]'
+          } ${
+            bookQaQuickAudioOpen
+              ? 'border-indigo-600 bg-indigo-600 text-white'
+              : 'border-slate-200/95 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 text-indigo-600 dark:text-indigo-300 hover:border-indigo-400 dark:hover:border-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 backdrop-blur-sm'
+          }`}
+        >
+          <SlidersHorizontal aria-hidden="true" className="h-5 w-5" />
+        </button>
+      )}
       {bookQaMode && bookQaQuickAudioSlot}
       {bookQaAudioStudioSlot}
     </div>
