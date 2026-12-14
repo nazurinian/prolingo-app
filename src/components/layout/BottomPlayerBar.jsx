@@ -222,11 +222,11 @@ const StatusGlyph = ({ phase, betweenSteps, dotClass }) => {
 };
 
 export default function BottomPlayerBar({
-  tableMode, isMobile, readPlayer, handleSmartNav, handleGlobalPlay, forceStopAll, playbackMode, cyclePlaybackMode, setPlaybackMode,
+  expanded, setExpanded, tableMode, isMobile, readPlayer, handleSmartNav, handleGlobalPlay, forceStopAll, playbackMode, cyclePlaybackMode, setPlaybackMode,
   structuredTextModeActive, textPlaybackRepresentationMode, textPlaybackOrder, textPlaybackChannelMode,
   onTextPlaybackRepresentationModeChange, onOpenTextPlayer, bookQaMode = false
 }) {
-  const [expanded, setExpanded] = useState(false);
+
   useViewDestination('details', () => setExpanded(true));
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [bufferingMedia, setBufferingMedia] = useState(null);
@@ -337,8 +337,8 @@ export default function BottomPlayerBar({
   }, [media]);
 
   // E4: Close expanded drawer and notice popover when another presentation overlay opens (never touches playback/ownership)
-  useEffect(() => subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.GLOBAL_PLAYER, () => {
-    setExpanded(false);
+  useEffect(() => subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.GLOBAL_PLAYER, source => {
+    if (source !== 'desktop-visit') setExpanded(false);
     setNoticeOpen(false);
   }), []);
 

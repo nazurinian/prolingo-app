@@ -11,7 +11,7 @@ import { MemoizedRow } from './MemoizedRow';
 import { MemoizedTextRow } from './MemoizedTextRow';
 
 export const renderPlaylistViewport = ({
-  tableLayout, rowHeights,
+  tableData, emptyCommands, tableLayout, rowHeights,
   mode,
   currentPlayerList,
   tableViewMode,
@@ -95,8 +95,14 @@ export const renderPlaylistViewport = ({
              emptyContent = (
              <div className="text-center text-slate-400 dark:text-slate-400">
                  <Table className="w-16 h-16 mx-auto mb-4 opacity-20"/>
-                 <p className="font-medium text-slate-600 dark:text-slate-300">{hasUnderlyingData ? 'No matching vocabulary found' : 'No vocabulary data yet'}</p>
-                 <p className="text-xs mt-2 opacity-75">{hasUnderlyingData ? 'Adjust your search or filters to display entries.' : 'Import a CSV file or use Add Manual in Data.'}</p>
+                 <p className="font-medium text-slate-600 dark:text-slate-300">{({
+                   inactive: 'Open a saved deck or start another', unavailable: 'Saved decks unavailable',
+                   retained: 'Recordings retained on this device', 'selected-empty': 'This deck is empty',
+                   'filtered-empty': 'No matching vocabulary found'
+                 })[tableData.state] || 'No vocabulary data yet'}</p>
+                 <p className="text-xs mt-2 opacity-75">{hasUnderlyingData ? 'Adjust your search or filters to display entries.' : tableData.state === 'unavailable' ? 'Keep browser storage intact for recovery.' :
+                   tableData.retained.length ? 'Use Data to inspect retained recordings.' : 'Import a CSV or create your first deck.'}</p>
+                 {!hasUnderlyingData && emptyCommands}
              </div>
             );
         } else if (mode === 'text') {
@@ -110,7 +116,7 @@ export const renderPlaylistViewport = ({
         }
 
         return (
-            <div className={`w-full h-full flex flex-col items-center min-h-[50vh] ${!isMobile && mode === 'table' ? 'max-w-4xl mx-auto px-2 md:px-4 pt-2 md:pt-4' : 'p-4'}`}>
+            <div className={`w-full h-full overflow-y-auto flex flex-col items-center min-h-[50vh] ${!isMobile && mode === 'table' ? 'max-w-4xl mx-auto px-2 md:px-4 pt-2 md:pt-4' : 'p-4'}`}>
                  {/* Text Mode Input - Keep visible at top */}
                  {mode === 'text' && (
                      <div className="w-full mb-8 z-10">
@@ -314,7 +320,7 @@ export const renderPlaylistViewport = ({
                            onCycleMastery={() => cycleMasteryState(masteryVocabId)}
                            playbackSequence={playbackSequence}
                            audioSourceParts={audioSourceParts}
-                           audioActionParts={audioActionParts}
+                           audioInventory={tableAudioVariantInventory} audioActionParts={audioActionParts}
                            downloadVoiceEn={generatorEngine === 'edge' ? edgeVoice : aiVoiceName}
                            downloadVoiceId={generatorEngine === 'edge' ? edgeIndonesianVoice : null}
                            exportTableAudioMp3={exportTableAudioMp3}

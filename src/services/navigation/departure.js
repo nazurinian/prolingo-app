@@ -10,7 +10,12 @@ export function prepareDeparture(reason, ask = message => window.confirm(message
   const collect = () => [...owners].map(owner => ({ owner, ...owner(reason) }));
   const rows = collect();
   if (rows.some(row => row.busy)) return null;
-  for (const row of rows) if (row.question && !ask(row.question)) return null;
+  if (reason === 'reconnect') {
+    const questions = rows.map(row => row.question).filter(Boolean);
+    if (!ask(['Reconnect to the new library and end this Book session? Copy unsaved drafts first.', ...questions].join('\n\n'))) return null;
+  } else {
+    for (const row of rows) if (row.question && !ask(row.question)) return null;
+  }
   let consumed = false;
   return () => {
     if (consumed) return false;

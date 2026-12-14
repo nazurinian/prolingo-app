@@ -1,3 +1,4 @@
+import TableDataCommands from './components/table/TableDataCommands.jsx';
 import { useTableViewport } from './hooks/useTableViewport.js';
 import { attachToRows, playableInventory, recordingIntent } from './domain/audio/tableRecording.js';
 import { tableBusy, tableOperation, withTableMedia } from './services/audio/tableOperation.js';
@@ -145,7 +146,7 @@ import { getBookContentStamp, getBookUnitSettingsStamp, normalizeBookInteraction
 import { executeApplyPlaybackPreset, executeChangeVocabularyPlayOrder, executeMovePlaybackSequencePart, executeResetPlaybackDelays, executeResetPlaybackSequence, executeReshuffleVocabularyPlayback, executeSetPlaybackDelay, executeSetPlaybackSequencePartRepeat, executeShufflePlaybackSequence, executeTogglePlaybackSequencePart, resolvePlaybackSequencePartAvailable } from './services/playback/playbackConfigurationService';
 import { executeCsvImportFileService, executeFullPackImportService, executeSourceLayerImportService } from './services/persistence/datasetImportFileService';
 import { executeExportMergedDatasetService, executeExportTableCsvService, executeRemoveSourceLayerService, executeSaveUpdatedCsvService, executeSaveUpdatedSourceService } from './services/persistence/datasetPersistenceService';
-import { executeDeleteDeckCacheService, executeDraftAutosaveEffect, executeLoadDeckCacheService, executeSaveDeckCacheService, executeStartupRestoreEffect } from './services/persistence/deckCacheLifecycleService';
+import { buildProLingoDemoDeckEntry, executeDeleteDeckCacheService, executeDraftAutosaveEffect, executeLoadDeckCacheService, executeSaveDeckCacheService, executeStartupRestoreEffect } from './services/persistence/deckCacheLifecycleService';
 import { executeControlSectionPersistenceEffect, executePlaybackDelaysPersistenceEffect, executePlaybackSequencePersistenceEffect, executeVocabularyPlayOrderPersistenceEffect, loadControlSectionPreference, loadPlaybackDelaysPreference, loadPlaybackSequencePreference, loadVocabularyPlayOrderPreference } from './services/persistence/preferencePersistenceService';
 import { executeCycleMasteryState } from './services/progress/masteryInteractionService';
 import { executeRecordStudyActivity } from './services/progress/studyTrackingInteractionService.js';
@@ -450,6 +451,9 @@ const MainApp = ({
     changeDeliveryHistory({ type: 'record', records }), [changeDeliveryHistory]);
   // v5.13.0 / R2: generated Table audio lives in a separate IndexedDB staging
   // database. React keeps metadata only; binary Blobs are resolved lazily.
+  const [deckStatus, setDeckStatus] = useState('available');
+  const [playerDetails, setPlayerDetails] = useState(false);
+  const [legacyAttachment, setLegacyAttachment] = useState({});
   const [tableAudioStagingRecords, setTableAudioStagingRecords] = useState([]);
   const [tableAudioBatchSessions, setTableAudioBatchSessions] = useState([]);
   const tableAudioScrollFrameRef = useRef(null);
@@ -689,7 +693,7 @@ const MainApp = ({
       [csvBaselineContent, tableContent]
   );
   const isCsvDirty = csvChangeSummary.isDirty;
-  const { commitDeck, selectDeck, needsDraftSave, draftRequiresSave, canLeave } = useTableDeckWriter({
+  const { manageDeck, commitDeck, selectDeck, needsDraftSave, draftRequiresSave, canLeave } = useTableDeckWriter({
     enabled: !isolatedBook, selectedDeckId, currentDeckName, tableContent, sourcePack, savedDecks, setSavedDecks, isCsvDirty
   });
   const isMultiSourceMode = Boolean(sourcePack.main?.baselineContent);
@@ -824,7 +828,7 @@ const MainApp = ({
   }, [selectedIndonesianVoice]);
 
   useEffect(() => isolatedBook ? undefined : executeStartupRestoreEffect({
-    setSavedDecks,
+    setDeckStatus, setSavedDecks,
     setTableContent,
     setCsvBaselineContent,
     setSequenceHighWater,
@@ -1894,11 +1898,11 @@ const MainApp = ({
     return Object.values(localAudioMapTable || {}).reduce((count, url) => count + (url && !folderUrls.has(url) ? 1 : 0), 0);
   }, [localAudioMapTable, tableAudioFolderVariantInventory]);
   const tableAudioVariantInventory = useMemo(() => playableInventory(mergeTableAudioVariantInventories(
-    tableAudioStagingVariantInventory,
+    tableAudioStagingVariantInventory, legacyAttachment,
     tableAudioGeneratedVariantInventory,
     activeTableAudioFolderVariantInventory,
     activeTableAudioZipVariantInventory
-  ), playlist, { edgeRate, edgePitch }), [playlist, edgeRate, edgePitch, tableAudioStagingVariantInventory, tableAudioGeneratedVariantInventory, activeTableAudioFolderVariantInventory, activeTableAudioZipVariantInventory]);
+  ), playlist, { edgeRate, edgePitch }), [playlist, edgeRate, edgePitch, legacyAttachment, tableAudioStagingVariantInventory, tableAudioGeneratedVariantInventory, activeTableAudioFolderVariantInventory, activeTableAudioZipVariantInventory]);
   const tableAudioVoiceOptions = useMemo(() => buildTableAudioVoiceOptions({
     inventory: tableAudioVariantInventory,
     edgeVoices
@@ -2079,6 +2083,7 @@ const MainApp = ({
   }), [tableContent, textIdentityState, textDatabaseStatus, mode, sequenceHighWater, setTextDatabaseStatus]);
 
   const resetFullState = () => {
+    setLegacyAttachment({});
     // C3.4.1 Table archive/variant state is session runtime state and must leave
     // together with the legacy local-audio maps on a full reset.
     clearTableAudioZipRuntimeCache();
@@ -7316,12 +7321,15 @@ const MainApp = ({
     const accept = productionBook ? prepareDeparture('environment') : () => true;
     if (!accept) return false;
     const commit = () => {
-      if (!accept()) return false;
+      if (tableBusy() || !accept()) return false;
       if (productionBook) {
-        announcePresentationOverlayOpen('environment');
+        const carry = !traverse && appVisible && !isMobile && !window.matchMedia('(max-width: 767px)').matches
+          && ((mode === 'table' && targetMode === 'text') || (bookQaMode && targetMode === 'table'));
+        announcePresentationOverlayOpen(carry ? 'desktop-visit' : 'environment');
+        if (!carry) setPlayerDetails(false);
         setActiveMenuId(null);
         setMobileTab('player');
-        setIsSidebarOpen(false);
+        if (!carry) setIsSidebarOpen(false);
         setShowAppBar(true);
         setBookQaQuickAudioOpen(false);
         setIsChangeReviewOpen(false);
@@ -7479,7 +7487,9 @@ const MainApp = ({
   };
 
   const handleInputContentChange = (val) => {
-    if (mode === 'table') setTableContent(val);
+    if (mode === 'table') {
+      if (!tableBusy()) setTableContent(val);
+    }
     else setTextContent(val);
   };
 
@@ -7503,9 +7513,15 @@ const MainApp = ({
 
   const handleLoadDeck = (e) => {
     if (bookQaMode) return null;
-    const latest = selectDeck(e.target.value);
-    if (!latest) return;
     if (tableBusy()) return;
+    const latest = selectDeck(e.target.value);
+    if (latest) loadTableEntry(e.target.value, latest);
+  };
+  const loadTableEntry = (name, latest) => {
+    const e = { target: { value: name } };
+    setMasteryFilter('all');
+    setTableViewMode('master');
+    setLegacyAttachment({});
     return executeLoadDeckCacheService({
       e,
       savedDecks: latest,
@@ -9049,7 +9065,52 @@ const MainApp = ({
     onResetSpeakersAudio: handleStructuredTextResetSpeakerAudioPreferences
   };
 
+  const retained = useMemo(() => tableAudioStagingRecords.filter(row => row.hasBlob).reverse(), [tableAudioStagingRecords]);
+  const tableData = {
+    busy: isSystemBusy, available: deckStatus === 'available', selected: selectedDeckId, retained,
+    state: deckStatus !== 'available' ? 'unavailable' : currentPlayerList.length ? 'populated'
+      : tableViewMode === 'study' ? 'queue-empty' : playlist.length ? 'filtered-empty'
+      : selectedDeckId ? 'selected-empty' : Object.keys(savedDecks).length ? 'inactive'
+      : retained.length ? 'retained' : 'fresh',
+    load: name => handleLoadDeck({ target: { value: name } }), save: handleSaveDeck,
+    remove: handleDeleteDeckInit, clear: () => setIsClearDialogOpen(true), add: openManualAdd,
+    importCsv: () => csvInputRef.current?.click(), importPack: openFullPackPicker, openSourcePicker,
+    removeSourceLayer, saveUpdatedSource, exportTableCSV, exportMergedDataset,
+    async demo(full) {
+      const result = await manageDeck(full ? 'Demo Full + EXP' : 'Demo Standard', buildProLingoDemoDeckEntry(full));
+      if (result) loadTableEntry(result.name, result.next);
+    },
+    async rename() {
+      const name = window.prompt('New deck name', selectedDeckId);
+      if (!name || name === selectedDeckId) return;
+      const result = await manageDeck(name);
+      if (result) {
+        setSelectedDeckId(result.name);
+        setCurrentDeckName(result.name);
+      }
+    },
+    exportRecording(row) {
+      return tableOperation(async () => {
+        const blob = await getAudioStagingBlob(row.id);
+        if (!blob) return window.alert('Recording is unavailable. Refresh before retrying.');
+        const url = URL.createObjectURL(blob);
+        triggerBrowserDownload(url, sanitizeFilename(row.filename || row.mapKey));
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+      });
+    },
+    attach(row) {
+      const candidates = buildTableAudioStagingVariantInventory([row], { playlist });
+      const attached = attachToRows(candidates, playlist);
+      if (!Object.keys(attached).length) return window.alert('Load the matching dataset before attaching this recording.');
+      if (window.confirm('Have you checked this file against the current spoken text? Attach for this session only?')) {
+        setLegacyAttachment(prev => ({ ...prev, ...attached }));
+      }
+    }
+  };
+  const dataCommands = mode === 'table' ? <TableDataCommands data={tableData} /> : null;
+
   const renderMobileTools = () => renderMobileToolsView({
+    dataCommands,
     bookQaMode, handleCreateBookQaSample: requestBookQaSample,
     bookQaMobileDrawerSlot: bookQaMode && BookQaMobileDrawerComponent ? (
       <BookQaMobileDrawerComponent
@@ -9322,7 +9383,7 @@ const MainApp = ({
     const observed = mode === 'table' ? readNowPlaying() : null;
     const audible = observed?.state === 'playing' && observed.item?.id === playingIndex && observed.source;
     return renderPlaylistViewport({
-    tableLayout,
+    tableData, emptyCommands: <TableDataCommands data={tableData} compact />, tableLayout,
     rowHeights,
     mode,
     currentPlayerList,
@@ -9579,9 +9640,15 @@ const MainApp = ({
     else setIsSidebarOpen(false);
     requestAnimationFrame(() => document.querySelector('[data-sidebar-trigger], [data-mobile-controls-toggle]')?.focus({ preventScroll: true }));
   };
-  useNavigationLayer(productionBook && appVisible && isSidebarOpen, closeSidebar, 'sidebar');
+  const shellAvailable = mode === 'table' || bookQaMode;
   useLayoutEffect(() => {
-    if (!productionBook || !appVisible || !isSidebarOpen) return;
+    if (!productionBook || shellAvailable || (mode === 'text' && bookStartupStatus === 'opening' && !isMobile)) return;
+    setIsSidebarOpen(false);
+    setPlayerDetails(false);
+  }, [productionBook, shellAvailable, mode, bookStartupStatus, isMobile, setIsSidebarOpen]);
+  useNavigationLayer(productionBook && appVisible && shellAvailable && isSidebarOpen, closeSidebar, 'sidebar');
+  useLayoutEffect(() => {
+    if (!productionBook || !appVisible || !isSidebarOpen || !shellAvailable) return;
     const scroller = document.querySelector(isMobile ? '[data-mobile-tools-surface]' : '[data-nav-sidebar] > *');
     if (!scroller) return;
     scroller.scrollTop = sidebarScroll.current[mode] ?? 0;
@@ -9623,7 +9690,7 @@ const MainApp = ({
   });
 
   return <NowPlayingContext.Provider value={readNowPlaying}>{renderMainAppShellView({
-    isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome: handleGoHome, navigationWarning,
+    playerDetails, setPlayerDetails, dataCommands, isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome: handleGoHome, navigationWarning,
     bookQaMode, productionBook, handleCreateBookQaSample: requestBookQaSample, bookQaRefreshError, onOpenBookQaData: bookQaMode ? onOpenBookQaData : null, uatTabSlot, uatTable,
     bookQaDatabaseName: productionBook ? '' : bookQaConnection?.dbName || '',
     bookQaRefreshing,

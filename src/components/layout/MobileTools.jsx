@@ -8,6 +8,7 @@ import MobileSystemControls from '../controls/MobileSystemControls';
 import TableLocalAudioVoiceControls from '../controls/TableLocalAudioVoiceControls';
 
 const MobileTools = ({
+  dataCommands,
   sidebarSection, bookQaMode = false, handleCreateBookQaSample,
   bookQaMobileDrawerSlot = null,
   renderControlSectionTabs,
@@ -292,6 +293,7 @@ const MobileTools = ({
               advancedDatasetStats={advancedDatasetStats}
           />}
 
+          {sidebarSection === 'data' && dataCommands}
           {sidebarSection === 'data' && <MobileDataControls
               bookQaMode={bookQaMode}
               onCreateBookQaSample={handleCreateBookQaSample}

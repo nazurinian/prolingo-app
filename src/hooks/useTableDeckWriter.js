@@ -1,9 +1,6 @@
 import { tableBusy } from '../services/audio/tableOperation.js';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { readDecks, updateDeck, withTableWriter } from '../services/persistence/tableWriter.js';
-import { PROLINGO_DEMO_DECK_NAME, buildProLingoDemoDeckEntry } from '../services/persistence/deckCacheLifecycleService.js';
-
-const withDemo = decks => ({ ...decks, [PROLINGO_DEMO_DECK_NAME]: buildProLingoDemoDeckEntry() });
 
 export function useTableDeckWriter({ enabled, selectedDeckId, currentDeckName, tableContent,
   sourcePack, savedDecks, setSavedDecks, isCsvDirty }) {
@@ -21,7 +18,7 @@ export function useTableDeckWriter({ enabled, selectedDeckId, currentDeckName, t
     if (!enabled) return;
     const sync = event => {
       if (event.key && event.key !== 'pronunciation_decks') return;
-      try { setSavedDecks(withDemo(readDecks())); }
+      try { setSavedDecks(readDecks()); }
       catch (error) { console.warn(error); }
     };
     window.addEventListener('storage', sync);
@@ -34,18 +31,19 @@ export function useTableDeckWriter({ enabled, selectedDeckId, currentDeckName, t
     catch (error) { console.warn(error); }
   }, [enabled, selectedDeckId]);
 
-  const draftRequiresSave = isCsvDirty && (!selectedDeckId || currentDeckName !== selectedDeckId
-    || selectedDeckId === PROLINGO_DEMO_DECK_NAME);
+  const draftRequiresSave = isCsvDirty && (!selectedDeckId || currentDeckName !== selectedDeckId);
 
   const canLeave = () => !isCsvDirty || (base.current?.name === currentDeckName
     && base.current.entry?.content === tableContent)
     || window.confirm('Leave this working copy? Recent edits may be lost. Cancel to save or export first.');
 
   function selectDeck(name) {
-    if (!name || !canLeave()) return;
+    if (!name || tableBusy() || !canLeave()) return;
     try {
-      const latest = withDemo(readDecks());
+      const latest = readDecks();
       if (!Object.hasOwn(latest, name)) throw Error('The selected deck is no longer available.');
+      if (typeof latest[name] !== 'string' && typeof latest[name]?.content !== 'string')
+        throw Error('Unreadable deck. Keep browser data intact for recovery.');
       base.current = { name, entry: latest[name] };
       setSavedDecks(latest);
       return latest;
@@ -53,13 +51,13 @@ export function useTableDeckWriter({ enabled, selectedDeckId, currentDeckName, t
   }
 
   async function commitDeck(name, entry, { importing = false, confirmReplace = false } = {}) {
-    if (!name?.trim() || name === PROLINGO_DEMO_DECK_NAME) {
+    if (!name?.trim()) {
       window.alert('Choose a different deck name to save a working copy.');
       return false;
     }
     if (importing && !canLeave()) return false;
     const expected = Object.hasOwn(savedDecks, name) ? savedDecks[name] : undefined;
-    if (expected && (importing || name !== selectedDeckId)) {
+    if (expected !== undefined && (importing || name !== selectedDeckId)) {
       if (!(importing || confirmReplace) || !window.confirm('Replace the saved deck "' + name + '"?')) return false;
     }
     try {
@@ -73,7 +71,7 @@ export function useTableDeckWriter({ enabled, selectedDeckId, currentDeckName, t
         const previous = name === base.current.name ? base.current.entry : expected;
         const decks = updateDeck(name, previous, entry);
         base.current = { name, entry };
-        setSavedDecks(withDemo(decks));
+        setSavedDecks(decks);
         return true;
       });
     } catch (error) {
@@ -81,11 +79,39 @@ export function useTableDeckWriter({ enabled, selectedDeckId, currentDeckName, t
       return false;
     }
   }
+  // Create and rename publish the entire index once. Never replace a peer's entry.
+  async function manageDeck(label, template) {
+    if (!enabled || tableBusy() || !label?.trim() || !canLeave()) return;
+    try {
+      return await withTableWriter(() => {
+        if (tableBusy() || working.current.tableContent !== tableContent ||
+            working.current.selectedDeckId !== selectedDeckId || working.current.sourcePack !== sourcePack)
+          throw Error('Working copy changed. Try again.');
+        const decks = readDecks();
+        let name = label.trim();
+        if (template) {
+          for (let i = 2; Object.hasOwn(decks, name); i++) name = label + ' ' + i;
+        } else {
+          if (!selectedDeckId || Object.hasOwn(decks, name)) throw Error('Choose an unused deck name.');
+          if (!Object.hasOwn(decks, selectedDeckId) || base.current.name !== selectedDeckId ||
+              JSON.stringify(decks[selectedDeckId]) !== JSON.stringify(base.current.entry))
+            throw Error('Deck changed. Reload before renaming.');
+        }
+        const entry = template ?? decks[selectedDeckId];
+        const next = { ...decks, [name]: entry };
+        if (!template) delete next[selectedDeckId];
+        localStorage.setItem('pronunciation_decks', JSON.stringify(next));
+        base.current = { name, entry };
+        setSavedDecks(next);
+        return { name, next };
+      });
+    } catch (error) { window.alert(error.message); }
+  }
   const needsDraftSave = () => {
     const previouslyDirty = dirtyDeck.current === selectedDeckId;
     dirtyDeck.current = isCsvDirty ? selectedDeckId : null;
     return (isCsvDirty || (previouslyDirty && Boolean(tableContent))) && selectedDeckId && selectedDeckId === currentDeckName
       && base.current?.entry?.content !== tableContent;
   };
-  return { canLeave, commitDeck, selectDeck, needsDraftSave, draftRequiresSave };
+  return { manageDeck, canLeave, commitDeck, selectDeck, needsDraftSave, draftRequiresSave };
 }

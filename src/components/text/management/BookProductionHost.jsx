@@ -119,8 +119,9 @@ export default function BookProductionHost() {
   const refresh = useCallback(async () => {
     if (!connection) return;
     if (routeChanged) {
-      if (!window.confirm('Reconnect to the new library? Copy unsaved drafts first. Reconnecting ends this Book session.')) return;
-      if (!prepareDeparture('reconnect')?.()) throw Error('Reconnect cancelled or blocked by active work.');
+      const accept = prepareDeparture('reconnect');
+      if (!accept) return;
+      if (!accept()) throw Error('Book work changed. Review before reconnecting.');
       reconnect.current();
       return;
     }

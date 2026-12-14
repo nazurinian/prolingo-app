@@ -275,8 +275,9 @@ export const MemoizedRow = memo(({
     prev.localMeaningUrl === next.localMeaningUrl &&
     prev.loadedAudioParts === next.loadedAudioParts &&
     prev.audioActionParts === next.audioActionParts &&
+    prev.audioInventory === next.audioInventory &&
     prev.aiLoadingId === next.aiLoadingId &&
-    prev.style.top === next.style.top &&
+    prev.style.height === next.style.height && prev.style.top === next.style.top &&
     prev.activeMenuId === next.activeMenuId &&
     prev.changeType === next.changeType &&
     prev.generatorEngine === next.generatorEngine &&
@@ -339,7 +340,7 @@ export const MemoizedTextRow = memo(({
 }, (prev, next) => {
     return (
         prev.item === next.item &&
-        prev.style.top === next.style.top && 
+        prev.style.height === next.style.height && prev.style.top === next.style.top &&
         prev.isActive === next.isActive &&
         prev.isTextActive === next.isTextActive &&
         prev.isSystemBusy === next.isSystemBusy &&

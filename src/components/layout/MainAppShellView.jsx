@@ -48,7 +48,7 @@ export const renderMainAppShellView = (props) => {
   const {
     isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome, navigationWarning, isSystemBusy,
     bookQaMode = false, bookQaDatabaseName = '', bookQaRefreshing = false, bookQaPending = false, onBookQaRefresh = null, onOpenBookQaData = null, bookQaRefreshError = null, handleCreateBookQaSample, uatTabSlot, uatTable, productionBook = false,
-    detachTable, savedDecks, selectedDeckId, handleLoadDeck, handleDeleteDeckInit, currentDeckName, setCurrentDeckName,
+    playerDetails, setPlayerDetails, dataCommands, detachTable, savedDecks, selectedDeckId, handleLoadDeck, handleDeleteDeckInit, currentDeckName, setCurrentDeckName,
     handleSaveDeck, mode, isCsvDirty, csvChangeSummary, saveUpdatedCSV, folderInputRef, audioZipInputRef,
     sourceInputRef, fullPackInputRef, handleFolderSelect, handleAudioZipSelect, handleSourceUpload, handleFullPackUpload, mobileTab,
     handleMobileTabSwitch, renderWorkspaceTabs, theme, setTheme, handleModeSwitch, sidebarSection, setSidebarSection,
@@ -308,6 +308,7 @@ export const renderMainAppShellView = (props) => {
               />}
 
               {sidebarSection === 'data' && bookQaMode && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/20 dark:text-amber-200">Open Book Data in the AppBar to manage this library, edit Book content or transfer JSON.</p>}
+              {sidebarSection === 'data' && dataCommands}
               {sidebarSection === 'data' && !bookQaMode && <DesktopDataActions
                 mode={mode}
                 isSystemBusy={isSystemBusy}
@@ -447,7 +448,7 @@ export const renderMainAppShellView = (props) => {
       </div>
 
       {/* BOTTOM BAR - FIXED BOTTOM */}
-      {showWorkspaceControls && <BottomPlayerBar tableMode={mode === 'table'}
+      {showWorkspaceControls && <BottomPlayerBar expanded={playerDetails} setExpanded={setPlayerDetails} tableMode={mode === 'table'}
         isMobile={isMobile}
         readPlayer={readGlobalPlayer}
         handleSmartNav={handleSmartNav}

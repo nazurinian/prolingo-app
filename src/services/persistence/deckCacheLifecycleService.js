@@ -1,6 +1,6 @@
 import { readDecks } from './tableWriter.js';
 import { APP_READY_LOG } from '../../constants/appMetadata';
-import { canonicalizeTableContent, getMaxAssignedNoFromRecords, getMaxManualIdFromRecords, parseTableRecords } from '../../utils/csvUtils';
+import { serializeTableRecords, canonicalizeTableContent, getMaxAssignedNoFromRecords, getMaxManualIdFromRecords, parseTableRecords } from '../../utils/csvUtils';
 import { createEmptySourcePack, normalizeDeckEntry, normalizeSourcePack } from '../../utils/multiSourceUtils';
 import { resolveDraftCacheMetadata } from '../../domain/dataset/draftCacheMetadataDomain';
 
@@ -14,15 +14,14 @@ MASTER_0003,3,ability,noun,"kemampuan, bakat, kecakapan ",,His ability to solve 
 MASTER_0004,4,abnormal,adjective,"aneh, luar biasa, abnormal ",,The doctor noticed an abnormal heartbeat during the check-up.,Dokter memperhatikan detak jantung yang tidak normal/aneh selama pemeriksaan.,It's highly abnormal for it to snow in this region.,Sangatlah tidak wajar jika turun salju di wilayah ini.,The blood test showed some abnormal results.,Tes darah menunjukkan beberapa hasil yang abnormal.,His behavior has been quite abnormal lately.,Tingkah lakunya cukup aneh akhir-akhir ini.,The machine is making an abnormal buzzing sound.,Mesin itu mengeluarkan suara dengung yang tidak biasa.,Experiencing a bit of anxiety before a speech isn't abnormal.,Merasa sedikit cemas sebelum pidato bukanlah hal yang aneh.
 MASTER_0005,5,abolish,verb,"menghapuskan, meniadakan, mengakhiri ",,The government decided to abolish the old tax law next year.,Pemerintah memutuskan untuk menghapuskan undang-undang pajak lama tahun depan.,The government plans to abolish the old tax law.,Pemerintah berencana menghapuskan undang-undang pajak yang lama.,Slavery was abolished in that country centuries ago.,Perbudakan telah dihapuskan di negara itu berabad-abad yang lalu.,They are campaigning to abolish single-use plastics.,Mereka berkampanye untuk meniadakan plastik sekali pakai.,Some argue we should abolish homework for primary students.,Beberapa orang berpendapat kita harus mengakhiri PR untuk siswa SD.,Abolishing the rule caused a lot of confusion.,Menghapus aturan tersebut menyebabkan banyak kebingungan.`;
 
-export const buildProLingoDemoDeckEntry = () => ({
-  content: PROLINGO_DEMO_MASTER_CSV,
-  baselineContent: canonicalizeTableContent(PROLINGO_DEMO_MASTER_CSV),
-  sources: createEmptySourcePack(),
-  meta: {
-    ...resolveDraftCacheMetadata(parseTableRecords(PROLINGO_DEMO_MASTER_CSV), 5, 0, 5, getMaxAssignedNoFromRecords, getMaxManualIdFromRecords),
-    builtInDemo: true
-  }
-});
+export function buildProLingoDemoDeckEntry(full = true) {
+  const rows = parseTableRecords(PROLINGO_DEMO_MASTER_CSV);
+  const content = full ? PROLINGO_DEMO_MASTER_CSV : serializeTableRecords(rows.map(row =>
+    Object.fromEntries(Object.entries(row).filter(([key]) => !/^exp[1-5]/i.test(key)))
+  ));
+  return { content, baselineContent: canonicalizeTableContent(content), sources: createEmptySourcePack(),
+    meta: resolveDraftCacheMetadata(rows, 5, 0, 5, getMaxAssignedNoFromRecords, getMaxManualIdFromRecords) };
+}
 
 export const executeDraftAutosaveEffect = ({
   isCsvDirty,
@@ -39,7 +38,7 @@ export const executeDraftAutosaveEffect = ({
   setLastDraftAutoSaveAt,
   addLog
 }) => {
-      if (!isCsvDirty || currentDeckName !== selectedDeckId || !currentDeckName.trim() || currentDeckName === PROLINGO_DEMO_DECK_NAME) return undefined;
+      if (!isCsvDirty || currentDeckName !== selectedDeckId || !currentDeckName.trim()) return undefined;
       const timer = window.setTimeout(async () => {
           const records = parseTableRecords(tableContent);
           const entry = {
@@ -63,6 +62,7 @@ export const executeDraftAutosaveEffect = ({
 };
 
 export const executeStartupRestoreEffect = ({
+  setDeckStatus,
   setSavedDecks,
   setTableContent,
   setCsvBaselineContent,
@@ -85,18 +85,19 @@ export const executeStartupRestoreEffect = ({
         persistedDecks = readDecks();
         last = localStorage.getItem('prolingo_active_deck');
     } catch {
+        setDeckStatus?.('unavailable');
         addLog('Warn', 'Saved decks unavailable. Keep existing browser storage intact for recovery.');
     }
 
-    // R2.3: the canonical 5-row MASTER demo is a built-in starter deck. It is
-    // injected on every startup and cannot be permanently replaced by a cached
-    // user deck with the same label. User decks remain untouched.
-    const demoEntry = buildProLingoDemoDeckEntry();
-    setSavedDecks({ ...persistedDecks, [PROLINGO_DEMO_DECK_NAME]: demoEntry });
-    const restore = last && last !== PROLINGO_DEMO_DECK_NAME && Object.hasOwn(persistedDecks, last)
-      && (typeof persistedDecks[last] === 'string' || typeof persistedDecks[last]?.content === 'string');
-    const name = restore ? last : PROLINGO_DEMO_DECK_NAME;
-    const entry = restore ? normalizeDeckEntry(persistedDecks[name]) : demoEntry;
+    setSavedDecks(persistedDecks);
+  if (last && Object.hasOwn(persistedDecks, last)) {
+    const raw = persistedDecks[last];
+    if (typeof raw !== 'string' && typeof raw?.content !== 'string') {
+      setDeckStatus?.('unavailable');
+      return () => forceStopAll();
+    }
+    const name = last;
+    const entry = normalizeDeckEntry(raw);
     setTableContent(entry.content);
     setCsvBaselineContent(entry.baselineContent || canonicalizeTableContent(entry.content));
     setSourcePack?.(normalizeSourcePack(entry.sources));
@@ -107,7 +108,8 @@ export const executeStartupRestoreEffect = ({
     setCurrentDeckName?.(name);
     if (entry.content.trim()) setLockedStates(prev => ({ ...prev, table: true }));
 
-    addLog('System', APP_READY_LOG);
+  }
+  addLog('System', APP_READY_LOG);
 
     return () => forceStopAll();
 };
@@ -125,11 +127,6 @@ export const executeSaveDeckCacheService = async ({
   addLog
 }) => {
       if(!currentDeckName) return;
-      if (currentDeckName === PROLINGO_DEMO_DECK_NAME) {
-          alert('Demo MASTER 1–5 adalah deck bawaan. Ubah nama deck lalu Save jika ingin menyimpan salinan yang bisa diedit.');
-          addLog('Info', 'Built-in demo is read-only; rename it before saving a copy.');
-          return;
-      }
       const records = parseTableRecords(tableContent);
       const entry = {
           content: tableContent,
@@ -177,7 +174,7 @@ export const executeLoadDeckCacheService = ({
 }) => {
       const deckName = e.target.value;
       if (!deckName) return;
-      if (savedDecks[deckName]) {
+      if (Object.hasOwn(savedDecks, deckName)) {
           const entry = normalizeDeckEntry(savedDecks[deckName]);
           setSequenceHighWater(entry.meta.maxAssignedNo);
           setManualIdHighWater(entry.meta.maxManualId || 0);
@@ -222,12 +219,6 @@ export const executeDeleteDeckCacheService = async ({
   addLog
 }) => {
       if (!selectedDeckId) return;
-      if (selectedDeckId === PROLINGO_DEMO_DECK_NAME) {
-          alert('Demo MASTER 1–5 adalah deck bawaan dan selalu tersedia saat ProLingo dibuka.');
-          addLog('Info', 'Built-in demo deck cannot be deleted.');
-          setIsDeleteDialogOpen(false);
-          return;
-      }
       if (!await commitDeck(selectedDeckId, undefined)) return;
       onDeleted?.();
       setSelectedDeckId("");
