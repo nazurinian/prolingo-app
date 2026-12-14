@@ -397,7 +397,7 @@ export const renderMainAppShellView = (props) => {
         </SidebarShell>}
 
         {mode === 'table' && isBatchDownloading && !isBatchOpen &&
-          <RunningJob open={() => setIsBatchOpen(true)} stop={stopTableJob} />}
+          <RunningJob isMobile={isMobile} open={() => setIsBatchOpen(true)} stop={stopTableJob} />}
         {isBatchOpen && typeof document !== 'undefined' && (() => {
           const batchPopupNode = renderBatchPopup({ inline: true, showClose: true });
           if (!batchPopupNode) return null;
@@ -609,37 +609,46 @@ export const renderMainAppShellView = (props) => {
   );
 };
 
-function RunningJob({ open, stop }) {
+function RunningJob({ isMobile = false, open, stop }) {
   const job = React.useSyncExternalStore(subscribeTableBatchTelemetry, getTableBatchTelemetrySnapshot);
   const total = Number(job?.total || 0);
   const processed = Number(job?.processed || 0);
-  const percent = job.percent;
-  const phaseLabel = job.packaging?.status === 'packing'
-    ? `ZIP ${job.packaging.status}`
-    : String(job?.status || 'running').replaceAll('-', ' ');
+  const percent = Number(job?.percent || 0);
+  const packaging = job?.packaging?.status;
+  const phaseLabel = packaging === 'packing'
+    ? 'Packaging ZIP'
+    : job?.status === 'running-storage'
+      ? 'Saving locally'
+      : job?.status === 'running'
+        ? 'Generating'
+        : String(job?.status || 'running').replaceAll('-', ' ');
   return (
     <div
       role="status"
       data-table-running-job-chip="true"
-      className="fixed right-3 top-[70px] z-[90] flex items-center gap-2 rounded-xl border border-indigo-400/50 bg-slate-900/95 px-3 py-2 text-xs text-white shadow-lg backdrop-blur-xs"
+      className={`fixed right-3 z-[90] flex items-center gap-2.5 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-200/95 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 px-3 py-2 text-xs text-slate-900 dark:text-white shadow-xl backdrop-blur-sm ${
+        isMobile ? 'top-[54px]' : 'top-[70px]'
+      }`}
     >
       <button
         type="button"
         onClick={open}
-        className="flex flex-col items-start gap-1 text-left hover:text-indigo-200 transition-colors"
+        title="Open Batch Download panel"
+        className={`flex flex-col items-start gap-1 min-w-0 text-left rounded-md hover:text-indigo-700 dark:hover:text-indigo-200 transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
       >
-        <span className="font-semibold tabular-nums">
-          {tableJobLabel(job)} {percent}% &middot; <span className="capitalize text-slate-300">{phaseLabel}</span>
+        <span className="font-semibold tabular-nums truncate max-w-[200px] sm:max-w-[260px]">
+          {tableJobLabel(job)} {percent}% &middot; <span className="text-slate-500 dark:text-slate-300 font-medium">{phaseLabel}</span>
           {total > 0 ? ` (${processed}/${total})` : ''}
         </span>
-        <span className="h-1.5 w-36 overflow-hidden rounded-full bg-slate-700">
-          <span className="block h-full rounded-full bg-indigo-400 transition-[width] duration-200" style={{ width: `${percent}%` }} />
+        <span className="h-1.5 w-36 sm:w-44 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+          <span className="block h-full rounded-full bg-indigo-600 dark:bg-indigo-400 transition-[width] duration-200" style={{ width: `${percent}%` }} />
         </span>
       </button>
       <button
         type="button"
         onClick={stop}
-        className="min-h-8 rounded-lg bg-red-600 hover:bg-red-700 px-2.5 text-[11px] font-semibold text-white transition-colors"
+        aria-label={`Stop ${tableJobLabel(job)}`}
+        className={`min-h-8 rounded-lg bg-red-600 hover:bg-red-700 px-2.5 text-[11px] font-semibold text-white transition-colors shrink-0 ${SHARED_CONTROL_TOKENS.focusRing}`}
       >
         Stop
       </button>

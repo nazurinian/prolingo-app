@@ -7,6 +7,47 @@ import { getAdvancedExpressionPairs, getItemPartText, isIndonesianAudioPart } fr
 import { capitalizeDisplayText } from '../../utils/displayTextUtils';
 import { SafetyConfirmDialog } from '../modals/ConfirmDialog';
 import { SHARED_CONTROL_TOKENS } from '../text/presentation/sharedDesignTokens.js';
+import { OVERLAY_SOURCES, announcePresentationOverlayOpen } from '../text/presentation/sharedOverlayCoordinator.js';
+
+const formatJobStatusLabel = status => {
+  const clean = String(status || 'idle').trim();
+  if (clean === 'running') return 'Generating';
+  if (clean === 'running-storage') return 'Saving locally';
+  if (clean === 'running-packaging') return 'Packaging ZIP';
+  if (clean === 'completed-with-issues' || clean === 'partial') return 'Completed with issues';
+  if (clean === 'cancelled' || clean === 'stopped') return 'Stopped';
+  if (clean === 'completed') return 'Completed';
+  return clean.replaceAll('-', ' ');
+};
+
+const resolveJobCardTone = (status, failed, cancelled) => {
+  const s = String(status || 'idle');
+  if (s.startsWith('running')) {
+    return {
+      card: 'border-indigo-200/90 dark:border-indigo-800/80 bg-indigo-50/55 dark:bg-indigo-950/25',
+      title: 'text-indigo-900 dark:text-indigo-100',
+      pct: 'text-indigo-700 dark:text-indigo-200',
+      track: 'bg-indigo-100 dark:bg-slate-800',
+      bar: 'bg-indigo-600 dark:bg-indigo-400'
+    };
+  }
+  if (failed > 0 || cancelled > 0 || s === 'failed' || s === 'cancelled' || s === 'stopped' || s === 'interrupted' || s === 'partial' || s === 'completed-with-issues') {
+    return {
+      card: 'border-amber-200/90 dark:border-amber-800/80 bg-amber-50/55 dark:bg-amber-950/25',
+      title: 'text-amber-900 dark:text-amber-100',
+      pct: 'text-amber-700 dark:text-amber-200',
+      track: 'bg-amber-100 dark:bg-slate-800',
+      bar: 'bg-amber-500 dark:bg-amber-400'
+    };
+  }
+  return {
+    card: 'border-emerald-200/90 dark:border-emerald-800/80 bg-emerald-50/55 dark:bg-emerald-950/25',
+    title: 'text-emerald-900 dark:text-emerald-100',
+    pct: 'text-emerald-700 dark:text-emerald-200',
+    track: 'bg-emerald-100 dark:bg-slate-800',
+    bar: 'bg-emerald-600 dark:bg-emerald-400'
+  };
+};
 
 const SOURCE_LABEL = Object.freeze({
   staging: 'IndexedDB Staging',
@@ -108,6 +149,10 @@ function OpenAudioDownloadPanel({
   const [cardExportBusy, setCardExportBusy] = React.useState(null);
   const runOwnedGeneration = generateAIAudio;
 
+  React.useEffect(() => {
+    announcePresentationOverlayOpen(OVERLAY_SOURCES.CARD_AUDIO);
+  }, []);
+
   const loadedSet = new Set(String(loadedAudioParts || '').split('|').filter(Boolean));
   const actionState = parseActionState(audioActionParts);
   const selectedState = actionPart ? (actionState[actionPart] || {}) : null;
@@ -123,6 +168,9 @@ function OpenAudioDownloadPanel({
   const ownsCard = React.useMemo(() => job.card && job.card.id === item.id &&
     job.card.targets.every(target => spokenKey(item, target.part) === target.speech), [job.card, item]);
   const tableJobActive = isBatchDownloading && job.status.startsWith('running');
+  const jobPackagingStatus = job?.packaging?.status || 'idle';
+  const showJobPackaging = Boolean(jobPackagingStatus && !['idle', 'not-requested'].includes(jobPackagingStatus));
+  const jobTone = resolveJobCardTone(job?.status, Number(job?.failed || 0), Number(job?.cancelled || 0));
   const allParts = rows.flatMap(row => [row.enPart, row.idnPart]).filter(Boolean);
   const readyParts = allParts.filter(part => loadedSet.has(part));
   const stageableMissingParts = allParts.filter(part => {
@@ -212,12 +260,82 @@ function OpenAudioDownloadPanel({
             </button>
           </div>
         </header>
-        {ownsCard && <div className="px-4 py-2 text-xs tabular-nums" data-card-job={job.sessionId}>
-          <div role="status">{tableJobLabel(job)} / {job.status} / {job.percent}% ({job.processed}/{job.total}) {job.currentLabel}</div>
-          <progress className="w-full" aria-label="Card processing" value={job.processed} max={job.total} />
-          Generated {job.generated} / Already ready {job.skippedReady} / Failed {job.failed} / Cancelled {job.cancelled}
-          <div>Remaining {job.remaining} / In flight {job.inFlight} / Unstarted {job.unstarted}</div>
-        </div>}
+        {ownsCard && job.sessionId && (
+          <div className="px-3.5 md:px-4 pt-3 flex-shrink-0" data-card-job={job.sessionId}>
+            <div className={`rounded-xl border p-3 space-y-2 text-xs tabular-nums ${jobTone.card}`}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0" role="status">
+                  {tableJobActive && <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin text-indigo-600 dark:text-indigo-300 shrink-0" />}
+                  <span className={`font-bold ${jobTone.title}`}>
+                    {tableJobLabel(job)} &middot; {formatJobStatusLabel(job.status)}
+                  </span>
+                  {showJobPackaging && (
+                    <span className="rounded bg-white/85 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
+                      ZIP: {jobPackagingStatus}
+                    </span>
+                  )}
+                </div>
+                <span className={`font-mono text-xs font-bold shrink-0 ${jobTone.pct}`}>
+                  {job.total > 0 ? `${job.percent}%` : '—'} ({job.processed}/{job.total})
+                </span>
+              </div>
+
+              {job.total > 0 && (
+                <div
+                  role="progressbar"
+                  aria-label="Card audio generation progress"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={job.percent}
+                  className={`h-2 w-full overflow-hidden rounded-full ${jobTone.track}`}
+                >
+                  <div
+                    className={`h-full rounded-full transition-[width] duration-200 ${jobTone.bar}`}
+                    style={{ width: `${job.percent}%` }}
+                  />
+                </div>
+              )}
+
+              {job.currentLabel && (
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                  Current target: <span className="font-semibold text-slate-800 dark:text-slate-100">{job.currentLabel}</span>
+                </p>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px]">
+                <div className="rounded-lg bg-white/85 dark:bg-slate-900/60 px-2 py-1">
+                  <span className="text-slate-500 dark:text-slate-400">Generated:</span> <strong className="text-emerald-700 dark:text-emerald-300">{job.generated || 0}</strong>
+                </div>
+                <div className="rounded-lg bg-white/85 dark:bg-slate-900/60 px-2 py-1">
+                  <span className="text-slate-500 dark:text-slate-400">Already ready:</span> <strong className="text-slate-800 dark:text-slate-100">{job.skippedReady || 0}</strong>
+                </div>
+                <div className="rounded-lg bg-white/85 dark:bg-slate-900/60 px-2 py-1">
+                  <span className="text-slate-500 dark:text-slate-400">Failed:</span> <strong className={job.failed ? 'text-rose-600 dark:text-rose-400' : 'text-slate-800 dark:text-slate-100'}>{job.failed || 0}</strong>
+                </div>
+                <div className="rounded-lg bg-white/85 dark:bg-slate-900/60 px-2 py-1">
+                  <span className="text-slate-500 dark:text-slate-400">Remaining:</span> <strong className="text-slate-800 dark:text-slate-100">{job.remaining || 0}</strong>
+                </div>
+              </div>
+
+              {((job.cancelled || 0) > 0 || (job.inFlight || 0) > 0 || (job.unstarted || 0) > 0) && (
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                  Cancelled: {job.cancelled || 0} &middot; Pending: {job.unstarted || 0} &middot; In flight: {job.inFlight || 0}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!ownsCard && tableJobActive && (
+          <div className="px-3.5 md:px-4 pt-3 flex-shrink-0" data-card-other-job={job.sessionId || 'active'}>
+            <div role="status" className="rounded-xl border border-amber-200/90 dark:border-amber-800/80 bg-amber-50/65 dark:bg-amber-950/30 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200 flex items-center gap-2">
+              <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin shrink-0 text-amber-600 dark:text-amber-300" />
+              <span>
+                <strong>{tableJobLabel(job)}</strong> is currently running. This card&apos;s audio generation unlocks when that job finishes or is stopped.
+              </span>
+            </div>
+          </div>
+        )}
 
         <div className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar p-3.5 md:p-4 space-y-3">
           {actionPart && (

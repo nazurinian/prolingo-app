@@ -186,6 +186,30 @@ export const BatchPopup = ({
   const liveProcessed = Number(liveBatchTelemetry?.processed || 0);
   const livePercent = liveTotal > 0 ? liveBatchTelemetry.percent : null;
   const packagingStatus = liveBatchTelemetry?.packaging?.status || 'idle';
+  const liveRunning = String(liveBatchTelemetry?.status || '').startsWith('running');
+  const liveHasIssues = Number(liveBatchTelemetry?.failed || 0) > 0
+    || Number(liveBatchTelemetry?.cancelled || 0) > 0
+    || ['failed', 'cancelled', 'stopped', 'interrupted', 'partial', 'completed-with-issues'].includes(String(liveBatchTelemetry?.status || ''));
+  const liveStatusText = (() => {
+    const s = String(liveBatchTelemetry?.status || 'idle');
+    if (s === 'running') return 'Generating';
+    if (s === 'running-storage') return 'Saving locally';
+    if (s === 'running-packaging') return 'Packaging ZIP';
+    if (s === 'completed-with-issues' || s === 'partial') return 'Completed with issues';
+    if (s === 'cancelled' || s === 'stopped') return 'Stopped';
+    if (s === 'completed') return 'Completed';
+    return s.replaceAll('-', ' ');
+  })();
+  const liveCardClasses = liveRunning
+    ? 'border-indigo-200/90 dark:border-indigo-800/80 bg-indigo-50/50 dark:bg-indigo-950/25'
+    : liveHasIssues
+      ? 'border-amber-200/90 dark:border-amber-800/80 bg-amber-50/55 dark:bg-amber-950/25'
+      : 'border-emerald-200/90 dark:border-emerald-800/80 bg-emerald-50/55 dark:bg-emerald-950/25';
+  const liveBarClasses = liveRunning
+    ? 'bg-indigo-600 dark:bg-indigo-400'
+    : liveHasIssues
+      ? 'bg-amber-500 dark:bg-amber-400'
+      : 'bg-emerald-600 dark:bg-emerald-400';
 
   const panelClass = inline
     ? 'w-full bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col animate-in fade-in duration-150'
@@ -323,19 +347,20 @@ export const BatchPopup = ({
 
         {/* Truthful 0–100% Live Telemetry & Progress Bar */}
         {!isStructuredTextBatch && mode === 'table' && liveBatchTelemetry?.sessionId && (
-          <div className="rounded-xl border border-indigo-200/90 dark:border-indigo-800/80 bg-indigo-50/50 dark:bg-indigo-950/25 p-3 space-y-2" data-live-batch-telemetry="table">
+          <div className={`rounded-xl border p-3 space-y-2 ${liveCardClasses}`} data-live-batch-telemetry="table">
             <div className="flex items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="font-bold text-indigo-900 dark:text-indigo-100 capitalize">
-                  {tableJobLabel(liveBatchTelemetry)} / {String(liveBatchTelemetry.status || 'idle').replaceAll('-', ' ')}
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0" role="status">
+                {liveRunning && <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin text-indigo-600 dark:text-indigo-300 shrink-0" />}
+                <span className="font-bold text-slate-900 dark:text-slate-100">
+                  {tableJobLabel(liveBatchTelemetry)} &middot; {liveStatusText}
                 </span>
                 {packagingStatus && !['idle', 'not-requested'].includes(packagingStatus) && (
-                  <span className="rounded bg-white/80 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
+                  <span className="rounded bg-white/85 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
                     ZIP: {packagingStatus}
                   </span>
                 )}
               </div>
-              <span className="font-mono text-xs font-bold tabular-nums text-indigo-700 dark:text-indigo-200">
+              <span className="font-mono text-xs font-bold tabular-nums text-slate-800 dark:text-slate-100 shrink-0">
                 {livePercent !== null ? `${livePercent}%` : '—'} ({liveProcessed}/{liveTotal})
               </span>
             </div>
@@ -347,10 +372,10 @@ export const BatchPopup = ({
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={livePercent}
-                className="h-2 w-full overflow-hidden rounded-full bg-indigo-100 dark:bg-slate-800"
+                className="h-2 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800"
               >
                 <div
-                  className="h-full rounded-full bg-indigo-600 dark:bg-indigo-400 transition-[width] duration-200"
+                  className={`h-full rounded-full transition-[width] duration-200 ${liveBarClasses}`}
                   style={{ width: `${livePercent}%` }}
                 />
               </div>
@@ -358,7 +383,7 @@ export const BatchPopup = ({
 
             {(liveBatchTelemetry.currentDisplayId != null || liveBatchTelemetry.currentLabel) && (
               <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
-                Current target: {liveBatchTelemetry.currentDisplayId != null ? `#${liveBatchTelemetry.currentDisplayId}` : ''} {liveBatchTelemetry.currentLabel || ''}
+                Current target: <span className="font-semibold text-slate-800 dark:text-slate-100">{liveBatchTelemetry.currentDisplayId != null ? `#${liveBatchTelemetry.currentDisplayId}` : ''} {liveBatchTelemetry.currentLabel || ''}</span>
               </p>
             )}
 
@@ -367,7 +392,7 @@ export const BatchPopup = ({
                 <span className="text-slate-500 dark:text-slate-400">Generated:</span> <strong className="text-emerald-700 dark:text-emerald-300">{liveBatchTelemetry.generated || 0}</strong>
               </div>
               <div className="rounded-lg bg-white/85 dark:bg-slate-900/60 px-2 py-1">
-                <span className="text-slate-500 dark:text-slate-400">Skipped ready:</span> <strong className="text-slate-800 dark:text-slate-100">{liveBatchTelemetry.skippedReady || 0}</strong>
+                <span className="text-slate-500 dark:text-slate-400">Already ready:</span> <strong className="text-slate-800 dark:text-slate-100">{liveBatchTelemetry.skippedReady || 0}</strong>
               </div>
               <div className="rounded-lg bg-white/85 dark:bg-slate-900/60 px-2 py-1">
                 <span className="text-slate-500 dark:text-slate-400">Failed:</span> <strong className={liveBatchTelemetry.failed ? 'text-rose-600 dark:text-rose-400' : 'text-slate-800 dark:text-slate-100'}>{liveBatchTelemetry.failed || 0}</strong>
@@ -377,7 +402,7 @@ export const BatchPopup = ({
               </div>
             </div>
 
-            {((liveBatchTelemetry.cancelled || 0) > 0 || (liveBatchTelemetry.inFlight || 0) > 0) && (
+            {((liveBatchTelemetry.cancelled || 0) > 0 || (liveBatchTelemetry.inFlight || 0) > 0 || (liveBatchTelemetry.unstarted || 0) > 0) && (
               <p className="text-[10px] text-slate-500 dark:text-slate-400">
                 Cancelled: {liveBatchTelemetry.cancelled || 0} &middot; Pending: {liveBatchTelemetry.unstarted || 0} &middot; In flight: {liveBatchTelemetry.inFlight || 0}
               </p>
