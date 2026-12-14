@@ -206,6 +206,7 @@ export const executeLoadDeckCacheService = ({
 };
 
 export const executeDeleteDeckCacheService = async ({
+  onDeleted,
   selectedDeckId,
   commitDeck,
   setSelectedDeckId,
@@ -228,6 +229,7 @@ export const executeDeleteDeckCacheService = async ({
           return;
       }
       if (!await commitDeck(selectedDeckId, undefined)) return;
+      onDeleted?.();
       setSelectedDeckId("");
       setCurrentDeckName("Untitled Sheet");
       setTableContent("");

@@ -47,7 +47,7 @@ export const renderMainAppShellView = (props) => {
   const {
     isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome, navigationWarning, isSystemBusy,
     bookQaMode = false, bookQaDatabaseName = '', bookQaRefreshing = false, bookQaPending = false, onBookQaRefresh = null, onOpenBookQaData = null, bookQaRefreshError = null, handleCreateBookQaSample, uatTabSlot, uatTable, productionBook = false,
-    savedDecks, selectedDeckId, handleLoadDeck, handleDeleteDeckInit, currentDeckName, setCurrentDeckName,
+    detachTable, savedDecks, selectedDeckId, handleLoadDeck, handleDeleteDeckInit, currentDeckName, setCurrentDeckName,
     handleSaveDeck, mode, isCsvDirty, csvChangeSummary, saveUpdatedCSV, folderInputRef, audioZipInputRef,
     sourceInputRef, fullPackInputRef, handleFolderSelect, handleAudioZipSelect, handleSourceUpload, handleFullPackUpload, mobileTab,
     handleMobileTabSwitch, renderWorkspaceTabs, theme, setTheme, handleModeSwitch, sidebarSection, setSidebarSection,
@@ -499,7 +499,8 @@ export const renderMainAppShellView = (props) => {
           onCancel={() => setIsClearDialogOpen(false)}
           onConfirm={() => {
             if (mode === 'table') {
-              setTableContent(''); setCsvBaselineContent(''); setSourcePack(createEmptySourcePack());
+              if (!detachTable()) return;
+                setTableContent(''); setCsvBaselineContent(''); setSourcePack(createEmptySourcePack());
               setSequenceHighWater(0); setManualIdHighWater(0); setImportedRowCount(0); setUndoStack([]);
               setMasterSearch(''); setMasterFilter('all'); setLocalAudioMapTable({}); setAudioStatusTable('idle');
               setLockedStates(p => ({...p, table: false}));

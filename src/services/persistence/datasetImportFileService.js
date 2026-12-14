@@ -164,6 +164,7 @@ export const executeFullPackImportService = async ({
 };
 
 export const executeSourceLayerImportService = ({
+  sequenceHighWater, manualIdHighWater,
   e,
   sourceUploadKeyRef,
   sourceUploadKey,
@@ -218,6 +219,10 @@ export const executeSourceLayerImportService = ({
           }
           const { mergedContent, maxNo, manualMax, deckName, meta } = sourceImportState;
           const entry = { content: mergedContent, baselineContent: mergedContent, sources: nextPack, meta };
+          if (key !== 'main') {
+            meta.maxAssignedNo = Math.max(sequenceHighWater, maxNo);
+            meta.maxManualId = Math.max(manualIdHighWater, manualMax);
+          }
           if (!await commitDeck(deckName, entry, { importing: key === 'main' })) return;
           setSourcePack(nextPack);
           setTableContent(mergedContent);

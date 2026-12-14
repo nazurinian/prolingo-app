@@ -1,3 +1,4 @@
+import { recordingIntent } from './tableRecording.js';
 import { initialEdgeVoices, isEdgeVoiceUnavailable } from '../../constants/voiceConstants.js';
 import { getAdvancedExpressionPairs, getStableAudioIdentity, getVocabIdentity, isIndonesianAudioPart } from '../../utils/audioUtils.js';
 import { isTableAudioScopeMatch, resolveTableAudioBookId } from './audioStagingDomain.js';
@@ -19,7 +20,7 @@ const getExpressionSelection = (batchConfig, lang) => {
   return Array(5).fill(false);
 };
 
-export const buildTableAudioBatchSlots = ({ playlist, batchConfig, generatorEngine = 'edge', edgeVoice, edgeIndonesianVoice }) => {
+export const buildTableAudioBatchSlots = ({ playlist, batchConfig, generatorEngine = 'edge', edgeVoice, edgeIndonesianVoice, aiVoiceName, edgeRate, edgePitch }) => {
   const start = Number.parseInt(batchConfig?.start, 10);
   const end = Number.parseInt(batchConfig?.end, 10);
   if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) return [];
@@ -27,18 +28,11 @@ export const buildTableAudioBatchSlots = ({ playlist, batchConfig, generatorEngi
   const expIdn = getExpressionSelection(batchConfig, 'idn');
   const slots = [];
   const add = (item, part) => {
-    const textExists = (() => {
-      if (part === 'word') return Boolean(clean(item.word));
-      if (part === 'word_idn') return Boolean(clean(item.meaningWord));
-      if (part === 'sentence') return Boolean(clean(item.sentence));
-      if (part === 'meaning') return Boolean(clean(item.meaning));
-      const match = part.match(/^exp([1-5])_(en|idn)$/i);
-      return match ? Boolean(clean(item[`exp${match[1]}${match[2].toLowerCase() === 'en' ? 'En' : 'Idn'}`])) : false;
-    })();
-    if (!textExists) return;
+    const intent = recordingIntent(item, part, { generatorEngine, edgeVoice, edgeIndonesianVoice, aiVoiceName, edgeRate, edgePitch });
+    if (!intent) return;
     const stableId = getStableAudioIdentity(item);
     slots.push({
-      stableId,
+      ...intent, stableId,
       mapKey: `${stableId}_${part}`,
       itemId: item.id,
       displayId: item.displayId,
@@ -46,7 +40,7 @@ export const buildTableAudioBatchSlots = ({ playlist, batchConfig, generatorEngi
       bookId: resolveTableAudioBookId(item),
       part,
       engine: generatorEngine,
-      requiredVoiceId: generatorEngine === 'edge' ? (isIndonesianAudioPart(part) ? edgeIndonesianVoice : edgeVoice) : null
+      requiredVoiceId: generatorEngine === 'edge' ? (isIndonesianAudioPart(part) ? edgeIndonesianVoice : edgeVoice) : aiVoiceName
     });
   };
   (Array.isArray(playlist) ? playlist : []).filter(item => item?.displayId >= start && item?.displayId <= end).forEach(item => {
@@ -68,7 +62,7 @@ export const resolveTableAudioCoverageSlot = ({ slot, localAudioMapTable, genera
   const variants = (tableAudioVariantInventory?.[slot.mapKey] || []).filter(variant =>
     Boolean(variant) && (!slotHasScope || isTableAudioScopeMatch(variant, slot))
   );
-  const verifiedVariants = variants.filter(variant => variant?.verified !== false || ['folder', 'zip'].includes(variant?.sourceType));
+  const verifiedVariants = variants.filter(variant => slot.render && variant.render === slot.render);
   const matchingVerified = slot.requiredVoiceId
     ? verifiedVariants.find(variant => variant?.voiceId && same(variant.voiceId, slot.requiredVoiceId))
     : verifiedVariants[0];
@@ -77,6 +71,7 @@ export const resolveTableAudioCoverageSlot = ({ slot, localAudioMapTable, genera
       ...slot,
       status: AUDIO_DOWNLOAD_COVERAGE_STATUS.READY,
       verified: true,
+      stagingId: matchingVerified.stagingId,
       filename: matchingVerified.filename || null,
       voiceId: matchingVerified.voiceId || null,
       sourceType: matchingVerified.sourceType || null
@@ -97,7 +92,7 @@ export const resolveTableAudioCoverageSlot = ({ slot, localAudioMapTable, genera
   // R2 durable export ledger: released staging metadata survives refresh/OOM and
   // is voice-specific. This is completion history only; it never makes playback Ready.
   const stagedExportHistory = (Array.isArray(stagingRecords) ? stagingRecords : []).filter(record =>
-    record?.mapKey === slot.mapKey &&
+    record?.metadata?.render === slot.render && record?.mapKey === slot.mapKey &&
     (!slotHasScope || isTableAudioScopeMatch(record, slot)) &&
     (record?.mp3ExportedAt || record?.zipExportedAt)
   );
@@ -136,10 +131,6 @@ export const resolveTableAudioCoverageSlot = ({ slot, localAudioMapTable, genera
   const meta = rawMeta && isTableAudioScopeMatch(rawMeta, slot) ? rawMeta : null;
   const history = rawHistory && isTableAudioScopeMatch(rawHistory, slot) ? rawHistory : null;
   const loaded = Boolean(localAudioMapTable?.[slot.mapKey]) && Boolean(meta);
-  if (loaded && meta?.verified) {
-    if (!slot.requiredVoiceId || !meta?.voice || same(meta.voice, slot.requiredVoiceId)) return { ...slot, status: AUDIO_DOWNLOAD_COVERAGE_STATUS.READY, verified: true, filename: meta?.filename || null, voiceId: meta?.voice || null };
-    return { ...slot, status: AUDIO_DOWNLOAD_COVERAGE_STATUS.OTHER_VOICE, verified: true, filename: meta?.filename || null, voiceId: meta.voice };
-  }
   if (history) {
     if (!slot.requiredVoiceId || !history.voice || same(history.voice, slot.requiredVoiceId)) return { ...slot, status: AUDIO_DOWNLOAD_COVERAGE_STATUS.DOWNLOADED, verified: false, filename: history.filename || null, voiceId: history.voice || null };
     return { ...slot, status: AUDIO_DOWNLOAD_COVERAGE_STATUS.OTHER_VOICE, verified: false, filename: history.filename || null, voiceId: history.voice || null };
@@ -158,7 +149,14 @@ export const buildTableAudioCoverageScopeKey = slot => {
 };
 
 export const buildTableAudioBatchCoverage = args => {
-  const slots = buildTableAudioBatchSlots(args).map(slot => resolveTableAudioCoverageSlot({ ...args, slot }));
+  const history = new Map();
+  for (const record of args.stagingRecords || []) {
+    if (!history.has(record.mapKey)) history.set(record.mapKey, []);
+    history.get(record.mapKey).push(record);
+  }
+  const slots = buildTableAudioBatchSlots(args).map(slot => resolveTableAudioCoverageSlot({
+    ...args, slot, stagingRecords: history.get(slot.mapKey) || []
+  }));
   const counts = { total: slots.length, ready: 0, downloaded: 0, otherVoice: 0, missing: 0, needDownload: 0, covered: 0 };
   slots.forEach(slot => {
     if (slot.status === AUDIO_DOWNLOAD_COVERAGE_STATUS.READY) counts.ready += 1;

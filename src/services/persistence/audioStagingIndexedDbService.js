@@ -96,7 +96,10 @@ export const putAudioStagingBlob = async ({
   batchSessionId = null, metadata = null
 }) => {
   if (!(blob instanceof Blob)) throw new Error('Audio Staging requires a Blob.');
-  const id = buildAudioStagingId({ mode, mapKey, engine, voiceId, vocabId, bookId });
+  const address = buildAudioStagingId({ mode, mapKey, engine, voiceId, vocabId, bookId });
+  // Immutable Table publication. Existing rows and Text RF addressing stay untouched.
+  const publication = mode === 'table' ? crypto.randomUUID() : null;
+  const id = publication ? address + '|' + publication : address;
   const now = Date.now();
   const db = await openDb();
   try {
@@ -126,8 +129,14 @@ export const putAudioStagingBlob = async ({
       updatedAt: now,
       metadata: { ...(previous?.metadata || {}), ...(metadata || {}) }
     };
-    metaStore.put(record);
-    blobStore.put({ id, blob });
+    if (publication) {
+      record.publication = publication;
+      metaStore.add(record);
+      blobStore.add({ id, blob });
+    } else {
+      metaStore.put(record);
+      blobStore.put({ id, blob });
+    }
     await waitTransaction(tx);
     return record;
   } finally {
@@ -346,18 +355,24 @@ export const clearAudioStagingRuntimeCacheForIds = ids => {
   });
 };
 
-export const releaseAudioStagingBlobs = async (ids, { reason = 'manual-release' } = {}) => {
+export const releaseAudioStagingBlobs = async (ids, { reason = 'manual-release', tableOwner } = {}) => {
   const list = [...new Set((Array.isArray(ids) ? ids : [ids]).filter(Boolean))];
   if (!list.length) return 0;
   const db = await openDb();
   let released = 0;
   try {
-    const tx = db.transaction([META_STORE, BLOB_STORE], 'readwrite');
+    const tx = db.transaction([META_STORE, BLOB_STORE, BATCH_STORE], 'readwrite');
     const metaStore = tx.objectStore(META_STORE);
     const blobStore = tx.objectStore(BLOB_STORE);
+    const sessions = tableOwner === undefined ? [] : await waitRequest(tx.objectStore(BATCH_STORE).getAll());
+    const shared = new Set(sessions.filter(s => s.id !== tableOwner).flatMap(s => s.audioIds || []));
     for (const id of list) {
       const previous = await waitRequest(metaStore.get(id));
       if (!previous?.hasBlob) continue;
+      if (previous.mode === 'table') {
+        if (tableOwner === undefined || previous.batchSessionId !== tableOwner || !previous.publication
+          || !id.endsWith('|' + previous.publication) || !previous.metadata?.render || shared.has(id)) continue;
+      } else if (tableOwner !== undefined) continue;
       blobStore.delete(id);
       metaStore.put({ ...previous, hasBlob: false, status: 'released', releaseReason: reason, releasedAt: Date.now(), updatedAt: Date.now() });
       const cached = objectUrlCache.get(id);

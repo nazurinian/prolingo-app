@@ -21,7 +21,7 @@ const variantIdentity = variant => [
   clean(variant?.mapKey),
   lower(variant?.voiceId),
   clean(variant?.filename),
-  clean(variant?.entryId)
+  clean(variant?.stagingId), clean(variant?.entryId)
 ].join('|');
 
 // C3.4.4: several ZIP archives may contain the same logical Table audio.
@@ -149,7 +149,7 @@ export const reconcileTableAudioVoicePriority = ({ currentPriority = [], voiceOp
 };
 
 const sourceRank = variant => SOURCE_RANK[variant?.sourceType] ?? 99;
-const chooseBestSource = variants => [...variants].sort((a, b) => sourceRank(a) - sourceRank(b))[0] || null;
+const chooseBestSource = variants => [...variants].sort((a, b) => sourceRank(a) - sourceRank(b) || (b.createdAt || 0) - (a.createdAt || 0))[0] || null;
 
 export const resolveTableAudioPlaybackVariant = ({ variants, voiceMode = 'auto', voicePriority = [] }) => {
   const list = (Array.isArray(variants) ? variants : []).filter(Boolean);

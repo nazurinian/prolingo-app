@@ -18,7 +18,7 @@ export const resolveFullPackImportState = (staged) => {
 };
 
 export const resolveSingleSourceImportState = ({ sourcePack, key, fileName, content, loadedAt, currentDeckName }) => {
-  const nextPack = { ...sourcePack, [key]: { filename: fileName, baselineContent: content, loadedAt } };
+  const nextPack = { ...(key === 'main' ? createEmptySourcePack() : sourcePack), [key]: { filename: fileName, baselineContent: content, loadedAt } };
   const mergedRecords = mergeSourcePackBaselines(nextPack);
   if (!mergedRecords.length) return { nextPack, mergedRecords };
 

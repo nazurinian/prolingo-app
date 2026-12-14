@@ -1,3 +1,5 @@
+import { attachToRows, playableInventory, recordingIntent } from './domain/audio/tableRecording.js';
+import { tableBusy, tableOperation, withTableMedia } from './services/audio/tableOperation.js';
 import { navigationId } from './services/navigation/navigationPath.js';
 import { storageMonitor } from './services/persistence/storageMonitor.js';
 import { useWorkOwner } from './hooks/useWorkOwner.js';
@@ -117,7 +119,7 @@ import { executeAudioGenerationService, executeEdgeBackendHealthService, execute
 import { executeAudioBatchDownloadService } from './services/audio/audioBatchDownloadService';
 import { buildTableAudioBatchCoverage, resolveTableBatchUnavailableVoices, shouldDownloadTableCoverageSlot } from './domain/audio/audioDownloadCoverageDomain.js';
 import { buildTableAudioGeneratedVariantInventory, buildTableAudioPresenceMap, buildTableAudioVoiceOptions, mergeTableAudioVariantInventories, reconcileTableAudioVoicePriority, resolveTableAudioPlaybackVariant, summarizeTableAudioVariantInventory, tableAudioVariantsFromRecords } from './domain/audio/tableAudioVariantInventoryDomain.js';
-import { buildTableAudioStagingVariantInventory, filterTableAudioBatchSessionsForPlaylist, filterTableAudioStagingRecordsForPlaylist, filterTableAudioVariantInventoryForPlaylist, isSameLogicalAudioVoice, isTableAudioScopeMatch, resolveBatchSessionAvailability, resolveTableAudioBookId, summarizeAudioStagingRecords } from './domain/audio/audioStagingDomain.js';
+import { buildTableAudioStagingVariantInventory, filterTableAudioBatchSessionsForPlaylist, filterTableAudioStagingRecordsForPlaylist, filterTableAudioVariantInventoryForPlaylist, isTableAudioScopeMatch, resolveBatchSessionAvailability, resolveTableAudioBookId, summarizeAudioStagingRecords } from './domain/audio/audioStagingDomain.js';
 import { clearTableAudioFolderRuntimeCache, executeAudioFolderSelectService, executeRememberedAudioFolderOpenService, executeRememberedAudioFolderRestoreService, forgetRememberedAudioFolderHandle, getTableAudioFolderVariantObjectUrl } from './services/audio/audioFolderLifecycleService';
 import { clearTableAudioZipRuntimeCache, getTableAudioZipVariantObjectUrl, readTableAudioZipVariantBlob, scanTableAudioZipFiles } from './services/audio/tableAudioZipArchiveService.js';
 import { executeAudioSourcePlaybackService, executeBrowserTtsPlaybackService, isBrowserTtsSpeechSupported } from './services/audio/audioPlaybackSideEffectService';
@@ -197,7 +199,7 @@ import { buildTextAudioIndexCsv, TEXT_AUDIO_INDEX_FILENAME } from './domain/text
 import { buildTextStructuredFullArtifactRecord, getTextStructuredFullAudioArtifacts } from './domain/text/textStructuredSplitFullDomain.js';
 import { triggerBrowserZipDownload } from './services/audio/browserZipService.js';
 import { exportStagedAudioZipGroups, exportTableAudioRecordZipGroups, DIRECT_MP3_BATCH_LIMIT } from './services/audio/audioBatchExportService.js';
-import { clearAudioStagingExportHistoryForMode, clearAudioStagingForMode, clearAudioStagingRuntimeCacheForMode, deleteAudioBatchSession, getAudioStagingBlob, getAudioStagingObjectUrl, listAudioBatchSessions, listAudioStagingMetadata, markAudioStagingExported, putAudioStagingBlob, recoverInterruptedAudioBatchSessions, releaseAudioStagingBlobs, requestPersistentAudioStorage, saveAudioBatchSession } from './services/persistence/audioStagingIndexedDbService.js';
+import { clearAudioStagingExportHistoryForMode, clearAudioStagingRuntimeCacheForMode, deleteAudioBatchSession, getAudioStagingBlob, getAudioStagingObjectUrl, listAudioBatchSessions, listAudioStagingMetadata, markAudioStagingExported, putAudioStagingBlob, recoverInterruptedAudioBatchSessions, releaseAudioStagingBlobs, requestPersistentAudioStorage, saveAudioBatchSession } from './services/persistence/audioStagingIndexedDbService.js';
 import { executeTextStructuredEdgeHealthCheck } from './services/audio/textStructuredEdgeAudioDownloadService.js';
 import {
   executeStructuredTextBatchConsolidatedZipExport,
@@ -686,7 +688,7 @@ const MainApp = ({
       [csvBaselineContent, tableContent]
   );
   const isCsvDirty = csvChangeSummary.isDirty;
-  const { commitDeck, selectDeck, needsDraftSave, draftRequiresSave } = useTableDeckWriter({
+  const { commitDeck, selectDeck, needsDraftSave, draftRequiresSave, canLeave } = useTableDeckWriter({
     enabled: !isolatedBook, selectedDeckId, currentDeckName, tableContent, sourcePack, savedDecks, setSavedDecks, isCsvDirty
   });
   const isMultiSourceMode = Boolean(sourcePack.main?.baselineContent);
@@ -1872,12 +1874,12 @@ const MainApp = ({
     });
     return Object.values(localAudioMapTable || {}).reduce((count, url) => count + (url && !folderUrls.has(url) ? 1 : 0), 0);
   }, [localAudioMapTable, tableAudioFolderVariantInventory]);
-  const tableAudioVariantInventory = useMemo(() => mergeTableAudioVariantInventories(
+  const tableAudioVariantInventory = useMemo(() => playableInventory(mergeTableAudioVariantInventories(
     tableAudioStagingVariantInventory,
     tableAudioGeneratedVariantInventory,
     activeTableAudioFolderVariantInventory,
     activeTableAudioZipVariantInventory
-  ), [tableAudioStagingVariantInventory, tableAudioGeneratedVariantInventory, activeTableAudioFolderVariantInventory, activeTableAudioZipVariantInventory]);
+  ), playlist, { edgeRate, edgePitch }), [playlist, edgeRate, edgePitch, tableAudioStagingVariantInventory, tableAudioGeneratedVariantInventory, activeTableAudioFolderVariantInventory, activeTableAudioZipVariantInventory]);
   const tableAudioVoiceOptions = useMemo(() => buildTableAudioVoiceOptions({
     inventory: tableAudioVariantInventory,
     edgeVoices
@@ -1937,7 +1939,7 @@ const MainApp = ({
   const tableAudioBatchCoverage = useMemo(() => buildTableAudioBatchCoverage({
     playlist,
     batchConfig,
-    generatorEngine,
+    generatorEngine, edgeRate, edgePitch, aiVoiceName,
     edgeVoice,
     edgeIndonesianVoice,
     localAudioMapTable,
@@ -1945,7 +1947,7 @@ const MainApp = ({
     tableAudioVariantInventory,
     downloadHistory: audioDownloadHistory,
     stagingRecords: activeTableAudioStagingRecords
-  }), [playlist, batchConfig, generatorEngine, edgeVoice, edgeIndonesianVoice, localAudioMapTable, generatedAudioMeta, tableAudioVariantInventory, audioDownloadHistory, activeTableAudioStagingRecords]);
+  }), [playlist, batchConfig, generatorEngine, edgeRate, edgePitch, aiVoiceName, edgeVoice, edgeIndonesianVoice, localAudioMapTable, generatedAudioMeta, tableAudioVariantInventory, audioDownloadHistory, activeTableAudioStagingRecords]);
   const activeBrowserTtsVoice = structuredTextModeActive ? selectedTextBrowserVoice : selectedVoice;
   const activeBrowserTtsIndonesianVoice = structuredTextModeActive ? selectedTextIndonesianVoice : selectedIndonesianVoice;
   const activeBrowserTtsRate = structuredTextModeActive ? textStructuredPreferences.browserTextRate : rate;
@@ -2356,7 +2358,12 @@ const MainApp = ({
     });
   };
 
-  const playSource = (textToRead, item, part, { queueIndex } = {}) => {
+  const playSource = (...args) => {
+    const session = playbackSessionRef.current;
+    const play = () => session === playbackSessionRef.current ? playOwnedSource(...args) : undefined;
+    return mode === 'table' && preferLocalAudio ? withTableMedia(play) : play();
+  };
+  const playOwnedSource = (textToRead, item, part, { queueIndex } = {}) => {
     const ownerContext = playbackContextRef.current?.context;
     return executeAudioSourcePlaybackService({
       textToRead,
@@ -7336,7 +7343,7 @@ const MainApp = ({
       e,
       isCsvDirty,
       setSourcePack,
-      setTableContent,
+      setTableContent: value => { setStudyQueue([]); setTableContent(value); forceStopAll(); },
       setCsvBaselineContent,
       setSequenceHighWater,
       setManualIdHighWater,
@@ -7372,14 +7379,20 @@ const MainApp = ({
 
   const handleSourceUpload = (e) => {
     if (bookQaMode) return null;
+    if (isCsvDirty || dirtySourceKeys.length) {
+      window.alert('Save updated sources or export and resolve working changes before replacing a source.');
+      e.target.value = '';
+      return;
+    }
     return executeSourceLayerImportService({
+      sequenceHighWater, manualIdHighWater,
       e,
       sourceUploadKeyRef,
       sourceUploadKey,
       sourcePack,
       currentDeckName,
       setSourcePack,
-      setTableContent,
+      setTableContent: value => { setStudyQueue([]); setTableContent(value); forceStopAll(); },
       setCsvBaselineContent,
       setSequenceHighWater,
       setManualIdHighWater,
@@ -7478,7 +7491,7 @@ const MainApp = ({
       setImportedRowCount,
       setSourcePack,
       setCsvBaselineContent,
-      setTableContent,
+      setTableContent: value => { setStudyQueue([]); setTableContent(value); forceStopAll(); },
       setUndoStack,
       setMasterSearch,
       setMasterFilter,
@@ -7497,6 +7510,12 @@ const MainApp = ({
     });
   };
 
+  function forgetActiveDeck(name) {
+    try {
+      if (localStorage.getItem('prolingo_active_deck') === name) localStorage.removeItem('prolingo_active_deck');
+    } catch { addLog('Warn', 'Could not clear the startup selection.'); }
+  }
+
   const handleDeleteDeckInit = () => {
       if (!selectedDeckId) return;
       setIsDeleteDialogOpen(true);
@@ -7504,7 +7523,12 @@ const MainApp = ({
 
   const confirmDeleteDeck = () => {
     if (bookQaMode) return null;
+    if (tableBusy() || !canLeave()) return;
     return executeDeleteDeckCacheService({
+      onDeleted() {
+        forgetActiveDeck(selectedDeckId);
+        setUndoStack([]); setMasterSearch(''); setMasterFilter('all'); setMasteryFilter('all');
+      },
       selectedDeckId,
       savedDecks,
       commitDeck,
@@ -7663,7 +7687,8 @@ const MainApp = ({
           displayId: item.displayId,
           bookId: resolveTableAudioBookId(item),
           batchSessionId: options.batchSessionId || null,
-          metadata: { generatedAt: Date.now(), source: 'tts-r2-staging' }
+          metadata: { ...recordingIntent(item, generatedPart, { generatorEngine, edgeRate, edgePitch, edgeVoice, edgeIndonesianVoice, aiVoiceName }),
+            generatedAt: Date.now(), source: 'tts-r2-staging' }
         });
         if (!batchQuietMode) {
           setTableAudioStagingRecords(prev => [...(prev || []).filter(record => record.id !== stagingRecord.id), stagingRecord]);
@@ -7918,13 +7943,15 @@ const MainApp = ({
       ? (isIndonesianAudioPart(part) ? edgeIndonesianVoice : edgeVoice)
       : aiVoiceName;
     const candidates = (tableAudioVariantInventory?.[mapKey] || []).filter(variant =>
-      variant?.sourceType === 'staging'
+      variant.engine === generatorEngine && variant?.sourceType === 'staging'
       && isTableAudioScopeMatch(variant, wanted)
       && String(variant?.voiceId || '').toLowerCase() === String(requiredVoiceId || '').toLowerCase()
     );
     const selected = resolveTableAudioPlaybackVariant({ variants: candidates, voiceMode: requiredVoiceId || 'auto', voicePriority: requiredVoiceId ? [requiredVoiceId] : tableAudioVoicePriority });
     if (!selected?.stagingId) return { status: 'not-staged' };
-    await releaseAudioStagingBlobs([selected.stagingId], { reason: 'per-card-manual-release' });
+    const released = await tableOperation(() => releaseAudioStagingBlobs([selected.stagingId],
+      { tableOwner: selected.batchSessionId, reason: 'per-card-manual-release' }), { release: true });
+    if (released !== 1) return { status: 'protected' };
     await refreshTableAudioStaging();
     addLog('Audio', `Staged audio released: ${mapKey}.`);
     return { status: 'released', id: selected.stagingId };
@@ -7933,8 +7960,7 @@ const MainApp = ({
   const resolveTableAudioVariantForSpec = useCallback((spec) => {
     if (!spec?.mapKey) return null;
     const variants = (tableAudioVariantInventory?.[spec.mapKey] || []).filter(variant => {
-      if (spec?.vocabId || spec?.bookId) return isTableAudioScopeMatch(variant, spec);
-      return true;
+      return Boolean(spec.render && variant.render === spec.render && isTableAudioScopeMatch(variant, spec));
     });
     const requiredVoiceId = String(spec.requiredVoiceId || spec.voiceId || '').trim();
     if (requiredVoiceId) {
@@ -8093,7 +8119,7 @@ const MainApp = ({
     sessions.flatMap(session => session.requestedSpecs || []).forEach(spec => {
       if (!spec?.mapKey) return;
       const voiceKey = String(spec.voiceId || spec.requiredVoiceId || '').toLowerCase();
-      specMap.set(`${spec.mapKey}|${voiceKey}|${String(spec.vocabId || spec.bookId || '').toUpperCase()}`, spec);
+      specMap.set(`${spec.render}|${spec.mapKey}|${voiceKey}|${String(spec.vocabId || spec.bookId || '').toUpperCase()}`, spec);
     });
 
     const exportRecords = [];
@@ -8153,7 +8179,7 @@ const MainApp = ({
     if (bookQaMode) return null;
     const session = (await listAudioBatchSessions({ mode: 'table' })).find(row => row.id === sessionId);
     if (!session) return { status: 'missing-session' };
-    const released = await releaseAudioStagingBlobs(session.audioIds || [], { reason: `batch-session-release:${sessionId}` });
+    const released = await releaseAudioStagingBlobs(session.audioIds || [], { tableOwner: session.id, reason: `batch-session-release:${sessionId}` });
     await saveAudioBatchSession({ ...session, stagedReleasedAt: Date.now(), stagedReleasedCount: released });
     await refreshTableAudioStaging();
     await refreshTableAudioBatchSessions();
@@ -8178,7 +8204,7 @@ const MainApp = ({
       setImportedRowCount,
       setSourcePack,
       setCsvBaselineContent,
-      setTableContent,
+      setTableContent: value => { setStudyQueue([]); setTableContent(value); forceStopAll(); },
       setUndoStack,
       setMasterSearch,
       setMasterFilter,
@@ -8215,20 +8241,6 @@ const MainApp = ({
     clearTableAudioFolderRuntimeCache();
   };
 
-  const releaseStagingCoveredByVerifiedSource = useCallback(async (externalVariants, sourceLabel = 'external') => {
-    const verified = (Array.isArray(externalVariants) ? externalVariants : []).filter(variant => variant?.verified && variant?.mapKey);
-    if (!verified.length) return 0;
-    const staged = await listAudioStagingMetadata({ mode: 'table', includeReleased: false });
-    const ids = staged.filter(record => verified.some(variant => isSameLogicalAudioVoice(record, variant))).map(record => record.id);
-    if (!ids.length) return 0;
-    const released = await releaseAudioStagingBlobs(ids, { reason: `verified-${sourceLabel}-replacement` });
-    if (released) {
-      await refreshTableAudioStaging();
-      addLog('Audio', `${sourceLabel}: ${released} duplicate staged audio released after exact source/voice verification.`);
-    }
-    return released;
-  }, [refreshTableAudioStaging, addLog]);
-
   const loadAudioFolderFiles = async (files, _folderName = '', options = {}) => {
     const liveScope = latestAudioFolderScopeRef.current;
     if (
@@ -8264,8 +8276,11 @@ const MainApp = ({
       edgeVoices
     });
     if (mode === 'table') {
-      setTableAudioFolderVariantInventory(tableAudioVariantsFromRecords(result?.variants || []));
-      await releaseStagingCoveredByVerifiedSource(result?.variants || [], 'Folder');
+      const inventory = tableAudioVariantsFromRecords(result?.variants || []);
+      setTableAudioFolderVariantInventory(!options.automatic && result?.variants?.length &&
+        window.confirm('Use these external recordings for the current rows? File names cannot verify spoken content. Only confirm a matching dataset.')
+        ? attachToRows(inventory, playlist) : {});
+
     }
     return result;
   };
@@ -8288,14 +8303,16 @@ const MainApp = ({
         getStableAudioIdentity,
         edgeVoices
       });
-      setTableAudioZipVariantInventory(prev => mergeTableAudioVariantInventories(prev, scan.inventory));
+      if (!window.confirm('Use this archive for the current rows? Only confirm a matching dataset.')) return;
+      const attached = attachToRows(scan.inventory, playlist);
+      setTableAudioZipVariantInventory(prev => mergeTableAudioVariantInventories(attached, prev));
       setTableAudioZipSources(prev => {
         const byIdentity = new Map((prev || []).map(item => [item.id, item]));
         scan.archives.forEach(item => byIdentity.set(item.id, item));
         return [...byIdentity.values()];
       });
       setAudioStatusTable(scan.matchedCount > 0 ? 'success' : (Object.keys(tableAudioFolderVariantInventory || {}).length ? 'success' : 'empty'));
-      await releaseStagingCoveredByVerifiedSource(scan.records || [], 'ZIP');
+
       addLog('System', `Table Audio ZIP: ${scan.archiveCount} archive, ${scan.matchedCount} matched audio, ${scan.orphanCount} orphan, ${scan.unsupportedCount} unsupported.`);
       alert(`[Table] Audio ZIP scan: ${scan.archiveCount} archive. Matched: ${scan.matchedCount}. Orphan: ${scan.orphanCount}. Unsupported: ${scan.unsupportedCount}.\nZIP dibaca sebagai archive index; audio diekstrak hanya saat diputar.`);
       return scan;
@@ -8328,11 +8345,14 @@ const MainApp = ({
 
   const clearTableAudioStaging = async () => {
     if (bookQaMode) return null;
-    const result = await clearAudioStagingForMode('table', { clearHistory: false });
+    // Only the standalone publications shown at confirmation time are candidates.
+    const ids = tableAudioStagingRecords.filter(r => r.hasBlob && r.publication && !r.batchSessionId).map(r => r.id);
+    const released = await tableOperation(() => releaseAudioStagingBlobs(ids, {
+      tableOwner: null, reason: 'manual-standalone-release'
+    }), { release: true });
     await refreshTableAudioStaging();
-    await refreshTableAudioBatchSessions();
-    addLog('System', `Table Audio Staging cleared: ${result.released || 0} binary Blob${result.released === 1 ? '' : 's'} released; lightweight metadata/history retained.`);
-    return result;
+    window.alert(typeof released === 'number' ? 'Released ' + released + ' standalone recordings. Batch, shared and unverified recordings are retained.' : 'Audio is in use. Try again when idle.');
+    return { released: Number(released) || 0 };
   };
 
   const resetTableAudioTransientCoverageStatePreservingFolder = () => {
@@ -8734,7 +8754,7 @@ const MainApp = ({
     tableCoverage: tableAudioBatchCoverage, structuredTextBatch: structuredTextBatchControls,
     batchSessions: activeTableAudioBatchSessions, stagingRecords: activeTableAudioStagingRecords, stagingSummary: activeTableAudioStagingSummary, allStagingSummary: tableAudioStagingSummary, batchAvailabilityById: tableAudioBatchAvailabilityById,
     onExportCurrentMp3: exportCurrentSelectionMp3, onExportCurrentZip: exportCurrentSelectionZip, onExportBatchSessions: exportBatchSessions,
-    onClearBatchStaging: clearBatchSessionStaging, onClearAllStaging: clearTableAudioStaging, onDeleteBatchHistory: deleteBatchSessionHistory, directMp3Limit: DIRECT_MP3_BATCH_LIMIT,
+    onClearBatchStaging: id => tableOperation(() => clearBatchSessionStaging(id), { release: true }), onClearAllStaging: clearTableAudioStaging, onDeleteBatchHistory: deleteBatchSessionHistory, directMp3Limit: DIRECT_MP3_BATCH_LIMIT,
     edgeVoices,
     inline: Boolean(options.inline),
     showClose: options.showClose !== false
@@ -9025,7 +9045,7 @@ const MainApp = ({
     setEdgePitch, testEdgeBackend, edgeHealth, folderInputRef, isBatchDownloading, isBatchStopping, batchStatusText,
     batchConfig, setBatchConfig, runBatchDownload, tableCoverage: tableAudioBatchCoverage, structuredTextBatch: structuredTextBatchControls,
     batchSessions: activeTableAudioBatchSessions, stagingRecords: activeTableAudioStagingRecords, stagingSummary: activeTableAudioStagingSummary, batchAvailabilityById: tableAudioBatchAvailabilityById,
-    onExportCurrentMp3: exportCurrentSelectionMp3, onExportCurrentZip: exportCurrentSelectionZip, onExportBatchSessions: exportBatchSessions, onClearBatchStaging: clearBatchSessionStaging, onDeleteBatchHistory: deleteBatchSessionHistory, directMp3Limit: DIRECT_MP3_BATCH_LIMIT,
+    onExportCurrentMp3: exportCurrentSelectionMp3, onExportCurrentZip: exportCurrentSelectionZip, onExportBatchSessions: exportBatchSessions, onClearBatchStaging: id => tableOperation(() => clearBatchSessionStaging(id), { release: true }), onDeleteBatchHistory: deleteBatchSessionHistory, directMp3Limit: DIRECT_MP3_BATCH_LIMIT,
     isBatchOpen: effectiveIsBatchOpen, setIsBatchOpen: setBatchOpenGuarded, showLogs, setShowLogs,
     systemLogs, logContainerRef, storageRefreshToken,
     onDatasetCacheCleared: handleStorageDatasetCacheCleared, onMasteryReset: handleStorageMasteryReset,
@@ -9605,6 +9625,15 @@ const MainApp = ({
     applyChangeRevert, setIsRevertAllConfirmOpen, isRevertAllConfirmOpen, revertAllChanges, isManualEditorOpen,
     closeManualEditor, manualEditingId, importedRowCount, sequenceHighWater, manualForm,
     setManualForm, manualAdvancedOpen, setManualAdvancedOpen, saveManualVocabulary, isClearDialogOpen,
+    detachTable: () => {
+      if (tableBusy() || !canLeave()) return false;
+      forgetActiveDeck(selectedDeckId);
+      setSelectedDeckId('');
+      setCurrentDeckName('Untitled Sheet');
+      setMasteryFilter('all');
+      setExpandedAdvancedId(null);
+      return true;
+    },
     setTableContent, setCsvBaselineContent, setSourcePack, setSequenceHighWater, setManualIdHighWater,
     setImportedRowCount, setUndoStack, setMasterSearch, setMasterFilter, setLocalAudioMapTable,
     setAudioStatusTable, setTextContent, setLocalAudioMapText, setAudioStatusText, resetFullState, resetTextState, pendingDeleteItem,

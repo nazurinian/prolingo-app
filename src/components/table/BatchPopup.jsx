@@ -315,11 +315,11 @@ export const BatchPopup = ({
         {!isStructuredTextBatch && mode === 'table' && <div className="rounded-lg border border-emerald-100 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/15 p-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <ToggleRow checked={batchConfig?.autoExportZip !== false} disabled={isBatchDownloading} onClick={() => setBatchConfig(prev => ({ ...prev, autoExportZip: prev?.autoExportZip === false }))}>Auto Export ZIP</ToggleRow>
-            <span className="text-[8px] font-bold text-slate-400">Book staged {stagingSummary?.count || 0} • {formatBytes(stagingSummary?.bytes || 0)}</span>
+            <span className="text-[8px] font-bold text-slate-400">Dataset staged {stagingSummary?.count || 0} • {formatBytes(stagingSummary?.bytes || 0)}</span>
           </div>
           <p className="text-[8px] leading-relaxed text-slate-400">OFF = hasil batch tetap di IndexedDB untuk testing. Jika storage pressure terjadi, batch berhenti aman; ON dapat safety-export range aktif lalu melepas binary yang sudah diexport.</p>
           <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-100 dark:border-emerald-900 bg-white/65 dark:bg-slate-900/30 px-2 py-2 text-[8px]">
-            <span className="min-w-0 text-slate-500 dark:text-slate-400"><HardDrive className="mr-1 inline h-3 w-3"/>All books: <strong>{allStagingSummary?.count || 0}</strong> • {formatBytes(allStagingSummary?.bytes || 0)}</span>
+            <span className="min-w-0 text-slate-500 dark:text-slate-400"><HardDrive className="mr-1 inline h-3 w-3"/>All Table: <strong>{allStagingSummary?.count || 0}</strong> • {formatBytes(allStagingSummary?.bytes || 0)}</span>
             <button type="button" disabled={isBatchDownloading || !onClearAllStaging || !(allStagingSummary?.count > 0)} onClick={() => setClearAllStagingConfirmOpen(true)} className="shrink-0 rounded border border-rose-200 dark:border-rose-900 px-2 py-1 font-black text-rose-700 dark:text-rose-300 disabled:opacity-35">CLEAR STAGING</button>
           </div>
           <button type="button" disabled={isBatchDownloading || !onExportCurrentMp3 || !(coverage?.ready > 0)} onClick={() => setDirectMp3ConfirmOpen(true)} className="w-full rounded border border-emerald-200 dark:border-emerald-800 py-2 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 disabled:opacity-35"><Music className="mr-1 inline h-3 w-3"/>EXPORT READY MP3 • {coverage?.ready || 0} available</button>
@@ -427,8 +427,8 @@ export const BatchPopup = ({
         />
         <SafetyConfirmDialog
           open={clearAllStagingConfirmOpen}
-          title="Clear all Table Audio Staging?"
-          message={`Menghapus ${allStagingSummary?.count || 0} binary audio (${formatBytes(allStagingSummary?.bytes || 0)}) dari IndexedDB Staging semua buku. Batch history tetap disimpan; Folder/ZIP dan file download tidak dihapus.`}
+          title="Release standalone Table recordings?"
+          message="All datasets. Only standalone generated recordings without Batch references will be released. External files and unverified audio are preserved."
           confirmLabel="Clear Staging"
           onCancel={() => setClearAllStagingConfirmOpen(false)}
           onConfirm={() => { setClearAllStagingConfirmOpen(false); onClearAllStaging?.(); }}

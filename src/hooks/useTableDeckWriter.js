@@ -85,5 +85,5 @@ export function useTableDeckWriter({ enabled, selectedDeckId, currentDeckName, t
     return (isCsvDirty || (previouslyDirty && Boolean(tableContent))) && selectedDeckId && selectedDeckId === currentDeckName
       && base.current?.entry?.content !== tableContent;
   };
-  return { commitDeck, selectDeck, needsDraftSave, draftRequiresSave };
+  return { canLeave, commitDeck, selectDeck, needsDraftSave, draftRequiresSave };
 }
