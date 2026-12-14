@@ -9728,6 +9728,7 @@ const MainApp = ({
         else setIsSidebarOpen(true);
         return;
       }
+      if (kind === 'data' && mode === 'table') { openTableDataManager(); return; }
       if (kind === 'changes' && mode === 'table' && isCsvDirty) setIsChangeReviewOpen(true);
       if (!bookQaMode || bookQaRefreshing || bookQaSessionState?.pending) return;
       if (kind === 'data') onOpenBookQaData?.();

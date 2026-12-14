@@ -101,7 +101,6 @@ const resolveDomainIdentity = ({ domain, cardKind, phase }) => {
 const resolvePlayerAccentClasses = ({ phase, channel }) => {
   if (phase === 'paused') {
     return {
-      topBorder: 'border-t-2 border-t-amber-500/90 dark:border-t-amber-400/85',
       playButton: 'bg-amber-600 hover:bg-amber-700 text-white shadow-sm',
       statusPill: `${SHARED_SEMANTIC_COLORS.paused.bgSoft} ${SHARED_SEMANTIC_COLORS.paused.border} ${SHARED_SEMANTIC_COLORS.paused.text}`,
       dot: SHARED_SEMANTIC_COLORS.paused.dot,
@@ -112,7 +111,6 @@ const resolvePlayerAccentClasses = ({ phase, channel }) => {
   if (phase === 'playing' || phase === 'waiting') {
     if (channel === 'meaning') {
       return {
-        topBorder: 'border-t-2 border-t-violet-500/85 dark:border-t-violet-400/80',
         playButton: 'bg-violet-600 hover:bg-violet-700 text-white shadow-sm',
         statusPill: `${SHARED_SEMANTIC_COLORS.id.bgSoft} ${SHARED_SEMANTIC_COLORS.id.border} ${SHARED_SEMANTIC_COLORS.id.text}`,
         dot: SHARED_SEMANTIC_COLORS.id.dot,
@@ -122,7 +120,6 @@ const resolvePlayerAccentClasses = ({ phase, channel }) => {
     }
     if (channel === 'text') {
       return {
-        topBorder: 'border-t-2 border-t-blue-500/85 dark:border-t-blue-400/80',
         playButton: 'bg-blue-600 hover:bg-blue-700 text-white shadow-sm',
         statusPill: `${SHARED_SEMANTIC_COLORS.en.bgSoft} ${SHARED_SEMANTIC_COLORS.en.border} ${SHARED_SEMANTIC_COLORS.en.text}`,
         dot: SHARED_SEMANTIC_COLORS.en.dot,
@@ -131,7 +128,6 @@ const resolvePlayerAccentClasses = ({ phase, channel }) => {
       };
     }
     return {
-      topBorder: 'border-t-2 border-t-indigo-500/85 dark:border-t-indigo-400/80',
       playButton: 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm',
       statusPill: `${SHARED_SEMANTIC_COLORS.conversation.bgSoft} ${SHARED_SEMANTIC_COLORS.conversation.border} ${SHARED_SEMANTIC_COLORS.conversation.text}`,
       dot: 'bg-indigo-600 dark:bg-indigo-400',
@@ -140,7 +136,6 @@ const resolvePlayerAccentClasses = ({ phase, channel }) => {
     };
   }
   return {
-    topBorder: 'border-t-2 border-slate-200/95 dark:border-slate-800',
     playButton: 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm',
     statusPill: 'bg-slate-100/90 dark:bg-slate-800/80 border-slate-200/90 dark:border-slate-700 text-slate-600 dark:text-slate-300',
     dot: 'bg-slate-400 dark:bg-slate-500',
@@ -153,7 +148,7 @@ const recordingPercent = timeline => timeline?.elapsedSeconds != null && timelin
   ? Math.max(0, Math.min(100, timeline.elapsedSeconds / timeline.durationSeconds * 100))
   : 0;
 
-const PlayerTimeline = ({ timeline, progressFill, reserveSlot, phase, source, seek, media }) => {
+const PlayerTimeline = ({ timeline, progressFill, reserveSlot, phase, source, speechActive = false, seek, media }) => {
   const drag = useRef(null);
   if (!timeline && !reserveSlot) return null;
   const { elapsedSeconds, durationSeconds } = timeline ?? {};
@@ -172,40 +167,44 @@ const PlayerTimeline = ({ timeline, progressFill, reserveSlot, phase, source, se
         </span>
         {timeline ? <span>
           {hasElapsed ? `${formatTime(elapsedSeconds)} / ${formatTime(durationSeconds)}` : `Duration ${formatTime(durationSeconds)}`}
-        </span> : <span>{phase === 'waiting' ? 'Waiting for audio' : (source === 'TTS' || source === 'Browser TTS') ? 'Timing unavailable for Browser TTS' : 'No active media timing'}</span>}
+        </span> : <span>{phase === 'waiting' ? 'Waiting for next audio' : (source === 'TTS' || source === 'Browser TTS') ? 'Browser TTS (live speech)' : 'No active media timing'}</span>}
       </div>
       <div className="flex h-8 items-center">
-      {hasElapsed && timeline.seekable && seek ? (
-        <input
-          type="range"
-          min={0}
-          max={durationSeconds}
-          step="any"
-          value={elapsedSeconds}
-          aria-label="Seek recording"
-          aria-valuetext={`${formatTime(elapsedSeconds)} of ${formatTime(durationSeconds)}`}
-          onPointerDown={() => { drag.current = media; }}
-          onKeyDown={() => { drag.current = null; }}
-          onChange={event => {
-            if (!drag.current || drag.current === media) seek(event.currentTarget.valueAsNumber);
-          }}
-          className="block min-h-8 w-full accent-indigo-600 dark:accent-indigo-400"
-        />
-      ) : hasElapsed && (
-        <div className="relative h-2 w-full overflow-hidden rounded-full bg-slate-200/90 dark:bg-slate-700/85">
-          <progress
-            className="sr-only"
-            aria-label="Playback progress"
-            value={elapsedSeconds}
+        {hasElapsed && timeline.seekable && seek ? (
+          <input
+            type="range"
+            min={0}
             max={durationSeconds}
+            step="any"
+            value={elapsedSeconds}
+            aria-label="Seek recording"
+            aria-valuetext={`${formatTime(elapsedSeconds)} of ${formatTime(durationSeconds)}`}
+            onPointerDown={() => { drag.current = media; }}
+            onKeyDown={() => { drag.current = null; }}
+            onChange={event => {
+              if (!drag.current || drag.current === media) seek(event.currentTarget.valueAsNumber);
+            }}
+            className="block min-h-8 w-full accent-indigo-600 dark:accent-indigo-400"
           />
-          <div
-            aria-hidden="true"
-            className={`h-full rounded-full transition-[width] duration-150 motion-reduce:transition-none ${progressFill}`}
-            style={{ width: `${pct}%` }}
-          />
-        </div>
-      )}
+        ) : hasElapsed ? (
+          <div className="relative h-2 w-full overflow-hidden rounded-full bg-slate-200/90 dark:bg-slate-700/85">
+            <progress
+              className="sr-only"
+              aria-label="Playback progress"
+              value={elapsedSeconds}
+              max={durationSeconds}
+            />
+            <div
+              aria-hidden="true"
+              className={`h-full rounded-full transition-[width] duration-150 motion-reduce:transition-none ${progressFill}`}
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+        ) : speechActive ? (
+          <div aria-hidden="true" className={`h-1.5 w-full rounded-full opacity-90 ${progressFill}`} />
+        ) : (
+          <div aria-hidden="true" className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-slate-700/70" />
+        )}
       </div>
     </div>
   );
@@ -229,14 +228,18 @@ export default function BottomPlayerBar({
 
   useViewDestination('details', () => setExpanded(true));
   const [noticeOpen, setNoticeOpen] = useState(false);
+  const [repeatMenuOpen, setRepeatMenuOpen] = useState(false);
   const [bufferingMedia, setBufferingMedia] = useState(null);
   const [, refresh] = useReducer(revision => revision + 1, 0);
   const detailsId = useId();
   const noticeId = useId();
+  const repeatMenuId = useId();
   const toggleRef = useRef(null);
   const detailsRef = useRef(null);
   const noticeTriggerRef = useRef(null);
   const noticePanelRef = useRef(null);
+  const repeatTriggerRef = useRef(null);
+  const repeatPanelRef = useRef(null);
   const snapshot = readPlayer?.() ?? idle;
   const { media } = snapshot;
   const player = presentGlobalPlayer(snapshot);
@@ -340,7 +343,12 @@ export default function BottomPlayerBar({
   useEffect(() => subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.GLOBAL_PLAYER, source => {
     if (source !== 'desktop-visit') setExpanded(false);
     setNoticeOpen(false);
+    setRepeatMenuOpen(false);
   }), []);
+
+  useEffect(() => {
+    if (!tableMode || isMobile) setRepeatMenuOpen(false);
+  }, [tableMode, isMobile]);
 
   usePresentationOverlayFocus({
     open: expanded, kind: 'details', panelRef: detailsRef, onClose: () => setExpanded(false),
@@ -351,6 +359,21 @@ export default function BottomPlayerBar({
     open: isNoticePopoverVisible, kind: 'notice', panelRef: noticePanelRef, onClose: () => setNoticeOpen(false),
     contain: false, returnFocus: () => noticeTriggerRef.current
   });
+
+  usePresentationOverlayFocus({
+    open: repeatMenuOpen, kind: 'menu', panelRef: repeatPanelRef, onClose: () => setRepeatMenuOpen(false),
+    contain: false, returnFocus: () => repeatTriggerRef.current
+  });
+
+  useEffect(() => {
+    if (!repeatMenuOpen) return undefined;
+    const onPointerDown = event => {
+      if (repeatPanelRef.current?.contains(event.target) || repeatTriggerRef.current?.contains(event.target)) return;
+      setRepeatMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [repeatMenuOpen]);
 
   useEffect(() => {
     if (!isNoticePopoverVisible) return undefined;
@@ -364,17 +387,27 @@ export default function BottomPlayerBar({
 
   const toggleExpanded = () => {
     setNoticeOpen(false);
+    setRepeatMenuOpen(false);
     if (!expanded) announcePresentationOverlayOpen(OVERLAY_SOURCES.GLOBAL_PLAYER);
     setExpanded(!expanded);
   };
 
   const toggleNotice = () => {
     if (!notice) return;
+    setRepeatMenuOpen(false);
     if (!noticeOpen) {
       setExpanded(false);
       announcePresentationOverlayOpen(OVERLAY_SOURCES.GLOBAL_PLAYER);
     }
     setNoticeOpen(prev => !prev);
+  };
+
+  const toggleRepeatMenu = () => {
+    setNoticeOpen(false);
+    if (!repeatMenuOpen) {
+      announcePresentationOverlayOpen(OVERLAY_SOURCES.GLOBAL_PLAYER);
+    }
+    setRepeatMenuOpen(prev => !prev);
   };
 
   const ownedDomainLabel = player.domain === 'structured-text'
@@ -458,13 +491,22 @@ export default function BottomPlayerBar({
       data-player-phase={player.phase}
       data-player-domain={player.domain || 'idle'}
       data-player-channel={player.channel || undefined}
-      className={`z-50 shrink-0 ${accent.topBorder} bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-[0_-8px_28px_-14px_rgba(15,23,42,0.18)] dark:shadow-[0_-8px_28px_-14px_rgba(0,0,0,0.58)] transition-colors motion-reduce:transition-none prolingo-text-bottom-player ${
-        isMobile ? 'fixed inset-x-0 bottom-0 px-3 pt-1.5 prolingo-mobile-bottom-safe' : 'relative px-4 py-2'
+      className={`z-50 shrink-0 border-t border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-[0_-8px_28px_-14px_rgba(15,23,42,0.18)] dark:shadow-[0_-8px_28px_-14px_rgba(0,0,0,0.58)] transition-colors motion-reduce:transition-none prolingo-text-bottom-player ${
+        isMobile ? 'fixed inset-x-0 bottom-0 px-3 pt-2 prolingo-mobile-bottom-safe' : 'relative px-4 pt-2.5 pb-2'
       }`}
     >
-      <div aria-hidden="true" data-player-track={recording ? 'recording' : speech ? 'speech' : 'idle'}
-        className="pointer-events-none absolute inset-x-0 -top-0.5 h-0.5 bg-slate-200 dark:bg-slate-700">
-        {recording && <div className={`h-full ${accent.progressFill}`} style={{ width: `${recordingPercent(recording)}%` }} />}
+      {/* Single unified 3px top progress / speech activity track (zero double-stripe) */}
+      <div
+        aria-hidden="true"
+        data-player-track={recording ? 'recording' : speech ? 'speech' : 'idle'}
+        className="pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-slate-200/80 dark:bg-slate-800"
+      >
+        {recording && (
+          <div
+            className={`h-full transition-[width] duration-150 motion-reduce:transition-none ${accent.progressFill}`}
+            style={{ width: `${recordingPercent(recording)}%` }}
+          />
+        )}
         {speech && <div className={`h-full w-full ${accent.progressFill}`} />}
       </div>
       <div className="relative mx-auto max-w-4xl">
@@ -680,11 +722,71 @@ export default function BottomPlayerBar({
               >
                 <Square aria-hidden="true" size={14} className="fill-current" />
               </button>
-              {tableMode && <select aria-label="Table repeat mode" value={playbackMode}
-                onChange={event => setPlaybackMode(event.target.value)}
-                className="h-9 max-w-28 rounded-lg border border-slate-300 bg-transparent px-1 text-xs dark:border-slate-600 dark:bg-slate-900">
-                {Object.entries(repeatLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>}
+              {tableMode && (
+                <div className="relative">
+                  <button
+                    ref={repeatTriggerRef}
+                    type="button"
+                    aria-label={`Table repeat mode: ${repeatLabels[playbackMode] || playbackMode}`}
+                    title={`Repeat: ${repeatLabels[playbackMode] || playbackMode}`}
+                    aria-expanded={repeatMenuOpen}
+                    aria-haspopup="menu"
+                    aria-controls={repeatMenuId}
+                    data-table-repeat-trigger="true"
+                    onClick={toggleRepeatMenu}
+                    className={`flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
+                      repeatMenuOpen
+                        ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50/90 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-200'
+                        : 'border-slate-200/90 dark:border-slate-700/90 bg-slate-50/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/80'
+                    }`}
+                  >
+                    {RepeatIcon && <RepeatIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />}
+                    <span className="hidden lg:inline">{repeatLabels[playbackMode] || 'Repeat'}</span>
+                  </button>
+
+                  {repeatMenuOpen && (
+                    <div
+                      id={repeatMenuId}
+                      ref={repeatPanelRef}
+                      tabIndex={-1}
+                      role="menu"
+                      aria-label="Table repeat mode"
+                      data-table-repeat-popover="true"
+                      className="absolute bottom-full right-0 mb-2 z-[65] w-48 rounded-xl border border-slate-200/95 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 shadow-xl space-y-0.5"
+                    >
+                      <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                        Repeat mode
+                      </p>
+                      {Object.entries(repeatLabels).map(([value, label]) => {
+                        const ItemIcon = repeatIcons[value];
+                        const selected = playbackMode === value;
+                        return (
+                          <button
+                            key={value}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={selected}
+                            data-table-repeat-option={value}
+                            onClick={() => {
+                              setPlaybackMode(value);
+                              setRepeatMenuOpen(false);
+                            }}
+                            className={`w-full min-h-8 rounded-lg px-2 text-xs font-semibold flex items-center gap-2 transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
+                              selected
+                                ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-200'
+                                : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {ItemIcon && <ItemIcon aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 ${selected ? 'text-indigo-600 dark:text-indigo-300' : 'text-slate-400'}`} />}
+                            <span className="flex-1 text-left">{label}</span>
+                            {selected && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-indigo-600 dark:bg-indigo-400" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
               <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-slate-200 dark:bg-slate-700/80" />
               <button
                 type="button"
@@ -850,7 +952,7 @@ export default function BottomPlayerBar({
 
               {/* 2. Actual Media Timeline (D4 — strictly real owned media only) */}
               <PlayerTimeline timeline={player.timeline} progressFill={accent.progressFill} media={media} reserveSlot={active || player.timelineSlot}
-                phase={player.phase} source={player.sourceLabel} seek={(bookQaMode || (tableMode && player.domain === 'table')) && recording && snapshot.seek ? seconds => {
+                phase={player.phase} source={player.sourceLabel} speechActive={speech} seek={(bookQaMode || (tableMode && player.domain === 'table')) && recording && snapshot.seek ? seconds => {
                   if (snapshot.seek(seconds)) refresh();
                 } : undefined} />
 
@@ -930,30 +1032,34 @@ export default function BottomPlayerBar({
                       Saved language {languages[textPlaybackChannelMode]} · Local voice EN {localOrder('text')} · ID {localOrder('meaning')}
                     </p>}
                   </div>
-                ) : isMobile ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      className={`inline-flex min-h-9 items-center gap-1.5 px-3 text-xs font-semibold ${SHARED_CONTROL_TOKENS.secondaryButton} ${SHARED_CONTROL_TOKENS.focusRing}`}
-                      onClick={cyclePlaybackMode}
-                    >
-                      {RepeatIcon && <RepeatIcon aria-hidden="true" size={15} />}
-                      <span>Repeat setting · {repeatLabels[playbackMode]}</span>
-                    </button>
-                  </div>
                 ) : (
-                  <label className="inline-flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
-                    <span>Repeat setting</span>
-                    <select
-                      className={`min-h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 ${SHARED_CONTROL_TOKENS.focusRing}`}
-                      value={playbackMode}
-                      onChange={event => setPlaybackMode(event.target.value)}
-                    >
-                      {Object.entries(repeatLabels).map(([value, label]) => (
-                        <option value={value} key={value}>{label}</option>
-                      ))}
-                    </select>
-                  </label>
+                  <div className="space-y-1.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                      Repeat mode
+                    </p>
+                    <div role="group" aria-label="Table repeat mode" className="flex flex-wrap items-center gap-1.5">
+                      {Object.entries(repeatLabels).map(([value, label]) => {
+                        const ItemIcon = repeatIcons[value];
+                        const selected = playbackMode === value;
+                        return (
+                          <button
+                            key={value}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => setPlaybackMode(value)}
+                            className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
+                              selected
+                                ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50/90 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200'
+                                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-indigo-300 dark:hover:border-indigo-700'
+                            }`}
+                          >
+                            {ItemIcon && <ItemIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
+                            <span>{label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 )}
               </div>
 
