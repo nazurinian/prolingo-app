@@ -129,6 +129,7 @@ import { executeAudioSourcePlaybackService, executeBrowserTtsPlaybackService, is
 import { executeBrowserTtsVoiceLifecycleEffect, executeSilentAudioAnchorEffect, readBrowserVoices, waitForBrowserVoices } from './services/audio/audioRuntimeLifecycleService';
 import { executeGlobalPlaybackSessionService } from './services/playback/globalPlaybackSessionService';
 import { bindNowPlayingRuntime, matchesStructuredPlaybackControl, readBookTargetIdentity, readOwnedNowPlaying, readOwnedNowPlayingMedia, seekOwnedNowPlayingMedia } from './domain/playback/nowPlayingDomain.js';
+import { PlaybackViewport, usePlaybackViewport } from './hooks/usePlaybackViewport.js';
 import { playerEvidence } from './domain/playback/nowPlayingDomain.js';
 import { resolveGlobalPlayerTransport } from './domain/playback/globalPlayerPresentationDomain.js';
 import { NowPlayingContext } from './components/playback/NowPlayingContext.js';
@@ -651,8 +652,8 @@ const MainApp = ({
 
   // --- FORCE HEADER SHOW WHEN SIDEBAR OPEN (MOBILE) ---
   useEffect(() => executeSidebarHeaderVisibilityEffect({
-      isMobile, isSidebarOpen, isPlaying, mobileTab, setShowAppBar
-  }), [isSidebarOpen, isMobile, isPlaying, mobileTab]);
+      isMobile, isSidebarOpen, isPlaying, isPaused, mobileTab, setShowAppBar
+  }), [isSidebarOpen, isMobile, isPlaying, isPaused, mobileTab]);
 
   const {
     stopSignalRef, pauseStateRef, playbackSessionRef, playbackResolveRef, batchStopSignalRef, currentAudioObjRef,
@@ -730,11 +731,18 @@ const MainApp = ({
   }), [playlist, mode, tableViewMode, studyQueueSet, masterFilteredPlaylist]);
 
 
+  const viewportOwner = readOwnedPlaybackSession({ playbackContextRef, playbackSessionRef, stopSignalRef });
+  const viewport = usePlaybackViewport({
+    owner: viewportOwner, mode, listContainerRef, isMobile, isAutoScrolling,
+    visible: appVisible && (!isMobile || mobileTab === 'player') &&
+      (mode === 'table' ? viewportOwner?.context === tableViewMode : bookQaMode && !!viewportOwner?.book),
+    followRuntimeRef: activeRowFollowRuntimeRef, showAppBar, setShowAppBar
+  });
   const tableLayout = useTableViewport({
     active: mode === 'table' && appVisible && (!isMobile || mobileTab === 'player'),
     isMobile, listContainerRef, rowHeights, setRowHeights, setContainerHeight, setScrollTop,
     isAutoScrolling, tableViewMode, count: currentPlayerList.length,
-    activeIndex: (isPlaying || independentPlayingId) && playingContext === tableViewMode
+    activeIndex: !viewport.browsing && (isPlaying || independentPlayingId) && playingContext === tableViewMode
       ? currentPlayerList.findIndex(item => item.id === playingIndex) : -1
   });
   useEffect(() => executeUnsavedCsvBeforeUnloadEffect({ isCsvDirty }), [isCsvDirty]);
@@ -860,17 +868,17 @@ const MainApp = ({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   , []);
 
-  useEffect(() => executeActiveRowAutoFollowEffect({
+  useEffect(() => viewport.browsing ? undefined : executeActiveRowAutoFollowEffect({
       currentIndex, currentPlayerList, isPlaying, independentPlayingId, playingContext, mode,
       tableViewMode, prevCurrentIndex, justSwitchedTab, rowHeights, isMobile, isAutoScrolling,
       isSidebarOpen, mobileTab, setShowAppBar, listContainerRef, followRuntimeRef: activeRowFollowRuntimeRef, setScrollTop
-  }), [currentIndex, mode, currentPlayerList, isPlaying, playingContext, tableViewMode, independentPlayingId, rowHeights, isMobile, isSidebarOpen, mobileTab, setScrollTop]);
+  }), [viewport.browsing, currentIndex, mode, currentPlayerList, isPlaying, playingContext, tableViewMode, independentPlayingId, rowHeights, isMobile, isSidebarOpen, mobileTab, setScrollTop]);
 
-  useEffect(() => executeForegroundPlaybackVisibilityEffect({
+  useEffect(() => viewport.browsing ? undefined : executeForegroundPlaybackVisibilityEffect({
       currentPlayerList, playingIndex, isPlaying, independentPlayingId, playingContext, mode, tableViewMode,
       prevCurrentIndex, justSwitchedTab, rowHeights, isMobile, isAutoScrolling, isSidebarOpen, mobileTab,
       setShowAppBar, listContainerRef, followRuntimeRef: activeRowFollowRuntimeRef, setScrollTop
-  }), [currentPlayerList, playingIndex, isPlaying, independentPlayingId, playingContext, mode, tableViewMode, rowHeights, isMobile, isSidebarOpen, mobileTab, setScrollTop]);
+  }), [viewport.browsing, currentPlayerList, playingIndex, isPlaying, independentPlayingId, playingContext, mode, tableViewMode, rowHeights, isMobile, isSidebarOpen, mobileTab, setScrollTop]);
 
   // --- MODIFIED SCROLL LISTENER FOR MOBILE (BLOCKER ADDED) ---
   useEffect(() => executeMobileWindowScrollEffect({
@@ -5625,7 +5633,7 @@ const MainApp = ({
   const handlePlayerSmartNav = (direction) => {
     const owned = readOwnedPlaybackSession(nowPlayingRefs);
     if (owned) {
-      navigateOwnedPlayback(owned, direction);
+      if (navigateOwnedPlayback(owned, direction)) viewport.transport(direction);
       return;
     }
     if (mode !== 'text' || activeTextEditorModel !== 'structured-v1') {
@@ -9800,7 +9808,7 @@ const MainApp = ({
     }
   });
 
-  return <NowPlayingContext.Provider value={readNowPlaying}>{renderMainAppShellView({
+  return <PlaybackViewport.Provider value={viewport}><NowPlayingContext.Provider value={readNowPlaying}>{renderMainAppShellView({
     playerDetails, setPlayerDetails, dataCommands, tableData, tablePendingFolderCount: tableData.pendingFolder?.count || 0, onOpenTableData: mode === 'table' ? openTableDataManager : null, tableDataOpen, tableDataTab, onCloseTableData: () => setTableDataOpen(false), isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome: handleGoHome, navigationWarning,
     bookQaMode, productionBook, handleCreateBookQaSample: requestBookQaSample, bookQaRefreshError, onOpenBookQaData: bookQaMode ? onOpenBookQaData : null, uatTabSlot, uatTable,
     bookQaDatabaseName: productionBook ? '' : bookQaConnection?.dbName || '',
@@ -9935,7 +9943,7 @@ const MainApp = ({
         Add a {bookSampleRequest.type} sample to this Book QA Library. Existing Workspaces stay in place.
       </BookConfirmationDialog>
     )}
-  </NowPlayingContext.Provider>;
+  </NowPlayingContext.Provider></PlaybackViewport.Provider>;
 };
 
 // --- APP WRAPPER (Theme, Startup Preferences & View Logic) ---

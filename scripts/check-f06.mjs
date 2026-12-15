@@ -25,3 +25,23 @@ refs.stopSignalRef.current = true;
 refs.playbackContextRef.current = null;
 assert.equal(sample().state,'idle');
 console.log('Playback evidence OK');
+
+import { executeSidebarHeaderVisibilityEffect as header } from '../src/services/navigation/appWindowLifecycleService.js';
+import { executeMobileHeaderScroll as scroll } from '../src/services/navigation/scrollViewportService.js';
+globalThis.window = {innerHeight:800};
+globalThis.document = {documentElement:{scrollHeight:1600}};
+let shown;
+const inputs = {isMobile:true, isPlaying:true, mobileTab:'player', isAutoScrolling:{current:false},
+  setShowAppBar:v=>shown=v, lastScrollY:{current:200}};
+header(inputs);
+assert.equal(shown,false);
+for(let i=195;i>=150;i-=5){window.scrollY=i;scroll(inputs);}
+assert.equal(shown,true);
+header({...inputs,isPaused:true});
+assert.equal(shown,true);
+header({...inputs,isPlaying:false});
+assert.equal(shown,true);
+document.documentElement.scrollHeight=805;
+header(inputs);
+assert.equal(shown,true);
+console.log('Header recovery OK');

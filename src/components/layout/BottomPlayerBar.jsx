@@ -1,3 +1,4 @@
+import { PlaybackViewport } from '../../hooks/usePlaybackViewport.js';
 import { useViewDestination } from '../../services/navigation/appNavigation.js';
 import React, { useEffect, useId, useReducer, useRef, useState } from 'react';
 import {
@@ -226,6 +227,7 @@ export default function BottomPlayerBar({
   onTextPlaybackRepresentationModeChange, onOpenTextPlayer, bookQaMode = false
 }) {
 
+  const viewport = React.useContext(PlaybackViewport);
   useViewDestination('details', () => setExpanded(true));
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [repeatMenuOpen, setRepeatMenuOpen] = useState(false);
@@ -574,12 +576,16 @@ export default function BottomPlayerBar({
         {isMobile ? (
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 min-w-0">
-              <div
+              {viewport && !viewport.showAppBar ? (
+                <button type="button" aria-label="Show application controls"
+                  className="flex h-8 w-8 relative after:absolute after:-inset-1.5 shrink-0 items-center justify-center rounded-lg border text-indigo-600 dark:text-indigo-300"
+                  onClick={() => viewport.setShowAppBar(true)}><ChevronDown size={18}/></button>
+              ) : <div
                 aria-hidden="true"
                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${domainIdentity.boxClass}`}
               >
                 <DomainIcon className="h-4 w-4" />
-              </div>
+              </div>}
               <div className="min-w-0 flex-1 space-y-0.5">
                 <div className="flex items-center gap-1.5 min-w-0 h-5">
                   <p
@@ -866,6 +872,10 @@ export default function BottomPlayerBar({
                 </div>
               )}
 
+              {active && viewport?.visible && viewport.browsing && (
+                <button type="button" className="min-h-11 font-semibold text-indigo-600 dark:text-indigo-300"
+                  onClick={() => viewport.resume()}>Return to Playing</button>
+              )}
               {/* 1. Now Playing Section */}
               {hasNowPlayingBody ? (
                 <div

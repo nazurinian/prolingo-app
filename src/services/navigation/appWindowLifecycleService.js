@@ -10,16 +10,10 @@ export const executeBodyScrollLockEffect = ({ isMobile, isSidebarOpen }) => {
       return () => { document.body.style.overflow = ''; };
 };
 
-export const executeSidebarHeaderVisibilityEffect = ({ isMobile, isSidebarOpen, isPlaying, mobileTab, setShowAppBar }) => {
-      if (isMobile) {
-          if (isSidebarOpen) {
-              setShowAppBar(true);
-          } else if (isPlaying) {
-              // FIX: When closing sidebar while playing, hide header to restore focus
-              // ONLY if we are in player tab
-              if(mobileTab === 'player') setShowAppBar(false);
-          }
-      }
+export const executeSidebarHeaderVisibilityEffect = ({ isMobile, isSidebarOpen, isPlaying, isPaused, mobileTab, setShowAppBar }) => {
+  if (!isMobile) return;
+  const short = document.documentElement.scrollHeight <= window.innerHeight + 50;
+  setShowAppBar(Boolean(isSidebarOpen || mobileTab !== 'player' || !isPlaying || isPaused || short));
 };
 
 export const executeUnsavedCsvBeforeUnloadEffect = ({ isCsvDirty }) => {

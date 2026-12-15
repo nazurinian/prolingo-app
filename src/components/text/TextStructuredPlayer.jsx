@@ -1,6 +1,7 @@
 import BookPlaybackButton from './presentation/BookPlaybackButton.jsx';
 import BookPlaybackInfo from './presentation/BookPlaybackInfo.jsx';
 import BookSplitCoverageIndicator, { bookCoverageSystemTone } from './book/BookSplitCoverageIndicator.jsx';
+import { PlaybackViewport } from '../../hooks/usePlaybackViewport.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { matchesStructuredPlaybackControl } from '../../domain/playback/nowPlayingDomain.js';
@@ -811,7 +812,7 @@ export const TextStructuredPlayer = ({
   bookTiming = null,
   onBookInteractionChange = null,
   onBookTimingChange = null,
-  bookResumeRevision = 0,
+
   bookHeadingSession = null,
   onBookHeadingVisibilityChange,
   onPlayBookHeading = null,
@@ -1048,7 +1049,10 @@ export const TextStructuredPlayer = ({
     && !expandedCardIds.has(activeBlockId)
   );
   const activeCardSentenceListExpanded = Boolean(activeBlockId && expandedSentenceListCardIds.has(activeBlockId));
+  const viewport = React.useContext(PlaybackViewport);
+  const browse = viewport?.browse;
   const sharedFollowScrollBlocked = Boolean(
+    viewport?.browsing ||
     bookInteraction?.follow === false || sharedPlayingCardCollapsed || activeCardSentenceListExpanded
     || (activeBlockId && sharedSelectionStore.hasManualSelection(activeBlockId))
     || Boolean(sharedContextualModeActive && sharedSelectionStore.activeContextualTarget && sharedWorkspaceContextualState.divergedFromAudible)
@@ -1061,7 +1065,8 @@ export const TextStructuredPlayer = ({
 
   const handleSharedUserNavigation = useCallback(timestamp => {
     userNavigationRef.current = timestamp || Date.now();
-  }, []);
+    browse?.();
+  }, [browse]);
 
   const {
     scroll: sharedReaderScroll,
@@ -1150,22 +1155,8 @@ export const TextStructuredPlayer = ({
   const bookTarget = effectiveBookPlaybackCursor?.cardId;
   const bookSegment = effectiveBookPlaybackCursor?.segmentId;
   const bookMainTitlePlaying = effectiveBookPlaybackCursor?.heading?.slot === 'mainTitle';
-  const bookFollowStamp = bookInteraction && bookTarget
-    ? [effectiveBookPlaybackCursor.sessionId, bookTarget, effectiveBookPlaybackCursor.unitId, bookSegment, effectiveBookPlaybackCursor.precision,
-      effectiveBookPlaybackCursor.repeatPass, bookResumeRevision].join(':')
-    : null;
-  const lastBookFollowStamp = useRef(null);
-  useEffect(() => {
-    const moved = lastBookFollowStamp.current !== bookFollowStamp;
-    if (effectiveBookPlaybackCursor?.waitingForAudio || bookInteraction?.reading?.lookupOnly) return;
-    lastBookFollowStamp.current = bookFollowStamp;
-    if (moved && bookFollowStamp && bookInteraction?.follow && effectiveBookPlaybackCursor?.state === 'playing') {
-      handleFollowSharedContextualAudible();
-    }
-  }, [bookFollowStamp, bookInteraction?.follow, bookInteraction?.reading?.lookupOnly,
-    effectiveBookPlaybackCursor?.state, effectiveBookPlaybackCursor?.waitingForAudio, handleFollowSharedContextualAudible]);
-
-  const returnToBookPlayback = () => {
+  const consumedReveal = useRef(null);
+  const revealBookPlayback = () => {
     if (!bookTarget) {
       if (bookMainTitlePlaying) sharedReaderScroll.reveal({ origin: 'unit' });
       return;
@@ -1177,6 +1168,12 @@ export const TextStructuredPlayer = ({
     }
     setBookReveal({ workspaceId: documentTree?.id, cardId: bookTarget, nonce: Date.now() });
   };
+  useEffect(() => {
+    if (!viewport?.visible || !viewport.request || viewport.request === consumedReveal.current || !effectiveBookPlaybackCursor) return;
+    consumedReveal.current = viewport.request;
+    revealBookPlayback();
+  });
+  const returnToBookPlayback = () => viewport?.visible ? viewport.resume() : revealBookPlayback();
   useEffect(() => {
     if (!bookReveal || bookReveal.workspaceId !== documentTree?.id) return undefined;
     const id = CSS.escape(bookReveal.cardId);
@@ -1396,10 +1393,10 @@ export const TextStructuredPlayer = ({
     <WorkspaceReaderScrollContext.Provider value={sharedReaderScroll}>
     <section
       ref={playerRef}
-      onWheel={markSharedUserNavigation}
-      onTouchStart={markSharedUserNavigation}
-      onPointerDown={markSharedUserNavigation}
-      onKeyDown={useSharedCardReader ? handleSharedKeyDownNavigation : undefined}
+      onWheel={bookInteraction ? undefined : markSharedUserNavigation}
+      onTouchStart={bookInteraction ? undefined : markSharedUserNavigation}
+      onPointerDown={bookInteraction ? undefined : markSharedUserNavigation}
+      onKeyDown={!bookInteraction && useSharedCardReader ? handleSharedKeyDownNavigation : undefined}
       className="pb-32 scroll-smooth custom-scrollbar md:h-full md:overflow-y-auto md:overscroll-contain md:pb-4"
       data-text-structured-player="true"
       data-text-segment-auto-follow="true"

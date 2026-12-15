@@ -10,6 +10,7 @@ export const executeMobileHeaderScroll = ({
           // If auto-follow is moving the viewport, header visibility must not
           // react to the synthetic scroll events.
           if (isAutoScrolling.current) {
+              lastScrollY.distance = 0;
               lastScrollY.current = currentScrollY;
               return;
           }
@@ -20,7 +21,10 @@ export const executeMobileHeaderScroll = ({
               return;
           }
 
-          const diff = currentScrollY - lastScrollY.current;
+          const step = currentScrollY - lastScrollY.current;
+  const previous = lastScrollY.distance || 0;
+  const diff = step * previous < 0 ? step : previous + step;
+  lastScrollY.distance = Math.abs(diff) > 10 ? 0 : diff;
           if (diff > 10 && currentScrollY > 50) {
               setShowAppBar(false);
           } else if (diff < -10 || currentScrollY < 50) {
@@ -144,7 +148,7 @@ const scrollToResolvedIndex = ({
   isAutoScrolling.current = true;
 
   if (isMobile) {
-    if (!isSidebarOpen && mobileTab === 'player') setShowAppBar(false);
+    if (!isSidebarOpen && mobileTab === 'player' && document.documentElement.scrollHeight > innerHeight + 50) setShowAppBar(false);
     else setShowAppBar(true);
   }
 
