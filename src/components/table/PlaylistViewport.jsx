@@ -239,7 +239,7 @@ export const renderPlaylistViewport = ({
         {mode === 'table' && tableViewMode === 'master' && (
              <div
                  data-master-toolbar-shell="true"
-                 className={`motion-safe:transition-transform duration-200 ${isMobile && (isPlaying || independentPlayingId !== null) && playingContext === tableViewMode ? 'relative' : 'sticky top-0'} z-10 bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur-xs pb-2 px-1`}
+                 className="relative bg-slate-50 dark:bg-slate-950 pb-2 px-1"
              >
                  {renderMasterDataToolbar()}
              </div>

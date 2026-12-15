@@ -4,7 +4,7 @@ export function readingBounds(viewport, margin = 12) {
   const frame = viewport === window ? null : viewport.getBoundingClientRect();
   let top = Math.max(visual?.offsetTop || 0, frame?.top || 0);
   let bottom = Math.min((visual?.offsetTop || 0) + (visual?.height || innerHeight), frame?.bottom ?? Infinity);
-  for (const selector of ['[data-app-header]', '[data-master-toolbar-shell]', '[data-shared-card-bilingual-toolbar]']) {
+  for (const selector of ['[data-app-header]', '[data-shared-card-bilingual-toolbar]']) {
     const node = document.querySelector(selector);
     if (!node || !['fixed','sticky'].includes(getComputedStyle(node).position)) continue;
     const r = node.getBoundingClientRect();
@@ -31,10 +31,8 @@ export function tableParking({ list, isMobile, index, stride, inset = 0 }) {
   const rows = list.querySelector('[data-table-rows]');
   if (!rows || index < 0) return null;
   const element = isMobile ? document.scrollingElement : list;
-  const toolbar = list.querySelector('[data-master-toolbar-shell]');
-  const sticky = toolbar && getComputedStyle(toolbar).position === 'sticky' ? toolbar.offsetHeight : 0;
   const origin = rows.getBoundingClientRect().top + element.scrollTop - (isMobile ? 0 : list.getBoundingClientRect().top);
-  const top = origin + index * stride - sticky - (isMobile ? 10 + inset : parseFloat(getComputedStyle(rows.parentElement).paddingTop) || 0);
+  const top = origin + index * stride - (isMobile ? 10 + inset : parseFloat(getComputedStyle(rows.parentElement).paddingTop) || 0);
   return Math.min(Math.max(0, top), Math.max(0, element.scrollHeight - element.clientHeight));
 }
 

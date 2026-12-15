@@ -28,16 +28,6 @@ export function useTableViewport({ active, isMobile, listContainerRef, rowHeight
       scroll(anchor.current.top);
       anchor.current = null;
     }
-    let last = position();
-    const reveal = () => { if (toolbar) toolbar.style.transform = ''; };
-    const direction = () => {
-      const next = position();
-      if (!toolbar || isAutoScrolling.current) { last = next; return; }
-      if (next < 20 || next < last - 12 || toolbar.contains(document.activeElement)) reveal();
-      else if (next > last + 16) toolbar.style.transform = 'translateY(-110%)';
-      else return;
-      last = next;
-    };
     let frame;
     const schedule = () => {
       cancelAnimationFrame(frame);
@@ -72,14 +62,11 @@ export function useTableViewport({ active, isMobile, listContainerRef, rowHeight
       setContainerHeight(Math.round(height));
       const width = column.clientWidth;
       const next = isMobile ? (width < 400 ? 236 : 212) : width < 660 ? 228 : width < 830 ? 208 : 184;
-      const header = toolbar?.offsetHeight || 0;
-      const tight = height - bottom < next + header;
-      if (toolbar && !isMobile) toolbar.style.position = tight ? 'relative' : '';
-      const origin = isMobile ? list.getBoundingClientRect().top + position() : 0;
-      const lead = (isMobile || tight) ? header : 0;
+      const rows = list.querySelector('[data-table-rows]');
+      const origin = rows ? rows.getBoundingClientRect().top + position() - (isMobile ? 0 : list.getBoundingClientRect().top) : 0;
       if (next !== stride) {
         const top = position();
-        const offset = Math.max(0, top - origin - lead);
+        const offset = Math.max(0, top - origin);
         anchor.current = { list, stride: next, top: top + Math.floor(offset / stride) * (next - stride) };
         setRowHeights(prev => prev.table === next ? prev : { ...prev, table: next });
         return;
@@ -88,8 +75,6 @@ export function useTableViewport({ active, isMobile, listContainerRef, rowHeight
     };
     const observer = new ResizeObserver(measure);
     for (const node of [list, column, toolbar, player]) if (node) observer.observe(node);
-    scroller.addEventListener('scroll', direction, { passive: true });
-    toolbar?.addEventListener('focusin', reveal);
     window.visualViewport?.addEventListener('resize', measure);
     measure();
     return () => {
@@ -97,8 +82,6 @@ export function useTableViewport({ active, isMobile, listContainerRef, rowHeight
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('pageshow', visibility);
       observer.disconnect();
-      scroller.removeEventListener('scroll', direction);
-      toolbar?.removeEventListener('focusin', reveal);
       window.visualViewport?.removeEventListener('resize', measure);
     };
   }, [active, activeIndex, count, request, followRuntimeRef, paused, sessionId, tableViewMode, isMobile, stride, listContainerRef,
