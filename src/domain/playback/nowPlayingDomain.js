@@ -1,5 +1,7 @@
 import { getTextStructuredSegmentSpeakerId, getTextStructuredSpeakerRegistry } from '../text/textStructuredSpeakerIdentityDomain.js';
 
+// A media element may already be emptied when its settlement callback runs.
+const recordingSamples = new WeakMap();
 const RUNTIME = Symbol('owned playback evidence');
 const STRUCTURED = 'text-structured';
 const IDLE = Object.freeze({
@@ -36,7 +38,8 @@ export const bindNowPlayingRuntime = (refs, target, sessionId = refs.playbackSes
       && previous.provider === runtime.provider && previous.voice === runtime.voice) return;
     if (!runtime && previous?.media && current.lastStarted?.presentation) {
       // A historical clock is display-only, never a seekable timeline.
-      const clock = readNowPlayingMediaTimeline(previous.media);
+      const liveClock = readNowPlayingMediaTimeline(previous.media);
+      const clock = liveClock?.elapsedSeconds != null ? liveClock : recordingSamples.get(previous.media);
       if (clock?.elapsedSeconds != null) {
         current.lastStarted.presentation.lastClock = { ...clock, seekable: false };
       }
@@ -51,6 +54,9 @@ export const bindNowPlayingRuntime = (refs, target, sessionId = refs.playbackSes
     if (runtime && current.continuousPresentation && (current.book || ['master', 'study'].includes(current.context))) {
       const sample = readOwnedNowPlaying(refs, 'main', { isPlaying: true });
       current.lastStarted.presentation = { ...sample, timeline: null };
+      if (runtime.media && sample.timeline?.elapsedSeconds != null) {
+        current.lastStarted.presentation.lastClock = recordingSamples.get(runtime.media);
+      }
     }
     refs.onChange?.();
   };
@@ -58,6 +64,9 @@ export const bindNowPlayingRuntime = (refs, target, sessionId = refs.playbackSes
 
 export const playerEvidence = (owner, live, paused) => {
   const sample = owner?.lastStarted?.presentation;
+  if (sample && live.source && live.source !== 'tts' && live.timeline?.elapsedSeconds == null && !live.betweenSources) {
+    return { ...live, lastClock: sample.lastClock };
+  }
   if (!sample || (live.source && !live.waitingForAudio && live.state !== 'waiting' && !live.betweenSources)) return live;
   return { ...sample, state: paused ? 'paused' : 'waiting', waitingForAudio: true, betweenSources: true };
 };
@@ -203,11 +212,13 @@ const readSeekableRanges = (media, duration) => {
 export const readNowPlayingMediaTimeline = media => {
   if (!media || !Number.isFinite(media.duration) || media.duration <= 0) return null;
   const elapsed = media.currentTime;
-  return Object.freeze({
+  const sample = Object.freeze({
     elapsedSeconds: Number.isFinite(elapsed) && elapsed >= 0 && elapsed <= media.duration ? elapsed : null,
     durationSeconds: media.duration,
     seekable: media.seekable ? media.seekable.length > 0 : null
   });
+  if (sample.elapsedSeconds != null) recordingSamples.set(media, { ...sample, seekable: false });
+  return sample;
 };
 
 /** Only the observed source can publish media progress. The keepalive is never bound here. */

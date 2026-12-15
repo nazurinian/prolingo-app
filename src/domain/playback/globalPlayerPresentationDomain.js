@@ -217,7 +217,9 @@ export const presentGlobalPlayer = ({ nowPlaying: evidence = {}, transport, book
   const context = target ? describeBookTarget(target, target.last ? 'Last target' : 'Target')
     : authored || readyContext || join(itemContext, partLabel) || idleContext;
   const badgePhase = bookMode && betweenSteps ? 'playing' : transport.phase;
-  const compactStatus = bookMode
+  const compactStatus = betweenSteps
+    ? join('Transition', channel, source)
+    : bookMode
     ? terminal ?? join(bookBadgeLabels[badgePhase], ...(!betweenSteps && source && channel ? [channel, source] : []))
     : book && source
       ? join(channel, actual, source)

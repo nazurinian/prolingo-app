@@ -168,7 +168,7 @@ const PlayerTimeline = ({ timeline, historical, progressFill, reserveSlot, phase
         </span>
         {timeline ? <span>
           {hasElapsed ? `${formatTime(elapsedSeconds)} / ${formatTime(durationSeconds)}` : `Duration ${formatTime(durationSeconds)}`}
-        </span> : <span>{phase === 'waiting' ? 'Waiting for next audio' : (source === 'TTS' || source === 'Browser TTS') ? 'Browser TTS (live speech)' : 'No active media timing'}</span>}
+        </span> : <span>{phase === 'waiting' && source ? 'Between steps' : phase === 'waiting' ? 'Preparing audio' : (source === 'TTS' || source === 'Browser TTS') ? 'Browser TTS (live speech)' : 'No active media timing'}</span>}
       </div>
       <div className="flex h-8 items-center">
         {hasElapsed && timeline.seekable && seek ? (
@@ -251,7 +251,8 @@ export default function BottomPlayerBar({
     && player.timeline?.elapsedSeconds != null ? player.timeline : null;
   const speech = player.phase === 'playing' && !player.betweenSteps && !snapshot.nowPlaying?.waitingForAudio
     && snapshot.nowPlaying?.state === 'playing' && snapshot.nowPlaying.source === 'tts' && !media;
-  const lastClock = snapshot.nowPlaying?.betweenSources ? snapshot.nowPlaying.lastClock : null;
+  const lastClock = active && !recording && snapshot.nowPlaying?.source !== 'tts'
+    ? snapshot.nowPlaying?.lastClock : null;
   const displayClock = recording || lastClock;
   const clock = displayClock && (
     <span data-player-recording-time title={lastClock ? "Last recording" : "Current recording"} className="shrink-0 text-[11px] font-semibold tabular-nums text-slate-700 dark:text-slate-200">
@@ -985,7 +986,7 @@ export default function BottomPlayerBar({
               )}
 
               {/* 2. Actual Media Timeline (D4 — strictly real owned media only) */}
-              <PlayerTimeline timeline={player.timeline || lastClock} historical={Boolean(lastClock)} progressFill={accent.progressFill} media={media} reserveSlot={active || player.timelineSlot}
+              <PlayerTimeline timeline={lastClock || player.timeline} historical={Boolean(lastClock)} progressFill={accent.progressFill} media={media} reserveSlot={active || player.timelineSlot}
                 phase={player.phase} source={player.sourceLabel} speechActive={speech} seek={(bookQaMode || (tableMode && player.domain === 'table')) && recording && snapshot.seek ? seconds => {
                   if (snapshot.seek(seconds)) refresh();
                 } : undefined} />
