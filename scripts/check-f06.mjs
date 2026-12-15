@@ -14,6 +14,8 @@ assert.ok(seekOwnedNowPlayingMedia(refs,media,3));
 publish(null);
 assert.equal(sample().timeline,null);
 assert.equal(sample().voice,'Recorded');
+assert.equal(sample().lastClock.elapsedSeconds,3);
+assert.equal(sample().lastClock.seekable,false);
 assert.equal(presentGlobalPlayer({nowPlaying:sample(),transport:{phase:'waiting'}}).playedText,item.sentence);
 assert.equal(seekOwnedNowPlayingMedia(refs,media,4),false);
 const speech = bindNowPlayingRuntime(refs,{item,part:'word'});
@@ -63,3 +65,44 @@ assert.equal(park(1),378);
 assert.equal(park(4),700);
 assert.equal(park(-1),null);
 console.log('Adaptive offsets and Table natural clamp OK');
+
+import { returnNeeded } from '../src/services/navigation/readingGeometry.js';
+const coverage = (visible,shown) => returnNeeded({height:1500,top:1050-visible,bottom:2550-visible},zone,shown);
+assert.equal(coverage(340,false),true);
+assert.equal(coverage(440,true),true);
+assert.equal(coverage(440,false),false);
+assert.equal(coverage(550,true),false);
+assert.equal(coverage(1000,false),false);
+assert.equal(returnNeeded({height:200,top:44,bottom:244},zone,false),false);
+assert.equal(returnNeeded({height:200,top:43,bottom:243},zone,false),true);
+assert.equal(returnNeeded({height:200,top:47,bottom:247},zone,true),true);
+assert.equal(returnNeeded({height:200,top:48,bottom:248},zone,true),false);
+console.log('Return hysteresis OK');
+
+// Exercise the player boundary with two different started sources and an internal restart.
+refs.stopSignalRef.current = false;
+const book = { context:'text-structured', continuousPresentation:true, sessionId:1,
+  book:{plan:{policy:{sequence:'text-meaning'},cardOrder:['a','b']}},
+  documentTree:{ id:'demo', blocks:[{id:'a',blockType:'paragraph'},{id:'b',blockType:'paragraph'}] } };
+refs.playbackContextRef.current = book;
+const local = bindNowPlayingRuntime(refs,{cardId:'a',channel:'text',representation:'full'});
+local({source:'local',media,voice:'One'});
+assert.equal(sample().precision,'card');
+assert.equal(sample().segment,null);
+local(null);
+refs.playbackSessionRef.current = 2;
+refs.playbackContextRef.current = {...book,sessionId:2,presentationSessionId:1};
+const second = bindNowPlayingRuntime(refs,{cardId:'b',channel:'meaning',representation:'full'});
+assert.equal(sample().channel,'text');
+assert.equal(sample().card.id,'a');
+assert.equal(sample().lastClock.seekable,false);
+second({source:'tts',voice:'Two'});
+local({source:'local',media,voice:'Stale'});
+assert.equal(sample().sessionId,1);
+assert.equal(sample().channel,'meaning');
+assert.equal(sample().card.id,'b');
+assert.equal(sample().voice,'Two');
+assert.equal(sample().timeline,null);
+assert.equal(sample().lastClock,undefined);
+assert.equal(seekOwnedNowPlayingMedia(refs,media,5),false);
+console.log('Book mixed-source handoff and stale callback rejection OK');

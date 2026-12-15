@@ -149,7 +149,7 @@ const recordingPercent = timeline => timeline?.elapsedSeconds != null && timelin
   ? Math.max(0, Math.min(100, timeline.elapsedSeconds / timeline.durationSeconds * 100))
   : 0;
 
-const PlayerTimeline = ({ timeline, progressFill, reserveSlot, phase, source, speechActive = false, seek, media }) => {
+const PlayerTimeline = ({ timeline, historical, progressFill, reserveSlot, phase, source, speechActive = false, seek, media }) => {
   const drag = useRef(null);
   if (!timeline && !reserveSlot) return null;
   const { elapsedSeconds, durationSeconds } = timeline ?? {};
@@ -164,7 +164,7 @@ const PlayerTimeline = ({ timeline, progressFill, reserveSlot, phase, source, sp
     >
       <div className="flex min-h-5 items-center justify-between gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300 tabular-nums">
         <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-          Media timeline
+          {historical ? 'Last recording' : 'Media timeline'}
         </span>
         {timeline ? <span>
           {hasElapsed ? `${formatTime(elapsedSeconds)} / ${formatTime(durationSeconds)}` : `Duration ${formatTime(durationSeconds)}`}
@@ -251,10 +251,12 @@ export default function BottomPlayerBar({
     && player.timeline?.elapsedSeconds != null ? player.timeline : null;
   const speech = player.phase === 'playing' && !player.betweenSteps && !snapshot.nowPlaying?.waitingForAudio
     && snapshot.nowPlaying?.state === 'playing' && snapshot.nowPlaying.source === 'tts' && !media;
-  const clock = recording && (
-    <span data-player-recording-time title="Current recording" className="shrink-0 text-[11px] font-semibold tabular-nums text-slate-700 dark:text-slate-200">
-      <span className="sr-only">Current recording </span>
-      {formatTime(recording.elapsedSeconds)} / {formatTime(recording.durationSeconds)}
+  const lastClock = snapshot.nowPlaying?.betweenSources ? snapshot.nowPlaying.lastClock : null;
+  const displayClock = recording || lastClock;
+  const clock = displayClock && (
+    <span data-player-recording-time title={lastClock ? "Last recording" : "Current recording"} className="shrink-0 text-[11px] font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+      {lastClock ? 'Last ' : <span className="sr-only">Current recording </span>}
+      {formatTime(displayClock.elapsedSeconds)} / {formatTime(displayClock.durationSeconds)}
     </span>
   );
   const pausedAction = ['playing', 'waiting'].includes(player.phase);
@@ -522,13 +524,13 @@ export default function BottomPlayerBar({
       {/* Single unified 3px top progress / speech activity track (zero double-stripe) */}
       <div
         aria-hidden="true"
-        data-player-track={recording ? 'recording' : speech ? 'speech' : 'idle'}
+        data-player-track={recording ? 'recording' : lastClock ? 'last-recording' : speech ? 'speech' : 'idle'}
         className="pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-slate-200/80 dark:bg-slate-800"
       >
-        {recording && (
+        {displayClock && (
           <div
             className={`h-full transition-[width] duration-150 motion-reduce:transition-none ${accent.progressFill}`}
-            style={{ width: `${recordingPercent(recording)}%` }}
+            style={{ width: `${recordingPercent(displayClock)}%` }}
           />
         )}
         {speech && <div className={`h-full w-full ${accent.progressFill}`} />}
@@ -872,7 +874,7 @@ export default function BottomPlayerBar({
                 </div>
               )}
 
-              {active && viewport?.visible && viewport.browsing && (
+              {active && viewport?.visible && viewport.browsing && (tableMode ? viewport.table.index >= 0 : bookQaMode) && (
                 <button type="button" className="min-h-11 font-semibold text-indigo-600 dark:text-indigo-300"
                   onClick={() => viewport.resume()}>Return to Playing</button>
               )}
@@ -983,7 +985,7 @@ export default function BottomPlayerBar({
               )}
 
               {/* 2. Actual Media Timeline (D4 — strictly real owned media only) */}
-              <PlayerTimeline timeline={player.timeline} progressFill={accent.progressFill} media={media} reserveSlot={active || player.timelineSlot}
+              <PlayerTimeline timeline={player.timeline || lastClock} historical={Boolean(lastClock)} progressFill={accent.progressFill} media={media} reserveSlot={active || player.timelineSlot}
                 phase={player.phase} source={player.sourceLabel} speechActive={speech} seek={(bookQaMode || (tableMode && player.domain === 'table')) && recording && snapshot.seek ? seconds => {
                   if (snapshot.seek(seconds)) refresh();
                 } : undefined} />

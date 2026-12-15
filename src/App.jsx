@@ -650,11 +650,6 @@ const MainApp = ({
   // FIX 1: Lock Body Scroll when Sidebar is Open (Prevent background scrolling)
   useEffect(() => executeBodyScrollLockEffect({ isMobile, isSidebarOpen }), [isMobile, isSidebarOpen]);
 
-  // --- FORCE HEADER SHOW WHEN SIDEBAR OPEN (MOBILE) ---
-  useEffect(() => executeSidebarHeaderVisibilityEffect({
-      isMobile, isSidebarOpen, isPlaying, isPaused, mobileTab, setShowAppBar
-  }), [isSidebarOpen, isMobile, isPlaying, isPaused, mobileTab]);
-
   const {
     stopSignalRef, pauseStateRef, playbackSessionRef, playbackResolveRef, batchStopSignalRef, currentAudioObjRef,
     generationAbortControllerRef, generatedAudioMetaRef, edgeTestAbortControllerRef, playbackModeRef, rateRef, playbackSequenceRef, playbackDelaysRef, vocabularyPlayOrderRef,
@@ -732,19 +727,26 @@ const MainApp = ({
 
 
   const viewportOwner = readOwnedPlaybackSession({ playbackContextRef, playbackSessionRef, stopSignalRef });
+  const sessionActive = !!viewportOwner || isPlaying;
+  useEffect(() => executeSidebarHeaderVisibilityEffect({
+    isMobile, isSidebarOpen, isPlaying: sessionActive, isPaused, mobileTab, setShowAppBar
+  }), [isSidebarOpen, isMobile, sessionActive, isPaused, mobileTab, setShowAppBar]);
   const viewport = usePlaybackViewport({
     owner: viewportOwner, mode, listContainerRef, isMobile, isAutoScrolling,
     visible: appVisible && (!isMobile || mobileTab === 'player') &&
       (mode === 'table' ? viewportOwner?.context === tableViewMode : bookQaMode && !!viewportOwner?.book),
     followRuntimeRef: activeRowFollowRuntimeRef, showAppBar, setShowAppBar
   });
+  const activeRowId = playingIndex ?? viewportOwner?.lastStarted?.target?.item?.id;
+  const audibleRow = mode === 'table' && viewport.visible && activeRowId != null
+    ? currentPlayerList.findIndex(item => item.id === activeRowId) : -1;
+  viewport.table = { listContainerRef, index: audibleRow, stride: rowHeights.table, isMobile, isAutoScrolling };
   const tableLayout = useTableViewport({
     active: mode === 'table' && appVisible && (!isMobile || mobileTab === 'player'),
     isMobile, listContainerRef, rowHeights, setRowHeights, setContainerHeight, setScrollTop,
     isAutoScrolling, tableViewMode, count: currentPlayerList.length,
     request: viewport.request, sessionId: viewport.id, followRuntimeRef: activeRowFollowRuntimeRef, paused: isPaused,
-    activeIndex: !viewport.browsing && viewport.visible && playingContext === tableViewMode
-      ? currentPlayerList.findIndex(item => item.id === playingIndex) : -1
+    activeIndex: viewport.browsing ? -1 : audibleRow
   });
   useEffect(() => executeUnsavedCsvBeforeUnloadEffect({ isCsvDirty }), [isCsvDirty]);
 
@@ -2599,13 +2601,23 @@ const MainApp = ({
       else if (listContainerRef.current) listContainerRef.current.scrollTop = val;
   };
 
-  const handleTabSwitch = (targetTab) => executeTableViewTabSwitch({
-    targetTab, tableViewMode, getScrollPos, viewScrollPosRef, isPlaying: !!viewportOwner && !viewport.browsing, playingContext,
+  const handleTabSwitch = (targetTab, returning = false) => executeTableViewTabSwitch({
+    targetTab, tableViewMode, getScrollPos, viewScrollPosRef, isPlaying: !!viewportOwner && (returning || !viewport.browsing), playingContext: viewportOwner?.context ?? playingContext, isPaused,
     isMobile, setShowAppBar, setMasterIndex, currentIndex, setStudyIndex, playingIndex,
     playlist, masterFilteredPlaylist, studyQueueSet, rowHeights, mode, justSwitchedTab, masterIndex, studyIndex,
     pendingScrollRestoration, isAutoScrolling, setScrollTop, setTableViewMode,
     setCurrentIndex, addLog
   });
+
+  const otherTable = viewportOwner?.context;
+  if (mode === 'table' && otherTable !== tableViewMode && activeRowId != null &&
+      (otherTable === 'master' ? masterFilteredPlaylist.some(row => row.id === activeRowId)
+        : otherTable === 'study' && studyQueueSet.has(activeRowId) && playlist.some(row => row.id === activeRowId))) {
+    viewport.returnToWorkspace = () => {
+      viewport.resume();
+      handleTabSwitch(otherTable, true);
+    };
+  }
 
   const handleMobileTabSwitch = targetMobileTab => {
     if (productionBook) setIsSidebarOpen(targetMobileTab === 'tools');

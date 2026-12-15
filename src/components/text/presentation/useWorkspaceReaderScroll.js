@@ -86,19 +86,19 @@ export const useWorkspaceReaderScroll = ({ rootRef, workspaceKey, enabled, onUse
         if (origin === 'playback' || origin === 'return') {
           desiredTop = position.scrollTop + adaptiveOffset(rect, readingBounds(viewport), block === 'entry');
         } else {
-        const safeTop = position.top + 16;
-        const safeBottom = Math.max(safeTop + 1, position.bottom - (window.innerWidth <= 767 ? 104 : 24));
-        if (origin === 'unit' && rect.top >= safeTop && rect.bottom <= safeBottom) return undefined;
-        const tallUnit = origin === 'unit' && rect.height > (position.bottom - position.top) * 0.75;
-        if (block === 'center' && !tallUnit) {
-          desiredTop = position.scrollTop + (rect.top + rect.bottom - safeTop - safeBottom) / 2;
-        } else if (block === 'start' || tallUnit || rect.top < safeTop) {
-          desiredTop = position.scrollTop + rect.top - safeTop;
-        } else if (rect.bottom > safeBottom && rect.top > safeTop) {
-          desiredTop = position.scrollTop + Math.min(rect.bottom - safeBottom, rect.top - safeTop);
-        } else {
-          return undefined;
-        }
+          const safeTop = position.top + 16;
+          const safeBottom = Math.max(safeTop + 1, position.bottom - (window.innerWidth <= 767 ? 104 : 24));
+          if (origin === 'unit' && rect.top >= safeTop && rect.bottom <= safeBottom) return undefined;
+          const tallUnit = origin === 'unit' && rect.height > (position.bottom - position.top) * 0.75;
+          if (block === 'center' && !tallUnit) {
+            desiredTop = position.scrollTop + (rect.top + rect.bottom - safeTop - safeBottom) / 2;
+          } else if (block === 'start' || tallUnit || rect.top < safeTop) {
+            desiredTop = position.scrollTop + rect.top - safeTop;
+          } else if (rect.bottom > safeBottom && rect.top > safeTop) {
+            desiredTop = position.scrollTop + Math.min(rect.bottom - safeBottom, rect.top - safeTop);
+          } else {
+            return undefined;
+          }
         }
       }
 

@@ -22,9 +22,9 @@ export const executeMobileHeaderScroll = ({
           }
 
           const step = currentScrollY - lastScrollY.current;
-  const previous = lastScrollY.distance || 0;
-  const diff = step * previous < 0 ? step : previous + step;
-  lastScrollY.distance = Math.abs(diff) > 10 ? 0 : diff;
+          const previous = lastScrollY.distance || 0;
+          const diff = step * previous < 0 ? step : previous + step;
+          lastScrollY.distance = Math.abs(diff) > 10 ? 0 : diff;
           if (diff > 10 && currentScrollY > 50) {
               setShowAppBar(false);
           } else if (diff < -10 || currentScrollY < 50) {

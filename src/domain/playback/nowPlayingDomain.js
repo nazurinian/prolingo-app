@@ -34,6 +34,13 @@ export const bindNowPlayingRuntime = (refs, target, sessionId = refs.playbackSes
     // A seek or buffer recovery can fire playing again on the same source.
     if (runtime?.media && previous?.media === runtime.media && previous.source === runtime.source
       && previous.provider === runtime.provider && previous.voice === runtime.voice) return;
+    if (!runtime && previous?.media && current.lastStarted?.presentation) {
+      // A historical clock is display-only, never a seekable timeline.
+      const clock = readNowPlayingMediaTimeline(previous.media);
+      if (clock?.elapsedSeconds != null) {
+        current.lastStarted.presentation.lastClock = { ...clock, seekable: false };
+      }
+    }
     observation.runtime = runtime;
     if (runtime && current.continuousPresentation) {
       const { media, ...source } = runtime;

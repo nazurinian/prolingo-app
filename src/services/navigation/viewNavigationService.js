@@ -1,6 +1,6 @@
 import { getMobilePlayerTopOffset } from '../../constants/layoutConstants';
 export const executeTableViewTabSwitch = ({
-  targetTab, tableViewMode, getScrollPos, viewScrollPosRef, isPlaying, playingContext,
+  targetTab, tableViewMode, getScrollPos, viewScrollPosRef, isPlaying, playingContext, isPaused,
   isMobile, setShowAppBar, setMasterIndex, currentIndex, setStudyIndex, playingIndex,
   playlist, masterFilteredPlaylist = playlist, studyQueueSet, rowHeights, mode, justSwitchedTab, masterIndex, studyIndex,
   pendingScrollRestoration, isAutoScrolling, setScrollTop, setTableViewMode,
@@ -16,7 +16,7 @@ export const executeTableViewTabSwitch = ({
 
       // FIX: Smart Header Visibility on Tab Switch
       if (isMobile) {
-          if (isSwitchingToPlayingContext) {
+          if (isSwitchingToPlayingContext && !isPaused) {
               setShowAppBar(false); 
           } else {
               setShowAppBar(true);

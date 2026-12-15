@@ -1,7 +1,7 @@
 import { tableJobLabel, getTableBatchTelemetrySnapshot, subscribeTableBatchTelemetry } from '../../services/audio/audioBatchTelemetryService.js';
 import React, { useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { SlidersHorizontal } from 'lucide-react';
+import FloatingPlaybackControls from './FloatingPlaybackControls.jsx';
 import Header from './Header';
 import { SHARED_CONTROL_TOKENS } from '../text/presentation/sharedDesignTokens.js';
 import BottomPlayerBar from './BottomPlayerBar';
@@ -95,6 +95,39 @@ export const renderMainAppShellView = (props) => {
   } = props;
   const uatTabHeight = uatTabSlot ? 36 : 0;
 
+  const tablePlayerAudioSourceControls = <PlayerAudioSourceControls
+                currentMapCount={currentMapCount}
+                mode={mode}
+                renderStatusBadge={renderStatusBadge}
+                preferLocalAudio={preferLocalAudio}
+                setPreferLocalAudio={setPreferLocalAudio}
+                isSystemBusy={isSystemBusy}
+                tableAudioVoiceOptions={tableAudioVoiceOptions}
+                tableLocalAudioVoiceMode={tableLocalAudioVoiceMode}
+                setTableLocalAudioVoiceMode={setTableLocalAudioVoiceMode}
+                tableAudioVoicePriority={tableAudioVoicePriority}
+                moveTableLocalAudioVoicePriority={moveTableLocalAudioVoicePriority}
+                pendingFolder={tableData?.pendingFolder || null}
+                onApprovePendingFolder={tableData?.approveFolder || null}
+              />;
+  const tablePlayerBrowserTtsControls = <PlayerBrowserTtsControls
+                voices={voices}
+                selectedVoice={selectedVoice}
+                setSelectedVoice={setSelectedVoice}
+                isSystemBusy={isSystemBusy}
+                mode={mode}
+                indonesianVoices={indonesianVoices}
+                selectedIndonesianVoice={selectedIndonesianVoice}
+                setSelectedIndonesianVoice={setSelectedIndonesianVoice}
+                showIndonesianVoice={showIndonesianBrowserVoice}
+                structuredTextModeActive={structuredTextModeActive}
+                rate={rate}
+                setRate={setRate}
+                meaningRate={meaningRate}
+                setMeaningRate={setMeaningRate}
+                ratesLinked={ratesLinked}
+                setRatesLinked={setRatesLinked}
+              />;
   const showWorkspaceControls = !productionBook || mode === 'table' || bookQaMode;
   const mobileTextDocuments = mode === 'text' ? [
     ...(textLibraryCatalog?.rootDocuments || []),
@@ -203,21 +236,7 @@ export const renderMainAppShellView = (props) => {
               />
 
               {sidebarSection === 'player' && mode === 'table' && <>
-              <PlayerAudioSourceControls
-                currentMapCount={currentMapCount}
-                mode={mode}
-                renderStatusBadge={renderStatusBadge}
-                preferLocalAudio={preferLocalAudio}
-                setPreferLocalAudio={setPreferLocalAudio}
-                isSystemBusy={isSystemBusy}
-                tableAudioVoiceOptions={tableAudioVoiceOptions}
-                tableLocalAudioVoiceMode={tableLocalAudioVoiceMode}
-                setTableLocalAudioVoiceMode={setTableLocalAudioVoiceMode}
-                tableAudioVoicePriority={tableAudioVoicePriority}
-                moveTableLocalAudioVoicePriority={moveTableLocalAudioVoicePriority}
-                pendingFolder={tableData?.pendingFolder || null}
-                onApprovePendingFolder={tableData?.approveFolder || null}
-              />
+              {tablePlayerAudioSourceControls}
 
               </>}
 
@@ -277,24 +296,7 @@ export const renderMainAppShellView = (props) => {
               />}
 
               {sidebarSection === 'player' && mode === 'table' && <>
-              <PlayerBrowserTtsControls
-                voices={voices}
-                selectedVoice={selectedVoice}
-                setSelectedVoice={setSelectedVoice}
-                isSystemBusy={isSystemBusy}
-                mode={mode}
-                indonesianVoices={indonesianVoices}
-                selectedIndonesianVoice={selectedIndonesianVoice}
-                setSelectedIndonesianVoice={setSelectedIndonesianVoice}
-                showIndonesianVoice={showIndonesianBrowserVoice}
-                structuredTextModeActive={structuredTextModeActive}
-                rate={rate}
-                setRate={setRate}
-                meaningRate={meaningRate}
-                setMeaningRate={setMeaningRate}
-                ratesLinked={ratesLinked}
-                setRatesLinked={setRatesLinked}
-              />
+              {tablePlayerBrowserTtsControls}
 
               </>}
 
@@ -582,30 +584,12 @@ export const renderMainAppShellView = (props) => {
         />
       )}
 
-      {bookQaMode && mode === 'text' && typeof onToggleBookQaQuickAudio === 'function' && (!isMobile || mobileTab === 'player') && !playerDetails && (
-        <button
-          type="button"
-          onClick={onToggleBookQaQuickAudio}
-          aria-label="Quick Audio"
-          title={bookQaQuickAudioSpeedLabel === 'Choose audio' ? 'Quick Audio — Choose audio' : `Quick Audio (${bookQaQuickAudioSpeedLabel})`}
-          aria-expanded={bookQaQuickAudioOpen}
-          data-book-qa-quick-audio-trigger={isMobile ? 'mobile' : 'desktop'}
-          style={{
-            bottom: isMobile
-              ? 'calc(var(--prolingo-player-height, 108px) + 10px)'
-              : 'calc(var(--prolingo-player-height, 74px) + 14px)'
-          }}
-          className={`fixed z-30 h-11 w-11 rounded-full border inline-flex items-center justify-center shadow-lg transition-colors motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
-            isMobile ? 'right-3.5' : 'right-5'
-          } ${
-            bookQaQuickAudioOpen
-              ? 'border-indigo-600 bg-indigo-600 text-white'
-              : 'border-slate-200/95 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 text-indigo-600 dark:text-indigo-300 hover:border-indigo-400 dark:hover:border-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 backdrop-blur-sm'
-          }`}
-        >
-          <SlidersHorizontal aria-hidden="true" className="h-5 w-5" />
-        </button>
-      )}
+      {(mode === 'table' || bookQaMode) && (!isMobile || mobileTab === 'player') &&
+        <FloatingPlaybackControls key={mode} table={mode === 'table'} mobile={isMobile} expanded={playerDetails}
+          bookOpen={bookQaQuickAudioOpen} toggleBook={onToggleBookQaQuickAudio} speed={bookQaQuickAudioSpeedLabel}>
+          {tablePlayerAudioSourceControls}
+          {tablePlayerBrowserTtsControls}
+        </FloatingPlaybackControls>}
       {bookQaMode && bookQaQuickAudioSlot}
       {bookQaAudioStudioSlot}
     </div>

@@ -48,8 +48,8 @@ export function useTableViewport({ active, isMobile, listContainerRef, rowHeight
         const changed = lastTarget?.index !== activeIndex || lastTarget?.sessionId !== sessionId
           || lastTarget?.request !== request || lastTarget?.list !== list;
         if (!changed && (paused || isAutoScrolling.current)) return;
-        const inset = isMobile && (paused || request?.direction === 'return' && lastTarget?.request !== request)
-          ? Math.max(0, document.querySelector('[data-app-header]')?.getBoundingClientRect().bottom || 0) : 0;
+        const header = isMobile && document.querySelector('[data-app-header]');
+        const inset = header && !header.classList.contains('-translate-y-full') ? header.offsetHeight : 0;
         const destination = tableParking({ list, isMobile, index:activeIndex, stride, inset });
         if (destination == null) return;
         previous.current = { index:activeIndex, sessionId, request, list };

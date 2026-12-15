@@ -162,6 +162,7 @@ export const useCardPresentationFollow = ({
 
   const cursorState = cursor?.state || 'idle';
   const cursorCardId = cursor?.cardId || null;
+  const cursorSession = cursor?.sessionId;
   const cursorUnitId = cursor?.unitId || null;
   const cursorSegmentId = cursor?.segmentId || null;
   const cursorChannel = cursor?.channel || null;
@@ -171,7 +172,7 @@ export const useCardPresentationFollow = ({
     if (!enabled || followScrollBlocked || !rootRef?.current || cursorState !== 'playing' || !cursorCardId) return undefined;
     if (workspaceId && focusTarget?.documentId === workspaceId && focusTarget?.blockId) return undefined;
     const lastNav = Math.max(internalNavRef.current || 0, lastUserNavigationAt || 0);
-    if (lastNav && Date.now() - lastNav < USER_NAVIGATION_GRACE_MS) return undefined;
+    if (!cursor?.continuousPresentation && lastNav && Date.now() - lastNav < USER_NAVIGATION_GRACE_MS) return undefined;
 
     const entry = lastRevealedCardIdRef.current !== cursorCardId;
     lastRevealedCardIdRef.current = cursorCardId;
@@ -189,6 +190,8 @@ export const useCardPresentationFollow = ({
     focusTarget?.documentId,
     focusTarget?.blockId,
     cursorCardId,
+    cursorSession,
+    cursor?.continuousPresentation,
     cursorUnitId,
     cursorSegmentId,
     cursorChannel,

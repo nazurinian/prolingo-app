@@ -37,3 +37,13 @@ export function tableParking({ list, isMobile, index, stride, inset = 0 }) {
   const top = origin + index * stride - sticky - (isMobile ? 10 + inset : parseFloat(getComputedStyle(rows.parentElement).paddingTop) || 0);
   return Math.min(Math.max(0, top), Math.max(0, element.scrollHeight - element.clientHeight));
 }
+
+export function returnNeeded(rect, zone, shown) {
+  const height = zone.bottom - zone.top;
+  if (rect.height > height) {
+    const visible = Math.min(rect.bottom, zone.bottom) - Math.max(rect.top, zone.top);
+    return visible / height < (shown ? .55 : .35);
+  }
+  const clipped = Math.max(zone.top - rect.top, rect.bottom - zone.bottom);
+  return clipped > (shown ? 2 : 6);
+}
