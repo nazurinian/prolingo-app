@@ -740,6 +740,7 @@ const MainApp = ({
   const activeRowId = playingIndex ?? viewportOwner?.lastStarted?.target?.item?.id;
   const audibleRow = mode === 'table' && viewport.visible && activeRowId != null
     ? currentPlayerList.findIndex(item => item.id === activeRowId) : -1;
+  viewport.running = sessionActive && !isPaused;
   viewport.table = { listContainerRef, index: audibleRow, stride: rowHeights.table, isMobile, isAutoScrolling };
   const tableLayout = useTableViewport({
     active: mode === 'table' && appVisible && (!isMobile || mobileTab === 'player'),

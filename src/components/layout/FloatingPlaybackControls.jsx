@@ -39,10 +39,26 @@ function needsReturn(view, table, shown) {
   return Math.abs(Math.max(0, Math.min(element.scrollHeight-element.clientHeight, desired)) - element.scrollTop) > 2;
 }
 
-export default function FloatingPlaybackControls({ table, mobile, expanded, bookOpen, toggleBook, speed, children }) {
+export default function FloatingPlaybackControls({ table, mobile, sidebar, expanded, bookOpen, toggleBook, speed, children }) {
   const view = useContext(PlaybackViewport);
   const [open, setOpen] = useState(false);
-  const [hidden, setHidden] = useState(false);
+  const [dock, setDock] = useState(null);
+  React.useLayoutEffect(() => {
+    // Use the measured player row when a floating circle would cover content.
+    const place = () => {
+      const content = document.querySelector(table ? '[data-table-rows]' : '[data-book-reader-content], [data-text-structured-player]');
+      const safe = content && innerWidth - content.getBoundingClientRect().right >= 72;
+      setDock(mobile || !safe ? document.querySelector('[data-player-auxiliary]') : null);
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    const main = document.querySelector('main[data-learning-environment]');
+    if (main) observer.observe(main);
+    const rows = main?.querySelector('[data-table-rows]');
+    if (rows) observer.observe(rows);
+    window.addEventListener('resize',place);
+    return () => { observer.disconnect(); window.removeEventListener('resize',place); };
+  }, [mobile,table,sidebar,view?.table.index]);
   const [show, setShow] = useState(false);
   const trigger = useRef(null);
   const panel = useRef(null);
@@ -58,7 +74,8 @@ export default function FloatingPlaybackControls({ table, mobile, expanded, book
     announcePresentationOverlayOpen(OVERLAY_SOURCES.QUICK_AUDIO);
     setOpen(true);
   };
-  useViewDestination('quick', openTable, table);
+  useViewDestination('quick', openTable, table && !sidebar && !view?.running);
+  useEffect(() => { if (sidebar || view?.running) setOpen(false); }, [sidebar,view?.running]);
   usePresentationOverlayFocus({open, panelRef:panel, kind:'quick', onClose:()=>setOpen(false), returnFocus:()=>trigger.current});
   useEffect(() => open ? subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.QUICK_AUDIO,()=>setOpen(false)) : undefined,[open]);
 
@@ -66,15 +83,11 @@ export default function FloatingPlaybackControls({ table, mobile, expanded, book
     if (!view) return;
     let timer;
     const list = view.table.listContainerRef.current;
-    const scroller = mobile ? document.scrollingElement : list;
+
     const measure = () => {
       const next = needsReturn(latest.current, table, shown.current);
       shown.current = next;
       setShow(next);
-      if (table) {
-        const toolbar = list?.querySelector('[data-master-toolbar-shell]');
-        setHidden(Boolean(toolbar?.style.transform && scroller.scrollHeight > scroller.clientHeight + 50));
-      }
     };
     const settle = () => {
       clearTimeout(timer);
@@ -100,28 +113,35 @@ export default function FloatingPlaybackControls({ table, mobile, expanded, book
   }, [view?.id, view?.visible, table, mobile]);
 
   if (!view) return null;
-  const circle = `h-11 w-11 rounded-full border inline-flex items-center justify-center shadow-lg motion-safe:transition-opacity ${SHARED_CONTROL_TOKENS.focusRing}`;
+  const canReturn = Boolean(!sidebar && (view.visible || view.returnToWorkspace) && show && !quick);
+  const canQuick = !sidebar && !view.running && !expanded;
+  const circle = visible => `inline-flex shrink-0 h-11 w-11 items-center justify-center rounded-full border shadow-sm
+    motion-safe:transition-opacity duration-[220ms] motion-reduce:transition-none
+    border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-300 hover:border-indigo-400
+    ${visible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'} ${SHARED_CONTROL_TOKENS.focusRing}`;
+  const controls = <div className={dock
+    ? 'contents'
+    : 'fixed z-30 flex flex-col items-center gap-2 pointer-events-none right-5'}
+    style={dock ? undefined : { bottom:'calc(var(--prolingo-player-height, 74px) + 14px)' }}>
+    <button type="button" aria-label="Return to Playing" title="Return to Playing"
+      disabled={!canReturn} aria-hidden={!canReturn} className={`order-1 ${circle(canReturn)}`}
+      onClick={e=>{
+        if (e.detail === 0) document.querySelector('[data-global-player] button[aria-label$="playback"]:not(:disabled)')?.focus({preventScroll:true});
+        setShow(false);
+        shown.current = false;
+        if (view.returnToWorkspace) view.returnToWorkspace();
+        else view.resume();
+      }}><LocateFixed aria-hidden="true" size={21}/></button>
+    <button type="button" ref={trigger} aria-label="Quick Audio" aria-expanded={quick}
+      disabled={!canQuick} aria-hidden={!canQuick}
+      data-book-qa-quick-audio-trigger={table ? undefined : mobile ? 'mobile' : 'desktop'}
+      title={table ? 'Quick Audio' : speed === 'Choose audio' ? 'Quick Audio - Choose audio' : `Quick Audio (${speed})`}
+      onClick={table ? openTable : toggleBook} className={`order-3 ${circle(canQuick)}`}>
+      <SlidersHorizontal aria-hidden="true" size={20}/>
+    </button>
+  </div>;
   return <>
-    <div className={`fixed z-30 flex flex-col items-center gap-2 pointer-events-none ${mobile ? 'right-3.5' : 'right-5'}`}
-      style={{bottom:mobile ? 'calc(var(--prolingo-player-height, 108px) + 10px)' : 'calc(var(--prolingo-player-height, 74px) + 14px)'}}>
-      {(view.visible || view.returnToWorkspace) && show && !quick && <button type="button" aria-label="Return to Playing" title="Return to Playing"
-        className={`${circle} pointer-events-auto bg-indigo-600 border-indigo-700 text-white`}
-        onClick={e=>{
-          if (e.detail === 0) document.querySelector('[data-global-player] button:not(:disabled)')?.focus({preventScroll:true});
-          setShow(false);
-          shown.current = false;
-          if (view.returnToWorkspace) view.returnToWorkspace();
-          else view.resume();
-        }}><LocateFixed aria-hidden="true" size={21}/></button>}
-      {!expanded && <button type="button" ref={trigger} aria-label="Quick Audio" aria-expanded={quick}
-        data-book-qa-quick-audio-trigger={table ? undefined : mobile ? 'mobile' : 'desktop'}
-        title={table ? 'Quick Audio' : speed === 'Choose audio' ? 'Quick Audio - Choose audio' : `Quick Audio (${speed})`}
-        onClick={table ? openTable : toggleBook}
-        className={`${circle} ${hidden && !quick ? 'opacity-0 pointer-events-none focus:opacity-100 focus:pointer-events-auto' : 'pointer-events-auto'}
-          ${quick ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-300 hover:border-indigo-400'}`}>
-        <SlidersHorizontal aria-hidden="true" size={20}/>
-      </button>}
-    </div>
+    {dock ? createPortal(controls,dock) : controls}
     {open && createPortal(<>
       <button type="button" tabIndex={-1} aria-label="Close Quick Audio" className="fixed inset-0 z-[80] bg-slate-950/35" onClick={()=>setOpen(false)}/>
       <section role="dialog" aria-modal="true" aria-label="Quick Audio" ref={panel} tabIndex={-1}

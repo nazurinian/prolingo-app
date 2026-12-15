@@ -585,7 +585,7 @@ export const renderMainAppShellView = (props) => {
       )}
 
       {(mode === 'table' || bookQaMode) && (!isMobile || mobileTab === 'player') &&
-        <FloatingPlaybackControls key={mode} table={mode === 'table'} mobile={isMobile} expanded={playerDetails}
+        <FloatingPlaybackControls sidebar={isSidebarOpen} key={mode} table={mode === 'table'} mobile={isMobile} expanded={playerDetails}
           bookOpen={bookQaQuickAudioOpen} toggleBook={onToggleBookQaQuickAudio} speed={bookQaQuickAudioSpeedLabel}>
           {tablePlayerAudioSourceControls}
           {tablePlayerBrowserTtsControls}

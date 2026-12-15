@@ -233,6 +233,9 @@ export default function BottomPlayerBar({
   const [repeatMenuOpen, setRepeatMenuOpen] = useState(false);
   const [bufferingMedia, setBufferingMedia] = useState(null);
   const [, refresh] = useReducer(revision => revision + 1, 0);
+  const auxiliary = (tableMode || bookQaMode) && viewport && (
+    <div data-player-auxiliary="" className="contents" />
+  );
   const detailsId = useId();
   const noticeId = useId();
   const repeatMenuId = useId();
@@ -632,7 +635,7 @@ export default function BottomPlayerBar({
                 <Square aria-hidden="true" size={14} className="fill-current" />
               </button>
 
-              <div className="flex items-center gap-2">
+              <div className="order-2 flex items-center gap-2 max-[360px]:gap-1">
                 <button
                   type="button"
                   className={secondaryControlClass}
@@ -662,9 +665,10 @@ export default function BottomPlayerBar({
                 </button>
               </div>
 
+              {auxiliary}
               <button
                 type="button"
-                className={secondaryControlClass}
+                className={`order-4 ${secondaryControlClass}`}
                 aria-label={expanded ? 'Collapse player details' : 'Expand player details'}
                 ref={toggleRef}
                 aria-expanded={expanded}
@@ -717,6 +721,7 @@ export default function BottomPlayerBar({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0 prolingo-text-player-controls">
+              {auxiliary}
               <button
                 type="button"
                 className={secondaryControlClass}
