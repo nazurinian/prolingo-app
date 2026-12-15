@@ -1,5 +1,7 @@
 # FPM-06 correction record ? before and after
 
+> **Current update, 16 December 2026.** See [Targeted Owner correction](#targeted-owner-correction). Older Neon assignments and toolbar policies below are historical.
+
 **Codex checkpoint, 15 December 2026. GO for Neon CB-E/F.** F06-03 and all final presentation qualification remain pending. This record supplements [the original Owner checklist](PROLINGO_V6_FPM06_OWNER_UAT_CHECKLIST.md). It does not change any V01?V25 result or confer Stable approval.
 
 - **Before** ? accepted runtime `95fd597abef4cd279119f54e75528a4037cf5bf0`. Starting HEAD `5a0ffd7b61a4c8ea92e17531fece502445f344d9` differs only by the checklist.
@@ -185,3 +187,70 @@ Integrated Quick, Return, filtering, virtualized remount, transport, mixed-sourc
 - One final `npm run build` passed with 2,148 modules transformed. Vite warned about the large JavaScript chunk and stale browser compatibility data. No dependencies changed.
 - Existing evidence reused for baseline V07 behavior, historical player contracts and Reader navigation. No repeat of the original checklist. No actual paid audio, live Combination bank qualification, broad recovery or physical-device campaign.
 - Neon should append final visual results here, including matched screenshots, the integrated runtime and any geometry changes. Owner should retest V19.6, V20.7, V24.7 and the supplementary D01 behaviors on actual learning sessions. No historical acceptance is changed.
+
+## Targeted Owner correction
+
+16 December 2026. From clean 4c8cf9ae36573280eee8307467f04c7c13cb1c85 to runtime 75a12e447665fc48cb43a9336160d1aed0f1fda1. No intervening CB-E/F changes. Original UAT evidence unchanged. Recommend targeted Owner evaluation only.
+
+### TC-01 ? reopened F06-02
+
+The earlier test settled a recording while its duration remained available. The rendered fixture exposed a missing case. If duration becomes invalid before settlement, sampling only at settlement loses the clock. Source presentation can also change to a generic gap label. The new implementation remembers valid timing by media identity in a WeakMap. Settlement can use that sample without retaining live seek permission. Between steps the compact status includes the last channel and source with a transition indicator. The drawer keeps its content and shows Last recording.
+
+The controlled Edge test exposed the existing runtime publisher in a disposable Vite response, injected a recording-shaped EventTarget at 7 of 12 seconds, invalidated duration, emitted emptied and settled it. It then published speech. This exercises the actual mounted Table player, not a native decoder. The before clock disappeared at settlement. After, the last clock and bar remained, the slider disappeared and EN speech removed historical timing. A controlled sequence then advanced to [ID speech](evidence/fpm06/tc/idFINAL.png). Expanded height stayed 451 px across these four samples, versus 443 px before the control-row adjustment. A separate controlled Once run reached Ready. Inspect the real Owner recording, long text wraps, native buffering, repeat and Combination before closing V24.7. This fixture demonstrates a failure mechanism, without proving it explains every Owner transition.
+
+### TC-02 ? F06-03
+
+The original embedded header blended into the body and the vertical Focus stage reserved substantial edge space. Slate headers now distinguish the unchanged reading body. Focus uses a recessed surround and raised active surface. Segment uses a tinted study region. Paragraph rails are 2 px. Vertical multi-Unit slides use 84% of the bounded stage instead of 78% mobile / 74% desktop. The remaining space preserves neighbor context. Long passages still scroll internally. Full is excluded. Verify comfort, dark contrast, mixed Turn accents, ID and swipe behavior with Owner content. No visual acceptance claimed.
+
+### TC-03 ? Table
+
+Previously the toolbar could translate away while occupying a sticky layout slot. Removed direction listeners, transforms and sticky offsets. The toolbar scrolls naturally. Parking starts from the mounted row container and uses actual header clearance and natural limits. The width-change anchor now uses that same origin. Manual Filters unchanged. In Edge at 390 ? 800, moving to Card 2, browsing to 629 px and returning restored scroll 378 px, with the row at 10 px and the toolbar bottom at ?226 px. No transformed placeholder. A stale listener cleanup reference found during verification was removed before the final checkpoint. Reuse prior virtualized-list checks, with desktop and extreme boundaries still worth Owner review.
+
+### TC-04 ? Quick and Return
+
+Quick previously followed toolbar movement and could cover translations. It now follows sidebar and logical session state, including pending gaps. Expanded Details remains guarded. Buttons share 44 px circles and 220 ms fades, disabled and hidden from accessibility when inactive. Reduced motion omits the transition. Return retains D01 visibility thresholds. A deliberate placement change needs Owner feedback. Mobile and views without 72 px of clear right margin reserve slots in the player row, keeping Play centered on mobile. With a clear desktop margin, the original measured stack remains. This avoids floating over words without adding trailing rows.
+
+Edge showed Quick hidden during active playback, [Return alone while browsing](evidence/fpm06/tc/tcaway.png), both on [Table pause](evidence/fpm06/tc/tcpause.png) and [Book pause](evidence/fpm06/tc/bookpause.png), and [Quick after paused Return](evidence/fpm06/tc/tcreturn.png). Book returned to the same paused sentence. Escape restored Quick focus. [360 px check](evidence/fpm06/tc/narrow.png). Verify desktop sidebar/overlay combinations and ordinary-motion timing separately.
+
+### Matched captures
+
+Disposable Edge, 390 ? 800, reduced motion. Journey to London first paragraph at scroll 280, light and dark. Standard Table demo expanded player with matched source events. PRE is the starting checkout and FINAL includes all four corrections. No live provider or physical-device evidence.
+
+| Scenario | Baseline | Candidate |
+|---|---|---|
+| cardlight | [Before](evidence/fpm06/tc/cardlightPRE.png) | [After](evidence/fpm06/tc/cardlightFINAL.png) |
+| carddark | [Before](evidence/fpm06/tc/carddarkPRE.png) | [After](evidence/fpm06/tc/carddarkFINAL.png) |
+| focuslight | [Before](evidence/fpm06/tc/focuslightPRE.png) | [After](evidence/fpm06/tc/focuslightFINAL.png) |
+| focusdark | [Before](evidence/fpm06/tc/focusdarkPRE.png) | [After](evidence/fpm06/tc/focusdarkFINAL.png) |
+| segmentlight | [Before](evidence/fpm06/tc/segmentlightPRE.png) | [After](evidence/fpm06/tc/segmentlightFINAL.png) |
+| segmentdark | [Before](evidence/fpm06/tc/segmentdarkPRE.png) | [After](evidence/fpm06/tc/segmentdarkFINAL.png) |
+| live | [Before](evidence/fpm06/tc/livePRE.png) | [After](evidence/fpm06/tc/liveFINAL.png) |
+| gap | [Before](evidence/fpm06/tc/gapPRE.png) | [After](evidence/fpm06/tc/gapFINAL.png) |
+| speech | [Before](evidence/fpm06/tc/speechPRE.png) | [After](evidence/fpm06/tc/speechFINAL.png) |
+
+### Verification and exact implementation scope
+
+node scripts/check-f06.mjs passed. One integrated production build passed with a large-chunk warning. The previously observed local blob ERR_FILE_NOT_FOUND recurred at disposable startup. Its cause remains unverified. No broad UAT, paid generation or release action.
+
+```
+75a12e447665fc48cb43a9336160d1aed0f1fda1 TC-04 Gate Quick Audio by session state and keep circular controls clear of reading text
+
+src/App.jsx
+src/components/layout/BottomPlayerBar.jsx
+src/components/layout/FloatingPlaybackControls.jsx
+src/components/layout/MainAppShellView.jsx
+c613036f026bc4cbbda7274310fa541d584677fb TC-03 Keep Master controls in normal flow and measure parking from the real list origin
+
+src/components/table/PlaylistViewport.jsx
+src/hooks/useTableViewport.js
+src/services/navigation/readingGeometry.js
+5516db9974c131d18ed644a6146fe4ce63d1af78 TC-02 Separate embedded Book headers, reading bodies and study surfaces
+
+src/components/text/TextStructuredPlayer.jsx
+src/components/text/presentation/sharedFocusCarousel.css
+ba4442c8936b5e484db7c83fcf13afb6f2222af4 TC-01 Preserve last valid player timing through metadata loss and distinguish transitions
+
+src/components/layout/BottomPlayerBar.jsx
+src/domain/playback/globalPlayerPresentationDomain.js
+src/domain/playback/nowPlayingDomain.js
+```

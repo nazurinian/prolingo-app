@@ -9,3 +9,14 @@ Runtime 95fd597abef4cd279119f54e75528a4037cf5bf0, historical Owner evidence 5a0f
 5. Neon CB-E/F owns final floating/player polish and F06-03 / V19.6 Reader hierarchy. Preserve Full and semantics. Owner evaluation follows.
 
 Use disposable controlled checks per checkpoint and one final production build. No U09, storage, generation, release, push or deployment work. Record before/after and verification limits separately.
+
+## 16 December 2026 ? Owner supersession for TC-01?04
+
+This amendment takes priority over the historical CB decisions above. Codex owns these targeted corrections. Historical engineering checks do not imply Owner acceptance.
+
+- TC-01 reopens F06-02 / V24.7. Preserve the coherent last started presentation across gaps, label historical time explicitly, and only seek on valid current recordings. No historical clock on live speech. Terminal cleanup remains authoritative.
+- TC-02 addresses F06-03 / V19.6 directly in embedded Card, Focus and Segment. Preserve Full, language and speaker semantics and carousel interaction. Owner visual decision remains open.
+- TC-03 replaces all Table toolbar directional and sticky rules with normal document flow. Preserve manual mobile Filters, natural limits and top parking. Independent application header recovery remains.
+- TC-04 supersedes directional Quick rules in V20.7. Quick requires a closed sidebar and inactive or paused transport, subject to overlay guards. Return remains independently actionable. Use matching circles, 220 ms opacity with reduced-motion override and no invisible input targets. Reserve safe space where an overlay would cover reading text.
+
+All remaining D01 and data protections continue. See the [behavioral record](PROLINGO_V6_FPM06_CORRECTION_BEFORE_AFTER.md) for the candidate and limits.
