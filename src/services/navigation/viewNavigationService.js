@@ -26,49 +26,13 @@ export const executeTableViewTabSwitch = ({
       if (tableViewMode === 'master') setMasterIndex(currentIndex);
       else setStudyIndex(currentIndex);
 
-      // --- LOGIC BARU: INSTANT JUMP JIKA PLAYING (Meniru handleMobileTabSwitch) ---
-      let nextPos = 0;
-      
-      if (isSwitchingToPlayingContext && playingIndex !== null) {
-          // Jika playing & switch ke context yang sama, HITUNG POSISI target
-          const _activeItem = playlist.find(p => p.id === playingIndex); // Note: playlist used directly might need filtering context logic if complex
-          
-          // Filter playlist based on target tab to get correct index
-          const targetList = targetTab === 'study' ? playlist.filter(item => studyQueueSet.has(item.id)) : masterFilteredPlaylist;
-          const targetItem = targetList.find(p => p.id === playingIndex);
-
-          if (targetItem) {
-              const idx = targetList.indexOf(targetItem);
-              const rowH = rowHeights[mode];
-              
-              // Hitung posisi (Mobile vs Desktop logic)
-              if (isMobile) {
-                  const containerPadding = getMobilePlayerTopOffset(mode);
-                  const targetIdx = mode === 'table' ? idx : Math.max(0, idx - 1);
-                  nextPos = containerPadding + (targetIdx * rowH);
-                  setShowAppBar(false); // Force hide header
-              } else {
-                  nextPos = idx * rowH;
-              }
-              
-              // Non-aktifkan auto scroll useEffect karena kita sudah manual set
-              justSwitchedTab.current = false; 
-          } else {
-              // Fallback ke posisi tersimpan
-              nextPos = viewScrollPosRef.current[targetTab] || 0;
-          }
-      } else {
-          // Jika tidak playing, restore posisi biasa
-          nextPos = viewScrollPosRef.current[targetTab] || 0;
-          justSwitchedTab.current = false;
-      }
-
-      // 3. SET PENDING SCROLL RESTORATION & BLOCK HEADER HIDING
-      pendingScrollRestoration.current = nextPos;
-      isAutoScrolling.current = true; 
-
-      // 4. UPDATE STATE
-      setScrollTop(nextPos); 
+      // Only restore independent reading positions here. The destination list
+      // must mount before its viewport owner can measure the playing row.
+      const list = targetTab === 'study' ? playlist.filter(item => studyQueueSet.has(item.id)) : masterFilteredPlaylist;
+      const follow = isSwitchingToPlayingContext && list.some(item => item.id === playingIndex);
+      justSwitchedTab.current = false;
+      pendingScrollRestoration.current = follow ? null : viewScrollPosRef.current[targetTab] || 0;
+      if (!follow) setScrollTop(pendingScrollRestoration.current);
       setTableViewMode(targetTab);
       
       if (playingContext === targetTab && playingIndex !== null) {
@@ -95,7 +59,7 @@ export const executeMobileTabSwitch = ({
       }
 
       // If entering Player tab, restore scroll
-      if (targetMobileTab === 'player') {
+      if (targetMobileTab === 'player' && !(mode === 'table' && isPlaying)) {
           let targetPos = 0;
           
           if (isPlaying && currentIndex !== null) {

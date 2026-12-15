@@ -139,21 +139,21 @@ const beginSmoothUnlockWatch = ({ isMobile, isAutoScrolling, followRuntimeRef })
   }, 50);
 };
 
-const scrollToResolvedIndex = ({
+export const scrollToResolvedIndex = ({
   idx, rowH, mode, behavior = 'smooth', isMobile, isAutoScrolling,
   isSidebarOpen, mobileTab, setShowAppBar, listContainerRef, followRuntimeRef,
-  setScrollTop = null
+  setScrollTop = null, destination = null
 }) => {
   cancelActiveRowVisualFollow({ isAutoScrolling, followRuntimeRef, markResumePending: false });
   isAutoScrolling.current = true;
 
-  if (isMobile) {
+  if (isMobile && destination == null) {
     if (!isSidebarOpen && mobileTab === 'player' && document.documentElement.scrollHeight > innerHeight + 50) setShowAppBar(false);
     else setShowAppBar(true);
   }
 
   if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) behavior = 'auto';
-  const target = resolveTargetScroll({ idx, rowH, mode, isMobile });
+  const target = destination ?? resolveTargetScroll({ idx, rowH, mode, isMobile });
   if (isMobile) {
     window.scrollTo({ top: target, behavior });
   } else if (listContainerRef.current) {

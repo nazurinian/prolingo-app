@@ -1,3 +1,4 @@
+import { adaptiveOffset, readingBounds } from '../../../services/navigation/readingGeometry.js';
 import { createContext, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { isPrefersReducedMotion, resolveSafeScrollContainer } from './sharedCardPresentationUtils.js';
 
@@ -82,6 +83,9 @@ export const useWorkspaceReaderScroll = ({ rootRef, workspaceKey, enabled, onUse
       let desiredTop = 0;
       if (target) {
         const rect = target.getBoundingClientRect();
+        if (origin === 'playback' || origin === 'return') {
+          desiredTop = position.scrollTop + adaptiveOffset(rect, readingBounds(viewport), block === 'entry');
+        } else {
         const safeTop = position.top + 16;
         const safeBottom = Math.max(safeTop + 1, position.bottom - (window.innerWidth <= 767 ? 104 : 24));
         if (origin === 'unit' && rect.top >= safeTop && rect.bottom <= safeBottom) return undefined;
@@ -94,6 +98,7 @@ export const useWorkspaceReaderScroll = ({ rootRef, workspaceKey, enabled, onUse
           desiredTop = position.scrollTop + Math.min(rect.bottom - safeBottom, rect.top - safeTop);
         } else {
           return undefined;
+        }
         }
       }
 

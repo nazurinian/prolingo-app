@@ -1,6 +1,7 @@
 import BookPlaybackButton from './presentation/BookPlaybackButton.jsx';
 import BookPlaybackInfo from './presentation/BookPlaybackInfo.jsx';
 import BookSplitCoverageIndicator, { bookCoverageSystemTone } from './book/BookSplitCoverageIndicator.jsx';
+import { audibleTarget, revealAudibleTarget } from './presentation/useCardPresentationFollow.js';
 import { PlaybackViewport } from '../../hooks/usePlaybackViewport.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -976,6 +977,7 @@ export const TextStructuredPlayer = ({
       .filter(segment => hasStructuredTextPlayableChannel(segment, bookManualSegmentChannelMode))
       .map(segment => segment.id)
   ), [blocks, bookManualSegmentChannelMode]);
+  const viewportReader = React.useContext(PlaybackViewport)?.reader;
   const effectiveBookPlaybackCursor = useMemo(() => {
     if (!sharedPlaybackCursor) return null;
     const hasSession = (typeof sharedPlaybackCursor.sessionId === 'number' && Number.isFinite(sharedPlaybackCursor.sessionId))
@@ -990,6 +992,11 @@ export const TextStructuredPlayer = ({
     }
     return sharedPlaybackCursor;
   }, [sharedPlaybackCursor, documentTree?.id, documentTree?.uid]);
+  React.useLayoutEffect(() => {
+    if (!viewportReader || !effectiveBookPlaybackCursor) return;
+    viewportReader.current = { root: playerRef.current, target: () => audibleTarget(playerRef.current, effectiveBookPlaybackCursor) };
+    return () => { viewportReader.current = null; };
+  }, [viewportReader, effectiveBookPlaybackCursor]);
   const stopsWorkspace = matchesStructuredPlaybackControl(effectiveBookPlaybackCursor, { scope: 'document' });
 
   const sharedWorkspaceKey = sharedPresentation?.workspace?.id
@@ -1166,7 +1173,7 @@ export const TextStructuredPlayer = ({
     if (card && bookSegment && bookInteraction?.follow === false) {
       sharedSelectionStore.selectCardSegment({ card, lookup: buildCardUnitLookup(card), segmentId: bookSegment });
     }
-    setBookReveal({ workspaceId: documentTree?.id, cardId: bookTarget, nonce: Date.now() });
+    setBookReveal({ workspaceId: documentTree?.id, cardId: bookTarget, cursor: effectiveBookPlaybackCursor, nonce: Date.now() });
   };
   useEffect(() => {
     if (!viewport?.visible || !viewport.request || viewport.request === consumedReveal.current || !effectiveBookPlaybackCursor) return;
@@ -1176,11 +1183,7 @@ export const TextStructuredPlayer = ({
   const returnToBookPlayback = () => viewport?.visible ? viewport.resume() : revealBookPlayback();
   useEffect(() => {
     if (!bookReveal || bookReveal.workspaceId !== documentTree?.id) return undefined;
-    const id = CSS.escape(bookReveal.cardId);
-    const selector = `[data-shared-card-id="${id}"], [data-text-player-card="${id}"]`;
-    const target = playerRef.current?.querySelector(selector);
-    if (target) return sharedReaderScroll.reveal({ target, origin: 'unit', block: 'start' });
-    return undefined;
+    return revealAudibleTarget(playerRef.current, bookReveal.cursor, sharedReaderScroll, true, 'return');
   }, [bookReveal, documentTree?.id, sharedReaderScroll]);
 
   const previousReaderMode = useRef(sharedModeResolution.mode);

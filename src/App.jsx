@@ -139,7 +139,7 @@ import { executeForceStopPlaybackService, executeGlobalPlayInteraction, executeI
 import { executeMobileTabSwitch, executeModeSwitch, executeTableViewTabSwitch } from './services/navigation/viewNavigationService';
 import { buildLegacyTextAudioDatasetSignature, getBatchScopeKey, isBatchPopupAllowed, isLegacyAudioFolderSupported, isLegacyTextMode, isMatchingAudioFolderScope, resolveGuardedBatchOpenValue, shouldClearLegacyTextAudioOnDocumentState } from './domain/view/dataSystemBoundaryDomain';
 import { executeMobileHeaderScroll, executePendingScrollRestoration } from './services/navigation/scrollViewportService';
-import { executeActiveRowAutoFollowEffect, executeBodyScrollLockEffect, executeBodyThemeBackgroundEffect, executeForegroundPlaybackVisibilityEffect, executeLogAutoScrollEffect, executeMobileHeaderScrollListenerEffect, executeMobileWindowScrollEffect, executeResponsiveViewportLifecycleEffect, executeSidebarHeaderVisibilityEffect, executeUnsavedCsvBeforeUnloadEffect } from './services/navigation/appWindowLifecycleService';
+import { executeActiveRowAutoFollowEffect, executeBodyScrollLockEffect, executeBodyThemeBackgroundEffect, executeLogAutoScrollEffect, executeMobileHeaderScrollListenerEffect, executeMobileWindowScrollEffect, executeResponsiveViewportLifecycleEffect, executeSidebarHeaderVisibilityEffect, executeUnsavedCsvBeforeUnloadEffect } from './services/navigation/appWindowLifecycleService';
 import { executeApplyChangeRevert, executeBatchRangeBlur, executeConfirmDeleteStructuredItem, executeRevertAllChanges, executeSaveManualVocabulary, executeStudyRangeAdd, executeToggleCellReveal, executeUndoLastDataChange } from './services/dataset/datasetInteractionService';
 import { executePlaylistContentSyncEffect, executeResetFullState, executeResetTextState, executeSystemLogAppend } from './services/app/mainAppStateLifecycleService';
 import { executeAddTextItem, executeCloseManualEditor, executeDeleteStructuredItemPrompt, executeDeleteTextItem, executeInsertTab, executeMenuToggle, executeOpenManualAdd, executeOpenManualEdit, executeToggleStudyItem } from './services/dataset/manualTextStudyInteractionService';
@@ -742,7 +742,8 @@ const MainApp = ({
     active: mode === 'table' && appVisible && (!isMobile || mobileTab === 'player'),
     isMobile, listContainerRef, rowHeights, setRowHeights, setContainerHeight, setScrollTop,
     isAutoScrolling, tableViewMode, count: currentPlayerList.length,
-    activeIndex: !viewport.browsing && (isPlaying || independentPlayingId) && playingContext === tableViewMode
+    request: viewport.request, sessionId: viewport.id, followRuntimeRef: activeRowFollowRuntimeRef, paused: isPaused,
+    activeIndex: !viewport.browsing && viewport.visible && playingContext === tableViewMode
       ? currentPlayerList.findIndex(item => item.id === playingIndex) : -1
   });
   useEffect(() => executeUnsavedCsvBeforeUnloadEffect({ isCsvDirty }), [isCsvDirty]);
@@ -868,17 +869,11 @@ const MainApp = ({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   , []);
 
-  useEffect(() => viewport.browsing ? undefined : executeActiveRowAutoFollowEffect({
+  useEffect(() => mode === 'table' || bookQaMode || viewport.browsing ? undefined : executeActiveRowAutoFollowEffect({
       currentIndex, currentPlayerList, isPlaying, independentPlayingId, playingContext, mode,
       tableViewMode, prevCurrentIndex, justSwitchedTab, rowHeights, isMobile, isAutoScrolling,
       isSidebarOpen, mobileTab, setShowAppBar, listContainerRef, followRuntimeRef: activeRowFollowRuntimeRef, setScrollTop
   }), [viewport.browsing, currentIndex, mode, currentPlayerList, isPlaying, playingContext, tableViewMode, independentPlayingId, rowHeights, isMobile, isSidebarOpen, mobileTab, setScrollTop]);
-
-  useEffect(() => viewport.browsing ? undefined : executeForegroundPlaybackVisibilityEffect({
-      currentPlayerList, playingIndex, isPlaying, independentPlayingId, playingContext, mode, tableViewMode,
-      prevCurrentIndex, justSwitchedTab, rowHeights, isMobile, isAutoScrolling, isSidebarOpen, mobileTab,
-      setShowAppBar, listContainerRef, followRuntimeRef: activeRowFollowRuntimeRef, setScrollTop
-  }), [viewport.browsing, currentPlayerList, playingIndex, isPlaying, independentPlayingId, playingContext, mode, tableViewMode, rowHeights, isMobile, isSidebarOpen, mobileTab, setScrollTop]);
 
   // --- MODIFIED SCROLL LISTENER FOR MOBILE (BLOCKER ADDED) ---
   useEffect(() => executeMobileWindowScrollEffect({
@@ -2605,7 +2600,7 @@ const MainApp = ({
   };
 
   const handleTabSwitch = (targetTab) => executeTableViewTabSwitch({
-    targetTab, tableViewMode, getScrollPos, viewScrollPosRef, isPlaying, playingContext,
+    targetTab, tableViewMode, getScrollPos, viewScrollPosRef, isPlaying: !!viewportOwner && !viewport.browsing, playingContext,
     isMobile, setShowAppBar, setMasterIndex, currentIndex, setStudyIndex, playingIndex,
     playlist, masterFilteredPlaylist, studyQueueSet, rowHeights, mode, justSwitchedTab, masterIndex, studyIndex,
     pendingScrollRestoration, isAutoScrolling, setScrollTop, setTableViewMode,
@@ -2616,7 +2611,7 @@ const MainApp = ({
     if (productionBook) setIsSidebarOpen(targetMobileTab === 'tools');
     if (targetMobileTab === 'tools' && mobileTab !== 'tools') announcePresentationOverlayOpen(OVERLAY_SOURCES.MOBILE_TOOLS);
     executeMobileTabSwitch({
-      targetMobileTab, mobileTab, mode, viewScrollPosRef, tableViewMode, isPlaying,
+      targetMobileTab, mobileTab, mode, viewScrollPosRef, tableViewMode, isPlaying: mode === 'table' ? viewportOwner?.context === tableViewMode && !viewport.browsing : isPlaying && !bookQaMode,
       currentIndex, currentPlayerList, rowHeights, setShowAppBar, setScrollTop,
       pendingScrollRestoration, isAutoScrolling, setMobileTab
     });

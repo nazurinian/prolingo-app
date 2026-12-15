@@ -247,7 +247,7 @@ export const renderPlaylistViewport = ({
 
         
         {/* Virtual list owns only real row height; mobile no longer adds artificial page spacer. */}
-        <div style={{ height: totalHeight, position: 'relative' }} className="w-full">
+        <div data-table-rows={mode === 'table' ? '' : undefined} style={{ height: totalHeight, position: 'relative' }} className="w-full">
             {virtualItems.map((item) => {
                if (mode === 'table' && item.isStructured) {
                    const isActive = (item.id === playingIndex) && (isPlaying || independentPlayingId !== null) && (playingContext === tableViewMode);
