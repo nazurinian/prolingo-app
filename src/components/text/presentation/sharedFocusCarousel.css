@@ -178,3 +178,33 @@
     transition: none !important;
   }
 }
+
+/* Embedded Book modes only. Leave the continuous Full page and playback rails intact. */
+[data-book-surface] [data-shared-unit-kind="paragraph"] {
+  border-left-width: 2px;
+}
+[data-book-surface] [data-shared-focus-view] {
+  background: #f1f5f9;
+  padding: 10px;
+  border-radius: 14px;
+}
+.dark [data-book-surface] [data-shared-focus-view] {
+  background: #080f1f;
+}
+[data-book-surface] [data-shared-part-active] .prolingo-focus-slide-inner {
+  background-color: #fff;
+}
+.dark [data-book-surface] [data-shared-part-active] .prolingo-focus-slide-inner {
+  background-color: #1e293b;
+}
+[data-book-surface] [data-shared-segment-study-box] {
+  background-color: #eef2ff;
+}
+.dark [data-book-surface] [data-shared-segment-study-box] {
+  background-color: #1b2540;
+}
+/* Keep slide pitch and peeks stable while giving more space to the active passage. */
+[data-book-surface] .prolingo-focus-swiper-vertical:not(.prolingo-focus-swiper-single-unit) .swiper-slide {
+  height: 84% !important;
+  height: round(down, 84%, 1px) !important;
+}

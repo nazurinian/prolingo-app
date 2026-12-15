@@ -326,6 +326,7 @@ const StructuredPlayerCard = ({
     <article
       ref={cardRef}
       className={`${SHARED_SPACING_TOKENS.mobileScrollMargin} rounded-2xl border shadow-xs overflow-hidden transition-colors duration-150 motion-reduce:transition-none ${cardActiveVisible ? cardPlaybackTone.cardActive : isFocusCard ? 'border-amber-400 dark:border-amber-600/80 ring-2 ring-amber-400/20' : 'border-slate-200/85 dark:border-slate-800'} bg-white dark:bg-slate-900/95`}
+      data-book-surface={bookInteraction && sharedReaderMode !== 'full' ? sharedReaderMode : undefined}
       data-text-player-card={block.id}
       data-text-search-focus-card={isFocusCard ? 'true' : undefined}
       data-shared-card-id={useEmbeddedSharedParagraph ? block.id : undefined}
@@ -337,7 +338,7 @@ const StructuredPlayerCard = ({
       data-shared-card-precision={useEmbeddedSharedParagraph ? (effectiveSharedCursor ? effectiveSharedCursor.precision : 'none') : undefined}
       data-shared-card-expanded={useEmbeddedSharedParagraph ? (expanded ? 'true' : 'false') : undefined}
     >
-      <div className={`flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 px-3.5 py-3 sm:px-6 sm:py-3.5 transition-colors border-b ${cardActiveVisible ? `${cardPlaybackTone.headerTint} border-slate-200/70 dark:border-slate-800` : 'border-slate-100 dark:border-slate-800/85'}`}>
+      <div className={`flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 px-3.5 py-3 sm:px-6 sm:py-3.5 transition-colors border-b ${cardActiveVisible ? `${cardPlaybackTone.headerTint} border-slate-200/70 dark:border-slate-800` : bookInteraction && sharedReaderMode !== 'full' ? 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700' : 'border-slate-100 dark:border-slate-800/85'}`}>
         <div className="flex items-start gap-2 min-w-0 flex-1">
           <button
             type="button"
