@@ -129,6 +129,7 @@ import { executeAudioSourcePlaybackService, executeBrowserTtsPlaybackService, is
 import { executeBrowserTtsVoiceLifecycleEffect, executeSilentAudioAnchorEffect, readBrowserVoices, waitForBrowserVoices } from './services/audio/audioRuntimeLifecycleService';
 import { executeGlobalPlaybackSessionService } from './services/playback/globalPlaybackSessionService';
 import { bindNowPlayingRuntime, matchesStructuredPlaybackControl, readBookTargetIdentity, readOwnedNowPlaying, readOwnedNowPlayingMedia, seekOwnedNowPlayingMedia } from './domain/playback/nowPlayingDomain.js';
+import { playerEvidence } from './domain/playback/nowPlayingDomain.js';
 import { resolveGlobalPlayerTransport } from './domain/playback/globalPlayerPresentationDomain.js';
 import { NowPlayingContext } from './components/playback/NowPlayingContext.js';
 import { OVERLAY_SOURCES, announcePresentationOverlayOpen, subscribeOtherPresentationOverlayOpen } from './components/text/presentation/sharedOverlayCoordinator.js';
@@ -2275,22 +2276,22 @@ const MainApp = ({
   const nowPlayingRefs = { playbackContextRef, playbackSessionRef, stopSignalRef, pauseStateRef, onChange: refreshNowPlaying };
   const readNowPlaying = () => readOwnedNowPlaying(nowPlayingRefs, 'main', { isPlaying });
   const readGlobalPlayer = () => {
-    const nowPlaying = readNowPlaying();
     const owner = readOwnedPlaybackSession(nowPlayingRefs);
+    const nowPlaying = playerEvidence(owner, readNowPlaying(), pauseStateRef.current);
     const transport = resolveGlobalPlayerTransport({
       session: owner, paused: pauseStateRef.current,
       audible: nowPlaying.state === 'playing' && nowPlaying.precision !== 'none', structuredView: structuredTextModeActive,
       savedRepresentation: bookPlaybackPreferences.playbackRepresentationMode,
       savedLevel: bookReading && resolveBookReading(bookReading).level
     });
-    if (owner?.book && (owner.pending || nowPlaying.waitingForAudio || !nowPlaying.source)) {
+    if (owner?.book && !nowPlaying.betweenSources && (owner.pending || nowPlaying.waitingForAudio || !nowPlaying.source)) {
       const { attempt, cursor, navigation, plan } = owner.book;
       const step = attempt?.step ?? navigation?.step ?? plan.entries[0];
       transport.target = {
         identity: readBookTargetIdentity(owner.documentTree, step), channel: step.channel, last: Boolean(attempt && attempt === cursor)
       };
     }
-    if (owner && !owner.book && (owner.pending || nowPlaying.precision === 'none')) {
+    if (owner && !owner.book && !nowPlaying.betweenSources && (owner.pending || nowPlaying.precision === 'none')) {
       const fallbackItem = owner.activeTarget?.item ?? owner.orderedList?.[owner.queueIndex] ?? null;
       const itemDomain = ['master', 'study'].includes(owner.context)
         ? 'table'

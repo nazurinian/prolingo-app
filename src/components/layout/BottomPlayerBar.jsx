@@ -161,7 +161,7 @@ const PlayerTimeline = ({ timeline, progressFill, reserveSlot, phase, source, sp
       data-player-timeline={timeline ? '' : undefined}
       data-player-timeline-slot={reserveSlot ? '' : undefined}
     >
-      <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300 tabular-nums">
+      <div className="flex min-h-5 items-center justify-between gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300 tabular-nums">
         <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
           Media timeline
         </span>
@@ -844,7 +844,7 @@ export default function BottomPlayerBar({
           tabIndex={-1}
           hidden={!expanded}
           style={active ? { height: isMobile ? 'min(44dvh, 21rem)' : 'min(43dvh, 22rem)' } : undefined}
-          className="mt-2.5 max-h-[52dvh] overflow-y-auto overscroll-contain border-t border-slate-200/85 pt-2.5 dark:border-slate-800 md:max-h-[54dvh] custom-scrollbar"
+          className="mt-2.5 [overflow-anchor:none] max-h-[52dvh] overflow-y-auto overscroll-contain border-t border-slate-200/85 pt-2.5 dark:border-slate-800 md:max-h-[54dvh] custom-scrollbar"
         >
           {expanded && (
             <div className="space-y-2.5 pb-1 text-xs">
@@ -870,7 +870,7 @@ export default function BottomPlayerBar({
               {hasNowPlayingBody ? (
                 <div
                   data-player-section="now-playing"
-                  className={`rounded-xl border p-2.5 sm:p-3 space-y-1.5 ${accent.cardSurface}`}
+                  className={`rounded-xl border p-2.5 sm:p-3 space-y-1.5 ${tableMode ? 'min-h-28' : ''} ${accent.cardSurface}`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <div className="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -1086,7 +1086,7 @@ export default function BottomPlayerBar({
               </div>
 
               {/* 5. Technical Details (Secondary Disclosure — preserves all diagnostic fields without cluttering primary view) */}
-              {player.technicalDetails.length > 0 && (
+              {(player.technicalDetails.length > 0 || (active && (tableMode || bookQaMode))) && (
                 <details
                   data-player-technical-details="true"
                   className="group rounded-xl border border-slate-200/75 dark:border-slate-800 bg-slate-50/55 dark:bg-slate-800/30"
@@ -1105,6 +1105,7 @@ export default function BottomPlayerBar({
                   </summary>
                   <div className="border-t border-slate-200/70 dark:border-slate-800 px-3 py-2">
                     <dl className="grid grid-cols-1 gap-2 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-4 sm:gap-y-1.5 text-xs">
+                      {!player.technicalDetails.length && <div>Source details unavailable</div>}
                       {player.technicalDetails.map(([label, value]) => (
                         <React.Fragment key={label}>
                           <dt className="font-semibold text-slate-500 dark:text-slate-400">{label}</dt>

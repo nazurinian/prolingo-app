@@ -115,7 +115,13 @@ export const executeGlobalPlaybackSessionService = args => {
       }
       return { item, part: null, queueIndex, playedText: null };
     };
+    const previous = options.transport && sessionMode !== 'text' ? playbackContextRef?.current : null;
+    const continuity = previous ? {
+      presentationSessionId: previous.presentationSessionId ?? previous.sessionId,
+      lastStarted: previous.lastStarted
+    } : {};
     const makeSession = queueIndex => ({
+      ...continuity, continuousPresentation: sessionMode !== 'text',
       context: sessionMode, kind: 'global', baseList, orderedList: listToPlay, queueIndex, sourceData, documentId,
       activeTarget: resolveInitialTarget(listToPlay[queueIndex], queueIndex),
       restart: (item, index) => executeGlobalPlaybackSessionService({

@@ -40,8 +40,19 @@ export const bindNowPlayingRuntime = (refs, target, sessionId = refs.playbackSes
       current.lastStarted = { target, source: { ...source, rate: media?.playbackRate ?? source.rate } };
     }
     if (runtime && !previous) onStart?.(current);
+    // Keep one atomic display sample. Never retain media or timeline authority.
+    if (runtime && current.continuousPresentation && (current.book || ['master', 'study'].includes(current.context))) {
+      const sample = readOwnedNowPlaying(refs, 'main', { isPlaying: true });
+      current.lastStarted.presentation = { ...sample, timeline: null };
+    }
     refs.onChange?.();
   };
+};
+
+export const playerEvidence = (owner, live, paused) => {
+  const sample = owner?.lastStarted?.presentation;
+  if (!sample || (live.source && !live.waitingForAudio && live.state !== 'waiting' && !live.betweenSources)) return live;
+  return { ...sample, state: paused ? 'paused' : 'waiting', waitingForAudio: true, betweenSources: true };
 };
 
 const value = input => typeof input === 'string' && input.trim() ? input : null;
@@ -246,7 +257,7 @@ export const readOwnedNowPlaying = (refs, owner, { isPlaying = false, current = 
   return Object.freeze({
     ...IDLE, owner, domain, sessionId: context.presentationSessionId ?? sessionId,
     state: refs.pauseStateRef?.current ? 'paused' : context.continuousPresentation && !runtime ? 'waiting' : 'playing',
-    continuousPresentation: Boolean(context.continuousPresentation),
+    continuousPresentation: Boolean(context.continuousPresentation), betweenSources: Boolean(retained && !runtime),
     ...(context.book ? { waitingForAudio: !runtime && !context.pending, playbackPolicy: context.book.plan.policy } : {}),
     precision: item ? (domain === 'table' ? 'word' : 'item') : 'none',
     ...structure, item,

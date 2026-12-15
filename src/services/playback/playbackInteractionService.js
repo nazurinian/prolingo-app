@@ -21,6 +21,7 @@ export const executeIndependentPlaybackInteraction = ({
     }
 
     const pending = {
+      continuousPresentation: mode === 'table',
       context: resolveIndependentPlaybackContext({ mode, tableViewMode }), kind: 'independent', uiId,
       baseList: [item], orderedList: [item], sourceData, documentId,
       activeTarget: { item, part, queueIndex: null, playedText: textToPlay }
