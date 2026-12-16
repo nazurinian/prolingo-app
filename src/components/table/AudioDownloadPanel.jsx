@@ -172,13 +172,10 @@ function OpenAudioDownloadPanel({
   const showJobPackaging = Boolean(jobPackagingStatus && !['idle', 'not-requested'].includes(jobPackagingStatus));
   const jobTone = resolveJobCardTone(job?.status, Number(job?.failed || 0), Number(job?.cancelled || 0));
   const allParts = rows.flatMap(row => [row.enPart, row.idnPart]).filter(Boolean);
-  const readyParts = allParts.filter(part => loadedSet.has(part));
-  const exactMissing = allParts.filter(part => {
-    const text = String(getItemPartText(item, part) || '').trim();
-    const languageLocked = generatorEngine === 'gemini' && isIndonesianAudioPart(part);
-    return text && !languageLocked && !loadedSet.has(part);
-  });
-
+  const availableParts = allParts.filter(part => getItemPartText(item,part).trim()
+    && !(generatorEngine === 'gemini' && isIndonesianAudioPart(part)));
+  const readyParts = availableParts.filter(part => loadedSet.has(part));
+  const exactMissing = availableParts.filter(part => !loadedSet.has(part));
   const stageableMissingParts = exactMissing.filter(part=>actionState[part]?.sourceType !== 'library');
   const hasLibrary = stageableMissingParts.length < exactMissing.length;
 
@@ -189,11 +186,11 @@ function OpenAudioDownloadPanel({
     finally { setActionBusy(null); }
   };
 
-  const stageMissingAll = async (targets = stageableMissingParts) => {
+  const stageMissingAll = async (targets = stageableMissingParts, exactOnly = false) => {
     if (bulkBusy || isSystemBusy || !targets.length) return;
     setBulkBusy(true);
     try {
-      await generateAIAudio(item, targets);
+      await generateAIAudio(item, targets, { exactOnly });
     } finally { setBulkBusy(false); }
   };
 
@@ -389,7 +386,7 @@ function OpenAudioDownloadPanel({
               <span>ID: <strong className="text-violet-700 dark:text-violet-300">{generatorEngine === 'gemini' ? 'Locked' : compactVoiceLabel(downloadVoiceId)}</strong></span>
             </div>
             <p className="text-[10px] text-slate-500 dark:text-slate-400">
-              Ready badges reflect exact voice, rate, and pitch matches. Playback-compatible recordings from other voices or speeds remain playable and exportable in Table Data → Audio.
+              Ready badges reflect exact voice, rate, and pitch matches. Other voices remain available for playback. Generate Missing follows the voices above.
             </p>
           </div>
 
@@ -398,7 +395,7 @@ function OpenAudioDownloadPanel({
               <div>
                 <div className="text-xs font-bold text-slate-800 dark:text-slate-100">Generate Missing</div>
                 <p className="mt-0.5 text-[10px] leading-snug text-slate-500 dark:text-slate-400">
-                  {hasLibrary ? 'Skips approved library recordings. Exact uses generator settings.' : 'Saves missing parts for this card into local staging.'}
+                  {hasLibrary ? 'Reuses approved audio for the selected voices. Exact also checks rate and pitch.' : 'Saves missing parts for this card into local staging.'}
                 </p>
               </div>
               <button
@@ -408,17 +405,17 @@ function OpenAudioDownloadPanel({
                 className={`min-h-8 w-full rounded-lg px-3 text-xs font-semibold text-white disabled:opacity-40 transition-colors ${bulkBusy ? 'bg-red-600 hover:bg-red-700' : 'bg-indigo-600 hover:bg-indigo-700'}`}
               >
                 {bulkBusy ? <X className="mr-1 inline h-3.5 w-3.5" /> : <Download className="mr-1 inline h-3.5 w-3.5" />}
-                {bulkBusy ? 'Stop' : stageableMissingParts.length ? `Generate ${stageableMissingParts.length} Missing` : hasLibrary ? 'All parts playable' : 'All Exact Ready'}
+                {bulkBusy ? 'Stop' : stageableMissingParts.length ? `Generate ${stageableMissingParts.length} Missing` : hasLibrary ? 'Selected voices covered' : 'All Exact Ready'}
               </button>
               {hasLibrary && !bulkBusy && <button disabled={isSystemBusy} type="button"
                 className="min-h-8 text-xs font-semibold text-indigo-600 dark:text-indigo-300"
-                onClick={()=>stageMissingAll(exactMissing)}>Generate exact settings ({exactMissing.length})</button>}
+                onClick={()=>stageMissingAll(exactMissing,true)}>Generate exact settings ({exactMissing.length})</button>}
             </div>
 
             <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/45 p-3 flex flex-col justify-between gap-2">
               <div>
                 <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                  Export Ready ({readyParts.length}/{allParts.length})
+                  Export Ready ({readyParts.length}/{availableParts.length})
                 </div>
                 <p className="mt-0.5 text-[10px] leading-snug text-slate-500 dark:text-slate-400">
                   Exports exact-match parts only; missing parts are skipped.
@@ -454,7 +451,7 @@ function OpenAudioDownloadPanel({
         <SafetyConfirmDialog
           open={cardExportConfirm === 'mp3'}
           title="Export all ready card recordings as MP3?"
-          message={`Ready ${readyParts.length}/${allParts.length} recordings · EN ${compactVoiceLabel(downloadVoiceEn)} · ID ${generatorEngine === 'gemini' ? 'locked' : compactVoiceLabel(downloadVoiceId)}. Browser downloads will dispatch in waves of up to 10 files. Missing parts are skipped and never generated.`}
+          message={`Ready ${readyParts.length}/${availableParts.length} recordings · EN ${compactVoiceLabel(downloadVoiceEn)} · ID ${generatorEngine === 'gemini' ? 'locked' : compactVoiceLabel(downloadVoiceId)}. Browser downloads will dispatch in waves of up to 10 files. Missing parts are skipped and never generated.`}
           confirmLabel={`Export ${readyParts.length} MP3`}
           onCancel={() => setCardExportConfirm(null)}
           onConfirm={() => runCardExport('mp3')}
@@ -462,7 +459,7 @@ function OpenAudioDownloadPanel({
         <SafetyConfirmDialog
           open={cardExportConfirm === 'zip'}
           title="Export ready card recordings to ZIP?"
-          message={`Ready ${readyParts.length}/${allParts.length} recordings · EN ${compactVoiceLabel(downloadVoiceEn)} · ID ${generatorEngine === 'gemini' ? 'locked' : compactVoiceLabel(downloadVoiceId)}. Only currently available binaries from Staging, Folder, or ZIP are packaged; missing parts are skipped.`}
+          message={`Ready ${readyParts.length}/${availableParts.length} recordings · EN ${compactVoiceLabel(downloadVoiceEn)} · ID ${generatorEngine === 'gemini' ? 'locked' : compactVoiceLabel(downloadVoiceId)}. Only exact recordings are packaged. Missing parts are skipped.`}
           confirmLabel="Export Card ZIP"
           onCancel={() => setCardExportConfirm(null)}
           onConfirm={() => runCardExport('zip')}

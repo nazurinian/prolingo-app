@@ -1,5 +1,5 @@
 import { resolveTableAudioBookId } from './audioStagingDomain.js';
-import { getItemPartText, getStableAudioIdentity, getVocabIdentity, isIndonesianAudioPart } from '../../utils/audioUtils.js';
+import { getAudioFilenameIdentity, getAudioVoiceFilenameLabel, sanitizeFilename, getItemPartText, getStableAudioIdentity, getVocabIdentity, isIndonesianAudioPart } from '../../utils/audioUtils.js';
 import { sha256Hex } from '../text/textCanonicalFingerprintDomain.js';
 
 // Compare the actual request, including whitespace. Never persist the spoken text in the audio ledger.
@@ -30,6 +30,12 @@ export function recordingIntent(item, part, settings) {
   const profile = edge ? ['edge-v1', voice, String(edgeRate), String(edgePitch), 'mp3'] : null;
   const fingerprint = profile ? sha256Hex(JSON.stringify([2,content,profile])) : null;
   return { speech, content, profile, fingerprint, render: JSON.stringify([1, speech, engine, voice, ...(edge ? [String(edgeRate), String(edgePitch)] : [])]) };
+}
+
+// ZIP and MP3 copies use the target address. Never change the source record.
+export function sharedFilename(item, part, record) {
+  const extension = record.filename?.match(/\.(mp3|wav|webm|ogg)$/i)?.[0] || (record.engine === 'edge' ? '.mp3' : '.wav');
+  return [getAudioFilenameIdentity(item),sanitizeFilename(item.word),getAudioVoiceFilenameLabel(record.voiceId),part].join('_') + extension;
 }
 
 function project(inventory, playlist, map) {

@@ -8,7 +8,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 
 const {chromium} = await import(process.env.PLAYWRIGHT_CORE ?
   pathToFileURL(process.env.PLAYWRIGHT_CORE).href : 'playwright-core');
-const server = await createServer({mode:'stable-test',server:{host:'127.0.0.1',port:0,open:false},logLevel:'error'});
+const server = await createServer({mode:'stable-test',server:{host:'127.0.0.1',port:58186,strictPort:false,open:false},logLevel:'error'});
 await server.listen();
 const browser = await chromium.launch({channel:process.env.BROWSER_CHANNEL || 'msedge', headless:true});
 try {
@@ -211,7 +211,15 @@ try {
         await verify();
       }
     }
-    return {pass:true,decoded,recordings:total,bytes:packages.Complete.size,permutations:source ? 0 : 24};
+    const bytes = packages.Complete.size;
+    delete packages.Complete;
+    const { checkConversion } = await import('/scripts/fixtures/table-transfer/check-conversion.js');
+    const converted = await checkConversion({csv,files:files.filter(f=>f.size),before,assert,fresh,source:!!source});
+    if (!source) {
+      const { checkGeneration } = await import('/scripts/fixtures/table-transfer/check-generation.js');
+      await checkGeneration(tone,assert);
+    }
+    return {pass:true,decoded,recordings:total,bytes,converted,permutations:source ? 0 : 24};
   },{origin,words:wordOnly ? readFileSync(wordOnly,'utf8') : '',source:csv ? readFileSync(csv,'utf8') : ''}));
 } finally {
   await browser.close();

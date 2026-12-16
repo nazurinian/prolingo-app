@@ -22,7 +22,7 @@ export const detectDelimiter = (input = '') => {
   return counts[';'] > counts[','] ? ';' : ',';
 };
 
-export const parseDelimitedText = (input = '') => {
+export const parseDelimitedText = (input = '', { strict = false } = {}) => {
   const source = String(input || '');
   if (!source.trim()) return [];
   const delimiter = detectDelimiter(source);
@@ -53,6 +53,7 @@ export const parseDelimitedText = (input = '') => {
     }
     field += ch;
   }
+  if (strict && inQuotes) throw Error('CSV contains an unclosed quoted field.');
   if (field.length > 0 || row.length > 0) pushRow();
   return rows;
 };
@@ -68,8 +69,8 @@ export const normalizeVocabId = (value, fallbackNo) => {
   return `LEGACY_${String(fallbackNo || 1).padStart(4, '0')}`;
 };
 
-export const parseTableRecords = (input = '') => {
-  const rows = parseDelimitedText(input);
+export const parseTableRecords = (input = '', { strict = false } = {}) => {
+  const rows = parseDelimitedText(input,{ strict });
   if (!rows.length) return [];
 
   const headerKeys = rows[0].map(normalizeHeaderKey);
@@ -84,6 +85,21 @@ export const parseTableRecords = (input = '') => {
     (headerKeys.length > 0 && ['NO', 'NUMBER', 'ID', 'VOCABID', 'WORD', 'WORDS'].includes(headerKeys[0]));
 
   const dataRows = hasHeader ? rows.slice(1) : rows;
+  if (strict && hasHeader) {
+    if (!headerKeys.some(key=>key==='WORD' || key==='WORDS'))
+      throw Error('Select a vocabulary CSV with a WORDS column. Import source layers in Import & Export.');
+    const unknown = headerKeys.filter(key=>key && !knownHeaders.has(key));
+    if (unknown.length) throw Error('Unrecognized CSV columns: '+unknown.join(', '));
+    const aliases = {
+      WORD:'WORDS', NUMBER:'NO', POS:'PARTOFSPEECH', ENGLISH:'EN', SENTENCE:'EN',
+      INDONESIAN:'IDN', TRANSLATION:'IDN'
+    };
+    const fields = headerKeys.map(key=>aliases[key] || key);
+    const repeated = fields.find((key,i)=>key && key!=='MEANING' && fields.indexOf(key)!==i);
+    const meanings = fields.filter(key=>key==='MEANING').length;
+    if (repeated || (meanings>1 && !(meanings===2 && headerKeys.includes('SENTENCE') && !fields.includes('IDN'))))
+      throw Error('Ambiguous CSV columns: '+(repeated || 'MEANING'));
+  }
   const findHeader = (...aliases) => {
     for (const alias of aliases) {
       const idx = headerKeys.indexOf(normalizeHeaderKey(alias));
@@ -96,6 +112,8 @@ export const parseTableRecords = (input = '') => {
   return dataRows.map((rawRow, index) => {
     const row = rawRow.map(cell => String(cell ?? '').trim());
     if (!row.some(Boolean)) return null;
+    if (strict && hasHeader && row.some((value,i)=>value && !headerKeys[i]))
+      throw Error('CSV row '+(index+2)+' has data without a column header.');
 
     let vocabId = '';
     let no = index + 1;
@@ -123,6 +141,7 @@ export const parseTableRecords = (input = '') => {
       const meaningIndices = headerKeys.reduce((acc, key, idx) => { if (key === 'MEANING') acc.push(idx); return acc; }, []);
 
       const noRaw = getCell(row, noIdx);
+      if (strict && noRaw && !/^\d+$/.test(noRaw)) throw Error('Invalid NO in CSV row '+(index+2));
       const parsedNo = Number.parseInt(noRaw, 10);
       no = Number.isFinite(parsedNo) ? parsedNo : index + 1;
 
@@ -143,14 +162,15 @@ export const parseTableRecords = (input = '') => {
         meaningWord = getCell(row, meaningIdx);
       } else if (hasAdvancedPair) {
         meaningWord = getCell(row, meaningIdx);
-        sentence = getCell(row, enIdx);
-        meaning = getCell(row, idnIdx);
+        sentence = getCell(row, enIdx >= 0 ? enIdx : sentenceIdx);
+        meaning = getCell(row, idnIdx >= 0 ? idnIdx : translationIdx);
       } else {
         sentence = getCell(row, sentenceIdx);
         if (sentenceIdx >= 0 && meaningIndices.length >= 2) {
           meaningWord = getCell(row, meaningIndices[0]);
           meaning = getCell(row, meaningIndices[meaningIndices.length - 1]);
         } else {
+          if (translationIdx >= 0) meaningWord = getCell(row, meaningIdx);
           meaning = getCell(row, translationIdx >= 0 ? translationIdx : meaningIdx);
         }
       }
@@ -161,7 +181,20 @@ export const parseTableRecords = (input = '') => {
       exp4En = getCell(row, findHeader('EXP4_EN')); exp4Idn = getCell(row, findHeader('EXP4_IDN'));
       exp5En = getCell(row, findHeader('EXP5_EN')); exp5Idn = getCell(row, findHeader('EXP5_IDN'));
     } else {
-      if (row.length >= 8 && !/^\d+$/.test(row[0] || '')) {
+      // A compact legacy export may omit the header and INFO column.
+      const compact = (row.length === 5 || row.length === 7) && /_\d+$/.test(row[0]) && /^\d+$/.test(row[1]);
+      if (strict && !compact && (row.length>18 || (/^\d+$/.test(row[0]) ? ![2,3,4,6].includes(row.length) :
+        row.length>3 && (row.length<8 || !/^\d+$/.test(row[1])))))
+        throw Error('Unrecognized headerless CSV layout in row '+(index+1)+'. Add column headers first.');
+      if (compact) {
+        vocabId = row[0];
+        no = Number(row[1]);
+        word = row[2];
+        partOfSpeech = row[3];
+        meaningWord = row[4];
+        sentence = row[5] || '';
+        meaning = row[6] || '';
+      } else if (row.length >= 8 && !/^\d+$/.test(row[0] || '')) {
         vocabId = row[0] || '';
         const parsedNo = Number.parseInt(row[1], 10);
         no = Number.isFinite(parsedNo) ? parsedNo : index + 1;
@@ -171,6 +204,8 @@ export const parseTableRecords = (input = '') => {
         info = row[5] || '';
         sentence = row[6] || '';
         meaning = row[7] || '';
+        [exp1En = '', exp1Idn = '', exp2En = '', exp2Idn = '', exp3En = '', exp3Idn = '',
+          exp4En = '', exp4Idn = '', exp5En = '', exp5Idn = ''] = row.slice(8,18);
       } else if (row.length >= 6) {
         const parsedNo = Number.parseInt(row[0], 10);
         no = Number.isFinite(parsedNo) ? parsedNo : index + 1;
@@ -191,6 +226,7 @@ export const parseTableRecords = (input = '') => {
       }
     }
 
+    if (strict && !word.trim()) throw Error('Missing word in CSV row '+(index+(hasHeader ? 2 : 1)));
     if (!word.trim()) return null;
     vocabId = normalizeVocabId(vocabId, no);
 

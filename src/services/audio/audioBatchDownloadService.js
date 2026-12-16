@@ -2,8 +2,8 @@ import { getAudioOriginStorageEstimate, listAudioStagingMetadata, saveAudioBatch
 import { exportStagedAudioZipGroups } from './audioBatchExportService.js';
 import { tableJobPercent, publishTableBatchTelemetry, resetTableBatchTelemetry } from './audioBatchTelemetryService.js';
 import { libraryBlob } from '../persistence/tableLibrary.js';
-import { buildTableAudioBatchSlots, tableHasApprovedRecording } from '../../domain/audio/audioDownloadCoverageDomain.js';
-import { recordingIntent } from '../../domain/audio/tableRecording.js';
+import { buildTableAudioBatchSlots, approvedLibraryRecording, batchRequestKey } from '../../domain/audio/audioDownloadCoverageDomain.js';
+import { recordingIntent, sharedFilename } from '../../domain/audio/tableRecording.js';
 import { tableOperation } from './tableOperation.js';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -21,10 +21,14 @@ export function planTableJob({ playlist, batchConfig, settings, retry, card }) {
   const unique = new Map();
   for (const slot of slots) {
     const row = rows.get(slot.itemId);
-    if (!row || !slot.render || recordingIntent(row, slot.part, settings)?.render !== slot.render) {
+    // Rebuild the receipt for older retry ledgers. Never trust a supplied
+    // fingerprint to group two different provider requests.
+    const intent = row && recordingIntent(row, slot.part, settings);
+    if (!intent || intent.render !== slot.render) {
       throw Error('Content or voice settings changed. Review a new selection.');
     }
-    unique.set(slot.render, { ...slot, voiceId: slot.requiredVoiceId });
+    const [, , engine, voiceId] = JSON.parse(intent.render);
+    unique.set(slot.render, { ...slot, ...intent, engine, requiredVoiceId:voiceId, voiceId });
   }
   return { rows, specs: [...unique.values()] };
 }
@@ -43,7 +47,24 @@ async function executeJob(args) {
   } : null;
   const outcomes = Array.from({ length: total }, () => ({ state: 'unstarted' }));
   const counts = Object.fromEntries(stages.map(key => [key, key === 'unstarted' ? total : 0]));
-  const records = [];
+  // Keep one outcome per requested target and one staging publication per
+  // successful request. Export still needs a correctly named copy per target.
+  const records = [], staged = new Map(), requests = new Map(), geminiTargets = new Map();
+  let stagedBytes = 0;
+  for (const spec of specs) {
+    if (spec.engine !== 'gemini') continue;
+    const key = batchRequestKey(spec);
+    if (!geminiTargets.has(key)) geminiTargets.set(key,[]);
+    geminiTargets.get(key).push(spec.speech);
+  }
+  function retain(record,spec) {
+    if (!staged.has(record.id)) stagedBytes += Number(record.size || 0);
+    staged.set(record.id,record);
+    records.push(record.metadata.render === spec.render ? record : {
+      ...record, mapKey:spec.mapKey, stableId:spec.stableId, part:spec.part, vocabId:spec.vocabId,
+      bookId:spec.bookId, displayId:spec.displayId, filename:sharedFilename(rows.get(spec.itemId),spec.part,record)
+    });
+  }
   const autoExportZip = args.retry?.session.autoExportZip ?? (!card && batchConfig.autoExportZip !== false);
   let phase = 'running';
   let packaging = { status: 'not-requested', attempted: 0, groups: 0 };
@@ -66,8 +87,8 @@ async function executeJob(args) {
     id: sessionId, origin, mode: 'table', status: phase, generatorEngine: settings.generatorEngine,
     start: card?.displayId ?? specs[0].displayId, end: card?.displayId ?? specs.at(-1).displayId,
     requestedCount: total, requestedSpecs: specs, outcomes, missingOnly, exactOnly:!!args.exactOnly, autoExportZip, packaging,
-    audioIds: records.map(r => r.id), stagedCount: records.length,
-    stagedBytes: records.reduce((sum, row) => sum + row.size, 0),
+    audioIds: [...staged.keys()], stagedCount: staged.size,
+    stagedBytes,
     generatedCount: counts.generated, failedCount: counts.failed, skippedCount: counts.skippedReady,
     exportedZipCount: packaging.groups
   });
@@ -86,13 +107,20 @@ async function executeJob(args) {
       const variants = args.inventory?.[spec.mapKey] ?? [];
       const shared = variants.find(v => v.shared && v.render === spec.render && v.vocabId === spec.vocabId);
       const prior = ready.get(spec.render) ?? byId.get(shared?.stagingId);
+      const key = batchRequestKey(spec);
+      const previous = requests.get(key);
+      const library = missingOnly && !args.exactOnly && approvedLibraryRecording(args.inventory,spec);
       if (prior && await hasStagedBinary(prior.id)) {
-        records.push(prior);
+        retain(prior,spec);
         settle(i, 'skippedReady', { id: prior.id });
-      } else if (missingOnly && !args.exactOnly && origin !== 'card' && tableHasApprovedRecording(args.inventory,spec)) {
-        const rec = variants.find(v => v.sourceType === 'library' && v.attachedSpeech === spec.speech);
-        await libraryBlob(rec);
-        settle(i, 'skippedReady', { libraryId:rec.sourceId });
+      } else if (library) {
+        await libraryBlob(library);
+        settle(i, 'skippedReady', { libraryId:library.sourceId });
+      } else if (previous?.record) {
+        retain(previous.record,spec);
+        settle(i, 'skippedReady', { id:previous.record.id, reusedFrom:previous.index });
+      } else if (previous) {
+        settle(i, 'failed', { reason:previous.reason, reusedFrom:previous.index });
       } else {
         if (attempts++ % 20 === 0) {
           const estimate = await getAudioOriginStorageEstimate();
@@ -106,17 +134,21 @@ async function executeJob(args) {
         publish(spec);
         const result = await generateAIAudio(rows.get(spec.itemId), spec.part, {
           skipReplaceConfirm: true, deferBrowserDownload: true, suppressFailureAlert: true,
-          batchSessionId: sessionId, batchQuietMode: true
+          batchSessionId: sessionId, batchQuietMode: true,
+          batchSpeech: geminiTargets.get(key)?.length > 1 ? geminiTargets.get(key) : undefined
         });
         const record = result?.stagingRecord;
         if (record?.publication && record.batchSessionId === sessionId && record.metadata.render === spec.render) {
-          records.push(record);
+          requests.set(key,{record,index:i});
+          retain(record,spec);
           settle(i, 'generated', { id: record.id });
         } else if (result?.status === 'cancelled') {
           settle(i, 'cancelled');
           batchStopSignalRef.current = true;
         } else {
-          settle(i, 'failed', { reason: result?.code || result?.status || 'no-receipt' });
+          const reason = result?.code || result?.status || 'no-receipt';
+          requests.set(key,{reason,index:i});
+          settle(i, 'failed', { reason });
           if (result?.code === 'storage-failed') phase = 'paused-storage-error';
         }
         if (!stopped() && phase === 'running') await delay(250);

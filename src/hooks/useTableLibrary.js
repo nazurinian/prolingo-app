@@ -40,7 +40,7 @@ export function useTableLibrary(enabled, playlist) {
 
   useEffect(()=>()=>importer.current?.terminate(),[]);
   function cancel(cleanup = false) {
-    if (cleanup && importer.current) {
+    if (cleanup && job?.publishing && importer.current) {
       setTimeout(()=>libraryLock(discardUnpublished).catch(()=>{}),250);
       refresh(n=>n+1);
     }
@@ -48,7 +48,7 @@ export function useTableLibrary(enabled, playlist) {
     importer.current = null;
     setJob(null);
   }
-  function analyze(files,scheme,reviewing=false) {
+  function analyze(files,scheme,reviewing=false,csv=null) {
     cancel();
     let worker;
     try {
@@ -59,30 +59,40 @@ export function useTableLibrary(enabled, playlist) {
     }
     importer.current = worker;
     setJob({phase:'Analyzing',playlist});
-    const fail = error => { cancel(); setJob({error}); };
+    const fail = error => { if (worker === importer.current) { cancel(); setJob({error}); } };
     worker.onerror = e => fail(e.message);
     worker.onmessage = ({data}) => {
+      if (worker !== importer.current) return;
       if (data.error) return fail(data.error);
-      if (data.done) {
+      if (data.converted) {
+        cancel();
+        setJob({converted:data.converted,links:data.links});
+      } else if (data.done) {
         cancel();
         refresh(n=>n+1);
         peers.current?.postMessage('refresh');
         setJob({done:true});
-      } else if (data.preview) setJob({preview:data.preview,playlist});
+      } else if (data.preview) setJob({preview:data.preview,playlist,csv,files});
       else if (data.sample || data.notFound) setJob(prev=>prev?.preview ? {...prev,...data} : prev);
       else setJob(prev=>({...prev,...data}));
     };
-    worker.postMessage({action:'analyze', files, scheme, playlist, reviewing});
+    worker.postMessage({action:'analyze', files, scheme, playlist:csv ? [] : playlist, reviewing, csv});
   }
   function sample(index,query) {
     importer.current?.postMessage({action:'sample',index,query});
   }
   function accept(approve) {
-    if (!job?.preview || job.playlist !== playlist) return;
+    if (!job?.preview) return;
+    if (job.preview.conversion) {
+      setJob({phase:'Creating package'});
+      importer.current.postMessage({action:'convert',approve,excluded:job.excluded});
+      return;
+    }
+    if (job.playlist !== playlist) return;
     if (job.preview.reviewing && (!job.excluded?.length || !window.confirm(
       'Unlink '+job.excluded.length+' recordings from all decks? Audio files stay in the library. Use Match with deck to link them again.'
     ))) return;
-    setJob({phase:job.preview.reviewing ? 'Updating links' : 'Verifying and importing'});
+    setJob({publishing:true,phase:job.preview.reviewing ? 'Updating links' : 'Verifying and importing'});
     importer.current.postMessage({action:'accept',approve,excluded:job.excluded});
   }
   function pause() {
@@ -93,5 +103,5 @@ export function useTableLibrary(enabled, playlist) {
   return {inventory:ready ? projection.inventory ?? empty : empty, ready, stats:projection,
     notifyRestore:()=>peers.current?.postMessage('refresh'),
     analyze,accept,cancel:()=>cancel(true),pause,job,sample,
-    exclude:excluded=>setJob(prev=>({...prev,excluded})),stale:job?.preview && job.playlist !== playlist};
+    exclude:excluded=>setJob(prev=>({...prev,excluded})),stale:job?.preview && !job.preview.conversion && job.playlist !== playlist};
 }

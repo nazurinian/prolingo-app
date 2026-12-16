@@ -120,6 +120,13 @@ export const resolveTableAudioCoverageSlot = ({ slot, tableAudioVariantInventory
     };
   }
 
+  const alternate = variants.find(v => v.sourceType === 'library' && v.attachedSpeech === slot.speech &&
+    v.voiceId && !same(v.voiceId,slot.requiredVoiceId));
+  if (alternate && !approvedLibraryRecording(tableAudioVariantInventory,slot)) {
+    return { ...slot, status:AUDIO_DOWNLOAD_COVERAGE_STATUS.OTHER_VOICE, verified:false,
+      filename:alternate.filename, voiceId:alternate.voiceId, sourceType:'library' };
+  }
+
   // Legacy export history is retained separately. It cannot identify this input.
   return { ...slot, status: AUDIO_DOWNLOAD_COVERAGE_STATUS.MISSING, verified: false, filename: null, voiceId: null };
 };
@@ -136,9 +143,14 @@ export const buildTableAudioBatchCoverage = args => {
     if (!history.has(record.mapKey)) history.set(record.mapKey, []);
     history.get(record.mapKey).push(record);
   }
-  const slots = buildTableAudioBatchSlots(args).map(slot => resolveTableAudioCoverageSlot({
-    ...args, slot, stagingRecords: history.get(slot.mapKey) || []
-  }));
+  const slots = buildTableAudioBatchSlots(args).map(slot => {
+    const result = resolveTableAudioCoverageSlot({
+      ...args, slot, stagingRecords: history.get(slot.mapKey) || []
+    });
+    if (shouldDownloadTableCoverageSlot(result) && approvedLibraryRecording(args.tableAudioVariantInventory,slot))
+      result.libraryVoiceMatch = true;
+    return result;
+  });
   const counts = { total: slots.length, ready: 0, downloaded: 0, otherVoice: 0, missing: 0, needDownload: 0, covered: 0 };
   slots.forEach(slot => {
     if (slot.status === AUDIO_DOWNLOAD_COVERAGE_STATUS.READY) counts.ready += 1;
@@ -150,8 +162,10 @@ export const buildTableAudioBatchCoverage = args => {
   // Exported* is durable history, not proof that the MP3/ZIP still exists locally.
   counts.needDownload = counts.downloaded + counts.otherVoice + counts.missing;
   counts.covered = counts.ready;
-  counts.legacy = slots.filter(slot => slot.status !== AUDIO_DOWNLOAD_COVERAGE_STATUS.READY &&
-    tableHasApprovedRecording(args.tableAudioVariantInventory,slot)).length;
+  counts.legacy = slots.filter(slot => slot.libraryVoiceMatch).length;
+  counts.missingTargets = counts.needDownload - counts.legacy;
+  counts.requests = new Set(slots.filter(slot=>shouldDownloadTableCoverageSlot(slot) && !slot.libraryVoiceMatch)
+    .map(batchRequestKey)).size;
   return {
     slots,
     counts,
@@ -162,9 +176,21 @@ export const buildTableAudioBatchCoverage = args => {
   };
 };
 
-export const tableHasApprovedRecording = (inventory, spec) =>
-  (inventory?.[spec.mapKey] || []).some(v => v.sourceType === 'library' && v.attachedSpeech === spec.speech
-    && isTableAudioScopeMatch(v,spec));
+// Legacy labels identify an Edge voice only. Unknown voices and other providers
+// remain playable, but cannot satisfy a specific generation request.
+export function approvedLibraryRecording(inventory, spec) {
+  if (spec.engine !== 'edge' || !spec.speech || !clean(spec.requiredVoiceId)) return null;
+  return inventory?.[spec.mapKey]?.find(v => v.sourceType === 'library'
+    && v.attachedSpeech === spec.speech && v.part === spec.part && isTableAudioScopeMatch(v,spec)
+    && same(v.voiceId,spec.requiredVoiceId)) ?? null;
+}
+
+// Gemini's server-selected model is unknown. This key only coalesces identical
+// outbound requests in one job and never serves as a permanent render key.
+export function batchRequestKey(spec) {
+  return spec.fingerprint ?? (spec.engine === 'gemini' && spec.content
+    ? JSON.stringify(['gemini',spec.content,spec.requiredVoiceId]) : spec.render);
+}
 
 export const shouldDownloadTableCoverageSlot = slot => !slot || slot.status !== AUDIO_DOWNLOAD_COVERAGE_STATUS.READY;
 
@@ -188,11 +214,13 @@ export const resolveTableBatchUnavailableVoices = ({
   edgeIndonesianVoice = null,
   edgeVoices = initialEdgeVoices,
   slots = null,
+  exactOnly = false,
   missingOnly = false
 } = {}) => {
   if (generatorEngine !== 'edge') return [];
   if (Array.isArray(slots)) {
-    const targetSlots = missingOnly ? slots.filter(shouldDownloadTableCoverageSlot) : slots;
+    const targetSlots = missingOnly ? slots.filter(slot =>
+      shouldDownloadTableCoverageSlot(slot) && (exactOnly || !slot?.libraryVoiceMatch)) : slots;
     return [...new Set(
       targetSlots
         .map(slot => slot?.requiredVoiceId)

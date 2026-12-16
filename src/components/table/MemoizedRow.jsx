@@ -523,6 +523,7 @@ export const MemoizedRow = memo(({
   prev.activeMenuId === next.activeMenuId &&
   prev.changeType === next.changeType &&
   prev.generatorEngine === next.generatorEngine &&
+  prev.edgeRate === next.edgeRate && prev.edgePitch === next.edgePitch &&
   prev.advancedExpanded === next.advancedExpanded &&
   prev.masteryState === next.masteryState &&
   prev.masteryTrackable === next.masteryTrackable &&

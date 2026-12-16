@@ -1,3 +1,4 @@
+import { approvedLibraryRecording } from '../../domain/audio/audioDownloadCoverageDomain.js';
 import { recordingIntent } from '../../domain/audio/tableRecording.js';
 import React from 'react';
 import { FileText, ListPlus, Send, Table } from 'lucide-react';
@@ -285,7 +286,9 @@ export const renderPlaylistViewport = ({
                        const dotSource = ['folder', 'zip', 'legacy'].includes(sourceType) ? 'local' : engine === 'gemini' ? 'gemini' : engine === 'edge' ? 'edge' : sourceType ? 'local' : '';
                        return [part, {
                          sourceType,
-                         hasLibrary: scopedVariants.some(v=>v.sourceType === 'library'),
+                         hasLibrary: !downloadSelected && !!approvedLibraryRecording(tableAudioVariantInventory, {
+                           ...rowScope, mapKey, part, engine:generatorEngine, speech:expected?.speech, requiredVoiceId:requiredDownloadVoice
+                         }),
                          dotSource,
                          downloadSourceType,
                          downloadMp3Exported: Boolean(downloadSelected?.mp3ExportedAt),
@@ -352,6 +355,7 @@ export const renderPlaylistViewport = ({
                            playbackSequence={playbackSequence}
                            audioSourceParts={audioSourceParts}
                            audioInventory={tableAudioVariantInventory} audioActionParts={audioActionParts}
+                           edgeRate={edgeRate} edgePitch={edgePitch}
                            downloadVoiceEn={generatorEngine === 'edge' ? edgeVoice : aiVoiceName}
                            downloadVoiceId={generatorEngine === 'edge' ? edgeIndonesianVoice : null}
                            exportTableAudioMp3={exportTableAudioMp3}

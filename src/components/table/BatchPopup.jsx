@@ -147,6 +147,9 @@ export const BatchPopup = ({
       missingOnly: true
     })
     : [];
+  const exactBlocked = !isStructuredTextBatch && mode === 'table' && !isGemini &&
+    resolveTableBatchUnavailableVoices({ batchConfig, generatorEngine, edgeVoice:tableDownloadVoiceEn,
+      edgeIndonesianVoice:tableDownloadVoiceId, edgeVoices, slots:tableSlots, missingOnly:true, exactOnly:true }).length > 0;
   const tableRedownloadUnavailableVoices = !isStructuredTextBatch && mode === 'table' && !isGemini
     ? resolveTableBatchUnavailableVoices({
       batchConfig,
@@ -418,14 +421,14 @@ export const BatchPopup = ({
                 Exact Coverage ({coverage?.covered || 0}/{coverage?.total || 0})
               </span>
               <span className="font-semibold text-amber-700 dark:text-amber-300 tabular-nums">
-                Need generation: {coverage?.needDownload || 0}
+                Generator calls for Missing: {coverage?.requests ?? coverage?.needDownload ?? 0}
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
               <span>Ready: <strong className="text-slate-800 dark:text-slate-100">{coverage?.ready || 0}</strong></span>
               <span>Exported*: <strong className="text-slate-800 dark:text-slate-100">{coverage?.downloaded || 0}</strong></span>
               <span>Other voice: <strong className="text-slate-800 dark:text-slate-100">{coverage?.otherVoice || 0}</strong></span>
-              <span>Missing: <strong className="text-slate-800 dark:text-slate-100">{coverage?.missing || 0}</strong></span>
+              <span>No exact match: <strong className="text-slate-800 dark:text-slate-100">{coverage?.needDownload || 0}</strong></span>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200/70 dark:border-slate-800 text-xs">
@@ -521,7 +524,7 @@ export const BatchPopup = ({
             Unavailable Edge voice selected ({tableUnavailableVoices.map(id => formatEdgeVoiceLabel(id, { edgeVoices })).join(', ')}).{' '}
             {hasTableMissingUnavailableVoice
               ? 'Switch to an available voice before generating (no silent substitution).'
-              : 'Download Missing does not require this voice; switch before regenerating Ready slots.'}
+              : 'Download Missing can reuse this voice. Choose an available voice for new generation.'}
           </div>
         )}
 
@@ -530,9 +533,9 @@ export const BatchPopup = ({
           <div className="space-y-2">
             {coverage?.legacy > 0 && !isBatchDownloading && (
               <div className="space-y-1 text-xs">
-                <p>{coverage.legacy} targets already have approved library audio. Missing skips these. Exact uses the selected generator settings.</p>
+                <p>Approved library matches for selected voices: {coverage.legacy}. Missing reuses them. Exact also checks rate and pitch.</p>
                 <button type="button" className="w-full min-h-9 rounded-lg border border-indigo-400 font-semibold"
-                  disabled={hasTableMissingUnavailableVoice}
+                  disabled={exactBlocked}
                   onClick={()=>runBatchDownload?.({ missingOnly:true, exactOnly:true })}>
                   Generate exact settings ({coverage.needDownload})
                 </button>
@@ -540,14 +543,14 @@ export const BatchPopup = ({
             )}
             <button
               type="button"
-              disabled={!isBatchDownloading && (hasTableMissingUnavailableVoice || !(coverage?.needDownload - (coverage?.legacy || 0)))}
+              disabled={!isBatchDownloading && (hasTableMissingUnavailableVoice || !(coverage?.missingTargets ?? coverage?.needDownload))}
               onClick={isBatchDownloading ? runBatchDownload : () => runBatchDownload?.({ missingOnly: true })}
               className={`w-full min-h-10 rounded-xl text-xs font-bold flex items-center justify-center gap-2 text-white transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
                 isBatchStopping
                   ? 'bg-slate-400 cursor-not-allowed'
                   : isBatchDownloading
                     ? 'bg-red-600 hover:bg-red-700'
-                    : !hasTableMissingUnavailableVoice && (coverage?.needDownload || 0)
+                    : !hasTableMissingUnavailableVoice && (coverage?.missingTargets ?? coverage?.needDownload)
                       ? 'bg-indigo-600 hover:bg-indigo-700'
                       : 'bg-slate-300 dark:bg-slate-700 text-slate-500 cursor-not-allowed opacity-60'
               }`}
@@ -560,7 +563,7 @@ export const BatchPopup = ({
               ) : (
                 <>
                   <DownloadCloudIcon className="w-4 h-4" />
-                  <span>Download Missing ({coverage ? coverage.needDownload - (coverage.legacy || 0) : '—'})</span>
+                  <span>Download Missing ({coverage?.missingTargets ?? coverage?.needDownload ?? '—'})</span>
                 </>
               )}
             </button>

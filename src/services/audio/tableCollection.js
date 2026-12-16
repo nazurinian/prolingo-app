@@ -66,11 +66,14 @@ async function unpack(file, entry, source) {
 
 // A single scan holds at most one small archive and one bounded write batch.
 // Metadata preview never writes. Re-reading on acceptance detects file changes.
-export async function scanCollection(files, { write = false, progress = () => {}, checkpoint = () => {}, samples } = {}) {
+export async function scanCollection(files, { write = false, onChunk, progress = () => {}, checkpoint = () => {}, samples } = {}) {
   const records = new Map(), rejected = [], formats = new Map(), pending = new Map();
   let buffered = 0, checked = 0, corrected = 0;
   async function flush() {
-    if (pending.size) await saveBytes(pending);
+    if (pending.size) {
+      if (onChunk) await onChunk(pending);
+      else await saveBytes(pending);
+    }
     pending.clear();
     buffered = 0;
   }
@@ -102,7 +105,7 @@ export async function scanCollection(files, { write = false, progress = () => {}
       }
       const hash = await digest(bytes);
       if (mime === 'audio/mpeg' && /\.wav$/i.test(filename)) corrected++;
-      if (write && !formats.has(hash)) {
+      if ((write || onChunk) && !formats.has(hash)) {
         pending.set(hash, bytes);
         buffered += bytes.length;
         if (buffered >= 4 * 1024 ** 2 || pending.size >= 128) await flush();

@@ -1,6 +1,6 @@
 import { getItemPartText, getRecordAudioNo, getStableAudioIdentity, getVocabIdentity, normalizeAudioVocabIdentity, sanitizeFilename } from '../../utils/audioUtils.js';
 import { sha256Hex } from '../text/textCanonicalFingerprintDomain.js';
-import { contentKey, spokenKey, recordingIntent } from './tableRecording.js';
+import { contentKey, spokenKey, recordingIntent, sharedFilename } from './tableRecording.js';
 import { resolveTableAudioBookId } from './audioStagingDomain.js';
 
 export const parts = ['word', 'word_idn', 'sentence', 'meaning',
@@ -118,12 +118,16 @@ export function libraryInventory(catalog, playlist, staged = []) {
         if (generated) {
           if (rec.mapKey === mapKey && rec.vocabId === vocabId) continue;
           const profile = rec.metadata.profile;
-          const exact = rec.engine === 'edge' && profile?.[0] === 'edge-v1' && profile[1] === rec.voiceId
+          const exactEdge = rec.engine === 'edge' && profile?.[0] === 'edge-v1' && profile[1] === rec.voiceId
             && rec.metadata.fingerprint === sha256Hex(JSON.stringify([2,rec.metadata.content,profile]));
+          const geminiTarget = rec.engine === 'gemini' && rec.batchSessionId &&
+            Array.isArray(rec.metadata.batchSpeech) && rec.metadata.batchSpeech.includes(speech);
+          const render = exactEdge ? JSON.stringify([1,speech,'edge',rec.voiceId,profile[2],profile[3]])
+            : geminiTarget ? JSON.stringify([1,speech,'gemini',rec.voiceId]) : null;
           (out[mapKey] ??= []).push({ ...common, sourceType: 'staging', stagingId: rec.id,
+            filename:sharedFilename(item,part,rec),
             engine: rec.engine, shared: true, createdAt: rec.createdAt, batchSessionId: rec.batchSessionId,
-            ...(exact ? { render: JSON.stringify([1,speech,'edge',rec.voiceId,profile[2],profile[3]]) }
-              : { attachedSpeech: speech }) });
+            ...(render ? { render } : { attachedSpeech: speech }) });
         } else {
           (out[mapKey] ??= []).push({ ...common, sourceType: 'library', sourceId: rec.id,
             digest: rec.digest, mime: rec.mime, attachedSpeech: speech, originMatch: link.vocab === vocabId && link.part === part });

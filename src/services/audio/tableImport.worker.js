@@ -1,3 +1,4 @@
+import { analyzeLegacyCsv, convertLegacyCollection } from '../persistence/legacyTablePackage.js';
 import { getItemPartText, getVocabIdentity } from '../../utils/audioUtils.js';
 import { scanCollection, sampleClip } from './tableCollection.js';
 import { libraryBlob, discardUnpublished, libraryLock, publishCatalog, readCatalog } from '../persistence/tableLibrary.js';
@@ -41,17 +42,22 @@ self.onmessage = async ({data}) => {
       return;
     }
     if (data.action === 'analyze') {
-      const {files, playlist, scheme, reviewing} = data;
-      const base = await readCatalog();
+      const {files, scheme, reviewing, csv} = data;
+      const legacy = csv ? await analyzeLegacyCsv(csv) : null;
+      const playlist = legacy?.rows ?? data.playlist;
+      const base = legacy ? {links:[]} : await readCatalog();
+      if (legacy && files.some(f=>/\.(rar|7z|m4a|aac|flac)$/i.test(f.name)))
+        throw Error('Unsupported source in selection. Choose ZIP, MP3, WAV, Ogg or WebM files.');
       const samples = new Map();
-      const result = files.length ? await scanCollection(files,{progress,checkpoint,samples})
+      const result = legacy || files.length ? await scanCollection(files,{progress,checkpoint,samples})
         : { recordings:base.recordings, rejected:[], checked:base.recordings.length };
       const {recordings,rejected,checked,unique,bytes,corrected} = result;
+      if (legacy && files.length && !checked) throw Error('No supported recordings found.');
       const match = reviewing ? reviewApproved(base,playlist) : proposeLinks(recordings,playlist,base.links,scheme);
       const indexed = new Map(recordings.map(rec=>[rec.id,rec]));
       const rows = new Map(playlist.map(row=>[getVocabIdentity(row),row]));
-      review = {base,files,recordings,match,samples,indexed,rows,reviewing};
-      postMessage({preview:{ reviewing, checked, total:recordings.length, unique,bytes,corrected,
+      review = {base,files,recordings,match,samples,indexed,rows,reviewing,legacy,rejected:rejected.length};
+      postMessage({preview:{ reviewing, checked, conversion:legacy && {name:legacy.name,cards:playlist.length}, total:recordings.length, unique,bytes,corrected,
         rejected:rejected.length, known:match.known, adjusted:match.adjusted,
         unmatched:match.unresolved.length, matched:match.proposals.length,
         first: match.proposals.length ? describe(review,0) : null,
@@ -74,7 +80,15 @@ self.onmessage = async ({data}) => {
       postMessage({sample:describe(review,index),blob,notFound:false});
       return;
     }
-    if (data.action !== 'accept' || !review) throw Error('Analyze the collection first.');
+    if (!review) throw Error('Analyze the collection first.');
+    if (data.action === 'convert' && review.legacy) {
+      const excluded = new Set(data.excluded);
+      const links = data.approve ? review.match.proposals.filter((_,i)=>!excluded.has(i)) : [];
+      const file = await convertLegacyCollection(review,links,progress,checkpoint);
+      postMessage({converted:file,links:links.length});
+      return;
+    }
+    if (data.action !== 'accept' || review.legacy) throw Error('Analyze the collection first.');
     const {base,files,recordings,match} = review;
     await libraryLock(async () => {
       if ((await readCatalog()).revision !== base.revision) throw Error('Library changed. Review again.');

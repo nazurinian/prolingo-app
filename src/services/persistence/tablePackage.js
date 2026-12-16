@@ -84,12 +84,16 @@ export function validatePackage(m) {
 
 // Header: magic + manifest byte length + SHA-256 of the exact UTF-8 manifest.
 // Each binary follows once, in first-reference order. No compression or re-encoding.
-export async function packTable(m, stagedBlobs, progress) {
+export async function packageHeader(m) {
   const inventory = validatePackage(m);
   const manifest = encode(JSON.stringify(m));
   if (manifest.length > maxManifest) fail('manifest too large');
   const header = encode(magic + String(manifest.length).padStart(10,'0') + await digest(manifest));
-  const chunks = [header,manifest];
+  return {inventory, chunks:[header,manifest]};
+}
+
+export async function packTable(m, stagedBlobs, progress) {
+  const {inventory,chunks} = await packageHeader(m);
   await walk(inventory,async batch => {
     const stored = await readBytes(batch.map(([key])=>key));
     const chunk = [];
@@ -119,7 +123,7 @@ async function walk(inventory, visit, progress = () => {}) {
   if (batch.length) await visit(batch);
 }
 
-export async function inspectTablePackage(file, progress, write = false, expected = null) {
+export async function inspectTablePackage(file, progress, write = false, expected = null, checkpoint = () => {}) {
   const header = decode(await file.slice(0,82).arrayBuffer());
   const length = Number(header.slice(8,18));
   if (!header.startsWith(magic) || !Number.isSafeInteger(length) || length <= 0 || length > maxManifest) fail('header');
@@ -137,6 +141,7 @@ export async function inspectTablePackage(file, progress, write = false, expecte
   }
   if (start !== file.size) fail('incomplete or unexpected data');
   await walk(inventory,async batch => {
+    await checkpoint();
     const from = offsets.get(batch[0][0]);
     const [last,size] = batch.at(-1);
     const chunk = await file.slice(from,offsets.get(last)+size).arrayBuffer();

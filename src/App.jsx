@@ -125,7 +125,7 @@ import { resolveAudioFallbackVoice, resolveLocalAudioUrl } from './domain/audio/
 import { resolveGeneratedAudioMapKey, shouldIgnoreLocalAudioFailure, shouldResolveLocalAudioFailure } from './domain/audio/audioTtsCompletionFailureDomain';
 import { executeAudioGenerationService, executeEdgeBackendHealthService, executeGeminiByokClearService, executeGeminiByokRegisterService, executeGeminiOwnerLockService, executeGeminiOwnerStatusService, executeGeminiOwnerUnlockService } from './services/audio/audioTtsSideEffectService';
 import { executeAudioBatchDownloadService } from './services/audio/audioBatchDownloadService';
-import { buildTableAudioBatchCoverage, resolveTableBatchUnavailableVoices, shouldDownloadTableCoverageSlot } from './domain/audio/audioDownloadCoverageDomain.js';
+import { buildTableAudioBatchCoverage, resolveTableBatchUnavailableVoices } from './domain/audio/audioDownloadCoverageDomain.js';
 import { buildTableAudioGeneratedVariantInventory, buildTableAudioPresenceMap, buildTableAudioVoiceOptions, mergeTableAudioVariantInventories, reconcileTableAudioVoicePriority, resolveTableAudioPlaybackVariant, summarizeTableAudioVariantInventory, tableAudioVariantsFromRecords } from './domain/audio/tableAudioVariantInventoryDomain.js';
 import { buildTableAudioStagingVariantInventory, filterTableAudioBatchSessionsForPlaylist, filterTableAudioStagingRecordsForPlaylist, filterTableAudioVariantInventoryForPlaylist, isTableAudioScopeMatch, resolveBatchSessionAvailability, resolveTableAudioBookId, summarizeAudioStagingRecords } from './domain/audio/audioStagingDomain.js';
 import { clearTableAudioFolderRuntimeCache, executeAudioFolderSelectService, executeRememberedAudioFolderOpenService, executeRememberedAudioFolderRestoreService, forgetRememberedAudioFolderHandle, getTableAudioFolderVariantObjectUrl } from './services/audio/audioFolderLifecycleService';
@@ -7721,6 +7721,7 @@ const MainApp = ({
           bookId: resolveTableAudioBookId(item),
           batchSessionId: options.batchSessionId || null,
           metadata: { ...recordingIntent(item, generatedPart, { generatorEngine, edgeRate, edgePitch, edgeVoice, edgeIndonesianVoice, aiVoiceName }),
+            ...(options.batchSpeech ? { batchSpeech:options.batchSpeech } : {}),
             generatedAt: Date.now(), source: 'tts-r2-staging' }
         }).catch(error => { throw Object.assign(new Error(error.message), { code: 'storage-failed' }); });
         if (!batchQuietMode) {
@@ -7782,7 +7783,9 @@ const MainApp = ({
   const runBatchDownload = async (options = {}) => {
     if (isBatchDownloading) return options.card || options.retry ? undefined : stopTableJob();
     if (tableBusy()) return;
-    if ((!library.ready || library.stats?.error) && options.missingOnly !== false && !options.exactOnly) {
+    const exactOnly = options.exactOnly ?? options.retry?.session.exactOnly ?? false;
+    const missingOnly = options.retry?.session.missingOnly ?? (options.missingOnly !== false);
+    if ((!library.ready || library.stats?.error) && missingOnly && !exactOnly) {
       window.alert('Wait for the audio library before checking missing recordings.');
       return;
     }
@@ -7806,7 +7809,7 @@ const MainApp = ({
         edgeIndonesianVoice,
         edgeVoices,
         slots: Array.isArray(tableAudioBatchCoverage?.slots) ? tableAudioBatchCoverage.slots : null,
-        missingOnly: options.missingOnly !== false
+        missingOnly, exactOnly
       });
       if (blockedVoices.length) {
         const diagnostic = blockedVoices
@@ -7820,7 +7823,7 @@ const MainApp = ({
     return executeAudioBatchDownloadService({
       settings: { generatorEngine, edgeVoice, edgeIndonesianVoice, aiVoiceName, edgeRate, edgePitch },
       retry: options.retry, card: options.card,
-      inventory: tableAudioVariantInventory, exactOnly: options.exactOnly ?? options.retry?.session.exactOnly,
+      inventory: tableAudioVariantInventory, exactOnly,
       isBatchDownloading,
       batchStopSignalRef,
       generationAbortControllerRef,
@@ -7836,7 +7839,7 @@ const MainApp = ({
       setIsBatchDownloading,
       generateAIAudio,
 
-      missingOnly: options.retry?.session.missingOnly ?? (options.missingOnly !== false),
+      missingOnly,
       onBatchSessionsChanged: refreshTableAudioBatchSessions,
       onStagingChanged: refreshTableAudioStaging,
       onBatchDelivered: async (records) => {
@@ -9511,6 +9514,7 @@ const MainApp = ({
     preferLocalAudio,
     generateAIAudio: mode !== 'table' ? generateAIAudio : (item, part, options) => runBatchDownload({
       card: { id: item.id, displayId: item.displayId, parts: Array.isArray(part) ? part : [part] },
+      exactOnly: options?.exactOnly ?? !Array.isArray(part),
       missingOnly: !options?.skipReplaceConfirm
     }),
     aiLoadingId,
