@@ -73,12 +73,6 @@ function QuickPresetReview({ review, pending, pickerRef, onCancel, onConfirm }) 
   </dialog>;
 }
 
-function SpeedGroup({ anchored, children }) {
-  return anchored
-    ? <div className="flex flex-col gap-2.5 min-h-[208px] [&>fieldset]:flex-1">{children}</div>
-    : <>{children}</>;
-}
-
 function BookQuickPlayback({ sidebar = false, connection, activeDocumentTree: workspace, packagePlaybackState, playbackPreferences,
   readiness, onOpenWorkspaceAudio, onUpdatePlaybackBehaviour, representationLocked, disabled = false }) {
   const [review, setReview] = useState(null);
@@ -153,6 +147,30 @@ function BookQuickPlayback({ sidebar = false, connection, activeDocumentTree: wo
     }
   };
 
+  const compactPicker = sidebar && activePreset?.sourceType !== 'live';
+  const presetPicker = system === 'preset' && choices.length > 0 && (
+    <label className={`${compactPicker ? 'flex items-center gap-2' : 'block space-y-1'} ${
+      sidebar ? '' : 'rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-800/60 p-2.5'
+    }`}>
+      <span className="block shrink-0 text-[10.5px] font-bold text-slate-600 dark:text-slate-300">Saved Preset</span>
+      <select
+        ref={pickerRef}
+        aria-label="Quick Audio Preset"
+        aria-busy={reviewing || undefined}
+        disabled={disabled}
+        aria-disabled={busy || undefined}
+        value={review?.recipe?.packageId ?? activePreset?.recipe.packageId ?? ''}
+        onChange={event => void choosePreset(event.target.value)}
+        className={`min-w-0 w-full ${compactPicker ? 'min-h-8' : 'min-h-9'} rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 disabled:opacity-50 ${SHARED_CONTROL_TOKENS.focusRing}`}
+      >
+        <option value="">{choices.length ? 'Choose a preset' : 'No eligible saved presets'}</option>
+        {choices.map(({ recipe }) => (
+          <option key={recipe.packageId} value={recipe.packageId}>{recipe.name}</option>
+        ))}
+      </select>
+    </label>
+  );
+
   const systemButtons = [
     { value: 'browser', label: 'Browser TTS', activeCls: 'bg-purple-600 text-white shadow-xs' },
     { value: 'local', label: 'Local Audio', activeCls: 'bg-emerald-600 text-white shadow-xs' },
@@ -203,7 +221,7 @@ function BookQuickPlayback({ sidebar = false, connection, activeDocumentTree: wo
                 disabled={disabled || states[value] !== 'ready'}
                 aria-disabled={busy || undefined}
                 onClick={() => start(value)}
-                className={`min-h-8 rounded-lg px-1.5 py-1 text-[11px] font-bold leading-tight text-center transition-colors disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${
+                className={`min-h-8 rounded-lg px-1.5 py-1 text-[11px] font-bold leading-tight text-center ${sidebar ? '' : 'transition-colors'} disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${
                   active
                     ? activeCls
                     : 'text-slate-600 dark:text-slate-300 enabled:hover:text-slate-900 dark:enabled:hover:text-white'
@@ -225,9 +243,6 @@ function BookQuickPlayback({ sidebar = false, connection, activeDocumentTree: wo
         </p>
       )}
 
-      {/* Keep the selector anchored when the sidebar is scrolled to its end.
-          Allow longer recipes and enlarged text to grow without clipping. */}
-      <SpeedGroup anchored={sidebar && states[system]}>
       {states[system] && (
         <BookPlaybackSpeed
           system={system}
@@ -236,33 +251,15 @@ function BookQuickPlayback({ sidebar = false, connection, activeDocumentTree: wo
           playback={playback}
           playbackPreferences={playbackPreferences}
           preset={activePreset}
-          disabled={disabled || busy || states[system] !== 'ready'}
+          sidebar={sidebar}
+          presetPicker={sidebar && presetPicker}
+          disabled={disabled || (!sidebar && busy) || states[system] !== 'ready'}
           switching={sidebar && busy}
           availableChannels={system === 'browser' ? readiness.browser.channels : undefined}
         />
       )}
 
-      {system === 'preset' && choices.length > 0 && (
-        <label className="block space-y-1 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-800/60 p-2.5">
-          <span className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300">Saved Preset</span>
-          <select
-            ref={pickerRef}
-            aria-label="Quick Audio Preset"
-            aria-busy={reviewing || undefined}
-            disabled={disabled}
-            aria-disabled={busy || undefined}
-            value={review?.recipe?.packageId ?? activePreset?.recipe.packageId ?? ''}
-            onChange={event => void choosePreset(event.target.value)}
-            className={`w-full min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 disabled:opacity-50 ${SHARED_CONTROL_TOKENS.focusRing}`}
-          >
-            <option value="">{choices.length ? 'Choose a preset' : 'No eligible saved presets'}</option>
-            {choices.map(({ recipe }) => (
-              <option key={recipe.packageId} value={recipe.packageId}>{recipe.name}</option>
-            ))}
-          </select>
-        </label>
-      )}
-      </SpeedGroup>
+      {!sidebar && presetPicker}
       <p role="status" className="sr-only">{reviewing ? 'Checking preset playback…' : ''}</p>
       {review?.preview && (
         <QuickPresetReview

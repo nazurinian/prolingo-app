@@ -140,7 +140,7 @@ export function PlaybackResetReview({ system, pending, onCancel, onConfirm }) {
   </div>;
 }
 
-export function BookPlaybackSpeed({ system, connection, workspace, playback, playbackPreferences, preset, disabled = false, switching = false, availableChannels, onEditPreset }) {
+export function BookPlaybackSpeed({ system, connection, workspace, playback, playbackPreferences, preset, disabled = false, sidebar = false, presetPicker, switching = false, availableChannels, onEditPreset }) {
   const [selectedChannel, setChannel] = useState('text');
   const channel = availableChannels && !availableChannels.includes(selectedChannel) ? availableChannels[0] ?? selectedChannel : selectedChannel;
   const [error, setError] = useState('');
@@ -161,6 +161,7 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
   const rate = browser ? liveDefaults[channel]
     : readBookScopedLocalRate(playback, null, null, channel, 'global', null) ?? (local ? inherited[channel] : 1);
   const liveRates = livePreset ? presetLiveRates(preset.recipe, channel) : [];
+  const liveRateText = liveRates.map(value => `${value.toFixed(2)}×`).join(', ');
   const optimisticRate = optimistic?.system === system && optimistic.channel === channel ? optimistic.rate : null;
   const effectiveRate = optimisticRate ?? rate;
   const previewRate = preview?.system === system && preview.channel === channel ? preview.rate : null;
@@ -237,8 +238,12 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
   return (
     <fieldset
       data-d1-speed-system={system}
-      className={'rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/75 p-3 space-y-2.5 text-xs' +
-        (switching ? ' [&_:disabled]:!opacity-100' : '')}
+      // A pending switch blocks input without repainting native ranges as disabled.
+      inert={switching}
+      aria-busy={switching || undefined}
+      className={`min-w-0 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/75 text-xs ${
+        sidebar ? 'flex flex-col gap-2 p-2.5 min-h-[164px]' : 'p-3 space-y-2.5'
+      }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <legend className="inline-flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-100">
@@ -261,7 +266,7 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
                   disabled={disabled || (availableChannels && !availableChannels.includes(value))}
                   data-d1-speed-channel={value}
                   onClick={() => { setChannel(value); setPreview(null); setOptimistic(null); }}
-                  className={`min-h-7 px-2.5 rounded-md text-[11px] font-bold transition-colors disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${
+                  className={`min-h-7 px-2.5 rounded-md text-[11px] font-bold ${sidebar ? '' : 'transition-colors'} disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${
                     active ? accentPill : 'text-slate-600 dark:text-slate-400 enabled:hover:text-slate-900 dark:enabled:hover:text-slate-200'
                   }`}
                 >
@@ -320,19 +325,23 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
         </div>
       )}
 
-      {recorded && (
+      {recorded && !(sidebar && livePreset) && (
         <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-          Shared by Local Audio and recorded Presets in this Book. Scoped listening settings take precedence.
+          {sidebar && !local
+            ? 'Recorded speed shared with Local Audio.'
+            : 'Shared by Local Audio and recorded Presets in this Book. Scoped listening settings take precedence.'}
         </p>
       )}
 
       {livePreset && (
-        <div className="rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-900/50 px-2.5 py-2 text-[11px] text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
+        <div className={sidebar
+          ? 'text-[11px] leading-4 text-slate-600 dark:text-slate-300'
+          : 'rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-900/50 px-2.5 py-2 text-[11px] text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2'}>
           <span>
             {liveRates.length
-              ? <><strong>{formatChannelShort(channel)} recipe live speed:</strong> {liveRates.map(value => `${value.toFixed(2)}×`).join(', ')}. </>
+              ? <><strong>{formatChannelShort(channel)} recipe live speed:</strong> {liveRateText}. </>
               : <>No live primary for {formatChannelShort(channel)}. </>}
-            Allowed fallback voices use their own settings.
+            {!(sidebar && recorded) && 'Allowed fallback voices use their own settings.'}
           </span>
           {onEditPreset && (
             <button
@@ -345,6 +354,8 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
           )}
         </div>
       )}
+
+      {presetPicker}
 
       {error && (
         <p role="alert" className="rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 dark:text-rose-200">
