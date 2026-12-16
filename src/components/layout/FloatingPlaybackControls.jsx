@@ -42,23 +42,6 @@ function needsReturn(view, table, shown) {
 export default function FloatingPlaybackControls({ table, mobile, sidebar, expanded, bookOpen, toggleBook, speed, children }) {
   const view = useContext(PlaybackViewport);
   const [open, setOpen] = useState(false);
-  const [dock, setDock] = useState(null);
-  React.useLayoutEffect(() => {
-    // Use the measured player row when a floating circle would cover content.
-    const place = () => {
-      const content = document.querySelector(table ? '[data-table-rows]' : '[data-book-reader-content], [data-text-structured-player]');
-      const safe = content && innerWidth - content.getBoundingClientRect().right >= 72;
-      setDock(mobile || !safe ? document.querySelector('[data-player-auxiliary]') : null);
-    };
-    place();
-    const observer = new ResizeObserver(place);
-    const main = document.querySelector('main[data-learning-environment]');
-    if (main) observer.observe(main);
-    const rows = main?.querySelector('[data-table-rows]');
-    if (rows) observer.observe(rows);
-    window.addEventListener('resize',place);
-    return () => { observer.disconnect(); window.removeEventListener('resize',place); };
-  }, [mobile,table,sidebar,view?.table.index]);
   const [show, setShow] = useState(false);
   const trigger = useRef(null);
   const panel = useRef(null);
@@ -75,9 +58,56 @@ export default function FloatingPlaybackControls({ table, mobile, sidebar, expan
     setOpen(true);
   };
   useViewDestination('quick', openTable, table && !sidebar && !view?.running);
-  useEffect(() => { if (sidebar || view?.running) setOpen(false); }, [sidebar,view?.running]);
+  useEffect(() => { if (sidebar || view?.running) setOpen(false); }, [sidebar, view?.running]);
   usePresentationOverlayFocus({open, panelRef:panel, kind:'quick', onClose:()=>setOpen(false), returnFocus:()=>trigger.current});
   useEffect(() => open ? subscribeOtherPresentationOverlayOpen(OVERLAY_SOURCES.QUICK_AUDIO,()=>setOpen(false)) : undefined,[open]);
+
+  const canReturn = Boolean(!sidebar && (view?.visible || view?.returnToWorkspace) && show && !quick);
+  const canQuick = Boolean(!sidebar && !view?.running);
+  const baseClearance = mobile ? 12 : 14;
+  const [bottomPx, setBottomPx] = useState(() => (mobile ? 108 : 74) + baseClearance);
+
+  React.useLayoutEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const syncPosition = () => {
+      const visual = window.visualViewport;
+      const vvBottom = visual
+        ? Math.max(0, Math.round(window.innerHeight - (visual.offsetTop + visual.height)))
+        : 0;
+      document.documentElement.style.setProperty('--prolingo-vv-bottom', `${vvBottom}px`);
+      const playerNode = document.querySelector('[data-global-player]');
+      const playerHeight = playerNode
+        ? Math.ceil(playerNode.getBoundingClientRect().height)
+        : (mobile ? 108 : 74);
+      const headerNode = document.querySelector('[data-app-header]');
+      const headerRect = headerNode?.getBoundingClientRect();
+      const headerBottom = headerRect && headerRect.bottom > 0 ? Math.ceil(headerRect.bottom) : 0;
+      const visibleTop = visual ? Math.max(0, Math.ceil(visual.offsetTop)) : 0;
+      const stackHeight = canReturn && canQuick ? 96 : 44;
+      const desired = playerHeight + vvBottom + baseClearance;
+      const maxAllowed = Math.max(
+        baseClearance,
+        Math.round(window.innerHeight - (Math.max(visibleTop, headerBottom) + 12 + stackHeight))
+      );
+      const next = Math.min(desired, maxAllowed);
+      setBottomPx(prev => (prev === next ? prev : next));
+    };
+    syncPosition();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(syncPosition) : null;
+    for (const node of [document.querySelector('[data-global-player]'), document.querySelector('[data-app-header]')]) {
+      if (node && observer) observer.observe(node);
+    }
+    window.addEventListener('resize', syncPosition);
+    window.visualViewport?.addEventListener('resize', syncPosition);
+    window.visualViewport?.addEventListener('scroll', syncPosition);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', syncPosition);
+      window.visualViewport?.removeEventListener('resize', syncPosition);
+      window.visualViewport?.removeEventListener('scroll', syncPosition);
+      document.documentElement.style.removeProperty('--prolingo-vv-bottom');
+    };
+  }, [mobile, expanded, sidebar, canReturn, canQuick, baseClearance]);
 
   useEffect(() => {
     if (!view) return;
@@ -113,39 +143,52 @@ export default function FloatingPlaybackControls({ table, mobile, sidebar, expan
   }, [view?.id, view?.visible, table, mobile]);
 
   if (!view) return null;
-  const canReturn = Boolean(!sidebar && (view.visible || view.returnToWorkspace) && show && !quick);
-  const canQuick = !sidebar && !view.running && !expanded;
-  const circle = visible => `inline-flex shrink-0 h-11 w-11 items-center justify-center rounded-full border shadow-sm
-    motion-safe:transition-opacity duration-[220ms] motion-reduce:transition-none
-    border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-300 hover:border-indigo-400
+  const circle = (visible, active = false) => `inline-flex shrink-0 h-11 w-11 items-center justify-center rounded-full border shadow-md
+    motion-safe:transition-[opacity,transform,background-color,border-color] duration-[220ms] ease-out motion-reduce:transition-none
+    ${active
+      ? 'border-indigo-600 bg-indigo-600 text-white'
+      : 'border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 text-indigo-600 dark:text-indigo-300 hover:border-indigo-400'}
     ${visible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'} ${SHARED_CONTROL_TOKENS.focusRing}`;
-  const controls = <div className={dock
-    ? 'contents'
-    : 'fixed z-30 flex flex-col items-center gap-2 pointer-events-none right-5'}
-    style={dock ? undefined : { bottom:'calc(var(--prolingo-player-height, 74px) + 14px)' }}>
-    <button type="button" aria-label="Return to Playing" title="Return to Playing"
-      disabled={!canReturn} aria-hidden={!canReturn} className={`order-1 ${circle(canReturn)}`}
-      onClick={e=>{
-        if (e.detail === 0) document.querySelector('[data-global-player] button[aria-label$="playback"]:not(:disabled)')?.focus({preventScroll:true});
-        setShow(false);
-        shown.current = false;
-        if (view.returnToWorkspace) view.returnToWorkspace();
-        else view.resume();
-      }}><LocateFixed aria-hidden="true" size={21}/></button>
-    <button type="button" ref={trigger} aria-label="Quick Audio" aria-expanded={quick}
-      disabled={!canQuick} aria-hidden={!canQuick}
-      data-book-qa-quick-audio-trigger={table ? undefined : mobile ? 'mobile' : 'desktop'}
-      title={table ? 'Quick Audio' : speed === 'Choose audio' ? 'Quick Audio - Choose audio' : `Quick Audio (${speed})`}
-      onClick={table ? openTable : toggleBook} className={`order-3 ${circle(canQuick)}`}>
-      <SlidersHorizontal aria-hidden="true" size={20}/>
-    </button>
-  </div>;
+  const controls = (
+    <div
+      data-floating-playback-controls=""
+      className="fixed z-30 flex flex-col items-center gap-2 pointer-events-none motion-safe:transition-[bottom] duration-[220ms] ease-out motion-reduce:transition-none"
+      style={{
+        bottom: `${bottomPx}px`,
+        right: mobile
+          ? 'max(0.875rem, env(safe-area-inset-right, 0px))'
+          : 'max(1.25rem, env(safe-area-inset-right, 0px))'
+      }}
+    >
+      <button type="button" aria-label="Return to Playing" title="Return to Playing"
+        disabled={!canReturn} aria-hidden={!canReturn}
+        className={`${circle(canReturn)} ${canReturn && !canQuick ? 'translate-y-[52px]' : 'translate-y-0'}`}
+        onClick={e=>{
+          if (e.detail === 0) document.querySelector('[data-global-player] button[aria-label$="playback"]:not(:disabled)')?.focus({preventScroll:true});
+          setShow(false);
+          shown.current = false;
+          if (view.returnToWorkspace) view.returnToWorkspace();
+          else view.resume();
+        }}><LocateFixed aria-hidden="true" size={21}/></button>
+      <button type="button" ref={trigger} aria-label="Quick Audio" aria-expanded={quick}
+        disabled={!canQuick} aria-hidden={!canQuick}
+        data-book-qa-quick-audio-trigger={table ? undefined : mobile ? 'mobile' : 'desktop'}
+        title={table ? 'Quick Audio' : speed === 'Choose audio' ? 'Quick Audio - Choose audio' : `Quick Audio (${speed})`}
+        onClick={table ? openTable : toggleBook} className={circle(canQuick, quick)}>
+        <SlidersHorizontal aria-hidden="true" size={20}/>
+      </button>
+    </div>
+  );
   return <>
-    {dock ? createPortal(controls,dock) : controls}
+    {controls}
     {open && createPortal(<>
       <button type="button" tabIndex={-1} aria-label="Close Quick Audio" className="fixed inset-0 z-[80] bg-slate-950/35" onClick={()=>setOpen(false)}/>
       <section role="dialog" aria-modal="true" aria-label="Quick Audio" ref={panel} tabIndex={-1}
-        className="fixed z-[81] right-3 bottom-3 w-[min(24rem,calc(100vw-1.5rem))] max-h-[85dvh] overflow-y-auto overscroll-contain space-y-2 rounded-xl bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 p-3 shadow-xl">
+        style={{
+          bottom: `calc(var(--prolingo-player-height, ${mobile ? 108 : 74}px) + var(--prolingo-vv-bottom, 0px) + ${mobile ? 64 : 66}px)`,
+          maxHeight: `calc(100dvh - var(--prolingo-player-height, ${mobile ? 108 : 74}px) - 86px)`
+        }}
+        className="fixed z-[81] right-3 sm:right-5 w-[min(24rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain space-y-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 p-3 shadow-xl">
         <div className="flex items-center justify-between"><strong className="text-sm">Quick Audio</strong>
           <button type="button" aria-label="Dismiss Quick Audio" className="grid place-items-center h-11 w-11" onClick={()=>setOpen(false)}><X size={18}/></button>
         </div>

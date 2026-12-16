@@ -140,8 +140,8 @@ export const presentGlobalPlayer = ({ nowPlaying: evidence = {}, transport, book
   const book = Boolean(nowPlaying.playbackPolicy);
   const bookMedia = describeBookMedia(nowPlaying);
   const source = book ? bookMedia.source : sources[nowPlaying.source] ?? nowPlaying.source;
-  const betweenSteps = Boolean(nowPlaying.continuousPresentation && nowPlaying.state === 'waiting' && source);
-  const labeledSource = (betweenSteps || nowPlaying.waitingForAudio) && source ? `Last source: ${source}` : source;
+  const betweenSteps = Boolean(nowPlaying.continuousPresentation && (nowPlaying.state === 'waiting' || nowPlaying.betweenSources || nowPlaying.waitingForAudio) && source);
+  const labeledSource = source;
   const scope = book && nowPlaying.scope === 'segment' ? 'Sentence' : nowPlaying.scope === 'from-here' ? `From here · Through ${scopes[nowPlaying.boundary] ?? 'unknown boundary'}` : scopes[nowPlaying.scope];
   const saved = representation[nowPlaying.savedRepresentation];
   const requested = representation[nowPlaying.requestedRepresentation];
@@ -206,7 +206,10 @@ export const presentGlobalPlayer = ({ nowPlaying: evidence = {}, transport, book
   const terminal = bookMode && bookOutcome?.hasControlCenter && transport.phase === 'idle' && !ready?.pending
     ? ({ partial: 'Ended', failed: 'Playback failed', 'single-unavailable': 'Unavailable', 'zero-start': 'Unavailable', skipped: 'Skipped' })[bookOutcome.status]
     : null;
-  const state = terminal ?? (betweenSteps ? 'Between audio steps' : stateLabels[transport.phase]);
+  const badgePhase = betweenSteps
+    ? (transport.phase === 'paused' ? 'paused' : 'playing')
+    : transport.phase;
+  const state = terminal ?? (betweenSteps ? stateLabels[badgePhase] : stateLabels[transport.phase]);
   const readyContext = ready ? describeBookTarget(ready,
     terminal ? 'Last target' : ready.completed ? 'Completed · Ready at session start' : ready.pending ? 'Selected target' : 'Ready') : null;
   const title = workspace?.title ?? ready?.identity.workspace?.title ?? (item?.title ? (table ? capitalizeDisplayText(item.title) : item.title) : null)
@@ -216,18 +219,17 @@ export const presentGlobalPlayer = ({ nowPlaying: evidence = {}, transport, book
     : null;
   const context = target ? describeBookTarget(target, target.last ? 'Last target' : 'Target')
     : authored || readyContext || join(itemContext, partLabel) || idleContext;
-  const badgePhase = bookMode && betweenSteps ? 'playing' : transport.phase;
-  const compactStatus = betweenSteps
-    ? join('Transition', channel, source)
-    : bookMode
-    ? terminal ?? join(bookBadgeLabels[badgePhase], ...(!betweenSteps && source && channel ? [channel, source] : []))
-    : book && source
-      ? join(channel, actual, source)
-      : transport.phase === 'waiting' && !source
-        ? 'Waiting'
-        : transport.phase === 'pending' && !source
-          ? 'Starting'
-          : join(state, channel, actual, labeledSource);
+  const compactStatus = bookMode
+    ? terminal ?? join(bookBadgeLabels[badgePhase], ...(source && channel ? [channel, source] : []))
+    : betweenSteps
+      ? (book && source ? join(channel, actual, source) : join(stateLabels[badgePhase], channel, actual, source))
+      : book && source
+        ? join(channel, actual, source)
+        : transport.phase === 'waiting' && !source
+          ? 'Waiting'
+          : transport.phase === 'pending' && !source
+            ? 'Starting'
+            : join(state, channel, actual, labeledSource);
   return {
     title,
     context,
@@ -235,7 +237,7 @@ export const presentGlobalPlayer = ({ nowPlaying: evidence = {}, transport, book
     compactStatus,
     badgePhase,
     mediaLabel: book && source ? join(channel, actual, source, voice) : null,
-    playbackStatus: book ? (betweenSteps ? 'Waiting for next audio' : stateLabels[transport.phase]) : null,
+    playbackStatus: book ? stateLabels[badgePhase] : null,
     details,
     timeline: nowPlaying.timeline,
     timelineSlot: Boolean(evidence.continuousPresentation),
@@ -248,6 +250,7 @@ export const presentGlobalPlayer = ({ nowPlaying: evidence = {}, transport, book
     playLabel: { pending: 'Starting playback', paused: 'Resume playback', playing: 'Pause playback', waiting: 'Pause playback' }[transport.phase] ?? 'Start playback',
     domain: nowPlaying.domain ?? null,
     cardKind: card?.kind ?? null,
+    workspaceType: workspace?.documentType ?? null,
     cardCode: cardCode ?? null,
     cardTitle: card?.title ?? null,
     workspaceTitle: workspace?.title ?? null,

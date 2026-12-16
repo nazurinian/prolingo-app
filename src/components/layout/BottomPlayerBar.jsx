@@ -38,7 +38,7 @@ import {
 } from '../text/presentation/sharedOverlayCoordinator.js';
 import { usePresentationOverlayFocus } from '../text/presentation/usePresentationOverlayFocus.js';
 
-const mediaEvents = ['timeupdate', 'durationchange', 'loadedmetadata', 'ratechange', 'progress', 'seeking', 'seeked', 'emptied'];
+const mediaEvents = ['timeupdate', 'durationchange', 'loadedmetadata', 'ratechange', 'progress', 'seeking', 'seeked', 'ended', 'emptied'];
 
 const repeatLabels = { once: 'Once', sequence: 'Sequence', repeat_2x: 'Repeat twice', loop_one: 'Loop one', random: 'Random' };
 const repeatIcons = { once: CirclePlay, repeat_2x: Repeat2, sequence: List, loop_one: Repeat1, random: Shuffle };
@@ -50,7 +50,7 @@ const formatTime = seconds => {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 };
 
-const resolveDomainIdentity = ({ domain, cardKind, phase }) => {
+const resolveDomainIdentity = ({ domain, cardKind, workspaceType, phase }) => {
   if (domain === 'structured-text') {
     if (cardKind === 'paragraph') {
       return {
@@ -66,6 +66,14 @@ const resolveDomainIdentity = ({ domain, cardKind, phase }) => {
         Icon: MessagesSquare,
         boxClass: `${SHARED_SEMANTIC_COLORS.conversation.bgSoft} ${SHARED_SEMANTIC_COLORS.conversation.border} ${SHARED_SEMANTIC_COLORS.conversation.text}`,
         badgeClass: SHARED_SEMANTIC_COLORS.conversation.badge
+      };
+    }
+    if (workspaceType === 'mixed') {
+      return {
+        label: 'Mixed',
+        Icon: Layers,
+        boxClass: `${SHARED_SEMANTIC_COLORS.mixed.bgSoft} ${SHARED_SEMANTIC_COLORS.mixed.border} ${SHARED_SEMANTIC_COLORS.mixed.text}`,
+        badgeClass: SHARED_SEMANTIC_COLORS.mixed.badge
       };
     }
     return {
@@ -149,7 +157,7 @@ const recordingPercent = timeline => timeline?.elapsedSeconds != null && timelin
   ? Math.max(0, Math.min(100, timeline.elapsedSeconds / timeline.durationSeconds * 100))
   : 0;
 
-const PlayerTimeline = ({ timeline, historical, progressFill, reserveSlot, phase, source, speechActive = false, seek, media }) => {
+const PlayerTimeline = ({ timeline, progressFill, reserveSlot, phase, source, speechActive = false, seek, media }) => {
   const drag = useRef(null);
   if (!timeline && !reserveSlot) return null;
   const { elapsedSeconds, durationSeconds } = timeline ?? {};
@@ -164,11 +172,11 @@ const PlayerTimeline = ({ timeline, historical, progressFill, reserveSlot, phase
     >
       <div className="flex min-h-5 items-center justify-between gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300 tabular-nums">
         <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-          {historical ? 'Last recording' : 'Media timeline'}
+          Media timeline
         </span>
         {timeline ? <span>
           {hasElapsed ? `${formatTime(elapsedSeconds)} / ${formatTime(durationSeconds)}` : `Duration ${formatTime(durationSeconds)}`}
-        </span> : <span>{phase === 'waiting' && source ? 'Between steps' : phase === 'waiting' ? 'Preparing audio' : (source === 'TTS' || source === 'Browser TTS') ? 'Browser TTS (live speech)' : 'No active media timing'}</span>}
+        </span> : <span>{phase === 'pending' ? 'Preparing audio' : (source === 'TTS' || source === 'Browser TTS') ? '0:00 / 0:00' : 'No active media timing'}</span>}
       </div>
       <div className="flex h-8 items-center">
         {hasElapsed && timeline.seekable && seek ? (
@@ -187,6 +195,8 @@ const PlayerTimeline = ({ timeline, historical, progressFill, reserveSlot, phase
             }}
             className="block min-h-8 w-full accent-indigo-600 dark:accent-indigo-400"
           />
+        ) : speechActive ? (
+          <div aria-hidden="true" className={`h-1.5 w-full rounded-full opacity-90 ${progressFill}`} />
         ) : hasElapsed ? (
           <div className="relative h-2 w-full overflow-hidden rounded-full bg-slate-200/90 dark:bg-slate-700/85">
             <progress
@@ -201,8 +211,6 @@ const PlayerTimeline = ({ timeline, historical, progressFill, reserveSlot, phase
               style={{ width: `${pct}%` }}
             />
           </div>
-        ) : speechActive ? (
-          <div aria-hidden="true" className={`h-1.5 w-full rounded-full opacity-90 ${progressFill}`} />
         ) : (
           <div aria-hidden="true" className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-slate-700/70" />
         )}
@@ -233,9 +241,6 @@ export default function BottomPlayerBar({
   const [repeatMenuOpen, setRepeatMenuOpen] = useState(false);
   const [bufferingMedia, setBufferingMedia] = useState(null);
   const [, refresh] = useReducer(revision => revision + 1, 0);
-  const auxiliary = (tableMode || bookQaMode) && viewport && (
-    <div data-player-auxiliary="" className="contents" />
-  );
   const detailsId = useId();
   const noticeId = useId();
   const repeatMenuId = useId();
@@ -249,21 +254,22 @@ export default function BottomPlayerBar({
   const { media } = snapshot;
   const player = presentGlobalPlayer(snapshot);
   const active = player.phase !== 'idle';
+  const isTts = active && snapshot.nowPlaying?.source === 'tts';
   const recording = active && media && !player.betweenSteps && !snapshot.transport?.itemTarget
-    && player.phase !== 'pending' && snapshot.nowPlaying?.source !== 'tts'
+    && player.phase !== 'pending' && !isTts
     && player.timeline?.elapsedSeconds != null ? player.timeline : null;
-  const speech = player.phase === 'playing' && !player.betweenSteps && !snapshot.nowPlaying?.waitingForAudio
-    && snapshot.nowPlaying?.state === 'playing' && snapshot.nowPlaying.source === 'tts' && !media;
-  const lastClock = active && !recording && snapshot.nowPlaying?.source !== 'tts'
+  const speech = active && isTts && !media && (player.phase === 'playing' || player.betweenSteps);
+  const lastClock = active && !recording && !isTts
     ? snapshot.nowPlaying?.lastClock : null;
   const displayClock = recording || lastClock;
-  const clock = displayClock && (
-    <span data-player-recording-time title={lastClock ? "Last recording" : "Current recording"} className="shrink-0 text-[11px] font-semibold tabular-nums text-slate-700 dark:text-slate-200">
-      {lastClock ? 'Last ' : <span className="sr-only">Current recording </span>}
-      {formatTime(displayClock.elapsedSeconds)} / {formatTime(displayClock.durationSeconds)}
+  const ttsClock = isTts ? Object.freeze({ elapsedSeconds: 0, durationSeconds: 0, seekable: false }) : null;
+  const shownClock = displayClock || ttsClock;
+  const clock = shownClock && (
+    <span data-player-recording-time title={isTts ? 'Browser TTS' : lastClock ? 'Recording time' : 'Current recording'} className="shrink-0 text-[11px] font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+      {formatTime(shownClock.elapsedSeconds)} / {formatTime(shownClock.durationSeconds)}
     </span>
   );
-  const pausedAction = ['playing', 'waiting'].includes(player.phase);
+  const pausedAction = ['playing', 'waiting'].includes(player.phase) || (player.betweenSteps && player.badgePhase === 'playing');
   const PlayIcon = pausedAction ? Pause : Play;
   const ExpandIcon = expanded ? ChevronDown : ChevronUp;
   const RepeatIcon = repeatIcons[playbackMode];
@@ -635,7 +641,7 @@ export default function BottomPlayerBar({
                 <Square aria-hidden="true" size={14} className="fill-current" />
               </button>
 
-              <div className="order-2 flex items-center gap-2 max-[360px]:gap-1">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   className={secondaryControlClass}
@@ -665,10 +671,9 @@ export default function BottomPlayerBar({
                 </button>
               </div>
 
-              {auxiliary}
               <button
                 type="button"
-                className={`order-4 ${secondaryControlClass}`}
+                className={secondaryControlClass}
                 aria-label={expanded ? 'Collapse player details' : 'Expand player details'}
                 ref={toggleRef}
                 aria-expanded={expanded}
@@ -721,7 +726,6 @@ export default function BottomPlayerBar({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0 prolingo-text-player-controls">
-              {auxiliary}
               <button
                 type="button"
                 className={secondaryControlClass}
@@ -991,7 +995,7 @@ export default function BottomPlayerBar({
               )}
 
               {/* 2. Actual Media Timeline (D4 — strictly real owned media only) */}
-              <PlayerTimeline timeline={lastClock || player.timeline} historical={Boolean(lastClock)} progressFill={accent.progressFill} media={media} reserveSlot={active || player.timelineSlot}
+              <PlayerTimeline timeline={shownClock || player.timeline} progressFill={accent.progressFill} media={media} reserveSlot={active || player.timelineSlot}
                 phase={player.phase} source={player.sourceLabel} speechActive={speech} seek={(bookQaMode || (tableMode && player.domain === 'table')) && recording && snapshot.seek ? seconds => {
                   if (snapshot.seek(seconds)) refresh();
                 } : undefined} />

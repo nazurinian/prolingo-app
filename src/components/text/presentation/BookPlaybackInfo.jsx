@@ -51,7 +51,7 @@ export default function BookPlaybackInfo({ snapshot = {}, workspaceUid, reader =
   } else if (buffering) {
     readerStatus = 'Waiting for audio';
   } else if (showAudioEvidence && nowPlaying?.source && nowPlaying.playbackPolicy) {
-    const phase = isPaused ? 'Paused' : isPlaying ? 'Playing' : 'Waiting';
+    const phase = isPaused ? 'Paused' : (isPlaying || nowPlaying.betweenSources) ? 'Playing' : 'Waiting';
     readerStatus = `${phase} · ${info.label}`;
   }
   const [expandedNotice, setExpandedNotice] = useState(null);

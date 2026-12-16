@@ -63,11 +63,11 @@ export default function BookQaQuickAudioPopover({
         data-book-qa-quick-audio-popover={isMobile ? 'mobile' : 'desktop'}
         style={isMobile
           ? {
-              bottom: 'calc(var(--prolingo-player-height, 108px) + 8px)',
-              maxHeight: 'calc(100dvh - var(--prolingo-player-height, 108px) - 64px)'
+              bottom: 'calc(var(--prolingo-player-height, 108px) + var(--prolingo-vv-bottom, 0px) + 64px)',
+              maxHeight: 'calc(100dvh - var(--prolingo-player-height, 108px) - 82px)'
             }
           : {
-              bottom: 'calc(var(--prolingo-player-height, 74px) + 66px)',
+              bottom: 'calc(var(--prolingo-player-height, 74px) + var(--prolingo-vv-bottom, 0px) + 66px)',
               maxHeight: 'calc(100dvh - var(--prolingo-player-height, 74px) - 86px)'
             }}
         className={isMobile

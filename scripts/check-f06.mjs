@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { bindNowPlayingRuntime, readOwnedNowPlaying, playerEvidence, seekOwnedNowPlayingMedia } from '../src/domain/playback/nowPlayingDomain.js';
+import { bindNowPlayingRuntime, captureLastStartedClock, readOwnedNowPlaying, playerEvidence, seekOwnedNowPlayingMedia } from '../src/domain/playback/nowPlayingDomain.js';
 import { presentGlobalPlayer } from '../src/domain/playback/globalPlayerPresentationDomain.js';
 
 const item = { id: 2, word: 'Read', sentence: 'Read a book' };
@@ -105,4 +105,37 @@ assert.equal(sample().voice,'Two');
 assert.equal(sample().timeline,null);
 assert.equal(sample().lastClock,undefined);
 assert.equal(seekOwnedNowPlayingMedia(refs,media,5),false);
-console.log('Book mixed-source handoff and stale callback rejection OK');
+
+// Seamless transition retains active label and captured clock, while failures remain authoritative.
+const liveMedia = { duration:6, currentTime:6, ended:true, seekable:{length:1,start:()=>0,end:()=>6} };
+const bookTwo = { ...book, sessionId:3, presentationSessionId:1 };
+refs.playbackSessionRef.current = 3;
+refs.playbackContextRef.current = bookTwo;
+const rec = bindNowPlayingRuntime(refs, {cardId:'a', channel:'text', representation:'full'});
+rec({ source:'local', media: liveMedia, voice:'One' });
+captureLastStartedClock(bookTwo, liveMedia);
+liveMedia.currentTime = 0; liveMedia.ended = false;
+const bookNext = {
+  context:'text-structured', continuousPresentation:true, sessionId:4, presentationSessionId:1, pending:true,
+  lastStarted: bookTwo.lastStarted,
+  book:{plan:{policy:{sequence:'text-meaning'},cardOrder:['a','b']}},
+  documentTree:{ id:'demo', blocks:[{id:'a',blockType:'paragraph'},{id:'b',blockType:'paragraph'}] }
+};
+refs.playbackSessionRef.current = 4;
+refs.playbackContextRef.current = bookNext;
+const duringNav = presentGlobalPlayer({ nowPlaying: sample(), transport:{ phase:'pending' }, bookMode:true });
+assert.equal(duringNav.compactStatus, 'Playing · EN · Local Audio');
+assert.equal(duringNav.stateLabel, 'Playing');
+assert.equal(duringNav.sourceLabel, 'Local Audio');
+assert.equal(sample().lastClock.elapsedSeconds, 6);
+assert.equal(sample().lastClock.durationSeconds, 6);
+assert.equal(sample().lastClock.seekable, false);
+assert.equal(seekOwnedNowPlayingMedia(refs, liveMedia, 2), false);
+
+const failedState = presentGlobalPlayer({
+  nowPlaying: {}, transport: { phase: 'idle' }, bookMode: true,
+  bookOutcome: { hasControlCenter: true, status: 'failed' }
+});
+assert.equal(failedState.compactStatus, 'Playback failed');
+assert.equal(failedState.stateLabel, 'Playback failed');
+console.log('Book mixed-source handoff, seamless transition, and failure visibility OK');

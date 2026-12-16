@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Search, Folder, FileText, Library, Database,
+  Search, Folder, FileText, MessageSquare, Layers, Library, Database,
   Settings, Sun, Laptop, Moon, RefreshCcw, Activity, Terminal, ChevronDown, ChevronRight, X
 } from 'lucide-react';
 import { getTextWorkspaceBadge } from '../../../domain/text/textWorkspaceTaxonomyDomain.js';
 import { readBookPlaybackSystem } from '../../../domain/text/bookQaOrdinaryPlaybackDomain.js';
-import { SHARED_CONTROL_TOKENS } from '../presentation/sharedDesignTokens.js';
+import { SHARED_CONTROL_TOKENS, resolveWorkspaceTypeTone } from '../presentation/sharedDesignTokens.js';
 import BookQaQuickAudio, { BookAudioControlCenterButton } from './BookQaQuickAudio.jsx';
 import BookSplitCoverageIndicator from './BookSplitCoverageIndicator.jsx';
 import StartupPreferenceControl from '../../common/StartupPreferenceControl.jsx';
@@ -113,6 +113,12 @@ export function BookQaNavigationContent({
     const active = doc.id === activeTextDocumentId;
     const counts = countsByDocument.get(doc.id) ?? { cards: 0, sentences: 0 };
     const badge = getTextWorkspaceBadge(doc);
+    const wsTone = resolveWorkspaceTypeTone(doc.documentType);
+    const DocIcon = doc.documentType === 'mixed'
+      ? Layers
+      : doc.documentType === 'conversation'
+        ? MessageSquare
+        : FileText;
     return (
       <button
         key={doc.id}
@@ -129,18 +135,14 @@ export function BookQaNavigationContent({
       >
         <div className="flex items-start justify-between gap-1.5">
           <span className="inline-flex items-center gap-1.5 min-w-0">
-            <FileText
-              className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-indigo-600 dark:text-indigo-300' : 'text-slate-400 dark:text-slate-500'}`}
+            <DocIcon
+              className={`w-3.5 h-3.5 shrink-0 ${wsTone.icon}`}
               aria-hidden="true"
             />
             <span className="truncate text-xs font-semibold leading-tight">{doc.title}</span>
           </span>
           <span
-            className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${
-              active
-                ? 'bg-indigo-600/15 text-indigo-700 dark:bg-indigo-400/20 dark:text-indigo-200'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
-            }`}
+            className={`shrink-0 rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${wsTone.border} ${wsTone.badge}`}
           >
             {badge}
           </span>

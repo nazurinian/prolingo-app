@@ -71,7 +71,8 @@ import {
   SHARED_CONTROL_TOKENS,
   SHARED_SPACING_TOKENS,
   SHARED_SURFACE_TOKENS,
-  SHARED_UI_TERMINOLOGY
+  SHARED_UI_TERMINOLOGY,
+  resolveWorkspaceTypeTone
 } from './sharedDesignTokens.js';
 
 const LEVEL_ICONS = {
@@ -1048,11 +1049,14 @@ export const SharedBilingualLayoutToolbar = ({
               </p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
-              {workspaceBadge && (
-                <span className="rounded-md bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 px-1.5 py-0.5 text-[10px] font-bold uppercase text-indigo-700 dark:text-indigo-300">
-                  {workspaceBadge}
-                </span>
-              )}
+              {workspaceBadge && (() => {
+                const wsTone = resolveWorkspaceTypeTone(workspaceType);
+                return (
+                  <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold uppercase ${wsTone.border} ${wsTone.badge}`}>
+                    {workspaceBadge}
+                  </span>
+                );
+              })()}
               {typeof onOpenMobileData === 'function' && (
                 <button
                   type="button"
@@ -1312,9 +1316,7 @@ export const SharedBilingualLayoutToolbar = ({
     </div>
   );
 
-  const workspaceAccentDot = workspaceType === 'paragraph'
-    ? 'bg-teal-500 dark:bg-teal-400'
-    : 'bg-indigo-500 dark:bg-indigo-400';
+  const workspaceAccentDot = resolveWorkspaceTypeTone(workspaceType).dot;
 
   return (
     <div
@@ -1448,9 +1450,6 @@ export const SharedBilingualLayoutToolbar = ({
             <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1.5" data-book-reader-main-toolbar={readerInteractionSlot ? '' : undefined}>
               {/* Reader Mode (Full | Card | Focus | Segment) + Unified Inline Contextual Dropdown (Full Style / Focus Orientation) */}
               <div className="flex flex-nowrap items-center gap-1.5 min-w-0 w-full sm:w-auto">
-                <span className="hidden 2xl:inline text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 shrink-0">
-                  {supportsFourModes ? SHARED_UI_TERMINOLOGY.readerMode : 'View'}
-                </span>
                 {supportsFourModes ? (
                   <div
                     role="group"
@@ -1628,18 +1627,16 @@ export const SharedBilingualLayoutToolbar = ({
                   onClick={handleToggleReadingSettings}
                   data-shared-reading-settings-toggle="true"
                   data-shared-appearance-toggle="true"
-                  title="Open Reading Settings: Reading Style, Typography, Card Visibility, and Workspace Style"
-                  className={`h-9 sm:h-8 px-2 sm:px-2.5 rounded-xl border text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors duration-150 motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
+                  aria-label={settingsOpen ? 'Close Reading Settings' : 'Open Reading Settings'}
+                  title="Reading Settings: Reading Style, Typography, Card Visibility, and Workspace Style"
+                  className={`h-9 sm:h-8 px-2 sm:px-2.5 rounded-lg border text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors duration-150 motion-reduce:transition-none ${SHARED_CONTROL_TOKENS.focusRing} ${
                     settingsOpen || hasSettingsCustomizations
                       ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50/85 dark:bg-indigo-950/55 text-indigo-800 dark:text-indigo-200'
                       : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-indigo-300 dark:hover:border-indigo-700'
                   }`}
                 >
                   <SlidersHorizontal aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
-                  <span>{SHARED_UI_TERMINOLOGY.readingSettings}</span>
-                  <span className="hidden 2xl:inline-flex items-center rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-                    {activeStyleSummary}
-                  </span>
+                  <span>Settings</span>
                   {appearanceDirty && (
                     <span
                       aria-label="Custom typography active"

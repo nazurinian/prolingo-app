@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import { matchesStructuredPlaybackControl } from '../../domain/playback/nowPlayingDomain.js';
 import { presentGlobalPlayer } from '../../domain/playback/globalPlayerPresentationDomain.js';
-import { ChevronDown, ChevronRight, FileDown, FileText, MessageSquare, Play, PlayCircle, SkipForward, SlidersHorizontal, Square, Upload, Volume2, Wand2, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, FileDown, FileText, Layers, MessageSquare, Play, PlayCircle, SkipForward, SlidersHorizontal, Square, Upload, Volume2, Wand2, X } from 'lucide-react';
 import {
   TEXT_STRUCTURED_PLAYBACK_CONTEXT,
   TEXT_STRUCTURED_PLAYBACK_SCOPES,
@@ -58,7 +58,8 @@ import {
   SHARED_SURFACE_TOKENS,
   SHARED_UI_TERMINOLOGY,
   resolveGlobalPlayerSemanticTone,
-  resolvePlaybackSemanticTone
+  resolvePlaybackSemanticTone,
+  resolveWorkspaceTypeTone
 } from './presentation/sharedDesignTokens.js';
 import {
   DEFAULT_TEXT_CARD_PRESENTATION_STATE,
@@ -73,6 +74,52 @@ import { getTextWorkspaceBadge, getTextWorkspaceLabel } from '../../domain/text/
 import { OVERLAY_SOURCES, announcePresentationOverlayOpen, subscribeOtherPresentationOverlayOpen } from './presentation/sharedOverlayCoordinator.js';
 
 const blockLabel = type => type === 'conversation' ? 'Conversation' : 'Paragraph';
+
+const prefersReducedMotion = () => (
+  typeof window !== 'undefined'
+  && typeof window.matchMedia === 'function'
+  && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+);
+
+/**
+ * Coordinates smooth CSS-grid intrinsic expand/collapse while unmounting collapsed
+ * card bodies after the transition finishes so hidden controls never remain interactive.
+ */
+function useAnimatedDisclosure(open, durationMs = 260) {
+  const [mounted, setMounted] = useState(Boolean(open));
+  const [shown, setShown] = useState(Boolean(open));
+
+  useEffect(() => {
+    if (prefersReducedMotion()) {
+      setMounted(Boolean(open));
+      setShown(Boolean(open));
+      return undefined;
+    }
+    if (open) {
+      setMounted(true);
+      let frameA = 0;
+      let frameB = 0;
+      frameA = window.requestAnimationFrame(() => {
+        frameB = window.requestAnimationFrame(() => setShown(true));
+      });
+      return () => {
+        window.cancelAnimationFrame(frameA);
+        window.cancelAnimationFrame(frameB);
+      };
+    }
+    setShown(false);
+    const timer = window.setTimeout(() => setMounted(false), durationMs);
+    return () => window.clearTimeout(timer);
+  }, [open, durationMs]);
+
+  const handleTransitionEnd = useCallback(event => {
+    if (!open && event.target === event.currentTarget && event.propertyName === 'grid-template-rows') {
+      setMounted(false);
+    }
+  }, [open]);
+
+  return { mounted, shown, handleTransitionEnd };
+}
 
 const compactVoiceLabel = value => {
   const name = String(value || '').trim();
@@ -227,6 +274,8 @@ const StructuredPlayerCard = ({
   const paragraphRoleLabel = isParagraphCard ? getTextParagraphCardRoleLabel(paragraphRole) : null;
   const isFocusCard = focusTarget?.documentId === documentTree?.id && focusTarget?.blockId === block.id;
   const expanded = isExpanded || isFocusCard;
+  const bodyDisclosure = useAnimatedDisclosure(expanded);
+  const previewDisclosure = useAnimatedDisclosure(!expanded, 220);
 
 
   useEffect(() => {
@@ -338,7 +387,7 @@ const StructuredPlayerCard = ({
       data-shared-card-precision={useEmbeddedSharedParagraph ? (effectiveSharedCursor ? effectiveSharedCursor.precision : 'none') : undefined}
       data-shared-card-expanded={useEmbeddedSharedParagraph ? (expanded ? 'true' : 'false') : undefined}
     >
-      <div className={`flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 px-3.5 py-3 sm:px-6 sm:py-3.5 transition-colors border-b ${cardActiveVisible ? `${cardPlaybackTone.headerTint} border-slate-200/70 dark:border-slate-800` : bookInteraction && sharedReaderMode !== 'full' ? 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700' : 'border-slate-100 dark:border-slate-800/85'}`}>
+      <div className={`flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 px-3.5 py-3 sm:px-6 sm:py-3.5 transition-colors ${bodyDisclosure.mounted ? 'border-b ' : ''}${cardActiveVisible ? `${cardPlaybackTone.headerTint} border-slate-200/70 dark:border-slate-800` : bookInteraction && sharedReaderMode !== 'full' ? 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700' : 'border-slate-100 dark:border-slate-800/85'}`}>
         <div className="flex items-start gap-2 min-w-0 flex-1">
           <button
             type="button"
@@ -348,7 +397,7 @@ const StructuredPlayerCard = ({
             aria-label={expanded ? 'Collapse card' : 'Expand card'}
             title={expanded ? 'Collapse card' : 'Expand card'}
           >
-            <ChevronRight className={`w-4 h-4 transition-transform duration-150 ${expanded ? 'rotate-90 text-indigo-600 dark:text-indigo-400' : ''}`}/>
+            <ChevronRight className={`w-4 h-4 transition-transform duration-200 ease-out motion-reduce:transition-none ${expanded ? 'rotate-90 text-indigo-600 dark:text-indigo-400' : ''}`}/>
           </button>
           <div className="min-w-0 flex-1 space-y-0.5 text-left">
             <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0 text-[11px]">
@@ -416,7 +465,18 @@ const StructuredPlayerCard = ({
                 </>
               )}
             </div>
-            {!expanded && <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 line-clamp-2">{preview}</p>}
+            {previewDisclosure.mounted && (
+              <div
+                className="prolingo-collapse-grid"
+                data-open={previewDisclosure.shown ? 'true' : 'false'}
+                aria-hidden={expanded || undefined}
+                onTransitionEnd={previewDisclosure.handleTransitionEnd}
+              >
+                <div className="prolingo-collapse-inner">
+                  <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 line-clamp-2">{preview}</p>
+                </div>
+              </div>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0 pl-10 sm:pl-0" data-text-card-quick-actions="true">
@@ -475,12 +535,12 @@ const StructuredPlayerCard = ({
               announcePresentationOverlayOpen(OVERLAY_SOURCES.CARD_AUDIO);
               setAudioPanelOpen(true);
             }}
-            className={`min-h-8 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-200 hover:border-violet-300 dark:hover:border-violet-700 hover:text-violet-700 dark:hover:text-violet-300 text-[11px] font-semibold disabled:opacity-35 transition-colors inline-flex items-center justify-center gap-1 ${SHARED_CONTROL_TOKENS.focusRing}`}
+            className={`min-h-11 min-w-11 sm:min-h-8 sm:h-8 sm:min-w-0 sm:px-2.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-200 hover:border-violet-300 dark:hover:border-violet-700 hover:text-violet-700 dark:hover:text-violet-300 text-[11px] font-semibold disabled:opacity-35 transition-colors inline-flex items-center justify-center gap-1 ${SHARED_CONTROL_TOKENS.focusRing}`}
             title={bookQaAudioDisabled && !onOpenBookQaCardAudio ? 'Audio authoring is unavailable' : 'Card audio & voice overrides'}
             aria-label="Open card audio controls"
           >
             <SlidersHorizontal className="w-3.5 h-3.5"/>
-            <span className="hidden sm:inline">Audio</span>
+            <span className="sr-only sm:not-sr-only">Audio</span>
           </button>
           <BookPlaybackButton compact={Boolean(bookInteraction)}
             type="button"
@@ -498,7 +558,16 @@ const StructuredPlayerCard = ({
         </div>
       </div>
 
-      {expanded && <div className="px-3.5 py-3.5 sm:px-6 sm:py-5 space-y-3">
+      {bodyDisclosure.mounted && (
+        <div
+          className="prolingo-collapse-grid"
+          data-open={bodyDisclosure.shown ? 'true' : 'false'}
+          inert={!expanded ? '' : undefined}
+          aria-hidden={!expanded || undefined}
+          onTransitionEnd={bodyDisclosure.handleTransitionEnd}
+        >
+          <div className="prolingo-collapse-inner">
+            <div className="px-3.5 py-3.5 sm:px-6 sm:py-5 space-y-3">
         {!useEmbeddedSharedParagraph && segments.length === 0 && <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 p-4 text-center text-xs text-slate-400">No segments in this card.</div>}
         {useEmbeddedSharedParagraph && (
           <>
@@ -675,7 +744,10 @@ const StructuredPlayerCard = ({
             </div>
           );
         })}
-      </div>}
+            </div>
+          </div>
+        </div>
+      )}
     </article>
     {!bookQaAudioDisabled && audioPanelOpen && typeof document !== 'undefined' && createPortal(<TextStructuredCardAudioPanel
       documentTree={documentTree}
@@ -1280,21 +1352,34 @@ export const TextStructuredPlayer = ({
     || documentTree.documentType === (key === 'paragraph' ? 'paragraph' : 'conversation')
   )) : [];
   const headingVisibilityControls = bookHeadingVisibility && onBookHeadingVisibilityChange && (
-    <fieldset className={`flex min-w-0 flex-wrap gap-1.5 px-2 pb-2 text-sm text-slate-700 dark:text-slate-200 ${SHARED_SURFACE_TOKENS.panelInset}`} data-book-heading-visibility>
-      <legend className="px-1 font-semibold">Title and Heading visibility</legend>
-      {headingLabels.map(([key, label]) => (
-        <label key={key} className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-transparent px-2 has-disabled:cursor-default has-disabled:opacity-50 ${bookHeadingVisibility[key]
-          ? SHARED_CONTROL_TOKENS.segmentActiveNeutral : SHARED_CONTROL_TOKENS.segmentInactive}`}>
-          <input type="checkbox" checked={bookHeadingVisibility[key]} className={`accent-indigo-600 dark:accent-indigo-400 [color-scheme:light] dark:[color-scheme:dark] ${SHARED_CONTROL_TOKENS.focusRing}`}
-            onChange={event => onBookHeadingVisibilityChange(documentTree.uid, key, event.target.checked)} />
-          Show {label}
-        </label>
-      ))}
-    </fieldset>
+    <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-1.5 sm:gap-2.5 text-left" data-book-heading-visibility>
+      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0">
+        Title and Heading visibility
+      </span>
+      <div className="flex flex-wrap gap-1.5">
+        {headingLabels.map(([key, label]) => (
+          <label
+            key={key}
+            className={`inline-flex min-h-9 sm:min-h-7 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors has-disabled:cursor-default has-disabled:opacity-50 ${
+              bookHeadingVisibility[key]
+                ? 'border-indigo-300 bg-indigo-50/90 text-indigo-800 dark:border-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-200'
+                : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:border-indigo-700'
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={bookHeadingVisibility[key]}
+              className={`shrink-0 accent-indigo-600 dark:accent-indigo-400 [color-scheme:light] dark:[color-scheme:dark] ${SHARED_CONTROL_TOKENS.focusRing}`}
+              onChange={event => onBookHeadingVisibilityChange(documentTree.uid, key, event.target.checked)}
+            />
+            <span>Show {label}</span>
+          </label>
+        ))}
+      </div>
+    </div>
   );
-  const workspaceTypeTone = documentTree?.documentType === 'paragraph'
-    ? SHARED_SEMANTIC_COLORS.paragraph.badge
-    : SHARED_SEMANTIC_COLORS.conversation.badge;
+  const workspaceTone = resolveWorkspaceTypeTone(documentTree?.documentType);
+  const workspaceTypeTone = `${workspaceTone.border} ${workspaceTone.badge}`;
 
   const bookCoverageSystem = bookHasAudioControlCenter ? readBookPlaybackSystem(bookPackagePlaybackState?.value, bookPackagePlaybackState?.fresh) : null;
   const bookAudioAuthority = useMemo(() => {
@@ -1421,7 +1506,7 @@ export const TextStructuredPlayer = ({
       onTouchStart={bookInteraction ? undefined : markSharedUserNavigation}
       onPointerDown={bookInteraction ? undefined : markSharedUserNavigation}
       onKeyDown={!bookInteraction && useSharedCardReader ? handleSharedKeyDownNavigation : undefined}
-      className="pb-32 scroll-smooth custom-scrollbar md:h-full md:overflow-y-auto md:overscroll-contain md:pb-4"
+      className="pb-36 scroll-smooth custom-scrollbar md:h-full md:overflow-y-auto md:overscroll-contain md:pb-20"
       data-text-structured-player="true"
       data-text-segment-auto-follow="true"
       data-text-auto-follow-user-grace-ms="1800"
@@ -1540,9 +1625,14 @@ export const TextStructuredPlayer = ({
                   workspace={documentTree} headingLabels={headingLabels} headingSession={bookHeadingSession} onPlayHeading={onPlayBookHeading}
                   disabled={generationBusy} headingReadLocked={structuredSessionActive} />
                 {!bookHasActivePackage && (
-                  <details className="mt-3 rounded-lg border border-slate-300 p-2 dark:border-slate-700">
-                    <summary className="cursor-pointer text-sm font-semibold">Local recording priority</summary>
-                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <details className="group mt-3 rounded-xl border border-slate-200/90 dark:border-slate-700/90 bg-slate-50/60 dark:bg-slate-900/50">
+                    <summary className={`flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-xs font-bold text-slate-800 dark:text-slate-100 select-none rounded-xl ${SHARED_CONTROL_TOKENS.focusRing}`}>
+                      <span className="inline-flex items-center gap-1.5">
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 transition-transform group-open:rotate-90" aria-hidden="true" />
+                        <span>Local recording priority</span>
+                      </span>
+                    </summary>
+                    <div className="px-3 pb-3 pt-1 grid gap-2 sm:grid-cols-2">
                       {['text', 'meaning'].map(channel => <PlaybackProfileOrderEditor key={channel} channel={channel}
                         playbackOrder={playbackOrder} availableLocalVoices={availableLocalVoices} disabled={controlsBusy}
                         onChange={onGlobalPlaybackOrderChange} />)}
@@ -1609,8 +1699,12 @@ export const TextStructuredPlayer = ({
                 data-text-compact-toolbar="true"
               >
                 <div className="min-w-0 flex-1 flex items-center gap-1.5 sm:gap-2 overflow-hidden">
-                  <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide shrink-0 ${workspaceTypeTone}`}>
-                    {['conversation', 'mixed'].includes(documentTree?.documentType) ? <MessageSquare aria-hidden="true" className="hidden sm:inline-block w-3 h-3"/> : <FileText aria-hidden="true" className="hidden sm:inline-block w-3 h-3"/>}
+                  <span className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide shrink-0 ${workspaceTypeTone}`}>
+                    {documentTree?.documentType === 'mixed'
+                      ? <Layers aria-hidden="true" className="hidden sm:inline-block w-3 h-3"/>
+                      : documentTree?.documentType === 'conversation'
+                        ? <MessageSquare aria-hidden="true" className="hidden sm:inline-block w-3 h-3"/>
+                        : <FileText aria-hidden="true" className="hidden sm:inline-block w-3 h-3"/>}
                     <span className="hidden sm:inline">{documentModeLabel}</span>
                     <span className="sm:hidden">{documentTree?.documentType === 'mixed' ? 'Mixed' : documentTree?.documentType === 'conversation' ? 'Dialog' : 'Text'}</span>
                   </span>
@@ -1771,12 +1865,12 @@ export const TextStructuredPlayer = ({
                   announcePresentationOverlayOpen(OVERLAY_SOURCES.CARD_AUDIO);
                   setBookAudioPanelBlockId(card.id);
                 }}
-                className={`min-h-8 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-200 hover:border-violet-300 dark:hover:border-violet-700 hover:text-violet-700 dark:hover:text-violet-300 text-[11px] font-semibold disabled:opacity-35 transition-colors inline-flex items-center gap-1 ${SHARED_CONTROL_TOKENS.focusRing}`}
+                className={`min-h-11 min-w-11 sm:min-h-8 sm:h-8 sm:min-w-0 sm:px-2.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-200 hover:border-violet-300 dark:hover:border-violet-700 hover:text-violet-700 dark:hover:text-violet-300 text-[11px] font-semibold disabled:opacity-35 transition-colors inline-flex items-center justify-center gap-1 ${SHARED_CONTROL_TOKENS.focusRing}`}
                 title="Card audio & voice overrides"
                 aria-label="Open card audio controls"
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Audio</span>
+                <span className="sr-only sm:not-sr-only">Audio</span>
               </button>
             )}
           />

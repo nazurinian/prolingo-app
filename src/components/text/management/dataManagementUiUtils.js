@@ -141,8 +141,8 @@ export const resolveBookEditorPath = (cards = [], selection = {}) => {
 };
 
 export const formatDocTypeBadge = documentType => {
-  if (documentType === 'conversation') return { label: 'CONVERSATION', cls: 'bg-sky-100 dark:bg-sky-900/40 text-sky-800 dark:text-sky-200 border-sky-200 dark:border-sky-800' };
-  if (documentType === 'mixed') return { label: 'MIXED', cls: 'bg-violet-100 dark:bg-violet-900/40 text-violet-800 dark:text-violet-200 border-violet-200 dark:border-violet-800' };
-  if (documentType === 'paragraph') return { label: 'PARAGRAPH', cls: 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-800' };
+  if (documentType === 'conversation') return { label: 'CONVERSATION', cls: 'bg-indigo-100/90 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-200 border-indigo-200/90 dark:border-indigo-800/80' };
+  if (documentType === 'mixed') return { label: 'MIXED', cls: 'bg-violet-100/90 dark:bg-violet-950/70 text-violet-800 dark:text-violet-200 border-violet-200/90 dark:border-violet-800/80' };
+  if (documentType === 'paragraph') return { label: 'PARAGRAPH', cls: 'bg-teal-100/90 dark:bg-teal-950/70 text-teal-800 dark:text-teal-200 border-teal-200/90 dark:border-teal-800/80' };
   return { label: String(documentType || 'LEGACY').toUpperCase(), cls: 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-800' };
 };

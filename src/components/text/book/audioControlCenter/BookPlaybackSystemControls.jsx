@@ -309,7 +309,7 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
                 const linked = event.target.checked;
                 saveBrowser(previous => ({ ...previous, linked, ...(linked ? { meaning: previous.text } : {}) }));
               }}
-              className="w-3.5 h-3.5 rounded border-slate-300 text-purple-600 focus:ring-purple-500 disabled:opacity-45"
+              className={`w-3.5 h-3.5 rounded accent-purple-600 dark:accent-purple-400 [color-scheme:light] dark:[color-scheme:dark] disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
             />
             <span>Link EN and ID defaults</span>
           </label>

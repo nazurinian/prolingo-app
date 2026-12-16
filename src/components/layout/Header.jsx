@@ -17,7 +17,7 @@ import {
   subscribeOtherPresentationOverlayOpen
 } from '../text/presentation/sharedOverlayCoordinator';
 import { usePresentationOverlayFocus } from '../text/presentation/usePresentationOverlayFocus';
-import { SHARED_CONTROL_TOKENS } from '../text/presentation/sharedDesignTokens';
+import { SHARED_CONTROL_TOKENS, resolveWorkspaceTypeTone } from '../text/presentation/sharedDesignTokens';
 
 const THEME_ITEMS = Object.freeze([
   { id: 'light', label: 'Light', icon: Sun },
@@ -270,9 +270,11 @@ const Header = ({
         {/* Desktop Center Context Selector (Unified neutral grammar for Book & Table) */}
         <div className="hidden md:flex flex-1 items-center justify-center min-w-0 px-1">
           {mode === 'text' ? (
-            hasBookWorkspace ? (
+            hasBookWorkspace ? (() => {
+              const wsTone = resolveWorkspaceTypeTone(activeTextDocument?.documentType);
+              return (
               <div className="flex items-center gap-2 rounded-lg border border-slate-200/90 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-800/80 px-2 py-1 min-w-0 max-w-md">
-                <BookOpen aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 dark:text-slate-400 shrink-0" />
+                <BookOpen aria-hidden="true" className={`w-3.5 h-3.5 shrink-0 ${wsTone.icon}`} />
                 <select
                   disabled={!activeTextDocumentId}
                   aria-label="Select Book Workspace"
@@ -281,30 +283,31 @@ const Header = ({
                   onChange={event => {
                     if (!textLibraryCommandBusy) handleTextLibrarySelectDocument?.(event.target.value);
                   }}
-                  className="bg-transparent text-xs font-semibold text-slate-800 dark:text-slate-100 outline-none min-w-0 flex-1 max-w-60 cursor-pointer truncate disabled:opacity-100 dark:bg-slate-800"
+                  className="bg-transparent [color-scheme:light] dark:[color-scheme:dark] text-xs font-semibold text-slate-800 dark:text-slate-100 outline-none min-w-0 flex-1 max-w-60 cursor-pointer truncate disabled:opacity-100"
                 >
                   {(textLibraryCatalog?.rootDocuments || []).length > 0 && (
-                    <optgroup label="Library Root">
+                    <optgroup label="Library Root" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">
                       {textLibraryCatalog.rootDocuments.map(document => (
-                        <option key={document.id} value={document.id}>{document.title}</option>
+                        <option key={document.id} value={document.id} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">{document.title}</option>
                       ))}
                     </optgroup>
                   )}
                   {(textLibraryCatalog?.collections || []).map(collection => (
-                    <optgroup key={collection.id} label={collection.title}>
+                    <optgroup key={collection.id} label={collection.title} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">
                       {(collection.documents || []).map(document => (
-                        <option key={document.id} value={document.id}>{document.title}</option>
+                        <option key={document.id} value={document.id} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">{document.title}</option>
                       ))}
                     </optgroup>
                   ))}
                 </select>
                 {activeTextDocument && (
-                  <span className="hidden xl:inline-flex rounded border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900/90 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                  <span className={`hidden xl:inline-flex rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide whitespace-nowrap ${wsTone.border} ${wsTone.badge}`}>
                     {getTextWorkspaceBadge(activeTextDocument)}
                   </span>
                 )}
               </div>
-            ) : null
+              );
+            })() : null
           ) : mode === 'table' ? (
             <div className="flex items-center gap-1.5 min-w-0 max-w-full">
               <div className="flex items-center gap-1.5 rounded-lg border border-slate-200/90 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-800/80 px-2 py-1 flex-shrink min-w-0 max-w-full overflow-hidden">
@@ -312,12 +315,12 @@ const Header = ({
                 <select
                   disabled={isSystemBusy}
                   aria-label="Load saved deck"
-                  className={`bg-transparent text-xs font-semibold text-slate-800 dark:text-slate-100 outline-none w-24 lg:w-36 xl:w-44 cursor-pointer flex-shrink min-w-0 truncate dark:bg-slate-800 ${isSystemBusy ? 'cursor-not-allowed opacity-50' : ''}`}
+                  className={`bg-transparent [color-scheme:light] dark:[color-scheme:dark] text-xs font-semibold text-slate-800 dark:text-slate-100 outline-none w-24 lg:w-36 xl:w-44 cursor-pointer flex-shrink min-w-0 truncate ${isSystemBusy ? 'cursor-not-allowed opacity-50' : ''}`}
                   onChange={handleLoadDeck}
                   value={selectedDeckId}
                 >
-                  <option value="" disabled>Saved decks...</option>
-                  {Object.keys(savedDecks).map(name => <option key={name} value={name}>{name}</option>)}
+                  <option value="" disabled className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">Saved decks...</option>
+                  {Object.keys(savedDecks).map(name => <option key={name} value={name} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">{name}</option>)}
                 </select>
                 <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
                 <input

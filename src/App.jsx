@@ -128,7 +128,7 @@ import { clearTableAudioZipRuntimeCache, getTableAudioZipVariantObjectUrl, readT
 import { executeAudioSourcePlaybackService, executeBrowserTtsPlaybackService, isBrowserTtsSpeechSupported } from './services/audio/audioPlaybackSideEffectService';
 import { executeBrowserTtsVoiceLifecycleEffect, executeSilentAudioAnchorEffect, readBrowserVoices, waitForBrowserVoices } from './services/audio/audioRuntimeLifecycleService';
 import { executeGlobalPlaybackSessionService } from './services/playback/globalPlaybackSessionService';
-import { bindNowPlayingRuntime, matchesStructuredPlaybackControl, readBookTargetIdentity, readOwnedNowPlaying, readOwnedNowPlayingMedia, seekOwnedNowPlayingMedia } from './domain/playback/nowPlayingDomain.js';
+import { bindNowPlayingRuntime, captureLastStartedClock, matchesStructuredPlaybackControl, readBookTargetIdentity, readOwnedNowPlaying, readOwnedNowPlayingMedia, seekOwnedNowPlayingMedia } from './domain/playback/nowPlayingDomain.js';
 import { PlaybackViewport, usePlaybackViewport } from './hooks/usePlaybackViewport.js';
 import { playerEvidence } from './domain/playback/nowPlayingDomain.js';
 import { resolveGlobalPlayerTransport } from './domain/playback/globalPlayerPresentationDomain.js';
@@ -2567,6 +2567,7 @@ const MainApp = ({
   const continueBookPlayback = async (action, next, previous) => {
     bookSampleAuditionHostRef.current?.notifyReaderTransportAction();
     if (previous !== readOwnedPlaybackSession(nowPlayingRefs)) return;
+    captureLastStartedClock(previous, currentAudioObjRef.current);
     const token = ++playbackSessionRef.current;
     playbackContextRef.current = {
       ...next, sessionId: token, presentationSessionId: previous.presentationSessionId ?? previous.sessionId,
@@ -8962,12 +8963,9 @@ const MainApp = ({
   }, [bookQaMode, setTextStructuredPreferences, setStructuredTextAudioGenerationPreferences]);
 
   const handleToggleBookQaQuickAudio = useCallback(() => {
-    setBookQaQuickAudioOpen(prev => {
-      const next = !prev;
-      if (next) announcePresentationOverlayOpen(OVERLAY_SOURCES.QUICK_AUDIO);
-      return next;
-    });
-  }, []);
+    if (!bookQaQuickAudioOpen) announcePresentationOverlayOpen(OVERLAY_SOURCES.QUICK_AUDIO);
+    setBookQaQuickAudioOpen(prev => !prev);
+  }, [bookQaQuickAudioOpen]);
 
   const handleOpenBookQaAudioStudio = useCallback((section = 'workspace', cardTarget = null, generateRequest = null) => {
     if (!prepareDeparture('studio-request')?.()) return;

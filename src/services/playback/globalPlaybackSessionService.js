@@ -1,6 +1,7 @@
 import { getAdvancedExpressionPairs } from '../../utils/audioUtils';
 import { getPlaybackItemId } from '../../utils/playbackSequenceUtils';
 import { resolvePlaybackAdvanceState, resolvePlaybackRequestedId, resolvePlaybackSessionContextState, resolvePlaybackStartIndex } from '../../domain/playback/playbackSessionDomain';
+import { captureLastStartedClock, readOwnedNowPlayingMedia } from '../../domain/playback/nowPlayingDomain.js';
 
 const resolveSequencePart = (item, part, expressionPairs) => {
   if (part === 'word_en') return { textToPlay: item.word, sourcePart: 'word' };
@@ -116,6 +117,9 @@ export const executeGlobalPlaybackSessionService = args => {
       return { item, part: null, queueIndex, playedText: null };
     };
     const previous = options.transport && sessionMode !== 'text' ? playbackContextRef?.current : null;
+    if (previous) {
+      captureLastStartedClock(previous, readOwnedNowPlayingMedia({ playbackContextRef, playbackSessionRef }));
+    }
     const continuity = previous ? {
       presentationSessionId: previous.presentationSessionId ?? previous.sessionId,
       lastStarted: previous.lastStarted

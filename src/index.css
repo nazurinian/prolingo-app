@@ -173,6 +173,22 @@ dialog.prolingo-modal-dialog::backdrop {
   [data-landing-launch]:active { translate: 0 1px }
 }
 
+/* Smooth intrinsic height expand/collapse for Book Cards (reduced-motion rule above overrides duration). */
+.prolingo-collapse-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out;
+}
+.prolingo-collapse-grid[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.prolingo-collapse-grid > .prolingo-collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
 /* Give the word and translation priority when the sidebar narrows a virtual row. */
 .vocabulary-header { container: vocabulary / inline-size }
 .vocabulary-id { display: none }

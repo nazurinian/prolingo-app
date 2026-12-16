@@ -24,6 +24,15 @@ const ownedContext = ({ playbackContextRef, playbackSessionRef, stopSignalRef },
  * Execution boundaries report actual starts and settlements. Book retains
  * the last started target between steps without carrying forward live media.
  */
+export const captureLastStartedClock = (owner, media) => {
+  if (!owner?.lastStarted?.presentation || !media) return;
+  const liveClock = readNowPlayingMediaTimeline(media);
+  const clock = liveClock?.elapsedSeconds != null ? liveClock : recordingSamples.get(media);
+  if (clock?.elapsedSeconds != null) {
+    owner.lastStarted.presentation.lastClock = { ...clock, seekable: false };
+  }
+};
+
 export const bindNowPlayingRuntime = (refs, target, sessionId = refs.playbackSessionRef.current, onStart) => {
   const context = ownedContext(refs, sessionId);
   if (!context) return undefined;
@@ -38,11 +47,7 @@ export const bindNowPlayingRuntime = (refs, target, sessionId = refs.playbackSes
       && previous.provider === runtime.provider && previous.voice === runtime.voice) return;
     if (!runtime && previous?.media && current.lastStarted?.presentation) {
       // A historical clock is display-only, never a seekable timeline.
-      const liveClock = readNowPlayingMediaTimeline(previous.media);
-      const clock = liveClock?.elapsedSeconds != null ? liveClock : recordingSamples.get(previous.media);
-      if (clock?.elapsedSeconds != null) {
-        current.lastStarted.presentation.lastClock = { ...clock, seekable: false };
-      }
+      captureLastStartedClock(current, previous.media);
     }
     observation.runtime = runtime;
     if (runtime && current.continuousPresentation) {
@@ -105,7 +110,7 @@ const readConversationCardSpeakers = (tree, block) => {
 
 const readStructuredIdentity = (tree, target) => {
   if (!tree) return {};
-  const workspace = Object.freeze({ ...identity(tree), collectionId: tree.collectionId ?? null });
+  const workspace = Object.freeze({ ...identity(tree), collectionId: tree.collectionId ?? null, documentType: tree.documentType ?? null });
   const heading = target?.heading;
   if (heading?.slot === 'mainTitle') return { workspace, heading, precision: 'heading' };
   const blocks = tree.blocks || [];
@@ -211,9 +216,12 @@ const readSeekableRanges = (media, duration) => {
 
 export const readNowPlayingMediaTimeline = media => {
   if (!media || !Number.isFinite(media.duration) || media.duration <= 0) return null;
-  const elapsed = media.currentTime;
+  const rawElapsed = media.ended ? media.duration : media.currentTime;
+  const elapsed = Number.isFinite(rawElapsed) && rawElapsed >= 0
+    ? Math.min(media.duration, rawElapsed)
+    : null;
   const sample = Object.freeze({
-    elapsedSeconds: Number.isFinite(elapsed) && elapsed >= 0 && elapsed <= media.duration ? elapsed : null,
+    elapsedSeconds: elapsed,
     durationSeconds: media.duration,
     seekable: media.seekable ? media.seekable.length > 0 : null
   });
