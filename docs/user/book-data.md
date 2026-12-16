@@ -1,5 +1,11 @@
 # Book data
 
+## Demo Workspaces
+
+On the empty Book page or in **Book Data → Library → Create Demo Workspaces**, choose **Paragraph** for *A Morning by the River*, **Conversation** for *At the Information Desk* or **Mixed** for *A Journey to London*. **Create All Demos** adds all three together. Each is an editable Workspace with English and Indonesian text. Repeating a demo creates a separate copy with a numbered name.
+
+## JSON transfer
+
 In **Book Data → JSON Transfer**, choose a UTF-8 `.json` file up to 16 MiB. Review the number of Workspaces and Collections, choose a destination and select **Import as new copy**. Names can repeat, and fresh local identities keep the copies independent. Use the scope controls on the same page to export Workspace, Custom Collection, Root or Full Library JSON.
 
 | Workspace | Small example | Complete example |
