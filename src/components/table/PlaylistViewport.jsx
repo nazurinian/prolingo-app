@@ -285,6 +285,7 @@ export const renderPlaylistViewport = ({
                        const dotSource = ['folder', 'zip', 'legacy'].includes(sourceType) ? 'local' : engine === 'gemini' ? 'gemini' : engine === 'edge' ? 'edge' : sourceType ? 'local' : '';
                        return [part, {
                          sourceType,
+                         hasLibrary: scopedVariants.some(v=>v.sourceType === 'library'),
                          dotSource,
                          downloadSourceType,
                          downloadMp3Exported: Boolean(downloadSelected?.mp3ExportedAt),
@@ -298,9 +299,9 @@ export const renderPlaylistViewport = ({
                    const localMeaningUrl = resolvedAudioPartState.meaning?.sourceType ? `inventory://${audioIdentity}_meaning` : null;
                    const loadedAudioParts = audioParts.filter(part => resolvedAudioPartState[part]?.downloadSourceType).join('|');
                    const audioSourceParts = audioParts.filter(part => resolvedAudioPartState[part]?.dotSource).map(part => `${part}:${resolvedAudioPartState[part].dotSource}`).join('|');
-                   const audioActionParts = audioParts.filter(part => resolvedAudioPartState[part]?.downloadSourceType).map(part => {
+                   const audioActionParts = audioParts.filter(part => resolvedAudioPartState[part]?.downloadSourceType || resolvedAudioPartState[part]?.hasLibrary).map(part => {
                        const state = resolvedAudioPartState[part];
-                       return `${part}:${state.downloadSourceType}:${state.downloadMp3Exported ? '1' : '0'}:${state.downloadZipExported ? '1' : '0'}:${String(state.downloadVoiceId || '').replaceAll(':', '_')}`;
+                       return `${part}:${state.downloadSourceType || 'library'}:${state.downloadMp3Exported ? '1' : '0'}:${state.downloadZipExported ? '1' : '0'}:${String(state.downloadVoiceId || '').replaceAll(':', '_')}`;
                    }).join('|');
                    const masteryVocabId = String(item.vocabId || '').trim();
                    const masteryTrackable = Boolean(masteryVocabId);

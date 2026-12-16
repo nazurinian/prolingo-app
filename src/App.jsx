@@ -1,3 +1,7 @@
+import { useTableLibrary } from './hooks/useTableLibrary.js';
+import { libraryInventory, emptyCatalog, projectPriorReceipts } from './domain/audio/tableCompatibility.js';
+import { libraryUrl, clearLibraryUrls } from './services/persistence/tableLibrary.js';
+import { recoverTransfer } from './services/persistence/tableTransfer.js';
 import BookDemos from './components/text/management/BookDemos.jsx';
 import { resolveTableSpeech } from './domain/audio/browserTtsVoiceDecisionDomain.js';
 import TableDataCommands from './components/table/TableDataCommands.jsx';
@@ -829,7 +833,8 @@ const MainApp = ({
   useEffect(() => {
     if (isolatedBook) return;
     let closed = false, cleanup;
-    withTableWriter(() => {
+    withTableWriter(async () => {
+      await recoverTransfer();
       if (closed) return;
       progress.sync(initializeDecks(localStorage, parseTableRecords));
       setDeckStatus('available');
@@ -838,7 +843,7 @@ const MainApp = ({
         setManualIdHighWater, setImportedRowCount, setSourcePack, setSelectedDeckId,
         activate: progress.activate, setCurrentDeckName, setLockedStates, addLog, forceStopAll
       });
-    }).catch(error => {
+    }, { recovery:true }).catch(error => {
       if (!closed) {
         setDeckStatus('unavailable');
         addLog('Warn', 'Table unavailable. ' + error.message);
@@ -1895,14 +1900,21 @@ const MainApp = ({
     });
     return Object.values(localAudioMapTable || {}).reduce((count, url) => count + (url && !folderUrls.has(url) ? 1 : 0), 0);
   }, [localAudioMapTable, tableAudioFolderVariantInventory]);
-  const tableAudioVariantInventory = useMemo(() => playableInventory(mergeTableAudioVariantInventories(
+  const library = useTableLibrary(mode === 'table' && deckStatus === 'available', playlist);
+  const sharedGenerated = useMemo(() => mode === 'table'
+    ? libraryInventory(emptyCatalog(),playlist,projectPriorReceipts(tableAudioStagingRecords,savedDecks,parseTableRecords)) : {},
+    [playlist,tableAudioStagingRecords,savedDecks,mode]);
+  const directVariants = useMemo(() => playableInventory(mergeTableAudioVariantInventories(
     legacyAttachment, tableAudioStagingVariantInventory,
     tableAudioGeneratedVariantInventory,
     activeTableAudioFolderVariantInventory,
     activeTableAudioZipVariantInventory
   ), playlist), [playlist, legacyAttachment, tableAudioStagingVariantInventory, tableAudioGeneratedVariantInventory, activeTableAudioFolderVariantInventory, activeTableAudioZipVariantInventory]);
+  const tableAudioVariantInventory = useMemo(() => mergeTableAudioVariantInventories(
+    directVariants, sharedGenerated, library.inventory
+  ), [directVariants,sharedGenerated,library.inventory]);
   const externalCounts = useMemo(() => {
-    const counts = { folder: 0, zip: 0 };
+    const counts = { folder: 0, zip: 0, library: 0 };
     for (const list of Object.values(tableAudioVariantInventory))
       for (const v of list) if (Object.hasOwn(counts, v.sourceType)) counts[v.sourceType]++;
     return counts;
@@ -1921,6 +1933,7 @@ const MainApp = ({
   const tableAudioVoicePriority = tableLocalAudioPlaybackPreference.voicePriority;
   const tableLocalAudioVoiceMode = tableLocalAudioPlaybackPreference.voiceMode || 'auto';
   useEffect(() => {
+    if (mode !== 'table' || !library.ready || library.stats?.error || !playlist.length) return;
     const reconciled = reconcileTableAudioVoicePriority({ currentPriority: tableAudioVoicePriority, voiceOptions: tableAudioVoiceOptions });
     const available = new Set(tableAudioVoiceOptions.map(option => String(option.id || '').toLowerCase()));
     const nextMode = tableLocalAudioVoiceMode === 'auto' || available.has(String(tableLocalAudioVoiceMode || '').toLowerCase())
@@ -1930,7 +1943,7 @@ const MainApp = ({
     if (!samePriority || nextMode !== tableLocalAudioVoiceMode) {
       setTableLocalAudioPlaybackPreference(prev => ({ ...prev, voiceMode: nextMode, voicePriority: reconciled }));
     }
-  }, [tableAudioVoiceOptions, tableAudioVoicePriority, tableLocalAudioVoiceMode]);
+  }, [mode,library.ready,library.stats?.error,playlist,tableAudioVoiceOptions, tableAudioVoicePriority, tableLocalAudioVoiceMode]);
   useEffect(() => {
     if (bookQaMode) return;
     try { localStorage.setItem(TABLE_LOCAL_AUDIO_PLAYBACK_PREF_KEY, JSON.stringify(tableLocalAudioPlaybackPreference)); } catch { /* best effort */ }
@@ -2334,6 +2347,7 @@ const MainApp = ({
       provider: selectedVariant.engine || null,
       voice: selectedVariant.voiceId || null
     });
+    if (selectedVariant?.sourceType === 'library') return libraryUrl(selectedVariant);
     if (selectedVariant?.url) return selectedVariant.url;
     if (selectedVariant?.sourceType === 'staging') return getAudioStagingObjectUrl(selectedVariant.stagingId);
     if (selectedVariant?.sourceType === 'folder') return getTableAudioFolderVariantObjectUrl(selectedVariant);
@@ -7768,6 +7782,10 @@ const MainApp = ({
   const runBatchDownload = async (options = {}) => {
     if (isBatchDownloading) return options.card || options.retry ? undefined : stopTableJob();
     if (tableBusy()) return;
+    if ((!library.ready || library.stats?.error) && options.missingOnly !== false && !options.exactOnly) {
+      window.alert('Wait for the audio library before checking missing recordings.');
+      return;
+    }
     if (options.retry?.session.missingOnly === false &&
         !window.confirm('Regenerate these targets even if a recording is ready? This can incur provider charges.')) return;
 
@@ -7802,6 +7820,7 @@ const MainApp = ({
     return executeAudioBatchDownloadService({
       settings: { generatorEngine, edgeVoice, edgeIndonesianVoice, aiVoiceName, edgeRate, edgePitch },
       retry: options.retry, card: options.card,
+      inventory: tableAudioVariantInventory, exactOnly: options.exactOnly ?? options.retry?.session.exactOnly,
       isBatchDownloading,
       batchStopSignalRef,
       generationAbortControllerRef,
@@ -7983,13 +8002,21 @@ const MainApp = ({
     );
     const selected = resolveTableAudioPlaybackVariant({ variants: candidates, voiceMode: requiredVoiceId || 'auto', voicePriority: requiredVoiceId ? [requiredVoiceId] : tableAudioVoicePriority });
     if (!selected?.stagingId) return { status: 'not-staged' };
+    if (selected.shared) {
+      window.alert('Shared recording. Review it in Table Data → Audio.');
+      return { status: 'protected' };
+    }
     const released = await tableOperation(() => releaseAudioStagingBlobs([selected.stagingId],
       { tableOwner: selected.batchSessionId, reason: 'per-card-manual-release' }), { release: true });
-    if (released !== 1) return { status: 'protected' };
+    if (released !== 1) {
+      if (selected.shared || tableAudioStagingRecords.find(row=>row.id === selected.stagingId)?.metadata?.content)
+        window.alert('Shared recording. Review all decks before releasing it from Table Data → Audio.');
+      return { status: 'protected' };
+    }
     await refreshTableAudioStaging();
     addLog('Audio', `Staged audio released: ${mapKey}.`);
     return { status: 'released', id: selected.stagingId };
-  }, [tableAudioVariantInventory, generatorEngine, edgeRate, edgePitch, edgeVoice, edgeIndonesianVoice, aiVoiceName, tableAudioVoicePriority, refreshTableAudioStaging, addLog, bookQaMode]);
+  }, [tableAudioStagingRecords, tableAudioVariantInventory, generatorEngine, edgeRate, edgePitch, edgeVoice, edgeIndonesianVoice, aiVoiceName, tableAudioVoicePriority, refreshTableAudioStaging, addLog, bookQaMode]);
 
   const resolveTableAudioVariantForSpec = useCallback((spec) => {
     if (!spec?.mapKey) return null;
@@ -8355,8 +8382,9 @@ const MainApp = ({
     clearAudioStagingRuntimeCacheForMode('table');
     clearTableAudioFolderRuntimeCache();
     clearTableAudioZipRuntimeCache();
+    clearLibraryUrls();
     resetTableAudioTransientCoverageStatePreservingFolder();
-    addLog('System', `Table runtime audio cache cleared. Released ${releasedCount} legacy generated ObjectURL slot${releasedCount === 1 ? '' : 's'} plus bounded Staging/Folder/ZIP playback ObjectURL caches; IndexedDB Staging binaries, Folder/ZIP sources, and export history remain unchanged.`);
+    addLog('System', `Table runtime audio cache cleared. Released ${releasedCount} legacy generated ObjectURL slot${releasedCount === 1 ? '' : 's'} plus bounded Staging/Folder/ZIP/Library playback ObjectURL caches; IndexedDB Staging binaries, Folder/ZIP sources, and export history remain unchanged.`);
   };
 
   const clearTableAudioStaging = async () => {
@@ -8464,6 +8492,7 @@ const MainApp = ({
     });
     clearTableAudioFolderRuntimeCache();
     clearTableAudioZipRuntimeCache();
+    clearLibraryUrls();
     clearAudioStagingRuntimeCacheForMode('table');
   }, []);
 
@@ -8672,7 +8701,7 @@ const MainApp = ({
   const structuredTextRuntimeAudioCount = Object.keys(structuredTextAudioRuntimeUrls || {}).length;
   const currentAudioStatus = structuredTextModeActive
     ? (structuredTextRuntimeAudioCount > 0 ? 'success' : 'idle')
-    : (mode === 'table' ? (externalCounts.folder || externalCounts.zip ? 'success' : audioStatusTable === 'success' ? 'empty' : audioStatusTable) : audioStatusText);
+    : (mode === 'table' ? (externalCounts.folder || externalCounts.zip || externalCounts.library ? 'success' : audioStatusTable === 'success' ? 'empty' : audioStatusTable) : audioStatusText);
   const currentMapCount = structuredTextModeActive
     ? structuredTextRuntimeAudioCount
     : (mode === 'table' ? Number(tableAudioInventorySummary?.variants || 0) : Object.keys(localAudioMapText).length);
@@ -9103,6 +9132,10 @@ const MainApp = ({
   const hasSavedCards = useMemo(() => parseTableRecords(csvBaselineContent).length > 0, [csvBaselineContent]);
   const tableData = {
     uid: progress.id, decks: savedDecks, content: tableContent, dirty: isCsvDirty, changes: csvChangeSummary,
+    library, flush:canLeave, pendingSource:!!pendingFolder,
+    connected: Object.keys(tableAudioFolderVariantInventory).length > 0 || Object.keys(tableAudioZipVariantInventory).length > 0,
+    external: () => [...Object.values(tableAudioFolderVariantInventory), ...Object.values(tableAudioZipVariantInventory)].flat(),
+    attachments: legacyAttachment,
     hasSaved: hasSavedCards,
     autosaved: savedDecks[selectedDeckId]?.content === tableContent,
     review: () => setIsChangeReviewOpen(true), undo: undoLastDataChange, canUndo: undoStack.length > 0,

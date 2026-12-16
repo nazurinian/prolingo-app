@@ -20,7 +20,7 @@ const crcTable = (() => {
   return table;
 })();
 
-const updateCrc32 = (crc, bytes) => {
+export const updateCrc32 = (crc, bytes) => {
   let value = crc;
   for (let i = 0; i < bytes.length; i += 1) value = crcTable[(value ^ bytes[i]) & 0xff] ^ (value >>> 8);
   return value;

@@ -7,7 +7,8 @@ const SOURCE_RANK = Object.freeze({
   folder: 1,
   zip: 2,
   generated: 3,
-  legacy: 4
+  legacy: 4,
+  library: 5
 });
 
 export const normalizeTableAudioVoiceId = value => clean(value);
@@ -148,8 +149,9 @@ export const reconcileTableAudioVoicePriority = ({ currentPriority = [], voiceOp
   return next;
 };
 
-const sourceRank = variant => SOURCE_RANK[variant?.sourceType] ?? 99;
-const chooseBestSource = variants => [...variants].sort((a, b) => sourceRank(a) - sourceRank(b) || (b.createdAt || 0) - (a.createdAt || 0))[0] || null;
+// Preserve explicitly connected choices before considering shared copies.
+const sourceRank = variant => variant?.shared ? 6 : SOURCE_RANK[variant?.sourceType] ?? 99;
+const chooseBestSource = variants => [...variants].sort((a, b) => sourceRank(a) - sourceRank(b) || Number(!!b.originMatch) - Number(!!a.originMatch) || (b.createdAt || 0) - (a.createdAt || 0))[0] || null;
 
 export const resolveTableAudioPlaybackVariant = ({ variants, voiceMode = 'auto', voicePriority = [] }) => {
   const list = (Array.isArray(variants) ? variants : []).filter(Boolean);

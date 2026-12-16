@@ -173,11 +173,14 @@ function OpenAudioDownloadPanel({
   const jobTone = resolveJobCardTone(job?.status, Number(job?.failed || 0), Number(job?.cancelled || 0));
   const allParts = rows.flatMap(row => [row.enPart, row.idnPart]).filter(Boolean);
   const readyParts = allParts.filter(part => loadedSet.has(part));
-  const stageableMissingParts = allParts.filter(part => {
+  const exactMissing = allParts.filter(part => {
     const text = String(getItemPartText(item, part) || '').trim();
     const languageLocked = generatorEngine === 'gemini' && isIndonesianAudioPart(part);
     return text && !languageLocked && !loadedSet.has(part);
   });
+
+  const stageableMissingParts = exactMissing.filter(part=>actionState[part]?.sourceType !== 'library');
+  const hasLibrary = stageableMissingParts.length < exactMissing.length;
 
   const runAction = async (key, fn) => {
     if (!fn || actionBusy) return;
@@ -186,11 +189,11 @@ function OpenAudioDownloadPanel({
     finally { setActionBusy(null); }
   };
 
-  const stageMissingAll = async () => {
-    if (bulkBusy || isSystemBusy || !stageableMissingParts.length) return;
+  const stageMissingAll = async (targets = stageableMissingParts) => {
+    if (bulkBusy || isSystemBusy || !targets.length) return;
     setBulkBusy(true);
     try {
-      await generateAIAudio(item, stageableMissingParts);
+      await generateAIAudio(item, targets);
     } finally { setBulkBusy(false); }
   };
 
@@ -395,18 +398,21 @@ function OpenAudioDownloadPanel({
               <div>
                 <div className="text-xs font-bold text-slate-800 dark:text-slate-100">Generate Missing</div>
                 <p className="mt-0.5 text-[10px] leading-snug text-slate-500 dark:text-slate-400">
-                  Saves missing parts for this card into local staging.
+                  {hasLibrary ? 'Skips approved library recordings. Exact uses generator settings.' : 'Saves missing parts for this card into local staging.'}
                 </p>
               </div>
               <button
                 type="button"
                 disabled={!bulkBusy && (isSystemBusy || !stageableMissingParts.length)}
-                onClick={bulkBusy ? stopCardGeneration : stageMissingAll}
+                onClick={bulkBusy ? stopCardGeneration : () => stageMissingAll()}
                 className={`min-h-8 w-full rounded-lg px-3 text-xs font-semibold text-white disabled:opacity-40 transition-colors ${bulkBusy ? 'bg-red-600 hover:bg-red-700' : 'bg-indigo-600 hover:bg-indigo-700'}`}
               >
                 {bulkBusy ? <X className="mr-1 inline h-3.5 w-3.5" /> : <Download className="mr-1 inline h-3.5 w-3.5" />}
-                {bulkBusy ? 'Stop' : stageableMissingParts.length ? `Generate ${stageableMissingParts.length} Missing` : 'All Exact Ready'}
+                {bulkBusy ? 'Stop' : stageableMissingParts.length ? `Generate ${stageableMissingParts.length} Missing` : hasLibrary ? 'All parts playable' : 'All Exact Ready'}
               </button>
+              {hasLibrary && !bulkBusy && <button disabled={isSystemBusy} type="button"
+                className="min-h-8 text-xs font-semibold text-indigo-600 dark:text-indigo-300"
+                onClick={()=>stageMissingAll(exactMissing)}>Generate exact settings ({exactMissing.length})</button>}
             </div>
 
             <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/45 p-3 flex flex-col justify-between gap-2">

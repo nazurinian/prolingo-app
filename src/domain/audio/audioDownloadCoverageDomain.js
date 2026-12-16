@@ -150,6 +150,8 @@ export const buildTableAudioBatchCoverage = args => {
   // Exported* is durable history, not proof that the MP3/ZIP still exists locally.
   counts.needDownload = counts.downloaded + counts.otherVoice + counts.missing;
   counts.covered = counts.ready;
+  counts.legacy = slots.filter(slot => slot.status !== AUDIO_DOWNLOAD_COVERAGE_STATUS.READY &&
+    tableHasApprovedRecording(args.tableAudioVariantInventory,slot)).length;
   return {
     slots,
     counts,
@@ -159,6 +161,10 @@ export const buildTableAudioBatchCoverage = args => {
     byScopedKey: Object.fromEntries(slots.map(slot => [buildTableAudioCoverageScopeKey(slot), slot]))
   };
 };
+
+export const tableHasApprovedRecording = (inventory, spec) =>
+  (inventory?.[spec.mapKey] || []).some(v => v.sourceType === 'library' && v.attachedSpeech === spec.speech
+    && isTableAudioScopeMatch(v,spec));
 
 export const shouldDownloadTableCoverageSlot = slot => !slot || slot.status !== AUDIO_DOWNLOAD_COVERAGE_STATUS.READY;
 

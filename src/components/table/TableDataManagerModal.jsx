@@ -1,3 +1,4 @@
+import TableTransferPanel from './TableTransferPanel.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -15,6 +16,7 @@ const TABS = Object.freeze([
   { id: 'library', label: 'Library', icon: Database },
   { id: 'import', label: 'Import & Export', icon: Upload },
   { id: 'audio', label: 'Audio', icon: Volume2 },
+  { id: 'transfer', label: 'Backup & Migration', icon: FileArchive },
   { id: 'demo', label: 'Demo', icon: Sparkles },
   { id: 'info', label: 'Information', icon: Info }
 ]);
@@ -56,6 +58,7 @@ export default function TableDataManagerModal({
   lastDraftAutoSaveAt = null
 }) {
   const panelRef = useRef(null);
+  const [transferring, setTransferring] = useState(false);
   const [activeTab, setActiveTab] = useState(initialTab || 'library');
   const [audioFilter, setAudioFilter] = useState('all');
   const [selection, setSelection] = useState([]);
@@ -73,7 +76,7 @@ export default function TableDataManagerModal({
     open,
     kind: 'data',
     panelRef,
-    onClose,
+    onClose: transferring ? () => {} : onClose,
     returnFocus: () => document.querySelector('[data-table-data-trigger]')
   });
 
@@ -135,7 +138,7 @@ export default function TableDataManagerModal({
         type="button"
         aria-label="Close Table Data Manager"
         tabIndex={-1}
-        onClick={onClose}
+        disabled={transferring} onClick={onClose}
         className="fixed inset-0 bg-slate-950/55 backdrop-blur-xs"
       />
       <section
@@ -164,7 +167,7 @@ export default function TableDataManagerModal({
           <button
             type="button"
             aria-label="Close Table Data Manager"
-            onClick={onClose}
+            disabled={transferring} onClick={onClose}
             className={`h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 ${SHARED_CONTROL_TOKENS.focusRing}`}
           >
             <X className="w-4 h-4" />
@@ -192,6 +195,7 @@ export default function TableDataManagerModal({
                 role="tab"
                 aria-selected={active}
                 data-table-data-tab={tab.id}
+                disabled={transferring}
                 onClick={() => setActiveTab(tab.id)}
                 className={`min-h-9 shrink-0 rounded-lg px-3 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
                   active
@@ -219,6 +223,7 @@ export default function TableDataManagerModal({
 
         {/* Body */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar p-4 space-y-4">
+          {activeTab === 'transfer' && <TableTransferPanel table={tableData} busy={isSystemBusy} running={transferring} setRunning={setTransferring} />}
           {/* 1. LIBRARY TAB */}
           {activeTab === 'library' && (
             <div className="space-y-4" data-table-data-panel="library">
@@ -493,6 +498,10 @@ export default function TableDataManagerModal({
           {activeTab === 'audio' && (
             <div className="space-y-4" data-table-data-panel="audio" data-table-data-state={tableData?.state}>
               {/* Pending Folder Approval */}
+              <button type="button" onClick={() => setActiveTab('transfer')}
+                className="text-xs font-semibold text-indigo-600 dark:text-indigo-300 hover:underline">
+                Shared Audio Library · {tableData?.library?.stats?.total ?? 0} recordings · Import or match →
+              </button>
               {pendingFolder && (
                 <section className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/35 p-3.5 flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-0.5 min-w-0">

@@ -1,3 +1,4 @@
+import { masterAlias } from '../../domain/audio/tableCompatibility.js';
 import { getAudioVoiceFilenameLabel, normalizeAudioVocabIdentity } from '../../utils/audioUtils.js';
 import { resolveTableAudioBookId } from '../../domain/audio/audioStagingDomain.js';
 import { isLegacyAudioFolderSupported } from '../../domain/view/dataSystemBoundaryDomain.js';
@@ -190,6 +191,8 @@ export const executeAudioFolderSelectService = ({
                 matchedItem = resolveUniqueTableAudioItemByNo({ playlist, getRecordAudioNo, audioNo });
             }
 
+            const alias = masterAlias(file.name, file.webkitRelativePath || file.name, tableAudioIdentityIndex);
+            if (alias) matchedItem = alias.row;
             if (matchedItem) {
                 const identity = getStableAudioIdentity(matchedItem);
                 const mapKey = `${identity}_${type}`;

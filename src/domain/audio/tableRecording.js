@@ -10,13 +10,26 @@ export function spokenKey(item, part) {
     part, isIndonesianAudioPart(part) ? 'id' : 'en', text]));
 }
 
+// Keep the V1 address as a receipt. This second key only describes speech,
+// independent of the CSV, NO, deck and EXP order. Never fold punctuation.
+export function contentKey(item, part) {
+  const text = getItemPartText(item, part);
+  return text?.trim() ? sha256Hex(JSON.stringify([2, isIndonesianAudioPart(part) ? 'id' : 'en',
+    part === 'word' || part === 'word_idn' ? 'word' : 'sentence', text])) : null;
+}
+
 export function recordingIntent(item, part, settings) {
   const { generatorEngine: engine, edgeRate, edgePitch, edgeVoice, edgeIndonesianVoice, aiVoiceName } = settings;
   const edge = engine === 'edge';
   const voice = edge ? (isIndonesianAudioPart(part) ? edgeIndonesianVoice : edgeVoice) : aiVoiceName;
   const speech = spokenKey(item, part);
   if (!speech || !voice || (!edge && (engine !== 'gemini' || isIndonesianAudioPart(part)))) return null;
-  return { speech, render: JSON.stringify([1, speech, engine, voice, ...(edge ? [String(edgeRate), String(edgePitch)] : [])]) };
+  // Gemini model is server-selected. Don't infer exact cross-card generation
+  // equivalence until the response carries a model identity.
+  const content = contentKey(item, part);
+  const profile = edge ? ['edge-v1', voice, String(edgeRate), String(edgePitch), 'mp3'] : null;
+  const fingerprint = profile ? sha256Hex(JSON.stringify([2,content,profile])) : null;
+  return { speech, content, profile, fingerprint, render: JSON.stringify([1, speech, engine, voice, ...(edge ? [String(edgeRate), String(edgePitch)] : [])]) };
 }
 
 function project(inventory, playlist, map) {
@@ -47,7 +60,7 @@ function project(inventory, playlist, map) {
 
 // Explicit file attachment grants playback for this exact input only. It proves no generation parameters.
 export const attachToRows = (inventory, playlist) => project(inventory, playlist, (v, item, part) =>
-  spokenKey(item, part) ? { ...v, part, attachedSpeech: spokenKey(item, part), render: null, verified: false } : null);
+  spokenKey(item, part) ? { ...v, part, attachedSpeech: spokenKey(item, part), content: contentKey(item, part), render: null, verified: false } : null);
 
 export const playableInventory = (inventory, playlist) => project(inventory, playlist, (v, item, part) => {
   const speech = spokenKey(item, part);

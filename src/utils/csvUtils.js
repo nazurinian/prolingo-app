@@ -1,6 +1,6 @@
 // --- CSV PARSING, SERIALIZATION, VALIDATION & DIFFING UTILITIES ---
-import { V58_CANONICAL_HEADERS } from '../constants/datasetConstants';
-import { getRecordAudioNo, getVocabIdentity } from './audioUtils';
+import { V58_CANONICAL_HEADERS } from '../constants/datasetConstants.js';
+import { getRecordAudioNo, getVocabIdentity } from './audioUtils.js';
 
 export const normalizeHeaderKey = (value = '') =>
   String(value).trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -137,7 +137,11 @@ export const parseTableRecords = (input = '') => {
       info = getCell(row, infoIdx);
 
       const hasAdvancedPair = enIdx >= 0 || idnIdx >= 0;
-      if (hasAdvancedPair) {
+      // Word-only exports have no sentence channel. Legacy sentence sheets
+      // with a single MEANING still use that field as their translation.
+      if (!hasAdvancedPair && sentenceIdx < 0 && translationIdx < 0 && wordIdx >= 0 && meaningIdx >= 0) {
+        meaningWord = getCell(row, meaningIdx);
+      } else if (hasAdvancedPair) {
         meaningWord = getCell(row, meaningIdx);
         sentence = getCell(row, enIdx);
         meaning = getCell(row, idnIdx);

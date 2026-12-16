@@ -1,3 +1,4 @@
+import { masterAlias } from '../../domain/audio/tableCompatibility.js';
 import { getAudioVoiceFilenameLabel } from '../../utils/audioUtils.js';
 import {
   buildTableAudioVocabIdentityIndex,
@@ -42,7 +43,7 @@ const findEocd = bytes => {
   return null;
 };
 
-export const parseTableAudioZipCentralDirectory = async file => {
+export const parseTableAudioZipCentralDirectory = async (file, strict = false) => {
   if (!file || typeof file.slice !== 'function') throw new Error('ZIP file is invalid.');
   const tailStart = Math.max(0, file.size - MAX_EOCD_SEARCH);
   const tailBytes = await readBlobBytes(file.slice(tailStart, file.size));
@@ -57,6 +58,8 @@ export const parseTableAudioZipCentralDirectory = async file => {
   }
   if (centralOffset + centralSize > file.size) throw new Error(`${file.name || 'ZIP'}: central directory is out of bounds.`);
 
+  if (strict && (centralSize > 32 * 1024 ** 2 || centralOffset + centralSize !== tailStart + eocd.offset))
+    throw Error('Invalid or oversized ZIP index.');
   const bytes = await readBlobBytes(file.slice(centralOffset, centralOffset + centralSize));
   const entries = [];
   let offset = 0;
@@ -87,6 +90,7 @@ export const parseTableAudioZipCentralDirectory = async file => {
     });
     offset += totalLength;
   }
+  if (strict && (entries.length !== totalEntries || offset !== centralSize)) throw Error('Incomplete ZIP index.');
   return entries;
 };
 
@@ -138,6 +142,8 @@ export const scanTableAudioZipFiles = async ({
         const audioNo = Number.parseInt(numericMatch[1], 10);
         matchedItem = resolveUniqueTableAudioItemByNo({ playlist, getRecordAudioNo, audioNo });
       }
+      const alias = masterAlias(filename, file.name + '/' + entry.filename, identityIndex);
+      if (alias) matchedItem = alias.row;
       if (!matchedItem) {
         orphanCount += 1;
         return;

@@ -1,10 +1,15 @@
 // Share the same origin lock with reset and progress restore. A synchronous
 // localStorage read/write pair alone does not serialize separate documents.
-export async function withTableWriter(operation) {
+export const transferMarker = 'prolingo_table_transfer_pending';
+export async function withTableWriter(operation, { recovery = false } = {}) {
   if (!globalThis.navigator?.locks?.request) {
     throw Error('This browser cannot safely coordinate Table writes. Use a secure browser context with Web Locks.');
   }
-  return navigator.locks.request('prolingo-table-writer', operation);
+  return navigator.locks.request('prolingo-table-writer', () => {
+    if (!recovery && globalThis.localStorage?.getItem(transferMarker))
+      throw Error('Interrupted Table recovery. Reload before writing.');
+    return operation();
+  });
 }
 
 export function readDecks() {

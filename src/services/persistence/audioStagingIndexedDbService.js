@@ -1,3 +1,7 @@
+import { withTableWriter, readDecks } from './tableWriter.js';
+import { sharedContent, projectPriorReceipts } from '../../domain/audio/tableCompatibility.js';
+import { parseTableRecords } from '../../utils/csvUtils.js';
+import { digest } from './tableLibrary.js';
 import { tableOperation } from '../audio/tableOperation.js';
 const DB_NAME = 'prolingo_audio_staging_v1';
 const DB_VERSION = 1;
@@ -101,6 +105,8 @@ export const putAudioStagingBlob = async ({
   // Immutable Table publication. Existing rows and Text RF addressing stay untouched.
   const publication = mode === 'table' ? crypto.randomUUID() : null;
   const id = publication ? address + '|' + publication : address;
+  // Hash outside the transaction. Book and pre-publication records keep their original contract.
+  const binarySha256 = publication ? await digest(await blob.arrayBuffer()) : null;
   const now = Date.now();
   const db = await openDb();
   try {
@@ -132,6 +138,7 @@ export const putAudioStagingBlob = async ({
     };
     if (publication) {
       record.publication = publication;
+      record.binarySha256 = binarySha256;
       metaStore.add(record);
       blobStore.add({ id, blob });
     } else {
@@ -410,7 +417,20 @@ export function releaseReviewedTableAudio(rows) {
   }), { release: true });
 }
 
-export const releaseAudioStagingBlobs = (ids, { reason, tableOwner } = {}) => release(ids, { reason, tableOwner });
+export async function releaseAudioStagingBlobs(ids, { reason, tableOwner } = {}) {
+  if (tableOwner === undefined) return release(ids,{reason});
+  // Read both saved and draft rows under the Table lock. Keep ordinary
+  // single-owner releases available, but never release a shared slot here.
+  return withTableWriter(async ()=>{
+    const decks = readDecks();
+    const sharedKeys = sharedContent(decks,parseTableRecords);
+    const targets = new Set(Array.isArray(ids) ? ids : [ids]);
+    const rows = (await listAudioStagingMetadata({mode:'table',includeReleased:false})).filter(r=>targets.has(r.id));
+    const protectedIds = new Set(projectPriorReceipts(rows,decks,parseTableRecords)
+      .filter(r=>sharedKeys.has(r.metadata?.content)).map(r=>r.id));
+    return release([...targets].filter(id=>!protectedIds.has(id)),{reason,tableOwner});
+  });
+}
 async function release(ids, { reason = 'manual-release', tableOwner, reviewed }) {
   const list = [...new Set((Array.isArray(ids) ? ids : [ids]).filter(Boolean))];
   if (!list.length) return 0;
@@ -610,3 +630,30 @@ export const clearAudioStagingExportHistoryForMode = async (mode = 'table') => {
     db.close();
   }
 };
+
+// Restore only missing Table publications. Never replace an existing key
+// (including a Text key), upgrade the database, or change the Book seal.
+export async function importTableStaging(rows, sessions, binaries) {
+  if (!rows.length && !sessions.length) return;
+  const db = await openDb();
+  try {
+    const tx = db.transaction([META_STORE,BLOB_STORE,BATCH_STORE], 'readwrite');
+    const done = waitTransaction(tx);
+    try {
+      for (const { record, digest } of rows) {
+        if (record.mode !== 'table' || !record.id.startsWith('table|')) throw Error('Invalid Table staging scope.');
+        tx.objectStore(META_STORE).add(record);
+        if (record.hasBlob) tx.objectStore(BLOB_STORE).add({ id:record.id, blob:binaries.get(digest) });
+      }
+      for (const session of sessions) {
+        if (session.mode !== 'table') throw Error('Invalid batch scope.');
+        tx.objectStore(BATCH_STORE).add(session);
+      }
+    } catch (error) {
+      tx.abort();
+      await done.catch(() => {});
+      throw error;
+    }
+    await done;
+  } finally { db.close(); }
+}

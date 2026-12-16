@@ -113,9 +113,13 @@ export function useTableDeckWriter({ enabled, selectedDeckId: selected, tableCon
     if (importing && expected) {
       const before = name === selected ? tableContent : expected.content;
       const diff = getTableChangeSummary(before, entry.content);
+      const words = new Map(parseTableRecords(before).map(r=>[r.vocabId,r.word]));
+      const changedWords = parseTableRecords(entry.content).filter(r=>words.has(r.vocabId) && words.get(r.vocabId)!==r.word);
+      const warning = changedWords.length ? '\n'+changedWords.length+' existing IDs now have different words. ' +
+        'Use a new deck for unrelated material.\n'+changedWords.slice(0,3).map(r=>r.vocabId+' · '+words.get(r.vocabId)+' → '+r.word).join('\n')+'\n' : '';
       if (!window.confirm('Replace “' + name + '” including its draft and undo history?\n' +
         diff.added + ' added, ' + diff.modified + ' changed, ' + diff.deleted + ' removed.\n' +
-        'Progress and queue stay with matching vocabulary IDs. This cannot be undone.')) return false;
+        warning + 'Progress and queue stay with matching vocabulary IDs. This cannot be undone.')) return false;
     }
     return run(() => {
       const previous = name === selected ? base.current.entry : expected;

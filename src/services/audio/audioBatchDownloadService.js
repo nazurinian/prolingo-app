@@ -1,7 +1,8 @@
 import { getAudioOriginStorageEstimate, listAudioStagingMetadata, saveAudioBatchSession, hasStagedBinary } from '../persistence/audioStagingIndexedDbService.js';
 import { exportStagedAudioZipGroups } from './audioBatchExportService.js';
 import { tableJobPercent, publishTableBatchTelemetry, resetTableBatchTelemetry } from './audioBatchTelemetryService.js';
-import { buildTableAudioBatchSlots } from '../../domain/audio/audioDownloadCoverageDomain.js';
+import { libraryBlob } from '../persistence/tableLibrary.js';
+import { buildTableAudioBatchSlots, tableHasApprovedRecording } from '../../domain/audio/audioDownloadCoverageDomain.js';
 import { recordingIntent } from '../../domain/audio/tableRecording.js';
 import { tableOperation } from './tableOperation.js';
 
@@ -64,7 +65,7 @@ async function executeJob(args) {
   const checkpoint = () => saveAudioBatchSession({
     id: sessionId, origin, mode: 'table', status: phase, generatorEngine: settings.generatorEngine,
     start: card?.displayId ?? specs[0].displayId, end: card?.displayId ?? specs.at(-1).displayId,
-    requestedCount: total, requestedSpecs: specs, outcomes, missingOnly, autoExportZip, packaging,
+    requestedCount: total, requestedSpecs: specs, outcomes, missingOnly, exactOnly:!!args.exactOnly, autoExportZip, packaging,
     audioIds: records.map(r => r.id), stagedCount: records.length,
     stagedBytes: records.reduce((sum, row) => sum + row.size, 0),
     generatedCount: counts.generated, failedCount: counts.failed, skippedCount: counts.skippedReady,
@@ -75,17 +76,23 @@ async function executeJob(args) {
   await checkpoint();
   try {
     // Read metadata once under the job lock. Check existence without loading the recording.
-    const ready = new Map();
+    const ready = new Map(), byId = new Map();
     if (missingOnly) for (const row of await listAudioStagingMetadata({ mode: 'table', includeReleased: false })) {
-      if (row.publication && row.metadata?.render && row.size > 0) ready.set(row.metadata.render, row);
+      if (row.publication && row.metadata?.render && row.size > 0) { ready.set(row.metadata.render, row); byId.set(row.id,row); }
     }
     let attempts = 0;
     for (const [i, spec] of specs.entries()) {
       if (stopped()) break;
-      const prior = ready.get(spec.render);
+      const variants = args.inventory?.[spec.mapKey] ?? [];
+      const shared = variants.find(v => v.shared && v.render === spec.render && v.vocabId === spec.vocabId);
+      const prior = ready.get(spec.render) ?? byId.get(shared?.stagingId);
       if (prior && await hasStagedBinary(prior.id)) {
         records.push(prior);
         settle(i, 'skippedReady', { id: prior.id });
+      } else if (missingOnly && !args.exactOnly && origin !== 'card' && tableHasApprovedRecording(args.inventory,spec)) {
+        const rec = variants.find(v => v.sourceType === 'library' && v.attachedSpeech === spec.speech);
+        await libraryBlob(rec);
+        settle(i, 'skippedReady', { libraryId:rec.sourceId });
       } else {
         if (attempts++ % 20 === 0) {
           const estimate = await getAudioOriginStorageEstimate();

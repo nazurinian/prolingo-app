@@ -62,6 +62,9 @@ const inspectMp3 = view => {
   return { format: 'mp3', sampleRate, channels, duration: samples / sampleRate };
 };
 
+// Structural inspection is also useful in a worker without AudioContext.
+export const inspectMp3Frames = bytes => inspectMp3(new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength));
+
 export const inspectBookSplitAudioDuration = async blob => inspectMp3(new DataView(await blob.arrayBuffer())).duration;
 
 export const digestBookAudioBytes = async buffer => new Uint8Array(await crypto.subtle.digest('SHA-256', buffer))

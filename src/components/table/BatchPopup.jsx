@@ -528,9 +528,19 @@ export const BatchPopup = ({
         {/* Primary Action Buttons */}
         {!isStructuredTextBatch && (
           <div className="space-y-2">
+            {coverage?.legacy > 0 && !isBatchDownloading && (
+              <div className="space-y-1 text-xs">
+                <p>{coverage.legacy} targets already have approved library audio. Missing skips these. Exact uses the selected generator settings.</p>
+                <button type="button" className="w-full min-h-9 rounded-lg border border-indigo-400 font-semibold"
+                  disabled={hasTableMissingUnavailableVoice}
+                  onClick={()=>runBatchDownload?.({ missingOnly:true, exactOnly:true })}>
+                  Generate exact settings ({coverage.needDownload})
+                </button>
+              </div>
+            )}
             <button
               type="button"
-              disabled={!isBatchDownloading && (hasTableMissingUnavailableVoice || !(coverage?.needDownload || 0))}
+              disabled={!isBatchDownloading && (hasTableMissingUnavailableVoice || !(coverage?.needDownload - (coverage?.legacy || 0)))}
               onClick={isBatchDownloading ? runBatchDownload : () => runBatchDownload?.({ missingOnly: true })}
               className={`w-full min-h-10 rounded-xl text-xs font-bold flex items-center justify-center gap-2 text-white transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${
                 isBatchStopping
@@ -550,7 +560,7 @@ export const BatchPopup = ({
               ) : (
                 <>
                   <DownloadCloudIcon className="w-4 h-4" />
-                  <span>Download Missing ({coverage?.needDownload ?? '—'})</span>
+                  <span>Download Missing ({coverage ? coverage.needDownload - (coverage.legacy || 0) : '—'})</span>
                 </>
               )}
             </button>
