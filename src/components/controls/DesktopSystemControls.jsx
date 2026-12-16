@@ -26,8 +26,8 @@ export default function DesktopSystemControls({
   folderInputRef, currentMapCount, legacyTextAudioCount = null, mode, activeTextEditorModel = null, batchButtonRef,
   isBatchDownloading, setIsBatchOpen, isBatchOpen, debugButtonRef,
   setShowLogs, showLogs, logContainerRef, systemLogs, storageRefreshToken,
-  onDatasetCacheCleared, onMasteryReset, onStudyTrackingReset,
-  masteryByVocabId, activityByVocabId, currentVocabIds, onProgressRestored,
+  onDatasetCacheCleared,
+  currentVocabIds,
   pendingFolder = null, onApprovePendingFolder = null
 }) {
   const [clearZipConfirmOpen, setClearZipConfirmOpen] = React.useState(false);
@@ -223,12 +223,7 @@ export default function DesktopSystemControls({
                   <StorageManagerPanel
                     refreshToken={storageRefreshToken}
                     onDatasetCacheCleared={onDatasetCacheCleared}
-                    onMasteryReset={onMasteryReset}
-                    onStudyTrackingReset={onStudyTrackingReset}
-                    masteryByVocabId={masteryByVocabId}
-                    activityByVocabId={activityByVocabId}
                     currentVocabIds={currentVocabIds}
-                    onProgressRestored={onProgressRestored}
                   />
                 </>
               ) : (

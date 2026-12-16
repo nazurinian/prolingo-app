@@ -86,12 +86,12 @@ export const renderPlaylistViewport = ({
                  </div>
                  <div className="space-y-1">
                    <p className="text-sm font-bold text-slate-900 dark:text-white">
-                     {hasUnderlyingData ? 'Study Queue is empty' : 'No vocabulary deck loaded'}
+                     {hasUnderlyingData ? 'Study Queue is empty' : tableData.selected ? 'No cards in this deck' : 'No vocabulary deck loaded'}
                    </p>
                    <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
                      {hasUnderlyingData
                        ? 'Add cards from Master Data or enter a range like 1-10 to focus your session.'
-                       : 'Open a saved deck, import CSV, or start a demo deck in Master Data before building a Study Queue.'}
+                       : tableData.selected ? 'Add a card in Master Data to start your queue.' : 'Open a saved deck, import CSV, or start a demo deck in Master Data before building a Study Queue.'}
                    </p>
                  </div>
                  <button type="button" onClick={() => setTableViewMode('master')} className="inline-flex items-center justify-center min-h-9 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold transition-colors">
@@ -115,15 +115,15 @@ export const renderPlaylistViewport = ({
                },
                'selected-empty': {
                  title: 'This deck has no vocabulary cards',
-                 body: 'Add cards manually, import a CSV, or try one of the demo templates below.'
+                 body: 'Add your first card to this deck.'
                },
                'filtered-empty': {
                  title: 'No matching vocabulary found',
                  body: 'Clear your search query or reset source and mastery filters above to view the full deck.'
                }
              })[tableData.state] || {
-               title: 'Start your vocabulary Table',
-               body: 'Import a CSV, add your first card manually, or create an explicit Standard or Full + EXP demo deck.'
+               title: 'Start your first deck',
+               body: 'Create a deck, import a CSV or explore a demo.'
              };
              emptyContent = (
              <div className="max-w-md w-full rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-6 text-center shadow-xs space-y-3" data-table-empty-state={tableData.state}>
@@ -308,7 +308,7 @@ export const renderPlaylistViewport = ({
 
                    return (
                        <MemoizedRow 
-                           key={`${mode}-${tableViewMode}-${item.id}`} 
+                           key={`${tableData.uid}-${mode}-${tableViewMode}-${item.id}`}
                            item={item}
                            isActive={isActive}
                            isSystemBusy={isSystemBusy}

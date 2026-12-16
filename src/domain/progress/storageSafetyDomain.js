@@ -4,6 +4,7 @@
 export const LOCAL_STORAGE_SAFETY_REFERENCE_BYTES = 5 * 1024 * 1024;
 export const DECK_CACHE_STORAGE_KEY = 'pronunciation_decks';
 export const CSV_METADATA_STORAGE_PREFIX = 'prolingo_csv_meta:';
+export const DECK_PROGRESS_KEY = 'prolingo_deck_progress_v2';
 export const MASTERY_STORAGE_KEY_REFERENCE = 'prolingo_mastery_state_v1';
 export const STUDY_TRACKING_STORAGE_KEY_REFERENCE = 'prolingo_study_activity_v1';
 export const TEXT_IDENTITY_STORAGE_KEY_REFERENCE = 'prolingo_text_identity_v1';
@@ -46,6 +47,7 @@ export const classifyProLingoStorageKey = (key = '') => {
   const normalizedKey = String(key || '');
   if (normalizedKey === DECK_CACHE_STORAGE_KEY) return 'datasetCache';
   if (normalizedKey.startsWith(CSV_METADATA_STORAGE_PREFIX)) return 'csvMetadata';
+  if (normalizedKey === DECK_PROGRESS_KEY) return 'deckProgress';
   if (normalizedKey === MASTERY_STORAGE_KEY_REFERENCE) return 'mastery';
   if (normalizedKey === STUDY_TRACKING_STORAGE_KEY_REFERENCE) return 'studyTracking';
   if (normalizedKey === TEXT_IDENTITY_STORAGE_KEY_REFERENCE) return 'otherProLingo';
@@ -105,6 +107,7 @@ const resolveStudyTrackingSummary = (rawValue) => {
 export const createEmptyStorageUsageCategories = () => ({
   datasetCache: { bytes: 0, keyCount: 0 },
   csvMetadata: { bytes: 0, keyCount: 0 },
+  deckProgress: { bytes: 0, keyCount: 0 },
   mastery: { bytes: 0, keyCount: 0 },
   studyTracking: { bytes: 0, keyCount: 0 },
   preferences: { bytes: 0, keyCount: 0 },

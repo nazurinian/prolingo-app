@@ -9,8 +9,9 @@ const ROW_LABELS = Object.freeze({
   origin: 'Browser origin total',
   // Table localStorage categories & live telemetry
   datasetCache: 'Saved decks cache',
-  mastery: 'Mastery progress',
-  studyTracking: 'Study tracking',
+  deckProgress: 'Deck progress and queues',
+  mastery: 'Legacy Mastery',
+  studyTracking: 'Legacy study tracking',
   csvMetadata: 'CSV metadata',
   preferences: 'Preferences',
   'all-decks': 'Saved decks',

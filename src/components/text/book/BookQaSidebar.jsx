@@ -242,7 +242,7 @@ export function BookQaNavigationContent({
 
       {/* 2. Global / Package Quick Audio */}
       <div className="p-3 border-b border-slate-200/80 dark:border-slate-700/80 flex-shrink-0">
-        <BookQaQuickAudio
+        <BookQaQuickAudio sidebar
           compact={compact}
           connection={bookQaConnection}
           packagePlaybackState={packagePlaybackState}

@@ -1,3 +1,4 @@
+import BookDemos from './BookDemos.jsx';
 import { useWorkOwner } from '../../../hooks/useWorkOwner.js';
 import { prepareDeparture } from '../../../services/navigation/departure.js';
 import { useNavigationLayer, useUnloadGuard } from '../../../services/navigation/appNavigation.js';
@@ -352,6 +353,8 @@ export default function BookQaDataManager({ connection, initialTab = 'library', 
     </header>
     <div className="p-4 sm:p-5">
       {tab === 'library' && <div className="space-y-5">
+        <BookDemos session={session} dispatch={dispatch} blocked={blocked || Boolean(confirm) || reloadRequired || hasUnsavedWork()}
+          onCreated={() => setQuery('')} />
         <label className="flex max-w-xl flex-col gap-2 text-sm font-semibold sm:flex-row sm:items-center sm:gap-4">
           <span className="shrink-0">Search Workspace names</span>
           <input type="search" value={query} className={DM_INPUT_CLASS + ' min-w-0 flex-1'}

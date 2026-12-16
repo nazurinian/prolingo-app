@@ -32,7 +32,12 @@ export const executeCsvImportFileService = ({
       const content = evt.target.result;
       const fileName = file.name.replace(/\.(csv|tsv|txt)$/i, '');
       const importedRecords = parseTableRecords(content);
-      const previousEntry = savedDecks[fileName] ? normalizeDeckEntry(savedDecks[fileName]) : null;
+      const validation = validateTableRecords(importedRecords);
+      if (!importedRecords.length || !validation.isValid) {
+        alert(validation.errors.slice(0, 8).join('\n') || 'No cards found. Choose a CSV with vocabulary rows.');
+        return;
+      }
+      const previousEntry = Object.hasOwn(savedDecks, fileName) ? normalizeDeckEntry(savedDecks[fileName]) : null;
       let localExportMeta = null;
       try {
           localExportMeta = JSON.parse(localStorage.getItem(`prolingo_csv_meta:${fileName}`) || 'null');
@@ -47,9 +52,10 @@ export const executeCsvImportFileService = ({
       });
       const entry = { content, baselineContent: importedBaseline, sources: createEmptySourcePack(),
         meta: { maxAssignedNo: initialMaxNo, maxManualId: initialManualMax, importedRowCount: restoredImportedCount } };
-      if (!await commitDeck(fileName, entry, { importing: true })) return;
-      setSequenceHighWater(initialMaxNo);
-      setManualIdHighWater(initialManualMax);
+      const importedName = await commitDeck(fileName, entry, { importing: true });
+      if (!importedName) return;
+      setSequenceHighWater(entry.meta.maxAssignedNo);
+      setManualIdHighWater(entry.meta.maxManualId);
       setImportedRowCount(restoredImportedCount);
       setSourcePack(createEmptySourcePack());
       setCsvBaselineContent(importedBaseline);
@@ -59,9 +65,9 @@ export const executeCsvImportFileService = ({
       setMasterFilter('all');
       setExpandedAdvancedId(null);
       handleModeSwitch('table');
-      setCurrentDeckName(fileName);
+      setCurrentDeckName(importedName);
       setLockedStates(prev => ({ ...prev, table: true }));
-      setSelectedDeckId(fileName);
+      setSelectedDeckId(importedName);
       resetFullState(); 
       addLog("Info", `CSV Imported: ${fileName}.`);
     };
@@ -71,7 +77,6 @@ export const executeCsvImportFileService = ({
 
 export const executeFullPackImportService = async ({
   e,
-  isCsvDirty,
   setSourcePack,
   setTableContent,
   setCsvBaselineContent,
@@ -92,11 +97,6 @@ export const executeFullPackImportService = async ({
       const files = Array.from(e.target.files || []);
       if (!files.length) return;
       e.target.value = '';
-      if (isCsvDirty) {
-          alert('Load Full Pack dibatalkan karena masih ada perubahan yang belum disimpan/revert.');
-          return;
-      }
-
       try {
           const staged = {};
           const unknown = [];
@@ -125,19 +125,20 @@ export const executeFullPackImportService = async ({
           const { mergedContent, maxNo, manualMax, deckName, meta } = fullPackState;
 
           const entry = { content: mergedContent, baselineContent: mergedContent, sources: nextPack, meta };
-          if (!await commitDeck(deckName, entry, { importing: true })) return;
+          const importedName = await commitDeck(deckName, entry, { importing: true });
+          if (!importedName) return;
           setSourcePack(nextPack);
           setTableContent(mergedContent);
           setCsvBaselineContent(mergedContent);
-          setSequenceHighWater(maxNo);
-          setManualIdHighWater(manualMax);
+          setSequenceHighWater(entry.meta.maxAssignedNo);
+          setManualIdHighWater(entry.meta.maxManualId);
           setImportedRowCount(mergedRecords.length);
           setUndoStack([]);
           setMasterSearch('');
           setMasterFilter('all');
           setExpandedAdvancedId(null);
-          setCurrentDeckName(deckName);
-          setSelectedDeckId(deckName);
+          setCurrentDeckName(importedName);
+          setSelectedDeckId(importedName);
           setLockedStates(prev => ({ ...prev, table: true }));
           handleModeSwitch('table');
 
@@ -220,27 +221,29 @@ export const executeSourceLayerImportService = ({
           const { mergedContent, maxNo, manualMax, deckName, meta } = sourceImportState;
           const entry = { content: mergedContent, baselineContent: mergedContent, sources: nextPack, meta };
           if (key !== 'main') {
+            if (!confirm('Apply ' + file.name + ' to “' + deckName + '”? This updates the saved deck and clears session undo.')) return;
             meta.maxAssignedNo = Math.max(sequenceHighWater, maxNo);
             meta.maxManualId = Math.max(manualIdHighWater, manualMax);
           }
-          if (!await commitDeck(deckName, entry, { importing: key === 'main' })) return;
+          const importedName = await commitDeck(deckName, entry, { importing: key === 'main' });
+          if (!importedName) return;
           setSourcePack(nextPack);
           setTableContent(mergedContent);
           setCsvBaselineContent(mergedContent);
-          setSequenceHighWater(prev => key === 'main' ? maxNo : Math.max(prev, maxNo));
-          setManualIdHighWater(prev => key === 'main' ? manualMax : Math.max(prev, manualMax));
+          setSequenceHighWater(entry.meta.maxAssignedNo);
+          setManualIdHighWater(entry.meta.maxManualId);
           setImportedRowCount(mergedRecords.length);
           setUndoStack([]);
           setMasterSearch('');
           setMasterFilter('all');
           setExpandedAdvancedId(null);
           if (key === 'main') {
-              setCurrentDeckName(deckName);
+              setCurrentDeckName(importedName);
               setLockedStates(prev => ({ ...prev, table: true }));
               handleModeSwitch('table');
           }
 
-          setSelectedDeckId(deckName);
+          setSelectedDeckId(importedName);
           addLog('Source', `${V510_SOURCE_LABELS[key]} loaded: ${parsed.length} rows. Joined by VOCAB_ID.`);
       };
       reader.readAsText(file);

@@ -1,16 +1,15 @@
-import { requireProgressStorage } from '../../services/progress/progressBackupService.js';
+import { rememberDeckNames } from '../../services/progress/deckProgress.js';
+import { DeckProgress } from '../../hooks/useDeckProgress.js';
 import { withTableWriter } from '../../services/persistence/tableWriter.js';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, Brain, Database, FileKey2, HardDrive, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 import {
-  DECK_CACHE_STORAGE_KEY, MASTERY_STORAGE_KEY_REFERENCE, STUDY_TRACKING_STORAGE_KEY_REFERENCE,
+  DECK_CACHE_STORAGE_KEY, DECK_PROGRESS_KEY,
   CSV_METADATA_STORAGE_PREFIX, formatStorageBytes, LOCAL_STORAGE_SAFETY_REFERENCE_BYTES } from '../../domain/progress/storageSafetyDomain.js';
 import ProgressBackupRestorePanel from './ProgressBackupRestorePanel.jsx';
 import {
   clearCsvMetadataStorage,
   clearDatasetCacheStorage,
-  clearMasteryProgressStorage,
-  clearStudyActivityStorage,
   estimateBrowserOriginStorage,
   inspectProLingoStorage
 } from '../../services/persistence/storageSafetyService.js';
@@ -23,8 +22,8 @@ const resolveBrowserStorage = () => {
 // A reset is authorized for the data reviewed at the first click only.
 const resetTarget = (storage, action) => {
   if (!storage) throw Error('Browser storage is unavailable.');
-  const keys = { cache: DECK_CACHE_STORAGE_KEY, mastery: MASTERY_STORAGE_KEY_REFERENCE,
-    tracking: STUDY_TRACKING_STORAGE_KEY_REFERENCE };
+  const keys = { cache: DECK_CACHE_STORAGE_KEY, mastery: DECK_PROGRESS_KEY,
+    tracking: DECK_PROGRESS_KEY };
   if (action !== 'metadata') return storage.getItem(keys[action]);
   return JSON.stringify(Object.keys(storage).filter(key => key.startsWith(CSV_METADATA_STORAGE_PREFIX))
     .sort().map(key => [key, storage.getItem(key)]));
@@ -39,22 +38,19 @@ const safetyClass = (key) => {
 
 const categoryRows = (snapshot) => [
   { key: 'datasetCache', label: 'Dataset cache', icon: Database, detail: `${snapshot.deckCount} deck` },
-  { key: 'mastery', label: 'Mastery', icon: Brain, detail: `${snapshot.masteryEntryCount} tracked` },
-  { key: 'studyTracking', label: 'Study tracking', icon: Activity, detail: `${snapshot.studyTrackingEntryCount} vocab • ${snapshot.studyTrackingEventCount} events` },
+  { key: 'deckProgress', label: 'Deck progress', icon: Brain, detail: 'Includes queues' },
+  { key: 'mastery', label: 'Legacy Mastery', icon: Brain, detail: `${snapshot.masteryEntryCount} tracked` },
+  { key: 'studyTracking', label: 'Legacy tracking', icon: Activity, detail: `${snapshot.studyTrackingEntryCount} vocab • ${snapshot.studyTrackingEventCount} events` },
   { key: 'csvMetadata', label: 'CSV metadata', icon: FileKey2, detail: `${snapshot.csvMetadataCount} key` },
   { key: 'preferences', label: 'Preferences', icon: HardDrive, detail: `${snapshot.categories.preferences.keyCount} key` }
 ];
 
 export default function StorageManagerPanel({
   onDatasetCacheCleared,
-  onMasteryReset,
-  onStudyTrackingReset,
-  masteryByVocabId = {},
-  activityByVocabId = {},
   currentVocabIds = [],
-  onProgressRestored,
   refreshToken = ''
 }) {
+  const progress = React.useContext(DeckProgress);
   const [snapshot, setSnapshot] = useState(null);
   const [originEstimate, setOriginEstimate] = useState(null);
   const [reset, setReset] = useState(null);
@@ -77,38 +73,38 @@ export default function StorageManagerPanel({
 
   const requestAction = (action) => {
     setMessage('');
-    try { setReset({ action, expected: resetTarget(resolveBrowserStorage(), action) }); }
+    try { setReset({ action, marker: progress.marker(), expected: resetTarget(resolveBrowserStorage(), action) }); }
     catch (error) { setMessage(error.message); }
   };
 
-  const executeAction = action => withTableWriter(() => {
-    const storage = resolveBrowserStorage();
-    if (['mastery', 'tracking'].includes(action)) requireProgressStorage(storage);
-    if (resetTarget(storage, action) !== reset.expected) {
+  const executeAction = action => {
+    if (action === 'mastery' || action === 'tracking') {
+      const field = action === 'mastery' ? 'masteryByVocabId' : 'activityByVocabId';
+      return progress.update(row => ({ ...row, [field]: {} }), reset.marker)
+        .then(() => { setMessage('Reset ' + action + ' for ' + progress.name + '.'); return refresh(); })
+        .catch(error => setMessage(error.message)).finally(() => setReset(null));
+    }
+    return withTableWriter(() => {
+      const storage = resolveBrowserStorage();
+      if (resetTarget(storage, action) !== reset.expected) {
+        setReset(null);
+        setMessage('Storage changed. Review the updated data before confirming again.');
+        return refresh();
+      }
+      let result;
+      if (action === 'cache') {
+        progress.sync(rememberDeckNames(storage, JSON.parse(reset.expected ?? '{}')));
+        result = clearDatasetCacheStorage({ storage });
+        if (result.cleared) onDatasetCacheCleared?.();
+        setMessage(result.cleared ? 'Saved local deck copies cleared. Mastery was preserved.' : 'Unable to clear dataset cache.');
+      } else if (action === 'metadata') {
+        result = clearCsvMetadataStorage({ storage });
+        setMessage(result.cleared ? `${result.removedKeys.length} CSV metadata key(s) cleared.` : 'Unable to clear CSV metadata.');
+      }
       setReset(null);
-      setMessage('Storage changed. Review the updated data before confirming again.');
       return refresh();
-    }
-    let result;
-    if (action === 'cache') {
-      result = clearDatasetCacheStorage({ storage });
-      if (result.cleared) onDatasetCacheCleared?.();
-      setMessage(result.cleared ? 'Saved local deck copies cleared. Mastery was preserved.' : 'Unable to clear dataset cache.');
-    } else if (action === 'mastery') {
-      result = clearMasteryProgressStorage({ storage });
-      if (result.cleared) onMasteryReset?.();
-      setMessage(result.cleared ? 'Mastery progress reset. Dataset cache was preserved.' : 'Unable to reset Mastery progress.');
-    } else if (action === 'tracking') {
-      result = clearStudyActivityStorage({ storage });
-      if (result.cleared) onStudyTrackingReset?.();
-      setMessage(result.cleared ? 'Study tracking reset. Dataset cache and Mastery were preserved.' : 'Unable to reset study tracking.');
-    } else if (action === 'metadata') {
-      result = clearCsvMetadataStorage({ storage });
-      setMessage(result.cleared ? `${result.removedKeys.length} CSV metadata key(s) cleared.` : 'Unable to clear CSV metadata.');
-    }
-    setReset(null);
-    return refresh();
-  }).catch(error => setMessage(error.message));
+    }).catch(error => setMessage(error.message));
+  };
 
   if (!snapshot) {
     return <div className="rounded-lg border border-slate-200 dark:border-slate-600 p-3 text-[10px] text-slate-500">Reading browser storage…</div>;
@@ -159,12 +155,13 @@ export default function StorageManagerPanel({
 
       <div className="space-y-1.5 border-t border-slate-100 dark:border-slate-700 pt-2">
         <p className="text-[9px] font-bold text-slate-500 dark:text-slate-400">Granular reset</p>
-        <button type="button" onClick={() => pendingAction === 'cache' ? executeAction('cache') : requestAction('cache')} className={`w-full px-2 py-1.5 rounded border text-[9px] font-bold flex items-center justify-center gap-1 ${pendingAction === 'cache' ? 'border-red-300 text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20' : 'border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300'}`}><Trash2 className="w-3 h-3"/>{pendingAction === 'cache' ? 'Confirm loss of all saved local decks' : 'Clear saved local decks'}</button>
-        <p className="text-[8px] text-slate-400">Preserves the active sheet, Mastery, and CSV high-water metadata. Future edits may create a fresh cache again.</p>
+        <button type="button" disabled={!progress.state} onClick={() => pendingAction === 'cache' ? executeAction('cache') : requestAction('cache')} className={`w-full px-2 py-1.5 rounded border text-[9px] font-bold flex items-center justify-center gap-1 ${pendingAction === 'cache' ? 'border-red-300 text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20' : 'border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300'}`}><Trash2 className="w-3 h-3"/>{pendingAction === 'cache' ? 'Confirm loss of all saved local decks' : 'Clear saved local decks'}</button>
+        <p className="text-[8px] text-slate-400">Keeps progress in storage and the open sheet in memory. Use Duplicate Deck before leaving to retain this sheet.</p>
 
-        <button type="button" onClick={() => pendingAction === 'mastery' ? executeAction('mastery') : requestAction('mastery')} className={`w-full px-2 py-1.5 rounded border text-[9px] font-bold flex items-center justify-center gap-1 ${pendingAction === 'mastery' ? 'border-red-300 text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20' : 'border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300'}`}><Brain className="w-3 h-3"/>{pendingAction === 'mastery' ? 'Confirm: reset all Mastery' : 'Reset Mastery Progress'}</button>
+        <p className="break-all text-[10px]">{progress.id ? "Active deck · " + progress.name : "Open a deck to reset progress."}</p>
+        <button type="button" disabled={!progress.id} onClick={() => pendingAction === 'mastery' ? executeAction('mastery') : requestAction('mastery')} className={`w-full px-2 py-1.5 rounded border text-[9px] font-bold flex items-center justify-center gap-1 ${pendingAction === 'mastery' ? 'border-red-300 text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20' : 'border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300'}`}><Brain className="w-3 h-3"/>{pendingAction === 'mastery' ? 'Confirm deck Mastery reset' : 'Reset Mastery Progress'}</button>
 
-        <button type="button" onClick={() => pendingAction === 'tracking' ? executeAction('tracking') : requestAction('tracking')} className={`w-full px-2 py-1.5 rounded border text-[9px] font-bold flex items-center justify-center gap-1 ${pendingAction === 'tracking' ? 'border-red-300 text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20' : 'border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300'}`}><Activity className="w-3 h-3"/>{pendingAction === 'tracking' ? 'Confirm: reset study tracking' : 'Reset Study Tracking'}</button>
+        <button type="button" disabled={!progress.id} onClick={() => pendingAction === 'tracking' ? executeAction('tracking') : requestAction('tracking')} className={`w-full px-2 py-1.5 rounded border text-[9px] font-bold flex items-center justify-center gap-1 ${pendingAction === 'tracking' ? 'border-red-300 text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20' : 'border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300'}`}><Activity className="w-3 h-3"/>{pendingAction === 'tracking' ? 'Confirm deck tracking reset' : 'Reset Study Tracking'}</button>
         <p className="text-[8px] text-slate-400">Clears automatic study counts/timestamps only. Mastery and datasets are preserved.</p>
 
         <button type="button" onClick={() => pendingAction === 'metadata' ? executeAction('metadata') : requestAction('metadata')} className={`w-full px-2 py-1.5 rounded border text-[9px] font-bold flex items-center justify-center gap-1 ${pendingAction === 'metadata' ? 'border-red-400 text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20' : 'border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'}`}><AlertTriangle className="w-3 h-3"/>{pendingAction === 'metadata' ? 'Confirm: clear CSV metadata' : 'Advanced: Clear CSV Metadata'}</button>
@@ -175,10 +172,7 @@ export default function StorageManagerPanel({
       </div>
 
       <ProgressBackupRestorePanel
-        masteryByVocabId={masteryByVocabId}
-        activityByVocabId={activityByVocabId}
         currentVocabIds={currentVocabIds}
-        onProgressRestored={onProgressRestored}
         onStorageRefresh={refresh}
       />
     </div>

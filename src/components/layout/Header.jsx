@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { APP_VERSION_LABEL } from '../../constants/appMetadata';
 import { getTextWorkspaceBadge } from '../../domain/text/textWorkspaceTaxonomyDomain';
 import {
-  PanelLeftClose, PanelLeftOpen, Database, Save, FileDown,
+  PanelLeftClose, PanelLeftOpen, Database,
   Settings, FileText, Table2, ChevronDown, ChevronUp, ListPlus,
   MoreVertical, Sun, Moon, Monitor, Home, SlidersHorizontal, X, RefreshCcw,
   Library, BookOpen, AlignLeft
@@ -39,9 +39,6 @@ const Header = ({
   savedDecks,
   selectedDeckId,
   handleLoadDeck,
-  currentDeckName,
-  setCurrentDeckName,
-  handleSaveDeck,
   mode,
   bookQaMode = false,
   bookQaDatabaseName = '',
@@ -54,9 +51,6 @@ const Header = ({
   uatTabSlot = null,
   uatTable = false,
   productionBook = false,
-  isCsvDirty,
-  csvChangeSummary,
-  saveUpdatedCSV,
   folderInputRef,
   audioZipInputRef,
   csvInputRef,
@@ -322,43 +316,7 @@ const Header = ({
                   <option value="" disabled className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">Saved decks...</option>
                   {Object.keys(savedDecks).map(name => <option key={name} value={name} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">{name}</option>)}
                 </select>
-                <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
-                <input
-                  disabled={isSystemBusy}
-                  aria-label="Deck name"
-                  className="bg-transparent text-xs w-20 lg:w-28 xl:w-36 outline-none disabled:opacity-50 flex-shrink min-w-0 text-slate-800 dark:text-slate-100 placeholder:text-slate-400"
-                  placeholder="Deck name"
-                  value={currentDeckName}
-                  onChange={e => setCurrentDeckName(e.target.value)}
-                />
-                <button
-                  type="button"
-                  aria-label="Save deck"
-                  disabled={isSystemBusy}
-                  onClick={handleSaveDeck}
-                  title="Save deck"
-                  className={`h-7 w-7 inline-flex items-center justify-center rounded-md text-emerald-600 dark:text-emerald-400 hover:bg-white dark:hover:bg-slate-700 shrink-0 transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${isSystemBusy ? 'cursor-not-allowed opacity-50 pointer-events-none' : ''}`}
-                >
-                  <Save className="w-3.5 h-3.5" />
-                </button>
               </div>
-              {isCsvDirty && (
-                <div className="flex items-center gap-1 shrink-0">
-                  <span className="hidden xl:inline-flex rounded-md border border-amber-200 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/40 px-2 py-1 text-[10px] font-semibold text-amber-700 dark:text-amber-300 whitespace-nowrap">
-                    CSV +{csvChangeSummary.added} ~{csvChangeSummary.modified} -{csvChangeSummary.deleted}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="Save updated CSV"
-                    disabled={isSystemBusy}
-                    onClick={saveUpdatedCSV}
-                    title="Export updated CSV"
-                    className={`h-9 w-9 inline-flex items-center justify-center rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 hover:bg-amber-100/70 dark:hover:bg-amber-950/60 shrink-0 transition-colors ${SHARED_CONTROL_TOKENS.focusRing} ${isSystemBusy ? 'cursor-not-allowed opacity-50' : ''}`}
-                  >
-                    <FileDown className="w-4 h-4" />
-                  </button>
-                </div>
-              )}
             </div>
           ) : null}
         </div>

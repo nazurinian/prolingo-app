@@ -36,14 +36,11 @@ export default function TableDataManagerModal({
   savedDecks = {},
   selectedDeckId = '',
   currentDeckName = '',
-  setCurrentDeckName,
-  handleSaveDeck,
   isSystemBusy = false,
   playlist = [],
-  tableViewMode = 'master',
   isCsvDirty = false,
   csvChangeSummary = { added: 0, modified: 0, deleted: 0, total: 0 },
-  saveUpdatedCSV,
+  saveChanges,
   setIsChangeReviewOpen,
   undoStack = [],
   undoLastDataChange,
@@ -51,12 +48,10 @@ export default function TableDataManagerModal({
   dirtySourceKeys = [],
   sourcePack = {},
   sourceDiagnostics = {},
-  sourceChangeSummaries = {},
   openFullPackPicker,
   openSourcePicker,
   removeSourceLayer,
-  saveUpdatedSource,
-  exportMergedDataset,
+  exportSource,
   folderInputRef = null,
   lastDraftAutoSaveAt = null
 }) {
@@ -228,65 +223,25 @@ export default function TableDataManagerModal({
           {activeTab === 'library' && (
             <div className="space-y-4" data-table-data-panel="library">
               <section className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3.5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100">Active Working Deck</h3>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Save your current Table cards under a deck name, rename the open deck, or clear the view.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    {selectedDeckId && (
-                      <button
-                        type="button"
-                        disabled={isSystemBusy}
-                        onClick={() => tableData?.rename?.()}
-                        className={`min-h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-300 inline-flex items-center gap-1.5 disabled:opacity-50 ${SHARED_CONTROL_TOKENS.focusRing}`}
-                      >
-                        <Pencil className="w-3.5 h-3.5" /> Rename
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={isSystemBusy}
-                      onClick={() => { onClose(); tableData?.clear?.(); }}
-                      className={`min-h-8 rounded-lg border border-red-200/90 dark:border-red-900/70 bg-red-50/50 dark:bg-red-950/20 px-2.5 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-100/60 inline-flex items-center gap-1.5 disabled:opacity-50 ${SHARED_CONTROL_TOKENS.focusRing}`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" /> Clear View
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    disabled={isSystemBusy}
-                    aria-label="Deck name"
-                    value={currentDeckName}
-                    onChange={e => setCurrentDeckName?.(e.target.value)}
-                    placeholder="Enter deck name"
-                    className={`min-h-9 flex-1 min-w-[200px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 ${SHARED_CONTROL_TOKENS.focusRing}`}
-                  />
-                  <button
-                    type="button"
-                    disabled={isSystemBusy}
-                    onClick={handleSaveDeck}
-                    className={`min-h-9 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 ${SHARED_CONTROL_TOKENS.focusRing}`}
-                  >
-                    <Save className="w-3.5 h-3.5" /> Save Deck
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isSystemBusy}
-                    onClick={() => { onClose(); tableData?.add?.(); }}
-                    className={`min-h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-300 inline-flex items-center gap-1.5 disabled:opacity-50 ${SHARED_CONTROL_TOKENS.focusRing}`}
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Add Card
+                <div className="flex flex-wrap gap-2 items-center justify-between">
+                  <h3 className="text-xs font-bold break-all">{selectedDeckId || 'No active deck'}</h3>
+                  <button type="button" disabled={isSystemBusy || !tableData.available} onClick={tableData.create}
+                    className="inline-flex items-center gap-1.5 min-h-9 rounded-lg bg-indigo-600 text-white px-3 text-xs font-semibold disabled:opacity-45">
+                    <Plus size={14} /> Create Deck
                   </button>
                 </div>
-
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Deleting a deck or clearing the view retains local recordings by default. Manage retained recordings under the <strong className="text-slate-700 dark:text-slate-200">Audio</strong> tab.
-                </p>
+                {(selectedDeckId || structuredRows.length > 0) && <div className="flex flex-wrap gap-2">
+                  {[
+                    ...(selectedDeckId ? [['Rename', Pencil, tableData.rename]] : []),
+                    ['Duplicate Deck', BookOpen, tableData.duplicate],
+                    ...(selectedDeckId ? [['Add Card', Plus, () => { onClose(); tableData.add(); }],
+                      ['Clear View', RotateCcw, () => { onClose(); tableData.clear(); }]] : [])
+                  ].map(([label, Icon, action]) => <button key={label} type="button" disabled={isSystemBusy} onClick={action}
+                    className="inline-flex items-center gap-1.5 min-h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs font-semibold hover:border-indigo-300 disabled:opacity-45">
+                    <Icon size={14} /> {label}
+                  </button>)}
+                </div>}
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">Clear View keeps the deck and its draft. Manage retained recordings in Audio.</p>
               </section>
 
               <section className="space-y-2">
@@ -305,7 +260,7 @@ export default function TableDataManagerModal({
                   <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center space-y-2">
                     <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">No saved decks yet</p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Import a CSV, create cards manually, or start with a Standard or Full + EXP demo.
+                      Import a CSV, create a deck, or start with a Standard or Full + EXP demo.
                     </p>
                     <div className="flex flex-wrap justify-center gap-2 pt-1">
                       <button
@@ -344,7 +299,7 @@ export default function TableDataManagerModal({
                               <button
                                 type="button"
                                 disabled={isSystemBusy}
-                                onClick={() => { if (tableData?.load?.(name)) onClose(); }}
+                                onClick={async () => { if (await tableData?.load?.(name)) onClose(); }}
                                 className={`min-h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-300 disabled:opacity-50 ${SHARED_CONTROL_TOKENS.focusRing}`}
                               >
                                 Open
@@ -355,15 +310,7 @@ export default function TableDataManagerModal({
                                 <button
                                   type="button"
                                   disabled={isSystemBusy}
-                                  onClick={() => tableData?.rename?.()}
-                                  className={`min-h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-300 disabled:opacity-50 ${SHARED_CONTROL_TOKENS.focusRing}`}
-                                >
-                                  Rename
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isSystemBusy}
-                                  onClick={() => tableData?.remove?.()}
+                                  onClick={() => { onClose(); tableData.remove(); }}
                                   className={`min-h-8 rounded-lg border border-red-200 dark:border-red-900/70 bg-red-50/60 dark:bg-red-950/25 px-2.5 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-100/70 disabled:opacity-50 ${SHARED_CONTROL_TOKENS.focusRing}`}
                                 >
                                   Delete
@@ -386,11 +333,11 @@ export default function TableDataManagerModal({
               <section className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3.5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100">CSV &amp; Working Copy</h3>
+                    <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100">Deck Changes &amp; CSV</h3>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
                       {isCsvDirty
-                        ? `Unsaved CSV changes: +${csvChangeSummary.added} added · ~${csvChangeSummary.modified} edited · -${csvChangeSummary.deleted} deleted`
-                        : 'Working copy matches the loaded baseline.'}
+                        ? `Export excludes draft edits · +${csvChangeSummary.added} added · ~${csvChangeSummary.modified} edited · -${csvChangeSummary.deleted} deleted`
+                        : 'Import copies a CSV into a deck. Export downloads saved cards.'}
                     </p>
                   </div>
                   {lastDraftAutoSaveAt && isCsvDirty && (
@@ -411,23 +358,27 @@ export default function TableDataManagerModal({
                   </button>
                   <button
                     type="button"
-                    disabled={isSystemBusy || structuredRows.length === 0}
-                    onClick={() => tableData?.exportTableCSV?.(tableViewMode === 'study' ? 'study' : 'master')}
+                    disabled={isSystemBusy || !tableData.hasSaved}
+                    onClick={() => tableData.exportTableCSV()}
                     className={`min-h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-300 inline-flex items-center gap-1.5 disabled:opacity-50 ${SHARED_CONTROL_TOKENS.focusRing}`}
                   >
-                    <FileDown className="w-3.5 h-3.5" /> Export Copy
+                    <FileDown className="w-3.5 h-3.5" /> Export CSV
+                  </button>
+                  <button type="button" disabled={isSystemBusy || !tableData.queueCount || !tableData.hasSaved}
+                    onClick={() => tableData.exportTableCSV('study')} className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 min-h-9 text-xs font-semibold disabled:opacity-45">
+                    Export Study Queue
                   </button>
                   <button
                     type="button"
                     disabled={isSystemBusy || !isCsvDirty}
-                    onClick={saveUpdatedCSV}
+                    onClick={saveChanges}
                     className={`min-h-9 rounded-lg border px-3 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing} ${
                       isCsvDirty
                         ? 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200'
                         : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-400'
                     }`}
                   >
-                    <FileDown className="w-3.5 h-3.5" /> {isMultiSourceMode ? 'Export Merged CSV' : 'Save Updated CSV'}
+                    <Save className="w-3.5 h-3.5" /> Save Changes
                   </button>
                   <button
                     type="button"
@@ -462,11 +413,11 @@ export default function TableDataManagerModal({
                   </div>
                   <div className="flex items-center gap-2">
                     <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${isMultiSourceMode ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-200' : 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}>
-                      {isMultiSourceMode ? `Multi-Source${dirtySourceKeys.length ? ` · ${dirtySourceKeys.length} edited` : ''}` : 'Single CSV'}
+                      {isMultiSourceMode ? `Multi-Source${dirtySourceKeys.length ? ` · ${dirtySourceKeys.length} edited` : ''}` : 'Flat deck'}
                     </span>
                     <button
                       type="button"
-                      disabled={isSystemBusy || isCsvDirty}
+                      disabled={isSystemBusy}
                       onClick={openFullPackPicker}
                       className={`min-h-8 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 ${SHARED_CONTROL_TOKENS.focusRing}`}
                     >
@@ -478,7 +429,6 @@ export default function TableDataManagerModal({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {V510_SOURCE_KEYS.map(key => {
                     const diag = sourceDiagnostics[key] || {};
-                    const dirty = sourceChangeSummaries[key] || {};
                     return (
                       <div key={key} className="rounded-lg border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/75 p-2.5 space-y-1">
                         <div className="flex items-center gap-2">
@@ -490,11 +440,11 @@ export default function TableDataManagerModal({
                           </span>
                           <button
                             type="button"
-                            disabled={isSystemBusy}
+                            disabled={isSystemBusy || (key !== 'main' && (!isMultiSourceMode || isCsvDirty))}
                             onClick={() => openSourcePicker?.(key)}
                             className="min-h-7 rounded-md border border-slate-200 dark:border-slate-700 px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-300 disabled:opacity-45"
                           >
-                            {diag.loaded ? 'Replace' : 'Load'}
+                            {key === 'main' ? 'Import' : diag.loaded ? 'Replace' : 'Load'}
                           </button>
                           {key !== 'main' && diag.loaded && (
                             <button
@@ -518,15 +468,13 @@ export default function TableDataManagerModal({
                                 {diag.orphan > 0 && <span className="text-red-600 dark:text-red-400">{diag.orphan} unmatched</span>}
                               </>
                             )}
-                            {dirty.isDirty && (
                               <button
                                 type="button"
-                                onClick={() => saveUpdatedSource?.(key)}
+                                onClick={() => exportSource?.(key)}
                                 className="ml-auto font-bold text-amber-700 dark:text-amber-300 underline underline-offset-2"
                               >
-                                Save +{dirty.added} ~{dirty.modified} -{dirty.deleted}
+                                Export saved layer
                               </button>
-                            )}
                           </div>
                         )}
                       </div>
@@ -534,15 +482,6 @@ export default function TableDataManagerModal({
                   })}
                 </div>
 
-                {isMultiSourceMode && (
-                  <button
-                    type="button"
-                    onClick={exportMergedDataset}
-                    className={`min-h-8 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 px-3 text-xs font-semibold text-indigo-700 dark:text-indigo-300 inline-flex items-center gap-1.5 ${SHARED_CONTROL_TOKENS.focusRing}`}
-                  >
-                    <FileDown className="w-3.5 h-3.5" /> Export Merged CSV
-                  </button>
-                )}
               </section>
 
               {/* Built-in Formats & Templates (comfortable wide layout) */}
@@ -866,7 +805,7 @@ export default function TableDataManagerModal({
                   <HardDrive className="w-4 h-4 text-slate-400" /> Storage &amp; Compatibility Notes
                 </p>
                 <p>
-                  Table decks, mastery progress, and Table staged recordings stay isolated from Book workspaces and Legacy archives.
+                  Each deck has its own Mastery, Study Tracking and Study Queue. Use System to back up progress or review unassigned records. Duplicate Deck copies all cards and draft edits with a fresh learning history.
                 </p>
                 <p>
                   Playback uses any matching recording for the active card regardless of generator rate/pitch. Exact-match generation and Batch ZIP export check the currently selected generator engine, voices, rate, and pitch.

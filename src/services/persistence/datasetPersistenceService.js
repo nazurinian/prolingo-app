@@ -1,128 +1,86 @@
-import { APP_VERSION_LABEL } from '../../constants/appMetadata';
-import { V510_SOURCE_LABELS } from '../../constants/datasetConstants';
-import { downloadTextFile, getRecordAudioNo, sanitizeFilename } from '../../utils/audioUtils';
-import { parseTableRecords, serializeTableRecords, validateTableRecords } from '../../utils/csvUtils';
-import { createEmptySourcePack, mergeSourcePackBaselines, serializeSourceFromMerged } from '../../utils/multiSourceUtils';
-import { resolveCsvSaveMetadata } from '../../domain/dataset/csvSaveMetadataDomain';
-import { resolveExportSourceMetadata, resolveSavedSourceMetadata } from '../../domain/dataset/exportSourceMetadataDomain';
+import { V510_SOURCE_LABELS, V510_SOURCE_KEYS } from '../../constants/datasetConstants';
+import { downloadTextFile, sanitizeFilename } from '../../utils/audioUtils';
+import { parseTableRecords, serializeTableRecords, validateTableRecords, canonicalizeTableContent } from '../../utils/csvUtils';
+import { createEmptySourcePack, mergeSourcePackBaselines, serializeSourceFromMerged, parseLayerSourceRecords, normalizeDeckEntry } from '../../utils/multiSourceUtils';
+import { resolveExportSourceMetadata } from '../../domain/dataset/exportSourceMetadataDomain';
+import { readDecks, withTableWriter } from './tableWriter.js';
 
-export const executeExportTableCsvService = ({
-  scope = 'master',
-  playlist,
-  studyQueueSet,
-  currentDeckName,
-  sequenceHighWater,
-  manualIdHighWater,
-  importedRowCount,
-  addLog
-}) => {
-      const records = scope === 'study'
-          ? playlist.filter(item => item.isStructured && studyQueueSet.has(item.id))
-          : playlist.filter(item => item.isStructured);
-
-      if (!records.length) {
-          alert(scope === 'study' ? "Study Queue kosong." : "Tidak ada data untuk diekspor.");
-          return;
+// Preserve values in MAIN hidden by attached layers. Sparse layers only own
+// their existing rows and newly provided translations.
+function rebuildSources(records, sources) {
+  if (!sources.main) return createEmptySourcePack();
+  const next = { ...sources };
+  const main = new Map(parseTableRecords(sources.main.baselineContent).map(r => [r.id, r]));
+  const embedded = records.map(row => ({ ...row }));
+  let extended = false;
+  for (const key of V510_SOURCE_KEYS.filter(k => k !== 'main')) {
+    const fields = key === 'sentence' ? ['sentence', 'meaning'] : [key + 'En', key + 'Idn'];
+    const layer = sources[key];
+    if (!layer) {
+      if (key === 'sentence') continue;
+      if ([...main.values()].some(r => fields.some(f => r[f]))) { extended = true; continue; }
+      if (!records.some(r => fields.some(f => r[f]))) continue;
+    }
+    const owned = new Set(parseLayerSourceRecords(layer?.baselineContent || '', key).map(r => r.vocabId));
+    const rows = records.map((row, i) => {
+      const original = main.get(row.id);
+      if (!owned.has(row.id) && fields.every(f => (original?.[f] || '') === (row[f] || ''))) {
+        if (key !== 'sentence' && fields.some(f => row[f])) extended = true;
+        return { ...row, [fields[0]]: '', [fields[1]]: '' };
       }
-
-      const suffix = scope === 'study' ? 'study_queue' : 'master';
-      const filename = `${sanitizeFilename(currentDeckName || 'ProLingo')}_${suffix}_${APP_VERSION_LABEL}.csv`;
-      const exportBaseName = filename.replace(/\.csv$/i, '');
-      // Keep sequence history locally without polluting the CSV schema. Re-importing this exact export
-      // in the same browser restores deleted-tail/high-water information.
-      localStorage.setItem(`prolingo_csv_meta:${exportBaseName}`, JSON.stringify(resolveExportSourceMetadata(
-          playlist,
-          sequenceHighWater,
-          manualIdHighWater,
-          importedRowCount
-      )));
-      downloadTextFile(serializeTableRecords(records), filename);
-      addLog("Export", `${records.length} items exported: ${filename}`);
-
-};
-
-export const executeSaveUpdatedCsvService = async ({
-  isMultiSourceMode,
-  exportMergedDataset,
-  tableContent,
-  currentDeckName,
-  sequenceHighWater,
-  manualIdHighWater,
-  importedRowCount,
-  commitDeck,
-  setSelectedDeckId,
-  setTableContent,
-  setCsvBaselineContent,
-  setUndoStack,
-  setIsChangeReviewOpen,
-  setIsRevertAllConfirmOpen,
-  addLog
-}) => {
-      if (isMultiSourceMode) {
-          exportMergedDataset();
-          return;
+      for (const f of fields) {
+        embedded[i][f] = owned.has(row.id) ? original?.[f] || '' : '';
+        if (key !== 'sentence' && embedded[i][f]) extended = true;
       }
-      const records = parseTableRecords(tableContent)
-          .sort((a, b) => (getRecordAudioNo(a) || 0) - (getRecordAudioNo(b) || 0));
-      if (!records.length) {
-          alert('Tidak ada data CSV untuk disimpan.');
-          return;
+      return row;
+    });
+    next[key] = { ...layer, filename: layer?.filename || key.toUpperCase() + '.csv',
+      baselineContent: serializeSourceFromMerged(rows, key, sources) };
+  }
+  next.main = { ...sources.main, baselineContent: extended
+    ? serializeTableRecords(embedded) : serializeSourceFromMerged(embedded, 'main') };
+  if (serializeTableRecords(mergeSourcePackBaselines(next)) !== serializeTableRecords(records))
+    throw Error('Source layers did not reproduce all card fields. The saved deck is unchanged.');
+  return next;
+}
+
+export function buildSavedEntry(tableContent, sourcePack, sequenceHighWater, manualIdHighWater, importedRowCount) {
+  const content = canonicalizeTableContent(tableContent);
+  const records = parseTableRecords(content);
+  const validation = validateTableRecords(records);
+  if (records.length && !validation.isValid) throw Error(validation.errors.slice(0, 8).join('\n'));
+  return { content, baselineContent: content, sources: rebuildSources(records, sourcePack),
+    meta: resolveExportSourceMetadata(records, sequenceHighWater, manualIdHighWater, importedRowCount) };
+}
+
+export function exportStamp(date) {
+  const pad = n => String(n).padStart(2, '0');
+  return date.getFullYear() + '-' + pad(date.getMonth()+1) + '-' + pad(date.getDate()) + '_' +
+    pad(date.getHours()) + pad(date.getMinutes()) + pad(date.getSeconds());
+}
+
+export async function exportSavedCsv(name, id, scope = 'master', queue) {
+  try {
+    const { content, filename } = await withTableWriter(() => {
+      const raw = readDecks()[name];
+      if (!id || raw?.deckId !== id) throw Error('Reopen the saved deck before exporting.');
+      const { baselineContent, sources, meta } = normalizeDeckEntry(raw);
+      const layer = V510_SOURCE_KEYS.includes(scope);
+      const records = parseTableRecords(baselineContent).filter(r => scope !== 'study' || queue.has(r.id));
+      const content = layer ? sources[scope]?.baselineContent : records.length && serializeTableRecords(records);
+      if (!content) throw Error('No saved cards to export. Save Changes first.');
+      const suffix = scope === 'study' ? '_study_queue' : layer ? '_' + scope.toUpperCase() : '';
+      const base = sanitizeFilename(name) + suffix + '_' + exportStamp(new Date());
+      if (!layer || scope === 'main') {
+        try { localStorage.setItem('prolingo_csv_meta:' + base, JSON.stringify(meta)); }
+        catch { window.alert('CSV will download, but this browser could not store the number history for re-import. Keep the original deck.'); }
       }
-      const validation = validateTableRecords(records);
-      if (!validation.isValid) {
-          alert(`CSV belum bisa disimpan karena ada masalah:
-
-${validation.errors.slice(0, 10).join('\n')}`);
-          return;
-      }
-      const canonicalContent = serializeTableRecords(records);
-      const filename = `${sanitizeFilename(currentDeckName || 'ProLingo')}.csv`;
-      let fileSaved = false;
-
-      try {
-          if (typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function') {
-              const handle = await window.showSaveFilePicker({
-                  suggestedName: filename,
-                  types: [{ description: 'CSV File', accept: { 'text/csv': ['.csv'] } }]
-              });
-              const writable = await handle.createWritable();
-              await writable.write(canonicalContent);
-              await writable.close();
-              fileSaved = true;
-          } else {
-              downloadTextFile(canonicalContent, filename);
-              fileSaved = true;
-          }
-      } catch (err) {
-          if (err?.name === 'AbortError') {
-              addLog('Data', 'Save Updated CSV cancelled.');
-              return;
-          }
-          console.error(err);
-          alert(`Gagal menyimpan CSV: ${err.message || err}`);
-          return;
-      }
-
-      if (!fileSaved) return;
-
-      const meta = resolveCsvSaveMetadata(
-          records,
-          sequenceHighWater,
-          manualIdHighWater,
-          importedRowCount
-      );
-      const entry = { content: canonicalContent, baselineContent: canonicalContent, sources: createEmptySourcePack(), meta };
-      if (!await commitDeck(currentDeckName, entry)) return;
-      try { localStorage.setItem(`prolingo_csv_meta:${currentDeckName}`, JSON.stringify(meta)); }
-      catch { addLog('Warn', 'CSV saved. Additional metadata could not be cached.'); }
-      setSelectedDeckId(currentDeckName);
-      setTableContent(canonicalContent);
-      setCsvBaselineContent(canonicalContent);
-      setUndoStack([]);
-      setIsChangeReviewOpen(false);
-      setIsRevertAllConfirmOpen(false);
-      addLog('Success', `Updated CSV saved: ${filename}. Change markers reset.`);
-};
+      return { content, filename: base + '.csv' };
+    });
+    downloadTextFile(content, filename);
+    return true;
+  } catch (error) { window.alert('Export failed. ' + error.message); return false; }
+}
 
 export const executeRemoveSourceLayerService = async ({
   key,
@@ -147,6 +105,7 @@ export const executeRemoveSourceLayerService = async ({
           alert('Simpan/Revert perubahan dulu sebelum melepas source.');
           return;
       }
+      if (!confirm('Remove this layer from the saved deck? Its values will revert to MAIN and session undo will clear.')) return;
       const nextPack = { ...sourcePack, [key]: null };
       const mergedRecords = mergeSourcePackBaselines(nextPack);
       const mergedContent = serializeTableRecords(mergedRecords);
@@ -161,70 +120,3 @@ export const executeRemoveSourceLayerService = async ({
       setUndoStack([]);
       addLog('Source', `${V510_SOURCE_LABELS[key]} detached.`);
 };
-
-export const executeSaveUpdatedSourceService = async ({
-  key,
-  sourcePack,
-  tableContent,
-  currentDeckName,
-  sequenceHighWater,
-  manualIdHighWater,
-  importedRowCount,
-  setSourcePack,
-  setCsvBaselineContent,
-  commitDeck,
-  setSelectedDeckId,
-  addLog
-}) => {
-      const entry = sourcePack[key];
-      if (!entry?.baselineContent) return;
-      const records = parseTableRecords(tableContent).sort((a,b) => (getRecordAudioNo(a)||0) - (getRecordAudioNo(b)||0));
-      if (key === 'main') {
-          const validation = validateTableRecords(records);
-          if (!validation.isValid) {
-              alert(`MAIN belum bisa disimpan:\n${validation.errors.slice(0,10).join('\n')}`);
-              return;
-          }
-      }
-      const content = serializeSourceFromMerged(records, key, sourcePack);
-      const suggestedName = entry.filename || `${sanitizeFilename(currentDeckName || 'ProLingo')}_${V510_SOURCE_LABELS[key]}.csv`;
-      try {
-          if (typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function') {
-              const handle = await window.showSaveFilePicker({ suggestedName, types: [{ description: 'CSV File', accept: { 'text/csv': ['.csv'] } }] });
-              const writable = await handle.createWritable();
-              await writable.write(content);
-              await writable.close();
-          } else {
-              downloadTextFile(content, suggestedName);
-          }
-      } catch (err) {
-          if (err?.name === 'AbortError') return;
-          alert(`Gagal menyimpan ${V510_SOURCE_LABELS[key]}: ${err.message || err}`);
-          return;
-      }
-      const nextPack = { ...sourcePack, [key]: { ...entry, baselineContent: content, filename: suggestedName, loadedAt: Date.now() } };
-      const mergedBaselineRecords = mergeSourcePackBaselines(nextPack);
-      const mergedBaselineContent = serializeTableRecords(mergedBaselineRecords);
-
-      const meta = resolveSavedSourceMetadata(records, sequenceHighWater, manualIdHighWater, importedRowCount);
-      const deckEntry = { content: tableContent, baselineContent: mergedBaselineContent, sources: nextPack, meta };
-
-      if (!await commitDeck(currentDeckName, deckEntry)) return;
-      setSourcePack(nextPack);
-      setCsvBaselineContent(mergedBaselineContent);
-      setSelectedDeckId(currentDeckName);
-      addLog('Success', `${V510_SOURCE_LABELS[key]} saved. Only this source baseline was updated.`);
-};
-
-export const executeExportMergedDatasetService = ({
-  tableContent,
-  currentDeckName,
-  addLog
-}) => {
-      const records = parseTableRecords(tableContent);
-      if (!records.length) return;
-      const filename = `${sanitizeFilename(currentDeckName || 'ProLingo')}_MERGED_${APP_VERSION_LABEL}.csv`;
-      downloadTextFile(serializeTableRecords(records), filename);
-      addLog('Export', `Merged dataset exported: ${filename}. Source baselines unchanged.`);
-};
-

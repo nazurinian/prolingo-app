@@ -53,8 +53,8 @@ export const SafetyConfirmDialog = ({
 };
 
 export const RevertAllConfirmModal = ({ isRevertAllConfirmOpen, setIsRevertAllConfirmOpen, revertAllChanges }) => (
-  <SafetyConfirmDialog open={isRevertAllConfirmOpen} title="Revert all unsaved CSV changes?"
-    message="This restores the last saved/imported CSV snapshot. You can still use Undo immediately afterwards."
+  <SafetyConfirmDialog open={isRevertAllConfirmOpen} title="Revert all unsaved deck changes?"
+    message="This restores the last saved deck. You can still use Undo immediately afterwards."
     confirmLabel="Revert All" onCancel={() => setIsRevertAllConfirmOpen(false)} onConfirm={revertAllChanges} />
 );
 
@@ -62,7 +62,7 @@ export const ClearViewModal = ({ onCancel, onConfirm }) => (
   <SafetyConfirmDialog
     open
     title="Clear Table View?"
-    message="Clears the active workspace view only. Saved decks, Mastery progress, and Study Tracking remain preserved."
+    message="Clears the active workspace view only. Saved decks, drafts, queues and study progress remain preserved."
     cancelLabel="Cancel"
     confirmLabel="Clear View"
     tone="amber"
@@ -82,7 +82,7 @@ export const DeleteDeckModal = ({ onCancel, onConfirm }) => (
   <SafetyConfirmDialog
     open
     title="Delete Saved Deck?"
-    message="Permanently removes this saved deck copy from local browser storage."
+    message="Permanently removes this deck and its draft. Recordings are retained. Its progress and queue remain available for recovery in System."
     cancelLabel="Cancel"
     confirmLabel="Delete Deck"
     onCancel={onCancel}

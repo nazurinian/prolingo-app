@@ -24,8 +24,8 @@ export default function MobileSystemControls({
   edgeIndonesianVoice, setEdgeIndonesianVoice, edgeRate, setEdgeRate, edgePitch, setEdgePitch,
   testEdgeBackend, edgeHealth, folderInputRef, currentMapCount, legacyTextAudioCount = null, mode, activeTextEditorModel = null, isBatchDownloading,
   batchSessions, isBatchOpen, setIsBatchOpen, showLogs, setShowLogs, systemLogs, logContainerRef,
-  storageRefreshToken, onDatasetCacheCleared, onMasteryReset, onStudyTrackingReset,
-  masteryByVocabId, activityByVocabId, currentVocabIds, onProgressRestored
+  storageRefreshToken, onDatasetCacheCleared,
+  currentVocabIds
 }) {
   const [clearZipConfirmOpen, setClearZipConfirmOpen] = React.useState(false);
   const [detachFolderConfirmOpen, setDetachFolderConfirmOpen] = React.useState(false);
@@ -96,12 +96,7 @@ export default function MobileSystemControls({
                   <StorageManagerPanel
                     refreshToken={storageRefreshToken}
                     onDatasetCacheCleared={onDatasetCacheCleared}
-                    onMasteryReset={onMasteryReset}
-                    onStudyTrackingReset={onStudyTrackingReset}
-                    masteryByVocabId={masteryByVocabId}
-                    activityByVocabId={activityByVocabId}
                     currentVocabIds={currentVocabIds}
-                    onProgressRestored={onProgressRestored}
                   />
                 </>
               ) : (

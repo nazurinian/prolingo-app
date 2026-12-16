@@ -114,13 +114,7 @@ export const renderMobileToolsView = ({
   setSelectedVoice, indonesianVoices, selectedIndonesianVoice, setSelectedIndonesianVoice,
   rate, setRate, meaningRate, setMeaningRate, ratesLinked, setRatesLinked, showIndonesianBrowserVoice, structuredTextModeActive,
   textStructuredPreferences, defaultStructuredTextVoiceId, defaultStructuredMeaningVoiceId, handleStructuredTextDocumentVoiceChange, handleStructuredTextSpeakerVoiceChange, handleStructuredTextDisplayModeChange, handleStructuredTextPlaybackChannelModeChange, handleStructuredTextPlaybackFeelChange, renderPlaybackSequenceBuilder, isMemoryMode, setIsMemoryMode,
-  memorySettings, setMemorySettings, advancedDatasetStats, isMultiSourceMode,
-  dirtySourceKeys, isCsvDirty, openFullPackPicker, sourceDiagnostics, sourceChangeSummaries,
-  sourcePack, openSourcePicker, removeSourceLayer, saveUpdatedSource, exportMergedDataset,
-  savedDecks, selectedDeckId, handleLoadDeck, currentDeckName, setCurrentDeckName,
-  handleSaveDeck, handleDeleteDeckInit, csvInputRef, openManualAdd, playlist, tableViewMode,
-  exportTableCSV, setIsClearDialogOpen, csvChangeSummary, setIsChangeReviewOpen, undoStack,
-  undoLastDataChange, saveUpdatedCSV,
+  memorySettings, setMemorySettings, advancedDatasetStats, setIsClearDialogOpen,
   generatorEngine, setGeneratorEngine, aiVoiceName, setAiVoiceName, aiVoices,
   userApiKey, onUserApiKeyChange, geminiOwnerConfigured, geminiOwnerUnlocked, onGeminiOwnerUnlock, onGeminiOwnerLock, geminiByokAvailable, geminiByokRegistered, onGeminiByokRegister, onGeminiByokClear,
   edgeVoices, edgeVoice, setEdgeVoice, edgeIndonesianVoice,
@@ -128,8 +122,8 @@ export const renderMobileToolsView = ({
   edgeHealth, folderInputRef, isBatchDownloading, isBatchStopping, batchStatusText, batchConfig, setBatchConfig, runBatchDownload,
   tableCoverage, structuredTextBatch, batchSessions, stagingRecords, stagingSummary, batchAvailabilityById, onExportCurrentMp3, onExportBatchSessions, onClearBatchStaging, onDeleteBatchHistory, directMp3Limit,
   isBatchOpen, setIsBatchOpen, showLogs, setShowLogs, systemLogs, logContainerRef,
-  storageRefreshToken, onDatasetCacheCleared, onMasteryReset, onStudyTrackingReset,
-  masteryByVocabId, activityByVocabId, currentVocabIds, onProgressRestored,
+  storageRefreshToken, onDatasetCacheCleared,
+  currentVocabIds,
   textLibraryCatalog, activeTextDocument, activeTextDocumentTree, activeTextDocumentId, activeTextEditorModel,
   textLibraryCommandBusy, textLibraryCommandError, handleTextLibrarySelectDocument, handleTextLibraryCreateDocument,
   handleTextLibraryCreateCollection, handleTextLibraryRenameDocument, handleTextLibraryMoveDocument, handleTextLibraryDeleteDocument, handleTextLibraryRenameCollection, handleTextLibraryDeleteCollection, handleTextLibraryStructuredCommand,
@@ -182,35 +176,7 @@ export const renderMobileToolsView = ({
           memorySettings={memorySettings}
           setMemorySettings={setMemorySettings}
           advancedDatasetStats={advancedDatasetStats}
-          isMultiSourceMode={isMultiSourceMode}
-          dirtySourceKeys={dirtySourceKeys}
-          isCsvDirty={isCsvDirty}
-          openFullPackPicker={openFullPackPicker}
-          sourceDiagnostics={sourceDiagnostics}
-          sourceChangeSummaries={sourceChangeSummaries}
-          sourcePack={sourcePack}
-          openSourcePicker={openSourcePicker}
-          removeSourceLayer={removeSourceLayer}
-          saveUpdatedSource={saveUpdatedSource}
-          exportMergedDataset={exportMergedDataset}
-          savedDecks={savedDecks}
-          selectedDeckId={selectedDeckId}
-          handleLoadDeck={handleLoadDeck}
-          currentDeckName={currentDeckName}
-          setCurrentDeckName={setCurrentDeckName}
-          handleSaveDeck={handleSaveDeck}
-          handleDeleteDeckInit={handleDeleteDeckInit}
-          csvInputRef={csvInputRef}
-          openManualAdd={openManualAdd}
-          playlist={playlist}
-          tableViewMode={tableViewMode}
-          exportTableCSV={exportTableCSV}
           setIsClearDialogOpen={setIsClearDialogOpen}
-          csvChangeSummary={csvChangeSummary}
-          setIsChangeReviewOpen={setIsChangeReviewOpen}
-          undoStack={undoStack}
-          undoLastDataChange={undoLastDataChange}
-          saveUpdatedCSV={saveUpdatedCSV}
           generatorEngine={generatorEngine}
           setGeneratorEngine={setGeneratorEngine}
           aiVoiceName={aiVoiceName}
@@ -264,12 +230,7 @@ export const renderMobileToolsView = ({
           logContainerRef={logContainerRef}
           storageRefreshToken={storageRefreshToken}
           onDatasetCacheCleared={onDatasetCacheCleared}
-          onMasteryReset={onMasteryReset}
-          onStudyTrackingReset={onStudyTrackingReset}
-          masteryByVocabId={masteryByVocabId}
-          activityByVocabId={activityByVocabId}
           currentVocabIds={currentVocabIds}
-          onProgressRestored={onProgressRestored}
           textLibraryCatalog={textLibraryCatalog}
           activeTextDocument={activeTextDocument}
           activeTextDocumentTree={activeTextDocumentTree}

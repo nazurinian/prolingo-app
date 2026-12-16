@@ -51,8 +51,7 @@ export const renderMainAppShellView = (props) => {
   const {
     isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome, navigationWarning, isSystemBusy,
     bookQaMode = false, bookQaDatabaseName = '', bookQaRefreshing = false, bookQaPending = false, onBookQaRefresh = null, onOpenBookQaData = null, onOpenTableData = null, tableDataOpen = false, tableDataTab = 'library', onCloseTableData = null, tablePendingFolderCount = 0, bookQaRefreshError = null, handleCreateBookQaSample, uatTabSlot, uatTable, productionBook = false,
-    playerDetails, setPlayerDetails, dataCommands, tableData = null, detachTable, savedDecks, selectedDeckId, handleLoadDeck, handleDeleteDeckInit, currentDeckName, setCurrentDeckName,
-    handleSaveDeck, mode, isCsvDirty, csvChangeSummary, saveUpdatedCSV, folderInputRef, audioZipInputRef,
+    playerDetails, setPlayerDetails, dataCommands, tableData = null, detachTable, savedDecks, selectedDeckId, handleLoadDeck, currentDeckName, mode, isCsvDirty, csvChangeSummary, saveChanges, folderInputRef, audioZipInputRef,
     sourceInputRef, fullPackInputRef, handleFolderSelect, handleAudioZipSelect, handleSourceUpload, handleFullPackUpload, mobileTab,
     handleMobileTabSwitch, renderWorkspaceTabs, theme, setTheme, handleModeSwitch, sidebarSection, setSidebarSection,
     renderControlSectionTabs, currentMapCount, legacyTextAudioCount = null, renderStatusBadge, tableAudioVoiceOptions, tableLocalAudioVoiceMode, setTableLocalAudioVoiceMode, tableAudioVoicePriority, moveTableLocalAudioVoicePriority, preferLocalAudio, setPreferLocalAudio, generatorEngine,
@@ -65,21 +64,21 @@ export const renderMainAppShellView = (props) => {
     setSelectedVoice, indonesianVoices, selectedIndonesianVoice, setSelectedIndonesianVoice, rate, setRate, meaningRate, setMeaningRate, ratesLinked, setRatesLinked, showIndonesianBrowserVoice,
     textStructuredPreferences, defaultStructuredTextVoiceId, defaultStructuredMeaningVoiceId, handleStructuredTextDocumentVoiceChange, handleStructuredTextSpeakerVoiceChange, handleStructuredTextDisplayModeChange, handleStructuredTextPlaybackChannelModeChange, handleStructuredTextPlaybackFeelChange,
     renderPlaybackSequenceBuilder, isMemoryMode, setIsMemoryMode, memorySettings, setMemorySettings, advancedDatasetStats,
-    csvInputRef, handleCSVUpload, openManualAdd, playlist, tableViewMode, exportTableCSV, rangeInput, setRangeInput, handleRangeAdd,
+    csvInputRef, handleCSVUpload, playlist, tableViewMode, rangeInput, setRangeInput, handleRangeAdd,
     setIsClearDialogOpen, setIsChangeReviewOpen, undoStack, undoLastDataChange, isMultiSourceMode, textareaRef,
     isLocked, textContent, handleInputContentChange, handleInsertTab, setLockedStates, dirtySourceKeys,
-    openFullPackPicker, sourceDiagnostics, sourceChangeSummaries, sourcePack, openSourcePicker, removeSourceLayer,
-    saveUpdatedSource, exportMergedDataset, lastDraftAutoSaveAt, renderMobileTools, renderPlaylist, readGlobalPlayer,
+    openFullPackPicker, sourceDiagnostics, sourcePack, openSourcePicker, removeSourceLayer,
+    exportSource, lastDraftAutoSaveAt, renderMobileTools, renderPlaylist, readGlobalPlayer,
     handleSmartNav, handleGlobalPlay, forceStopAll,
     playbackMode, cyclePlaybackMode, setPlaybackMode, setShowAppBar, structuredTextModeActive, textPlaybackRepresentationMode, textPlaybackOrder, textPlaybackChannelMode, onTextPlaybackRepresentationModeChange, onOpenTextPlayer, isChangeReviewOpen,
     applyChangeRevert, setIsRevertAllConfirmOpen, isRevertAllConfirmOpen, revertAllChanges, isManualEditorOpen, closeManualEditor,
-    manualEditingId, importedRowCount, sequenceHighWater, manualForm, setManualForm, manualAdvancedOpen,
+    manualEditingId, manualForm, setManualForm, manualAdvancedOpen,
     setManualAdvancedOpen, saveManualVocabulary, isClearDialogOpen, setTableContent, setCsvBaselineContent, setSourcePack,
     setSequenceHighWater, setManualIdHighWater, setImportedRowCount, setUndoStack, setMasterSearch, setMasterFilter,
     setLocalAudioMapTable, setAudioStatusTable, setTextContent, setLocalAudioMapText, setAudioStatusText, resetFullState, resetTextState, pendingDeleteItem,
     setPendingDeleteItem, confirmDeleteStructuredItem, isDeleteDialogOpen, setIsDeleteDialogOpen, confirmDeleteDeck,
-    storageRefreshToken, onDatasetCacheCleared, onMasteryReset, onStudyTrackingReset,
-    masteryByVocabId, activityByVocabId, currentVocabIds, onProgressRestored,
+    storageRefreshToken, onDatasetCacheCleared,
+    currentVocabIds,
     textLibraryCatalog, activeTextDocument, activeTextDocumentTree, activeTextDocumentId, activeTextEditorModel,
     textLibraryCommandBusy, textLibraryCommandError, handleTextLibrarySelectDocument, handleTextLibraryCreateDocument,
     handleTextLibraryCreateCollection, handleTextLibraryRenameDocument, handleTextLibraryMoveDocument, handleTextLibraryDeleteDocument, handleTextLibraryRenameCollection, handleTextLibraryDeleteCollection, handleTextLibraryStructuredCommand,
@@ -148,10 +147,6 @@ export const renderMainAppShellView = (props) => {
         savedDecks={savedDecks}
         selectedDeckId={selectedDeckId}
         handleLoadDeck={handleLoadDeck}
-        handleDeleteDeckInit={handleDeleteDeckInit}
-        currentDeckName={currentDeckName}
-        setCurrentDeckName={setCurrentDeckName}
-        handleSaveDeck={handleSaveDeck}
         mode={mode}
         bookQaMode={bookQaMode}
         productionBook={productionBook}
@@ -168,9 +163,6 @@ export const renderMainAppShellView = (props) => {
         uatTabSlot={uatTabSlot}
         uatTable={uatTable}
         onBookQaRefresh={onBookQaRefresh}
-        isCsvDirty={isCsvDirty}
-        csvChangeSummary={csvChangeSummary}
-        saveUpdatedCSV={saveUpdatedCSV}
         folderInputRef={folderInputRef}
         audioZipInputRef={audioZipInputRef}
         csvInputRef={csvInputRef}
@@ -285,12 +277,7 @@ export const renderMainAppShellView = (props) => {
                 systemLogs={systemLogs}
                 storageRefreshToken={storageRefreshToken}
                 onDatasetCacheCleared={onDatasetCacheCleared}
-                onMasteryReset={onMasteryReset}
-                onStudyTrackingReset={onStudyTrackingReset}
-                masteryByVocabId={masteryByVocabId}
-                activityByVocabId={activityByVocabId}
                 currentVocabIds={currentVocabIds}
-                onProgressRestored={onProgressRestored}
                 pendingFolder={tableData?.pendingFolder || null}
                 onApprovePendingFolder={tableData?.approveFolder || null}
               />}
@@ -324,23 +311,9 @@ export const renderMainAppShellView = (props) => {
 
               {sidebarSection === 'data' && bookQaMode && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/20 dark:text-amber-200">Open Book Data in the AppBar to manage this library, edit Book content or transfer JSON.</p>}
               {sidebarSection === 'data' && dataCommands}
-              {sidebarSection === 'data' && !bookQaMode && <DesktopDataActions
-                mode={mode}
+              {sidebarSection === 'data' && !dataCommands && !bookQaMode && <DesktopDataActions
                 isSystemBusy={isSystemBusy}
-                csvInputRef={csvInputRef}
-                handleCSVUpload={handleCSVUpload}
-                openManualAdd={openManualAdd}
-                playlist={playlist}
-                tableViewMode={tableViewMode}
-                exportTableCSV={exportTableCSV}
                 setIsClearDialogOpen={setIsClearDialogOpen}
-                isCsvDirty={isCsvDirty}
-                csvChangeSummary={csvChangeSummary}
-                setIsChangeReviewOpen={setIsChangeReviewOpen}
-                undoStack={undoStack}
-                undoLastDataChange={undoLastDataChange}
-                saveUpdatedCSV={saveUpdatedCSV}
-                isMultiSourceMode={isMultiSourceMode}
                 activeTextEditorModel={activeTextEditorModel}
                 isBatchOpen={isBatchOpen}
                 setIsBatchOpen={setIsBatchOpen}
@@ -348,9 +321,8 @@ export const renderMainAppShellView = (props) => {
               />}
             </div>
             
-            {sidebarSection === 'data' && <DesktopDataWorkspace
+            {sidebarSection === 'data' && !dataCommands && <DesktopDataWorkspace
               onCreateBookQaSample={handleCreateBookQaSample}
-              onOpenTableData={mode === 'table' ? onOpenTableData : null}
               mode={mode}
               bookQaMode={bookQaMode}
               textareaRef={textareaRef}
@@ -360,22 +332,6 @@ export const renderMainAppShellView = (props) => {
               handleInputContentChange={handleInputContentChange}
               handleInsertTab={handleInsertTab}
               setLockedStates={setLockedStates}
-              isMultiSourceMode={isMultiSourceMode}
-              dirtySourceKeys={dirtySourceKeys}
-              isCsvDirty={isCsvDirty}
-              openFullPackPicker={openFullPackPicker}
-              sourceDiagnostics={sourceDiagnostics}
-              sourceChangeSummaries={sourceChangeSummaries}
-              sourcePack={sourcePack}
-              openSourcePicker={openSourcePicker}
-              removeSourceLayer={removeSourceLayer}
-              saveUpdatedSource={saveUpdatedSource}
-              exportMergedDataset={exportMergedDataset}
-              csvChangeSummary={csvChangeSummary}
-              setIsChangeReviewOpen={setIsChangeReviewOpen}
-              undoStack={undoStack}
-              undoLastDataChange={undoLastDataChange}
-              lastDraftAutoSaveAt={lastDraftAutoSaveAt}
               textLibraryCatalog={textLibraryCatalog}
               activeTextDocument={activeTextDocument}
               activeTextDocumentTree={activeTextDocumentTree}
@@ -490,8 +446,7 @@ export const renderMainAppShellView = (props) => {
           undoStack={undoStack}
           undoLastDataChange={undoLastDataChange}
           setIsRevertAllConfirmOpen={setIsRevertAllConfirmOpen}
-          saveUpdatedCSV={saveUpdatedCSV}
-          isMultiSourceMode={isMultiSourceMode}
+          saveChanges={saveChanges}
         />
       )}
 
@@ -505,8 +460,6 @@ export const renderMainAppShellView = (props) => {
         isManualEditorOpen={isManualEditorOpen}
         closeManualEditor={closeManualEditor}
         manualEditingId={manualEditingId}
-        importedRowCount={importedRowCount}
-        sequenceHighWater={sequenceHighWater}
         manualForm={manualForm}
         setManualForm={setManualForm}
         manualAdvancedOpen={manualAdvancedOpen}
@@ -517,9 +470,9 @@ export const renderMainAppShellView = (props) => {
       {isClearDialogOpen && (
         <ClearViewModal
           onCancel={() => setIsClearDialogOpen(false)}
-          onConfirm={() => {
+          onConfirm={async () => {
             if (mode === 'table') {
-              if (!detachTable()) return;
+              if (!await detachTable()) return;
                 setTableContent(''); setCsvBaselineContent(''); setSourcePack(createEmptySourcePack());
               setSequenceHighWater(0); setManualIdHighWater(0); setImportedRowCount(0); setUndoStack([]);
               setMasterSearch(''); setMasterFilter('all'); setLocalAudioMapTable({}); setAudioStatusTable('idle');
@@ -558,14 +511,11 @@ export const renderMainAppShellView = (props) => {
           savedDecks={savedDecks}
           selectedDeckId={selectedDeckId}
           currentDeckName={currentDeckName}
-          setCurrentDeckName={setCurrentDeckName}
-          handleSaveDeck={handleSaveDeck}
           isSystemBusy={isSystemBusy}
           playlist={playlist}
-          tableViewMode={tableViewMode}
           isCsvDirty={isCsvDirty}
           csvChangeSummary={csvChangeSummary}
-          saveUpdatedCSV={saveUpdatedCSV}
+          saveChanges={saveChanges}
           setIsChangeReviewOpen={setIsChangeReviewOpen}
           undoStack={undoStack}
           undoLastDataChange={undoLastDataChange}
@@ -573,12 +523,10 @@ export const renderMainAppShellView = (props) => {
           dirtySourceKeys={dirtySourceKeys}
           sourcePack={sourcePack}
           sourceDiagnostics={sourceDiagnostics}
-          sourceChangeSummaries={sourceChangeSummaries}
           openFullPackPicker={openFullPackPicker}
           openSourcePicker={openSourcePicker}
           removeSourceLayer={removeSourceLayer}
-          saveUpdatedSource={saveUpdatedSource}
-          exportMergedDataset={exportMergedDataset}
+          exportSource={exportSource}
           folderInputRef={folderInputRef}
           lastDraftAutoSaveAt={lastDraftAutoSaveAt}
         />

@@ -1,117 +1,156 @@
-import { tableBusy } from '../services/audio/tableOperation.js';
+import { rememberDeckNames } from '../services/progress/deckProgress.js';
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { tableBusy } from '../services/audio/tableOperation.js';
 import { readDecks, updateDeck, withTableWriter } from '../services/persistence/tableWriter.js';
+import { getTableChangeSummary, parseTableRecords } from '../utils/csvUtils';
+import { resolveExportSourceMetadata } from '../domain/dataset/exportSourceMetadataDomain';
 
-export function useTableDeckWriter({ enabled, selectedDeckId, currentDeckName, tableContent,
-  sourcePack, savedDecks, setSavedDecks, isCsvDirty }) {
-  const working = useRef();
-  const dirtyDeck = useRef(null);
-  const base = useRef();
+export function freeDeckName(decks, label) {
+  let name = label;
+  for (let n = 2; Object.hasOwn(decks, name); n++) name = label + ' ' + n;
+  return name;
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const stale = () => { throw Error('Deck changed. Review your working copy before continuing.'); };
+
+export function useTableDeckWriter({ enabled, selectedDeckId: selected, tableContent, csvBaselineContent,
+  sourcePack, savedDecks, setSavedDecks, sequenceHighWater, manualIdHighWater, importedRowCount,
+  setLastDraftAutoSaveAt, activate, requestImportName, syncProgress }) {
+  const base = useRef({});
+  const current = useRef();
+  // A render epoch includes the baseline, so a queued timer cannot undo a successful Save.
+  const view = { selected, tableContent, csvBaselineContent, sourcePack, sequenceHighWater, manualIdHighWater, importedRowCount };
   useLayoutEffect(() => {
-    working.current = { selectedDeckId, currentDeckName, tableContent, sourcePack };
-    if (base.current?.name !== selectedDeckId) {
-      base.current = { name: selectedDeckId, entry: savedDecks[selectedDeckId] };
-    }
-  }, [selectedDeckId, currentDeckName, tableContent, sourcePack, savedDecks]);
+    current.current = view;
+    if (base.current.name !== selected) base.current = { name: selected, entry: savedDecks[selected] };
+  }, [selected, tableContent, csvBaselineContent, sourcePack, sequenceHighWater, manualIdHighWater, importedRowCount]);
+  const fresh = () => current.current && Object.keys(view).every(k => current.current[k] === view[k])
+    && base.current.name === selected;
 
   useEffect(() => {
     if (!enabled) return;
     const sync = event => {
       if (event.key && event.key !== 'pronunciation_decks') return;
-      try { setSavedDecks(readDecks()); }
-      catch (error) { console.warn(error); }
+      try { setSavedDecks(readDecks()); } catch (error) { console.warn(error); }
     };
     window.addEventListener('storage', sync);
     return () => window.removeEventListener('storage', sync);
   }, [enabled, setSavedDecks]);
-
   useEffect(() => {
-    if (!enabled || !selectedDeckId) return;
-    try { localStorage.setItem('prolingo_active_deck', selectedDeckId); }
-    catch (error) { console.warn(error); }
-  }, [enabled, selectedDeckId]);
+    if (!enabled || !selected) return;
+    try { localStorage.setItem('prolingo_active_deck', selected); } catch (error) { console.warn(error); }
+  }, [enabled, selected]);
 
-  const draftRequiresSave = isCsvDirty && (!selectedDeckId || currentDeckName !== selectedDeckId);
-
-  const canLeave = () => !isCsvDirty || (base.current?.name === currentDeckName
-    && base.current.entry?.content === tableContent)
-    || window.confirm('Leave this working copy? Recent edits may be lost. Cancel to save or export first.');
-
-  function selectDeck(name) {
-    if (!name || tableBusy() || !canLeave()) return;
-    try {
-      const latest = readDecks();
-      if (!Object.hasOwn(latest, name)) throw Error('The selected deck is no longer available.');
-      if (typeof latest[name] !== 'string' && typeof latest[name]?.content !== 'string')
-        throw Error('Unreadable deck. Keep browser data intact for recovery.');
-      base.current = { name, entry: latest[name] };
-      setSavedDecks(latest);
-      return latest;
-    } catch (error) { window.alert(error.message); }
+  function adopt(name, decks) {
+    const entry = decks[name];
+    base.current = { name, entry };
+    activate(entry?.deckId ?? '');
+    setSavedDecks(decks);
   }
 
-  async function commitDeck(name, entry, { importing = false, confirmReplace = false } = {}) {
-    if (!name?.trim()) {
-      window.alert('Choose a different deck name to save a working copy.');
-      return false;
+  function alreadyStored(entry) {
+    // Undo can restore identical text while the allocated NO and USR counters have advanced.
+    return entry && entry.content === tableContent &&
+      (entry.meta == null || ((entry.meta.maxAssignedNo ?? sequenceHighWater) >= sequenceHighWater &&
+        (entry.meta.maxManualId ?? manualIdHighWater) >= manualIdHighWater));
+  }
+
+  function flush() {
+    if (!selected) {
+      if (tableContent && !window.confirm('Leave the recovered working copy? Cancel and use Duplicate Deck to keep it.'))
+        throw Error('The recovered copy is still open.');
+      return;
     }
-    if (importing && !canLeave()) return false;
-    const expected = Object.hasOwn(savedDecks, name) ? savedDecks[name] : undefined;
-    if (expected !== undefined && (importing || name !== selectedDeckId)) {
-      if (!(importing || confirmReplace) || !window.confirm('Replace the saved deck "' + name + '"?')) return false;
-    }
+    const { entry } = base.current;
+    if (!entry?.deckId) stale();
+    if (alreadyStored(entry)) return;
+    if (entry.baselineContent !== undefined && entry.baselineContent !== csvBaselineContent) stale();
+    const draft = { ...entry, content: tableContent, baselineContent: csvBaselineContent, sources: sourcePack,
+      meta: resolveExportSourceMetadata(parseTableRecords(tableContent), sequenceHighWater, manualIdHighWater, importedRowCount) };
+    const decks = updateDeck(selected, entry, draft);
+    base.current.entry = draft;
+    setSavedDecks(decks);
+    setLastDraftAutoSaveAt(Date.now());
+  }
+  async function run(action, { draft = false, leave = false } = {}) {
+    if (!enabled) return false;
     try {
       return await withTableWriter(() => {
-        if (tableBusy() && (importing || !entry || entry.content !== tableContent)) throw Error('Finish Table audio work first.');
-        const current = working.current;
-        if (current.tableContent !== tableContent || current.currentDeckName !== currentDeckName
-          || current.sourcePack !== sourcePack || current.selectedDeckId !== selectedDeckId) {
-          throw Error('The working copy changed during this operation. Review it and try again.');
-        }
-        const previous = name === base.current.name ? base.current.entry : expected;
-        const decks = updateDeck(name, previous, entry);
-        base.current = { name, entry };
-        setSavedDecks(decks);
-        return true;
+        if (!fresh()) return draft ? false : stale();
+        if (!draft && tableBusy()) throw Error('Finish Table audio work first.');
+        if (leave) flush();
+        return action();
       });
     } catch (error) {
-      window.alert('Deck cache update failed. ' + error.message + ' Keep this tab open to export unsaved edits.');
+      window.alert('Deck update failed. ' + error.message + ' Keep this tab open to protect unsaved edits.');
       return false;
     }
   }
-  // Create and rename publish the entire index once. Never replace a peer's entry.
-  async function manageDeck(label, template) {
-    if (!enabled || tableBusy() || !label?.trim() || !canLeave()) return;
-    try {
-      return await withTableWriter(() => {
-        if (tableBusy() || working.current.tableContent !== tableContent ||
-            working.current.selectedDeckId !== selectedDeckId || working.current.sourcePack !== sourcePack)
-          throw Error('Working copy changed. Try again.');
-        const decks = readDecks();
-        let name = label.trim();
-        if (template) {
-          for (let i = 2; Object.hasOwn(decks, name); i++) name = label + ' ' + i;
-        } else {
-          if (!selectedDeckId || Object.hasOwn(decks, name)) throw Error('Choose an unused deck name.');
-          if (!Object.hasOwn(decks, selectedDeckId) || base.current.name !== selectedDeckId ||
-              JSON.stringify(decks[selectedDeckId]) !== JSON.stringify(base.current.entry))
-            throw Error('Deck changed. Reload before renaming.');
+  useEffect(() => {
+    setLastDraftAutoSaveAt(null);
+    if (!enabled || !selected || alreadyStored(base.current.entry)) return;
+    const timer = setTimeout(() => run(flush, { draft: true }), 700);
+    return () => clearTimeout(timer);
+  }, [enabled, selected, tableContent, csvBaselineContent, sourcePack, sequenceHighWater, manualIdHighWater, importedRowCount]);
+
+  const canLeave = () => run(() => true, { leave: true });
+  const selectDeck = name => run(() => {
+    const latest = readDecks();
+    if (!Object.hasOwn(latest, name) || !latest[name]?.deckId || typeof latest[name].content !== 'string') stale();
+    adopt(name, latest);
+    return latest;
+  }, { leave: true });
+
+  async function commitDeck(label, entry, { importing = false } = {}) {
+    let name = label?.trim();
+    if (!name) return false;
+    if (importing && Object.hasOwn(savedDecks, name)) {
+      name = await requestImportName(name, freeDeckName(savedDecks, name));
+      if (!name) return false;
+    }
+    const expected = Object.hasOwn(savedDecks, name) ? savedDecks[name] : undefined;
+    if (importing && expected) {
+      const before = name === selected ? tableContent : expected.content;
+      const diff = getTableChangeSummary(before, entry.content);
+      if (!window.confirm('Replace “' + name + '” including its draft and undo history?\n' +
+        diff.added + ' added, ' + diff.modified + ' changed, ' + diff.deleted + ' removed.\n' +
+        'Progress and queue stay with matching vocabulary IDs. This cannot be undone.')) return false;
+    }
+    return run(() => {
+      const previous = name === selected ? base.current.entry : expected;
+      if (!importing && (!previous?.deckId || selected !== name)) stale();
+      if (entry) {
+        entry.deckId = previous?.deckId ?? crypto.randomUUID();
+        for (const field of ['maxAssignedNo', 'maxManualId']) {
+          entry.meta[field] = Math.max(entry.meta[field], previous?.meta?.[field] || 0);
         }
-        const entry = template ?? decks[selectedDeckId];
-        const next = { ...decks, [name]: entry };
-        if (!template) delete next[selectedDeckId];
-        localStorage.setItem('pronunciation_decks', JSON.stringify(next));
-        base.current = { name, entry };
-        setSavedDecks(next);
-        return { name, next };
-      });
-    } catch (error) { window.alert(error.message); }
+      }
+      if (!entry) syncProgress(rememberDeckNames(localStorage, readDecks()));
+      const decks = updateDeck(name, previous, entry && { ...previous, ...entry });
+      adopt(entry ? name : '', decks);
+      return name;
+    }, { leave: importing });
   }
-  const needsDraftSave = () => {
-    const previouslyDirty = dirtyDeck.current === selectedDeckId;
-    dirtyDeck.current = isCsvDirty ? selectedDeckId : null;
-    return (isCsvDirty || (previouslyDirty && Boolean(tableContent))) && selectedDeckId && selectedDeckId === currentDeckName
-      && base.current?.entry?.content !== tableContent;
-  };
-  return { manageDeck, canLeave, commitDeck, selectDeck, needsDraftSave, draftRequiresSave };
+
+  function manageDeck(label, template, { autoName = false, duplicate = false } = {}) {
+    return run(() => {
+      let decks = readDecks();
+      // A stale tab may still rescue its edits into a new identity. Never overwrite the peer's deck.
+      if (duplicate && selected && same(decks[selected], base.current.entry)) {
+        flush();
+        decks = readDecks();
+      }
+      const name = autoName ? freeDeckName(decks, label) : label.trim();
+      if (!name || Object.hasOwn(decks, name)) throw Error('Choose an unused deck name.');
+      if (!template && (!selected || !same(decks[selected], base.current.entry))) stale();
+      const entry = template ? { ...template, deckId: crypto.randomUUID() } : decks[selected];
+      const next = { ...decks, [name]: entry };
+      if (!template) delete next[selected];
+      localStorage.setItem('pronunciation_decks', JSON.stringify(next));
+      adopt(name, next);
+      return { name, next };
+    }, { leave: !duplicate });
+  }
+  return { manageDeck, canLeave, commitDeck, selectDeck };
 }

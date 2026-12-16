@@ -1,20 +1,15 @@
 import { APP_DATA_MANAGER_RELEASE_NOTE } from '../../constants/appMetadata';
 import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRightToLine, BookOpen, Lock, Unlock, Layers, Upload, X, FileDown, History, RotateCcw } from 'lucide-react';
-import { V510_SOURCE_KEYS, V510_SOURCE_LABELS } from '../../constants/datasetConstants';
-import DataFormatGuide from './DataFormatGuide.jsx';
+import { ArrowRightToLine, BookOpen, Lock, Unlock, X } from 'lucide-react';
 import TextLibraryShell from '../text/TextLibraryShell.jsx';
 import TextStructuredEditor from '../text/TextStructuredEditor.jsx';
 import { getTextWorkspaceBadge, getTextWorkspaceLabel } from '../../domain/text/textWorkspaceTaxonomyDomain.js';
 
 export default function DesktopDataWorkspace({
   mode, textareaRef, isSystemBusy, isLocked, textContent, handleInputContentChange, handleInsertTab,
-  bookQaMode = false, onCreateBookQaSample, onOpenTableData = null,
-  setLockedStates, isMultiSourceMode, dirtySourceKeys, isCsvDirty, openFullPackPicker,
-  sourceDiagnostics, sourceChangeSummaries, sourcePack, openSourcePicker, removeSourceLayer,
-  saveUpdatedSource, exportMergedDataset, csvChangeSummary, setIsChangeReviewOpen, undoStack,
-  undoLastDataChange, lastDraftAutoSaveAt, textLibraryCatalog, activeTextDocument, activeTextDocumentTree,
+  bookQaMode = false, onCreateBookQaSample,
+  setLockedStates, textLibraryCatalog, activeTextDocument, activeTextDocumentTree,
   activeTextDocumentId, activeTextEditorModel, textLibraryCommandBusy, textLibraryCommandError,
   handleTextLibrarySelectDocument, handleTextLibraryCreateDocument, handleTextLibraryCreateCollection, handleTextLibraryRenameDocument,
   handleTextLibraryMoveDocument, handleTextLibraryDeleteDocument, handleTextLibraryRenameCollection, handleTextLibraryDeleteCollection,
@@ -86,59 +81,6 @@ export default function DesktopDataWorkspace({
                   </section>
                 </div>, document.body)}
               </div>
-            ) : (
-              <div className="flex-1 p-3.5 bg-transparent flex flex-col gap-3">
-                {typeof onOpenTableData === 'function' ? (
-                  <section className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/55 p-3 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Layers className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                        <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">Table Data Manager</span>
-                      </div>
-                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${isMultiSourceMode ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-200' : 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}>
-                        {isMultiSourceMode ? `Multi${dirtySourceKeys.length ? ` · ${dirtySourceKeys.length}` : ''}` : 'Single'}
-                      </span>
-                    </div>
-                    <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
-                      Manage saved decks, multi-source layers, CSV templates, demos, and retained recordings in one view.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => onOpenTableData('library')}
-                      className="w-full min-h-9 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors"
-                    >
-                      Open Table Data Manager
-                    </button>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button type="button" onClick={() => onOpenTableData('import')} className="min-h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-300">
-                        Sources &amp; Format
-                      </button>
-                      <button type="button" onClick={() => onOpenTableData('audio')} className="min-h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-300">
-                        Audio &amp; Legacy
-                      </button>
-                      <button type="button" onClick={() => onOpenTableData('demo')} className="min-h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-300">
-                        Demos
-                      </button>
-                      <button type="button" onClick={() => onOpenTableData('info')} className="min-h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-300">
-                        Information
-                      </button>
-                    </div>
-                  </section>
-                ) : (
-                  <DataFormatGuide environment="table" />
-                )}
-
-                {isCsvDirty && (
-                  <div className="rounded-xl border border-amber-200/90 dark:border-amber-800/80 bg-amber-50/75 dark:bg-amber-950/30 p-3 space-y-2">
-                    <div className="grid grid-cols-3 gap-1.5 text-center">
-                      <div className="rounded-lg bg-white/80 dark:bg-slate-900/50 p-1.5"><div className="text-sm font-bold text-emerald-600 dark:text-emerald-400">+{csvChangeSummary.added}</div><div className="text-[10px] text-slate-500">New</div></div>
-                      <div className="rounded-lg bg-white/80 dark:bg-slate-900/50 p-1.5"><div className="text-sm font-bold text-amber-600 dark:text-amber-400">~{csvChangeSummary.modified}</div><div className="text-[10px] text-slate-500">Edited</div></div>
-                      <div className="rounded-lg bg-white/80 dark:bg-slate-900/50 p-1.5"><div className="text-sm font-bold text-rose-600 dark:text-rose-400">-{csvChangeSummary.deleted}</div><div className="text-[10px] text-slate-500">Deleted</div></div>
-                    </div>
-                    {lastDraftAutoSaveAt && <p className="text-[10px] text-center text-slate-500 dark:text-slate-400">Draft autosaved at {new Date(lastDraftAutoSaveAt).toLocaleTimeString()}</p>}
-                  </div>
-                )}
-              </div>
-            )
+    ) : null
   );
 }

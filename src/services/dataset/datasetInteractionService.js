@@ -1,27 +1,23 @@
 import { getMaxAssignedNoFromRecords, parseTableRecords, serializeTableRecords, validateTableRecords } from '../../utils/csvUtils';
 import { resolveSingleChangeRevertState } from '../../domain/dataset/changeRevertDomain';
-import { filterStudyQueueByValidIds, resolveSnapshotValidIds } from '../../domain/dataset/datasetSnapshotRestoreDomain';
 import { resolveManualVocabularySaveState } from '../../domain/dataset/manualVocabularySaveDomain';
-import { resolveStructuredDeleteRecords, resolveStructuredDeleteStudyQueue, shouldClearStructuredDeleteReference } from '../../domain/dataset/structuredDeleteDomain';
+import { resolveStructuredDeleteRecords, shouldClearStructuredDeleteReference } from '../../domain/dataset/structuredDeleteDomain';
 import { resolveBatchRangeConfig } from '../../domain/audio/batchRangeDomain.js';
 
 export const executeUndoLastDataChange = ({
-  undoStack, forceStopAll, setTableContent, setStudyQueue, setUndoStack, addLog
+  undoStack, forceStopAll, setTableContent, setUndoStack, addLog
 }) => {
       const last = undoStack[undoStack.length - 1];
       if (!last) return;
-      const restoredRecords = parseTableRecords(last.content);
-      const validIds = resolveSnapshotValidIds(restoredRecords);
       forceStopAll();
       setTableContent(last.content);
-      setStudyQueue(prev => filterStudyQueueByValidIds(prev, validIds));
       setUndoStack(prev => prev.slice(0, -1));
       addLog('Data', `Undo: ${last.label}.`);
 };
 
 export const executeApplyChangeRevert = ({
   id, type, csvBaselineContent, tableContent, pushUndoSnapshot, forceStopAll,
-  setUndoStack, setStudyQueue, setTableContent, addLog
+  setUndoStack, setTableContent, addLog
 }) => {
       const baselineRecords = parseTableRecords(csvBaselineContent);
       const currentRecords = parseTableRecords(tableContent);
@@ -34,27 +30,21 @@ export const executeApplyChangeRevert = ({
           setUndoStack(prev => prev.slice(0, -1));
           return;
       }
-      if (revertState.shouldRemoveFromStudyQueue) {
-          setStudyQueue(prev => prev.filter(queueId => queueId !== id));
-      }
 
       setTableContent(serializeTableRecords(revertState.nextRecords));
       addLog('Data', `Reverted ${type}: ${id}.`);
 };
 
 export const executeRevertAllChanges = ({
-  pushUndoSnapshot, csvBaselineContent, forceStopAll, setTableContent, setStudyQueue,
+  pushUndoSnapshot, csvBaselineContent, forceStopAll, setTableContent,
   setIsRevertAllConfirmOpen, setIsChangeReviewOpen, addLog
 }) => {
-      pushUndoSnapshot('revert all CSV changes');
-      const baselineRecords = parseTableRecords(csvBaselineContent);
-      const validIds = resolveSnapshotValidIds(baselineRecords);
+      pushUndoSnapshot('revert all deck changes');
       forceStopAll();
       setTableContent(csvBaselineContent);
-      setStudyQueue(prev => filterStudyQueueByValidIds(prev, validIds));
       setIsRevertAllConfirmOpen(false);
       setIsChangeReviewOpen(false);
-      addLog('Data', 'All unsaved CSV changes reverted to last saved snapshot.');
+      addLog('Data', 'All unsaved deck changes reverted to last saved snapshot.');
 };
 
 export const executeSaveManualVocabulary = ({
@@ -106,7 +96,7 @@ ${validation.errors.slice(0, 8).join('\n')}`);
 
 export const executeConfirmDeleteStructuredItem = ({
   pendingDeleteItem, setPendingDeleteItem, pushUndoSnapshot, forceStopAll, tableContent,
-  setTableContent, setStudyQueue, currentIndex, setCurrentIndex, playingIndex,
+  setTableContent, currentIndex, setCurrentIndex, playingIndex,
   setPlayingIndex, expandedAdvancedId, setExpandedAdvancedId, addLog
 }) => {
       const item = pendingDeleteItem;
@@ -119,7 +109,6 @@ export const executeConfirmDeleteStructuredItem = ({
       forceStopAll();
       const records = resolveStructuredDeleteRecords(parseTableRecords(tableContent), item.id);
       setTableContent(serializeTableRecords(records));
-      setStudyQueue(prev => resolveStructuredDeleteStudyQueue(prev, item.id));
       if (shouldClearStructuredDeleteReference(currentIndex, item.id)) setCurrentIndex(null);
       if (shouldClearStructuredDeleteReference(playingIndex, item.id)) setPlayingIndex(null);
       if (shouldClearStructuredDeleteReference(expandedAdvancedId, item.id)) setExpandedAdvancedId(null);
@@ -127,7 +116,7 @@ export const executeConfirmDeleteStructuredItem = ({
       // Keep loaded audio resident during this session so Undo/Restore can reconnect instantly.
       // With no matching row it is effectively detached; a future folder scan reports disk-only files as orphan.
       setPendingDeleteItem(null);
-      addLog("Data", `Deleted ${item.vocabId || item.id} (${item.word}). CSV now has unsaved changes.`);
+      addLog("Data", `Deleted ${item.vocabId || item.id} (${item.word}). Deck has unsaved changes.`);
 };
 
 export const resolveBatchRangeMax = ({ mode, playlist }) => mode === 'table'

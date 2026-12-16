@@ -73,7 +73,13 @@ function QuickPresetReview({ review, pending, pickerRef, onCancel, onConfirm }) 
   </dialog>;
 }
 
-function BookQuickPlayback({ connection, activeDocumentTree: workspace, packagePlaybackState, playbackPreferences,
+function SpeedGroup({ anchored, children }) {
+  return anchored
+    ? <div className="flex flex-col gap-2.5 min-h-[208px] [&>fieldset]:flex-1">{children}</div>
+    : <>{children}</>;
+}
+
+function BookQuickPlayback({ sidebar = false, connection, activeDocumentTree: workspace, packagePlaybackState, playbackPreferences,
   readiness, onOpenWorkspaceAudio, onUpdatePlaybackBehaviour, representationLocked, disabled = false }) {
   const [review, setReview] = useState(null);
   const [reviewing, setReviewing] = useState(false);
@@ -156,7 +162,7 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
   return (
     <section ref={sectionRef} data-book-qa-quick-audio="true" data-d1-quick-system={system} aria-label="Quick Audio" className="space-y-2.5 text-xs"
       onKeyDown={event => { if (event.key === 'Escape' && inspecting && !busy) { event.preventDefault(); event.stopPropagation(); cancel(); } }}>
-      {readiness.refreshing && (
+      {readiness.refreshing && !sidebar && (
         <p
           role="status"
           data-book-qa-readiness-refreshing="true"
@@ -165,16 +171,20 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
           Refreshing audio readiness ({readiness.previousSlots} previously checked slots)…
         </p>
       )}
-      {anyReady || checking ? <div className="space-y-1.5">
+      {sidebar || anyReady || checking ? <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[10px] font-black uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
             Playback System
           </span>
+          {sidebar && <span role="status" className="text-[10px] text-slate-500 dark:text-slate-400">
+            {readiness.refreshing || checking ? 'Checking…' : !anyReady ? 'No audio available' :
+              states[system] === 'unavailable' ? 'Unavailable' : ''}
+          </span>}
 
         </div>
 
         <div className="grid gap-1.5 px-0.5">
-          {systemButtons.map(({ value }) => <BookSystemSummary key={value} system={value} state={state} readiness={readiness} />)}
+          {systemButtons.map(({ value }) => <BookSystemSummary compact={sidebar} key={value} system={value} state={state} readiness={readiness} />)}
         </div>
 
         <div
@@ -207,7 +217,7 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
       </div> : <p role="status" data-hf3-quick-placeholder className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-2 leading-snug text-slate-600 dark:text-slate-300">
         <strong>{checking ? 'Checking audio availability…' : 'No audio available'}</strong> · Open Audio Control Center to manage voices and recordings.
       </p>}
-      {anyReady && states[system] === 'unavailable' && <p role="status" className="text-slate-600 dark:text-slate-300">The selected system is unavailable.</p>}
+      {!sidebar && anyReady && states[system] === 'unavailable' && <p role="status" className="text-slate-600 dark:text-slate-300">The selected system is unavailable.</p>}
 
       {anyReady && system === 'legacy' && (
         <p className="rounded-lg border border-amber-200 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/30 px-2.5 py-2 text-[11px] text-amber-900 dark:text-amber-200 leading-snug">
@@ -215,6 +225,9 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
         </p>
       )}
 
+      {/* Keep the selector anchored when the sidebar is scrolled to its end.
+          Allow longer recipes and enlarged text to grow without clipping. */}
+      <SpeedGroup anchored={sidebar && states[system]}>
       {states[system] && (
         <BookPlaybackSpeed
           system={system}
@@ -224,6 +237,7 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
           playbackPreferences={playbackPreferences}
           preset={activePreset}
           disabled={disabled || busy || states[system] !== 'ready'}
+          switching={sidebar && busy}
           availableChannels={system === 'browser' ? readiness.browser.channels : undefined}
         />
       )}
@@ -248,6 +262,7 @@ function BookQuickPlayback({ connection, activeDocumentTree: workspace, packageP
           </select>
         </label>
       )}
+      </SpeedGroup>
       <p role="status" className="sr-only">{reviewing ? 'Checking preset playback…' : ''}</p>
       {review?.preview && (
         <QuickPresetReview

@@ -15,7 +15,6 @@ export const useMainAppPrimaryState = ({ initialMode = 'table', sessionOnly = fa
   // P4-A0: Part 4 development starts in the isolated Text workspace.
   const [mode, setMode] = useState(initialMode);
   const [tableViewMode, setTableViewMode] = useState('master'); 
-  const [studyQueue, setStudyQueue] = useState([]); 
   const [rangeInput, setRangeInput] = useState("");
 
   const [tableContent, setTableContent] = useState("");
@@ -184,7 +183,7 @@ export const useMainAppPrimaryState = ({ initialMode = 'table', sessionOnly = fa
   const silentWavUrlRef = useRef(null);
 
   return {
-    mode, setMode, tableViewMode, setTableViewMode, studyQueue, setStudyQueue,
+    mode, setMode, tableViewMode, setTableViewMode,
     rangeInput, setRangeInput, tableContent, setTableContent, textContent, setTextContent, textIdentityState, setTextIdentityState,
     legacyTextBootstrapState, activeTextDocumentId, setActiveTextDocumentId, textLibrarySnapshot, setTextLibrarySnapshot,
     textDatabaseStatus, setTextDatabaseStatus, textDatabaseError, setTextDatabaseError,

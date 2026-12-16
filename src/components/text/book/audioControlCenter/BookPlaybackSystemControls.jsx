@@ -9,7 +9,7 @@ import { formatBookQaError, upsertScopedPrefEntry } from '../bookQaAudioUiUtils.
 import { formatChannelShort, formatLiveVoiceOptionLabel } from './audioControlCenterUtils.js';
 import PresetCompositionSummary from './PresetCompositionSummary.jsx';
 
-export function BookSystemSummary({ system, state, readiness, edgeVoices }) {
+export function BookSystemSummary({ system, state, readiness, edgeVoices, compact = false }) {
   const config = state.banks?.[system];
   const arrangement = config?.selected ?? 'single';
   const bank = config?.[arrangement];
@@ -34,8 +34,8 @@ export function BookSystemSummary({ system, state, readiness, edgeVoices }) {
     : `${arrangement === 'single' ? 'Single' : 'Combination'}${system === 'browser' && arrangement === 'single' ? entries.length ? ' · Configured' : ' · Default' : ''}`;
   const detail = system === 'preset' ? remembered && [
     { mixed: 'Mixed', recorded: 'Local', live: 'Live', empty: 'Not configured' }[remembered.sourceType],
-    remembered.arrangement === 'single' ? 'Single' : 'Combination', remembered.active ? 'Active' : 'Remembered',
-    readiness.preset === 'checking' ? 'Checking…' : readiness.preset !== 'ready' ? 'Unavailable on this device' : null
+    remembered.arrangement === 'single' ? 'Single' : 'Combination', compact && readiness.preset !== 'ready' ? null : remembered.active ? 'Active' : 'Remembered',
+    readiness.preset === 'checking' ? 'Checking…' : readiness.preset !== 'ready' ? (compact ? 'Unavailable' : 'Unavailable on this device') : null
   ].filter(Boolean).join(' · ')
     : [`EN: ${byChannel[0]}`, `ID: ${byChannel[1]}`,
       system === 'local' && (bank?.followOrdinaryTts || bank?.followOrdinaryTtsWhenUnassigned) && 'Browser fallback allowed'].filter(Boolean).join(' · ');
@@ -140,7 +140,7 @@ export function PlaybackResetReview({ system, pending, onCancel, onConfirm }) {
   </div>;
 }
 
-export function BookPlaybackSpeed({ system, connection, workspace, playback, playbackPreferences, preset, disabled = false, availableChannels, onEditPreset }) {
+export function BookPlaybackSpeed({ system, connection, workspace, playback, playbackPreferences, preset, disabled = false, switching = false, availableChannels, onEditPreset }) {
   const [selectedChannel, setChannel] = useState('text');
   const channel = availableChannels && !availableChannels.includes(selectedChannel) ? availableChannels[0] ?? selectedChannel : selectedChannel;
   const [error, setError] = useState('');
@@ -237,7 +237,8 @@ export function BookPlaybackSpeed({ system, connection, workspace, playback, pla
   return (
     <fieldset
       data-d1-speed-system={system}
-      className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/75 p-3 space-y-2.5 text-xs"
+      className={'rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/75 p-3 space-y-2.5 text-xs' +
+        (switching ? ' [&_:disabled]:!opacity-100' : '')}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <legend className="inline-flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-100">

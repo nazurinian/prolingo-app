@@ -61,7 +61,7 @@ export const MasterDataToolbar = ({
     <div className={`${extraClass} bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl shadow-xs p-2 md:p-2.5`}>
       {draftRequiresSave && (
         <p role="status" className="mb-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200">
-          Autosave is off for this copy. Enter a new deck name and Save to keep your edits.
+          Autosave is off for this copy. Use Duplicate Deck in Table Data to keep your edits.
         </p>
       )}
       {/* Mobile: search stays visible; study/filter detail is opt-in. */}
@@ -83,7 +83,7 @@ export const MasterDataToolbar = ({
             <ProgressStatisticsSummary stats={masteryProgressStats} />
             <StudyActivitySummary stats={studyActivityStats} />
             <div className="text-[10px] text-slate-400 flex items-center justify-between gap-2">
-              <span>{isCsvDirty ? `+${csvChangeSummary.added} · ~${csvChangeSummary.modified} · -${csvChangeSummary.deleted}` : 'No CSV changes'}</span>
+              <span>{isCsvDirty ? `+${csvChangeSummary.added} · ~${csvChangeSummary.modified} · -${csvChangeSummary.deleted}` : 'All changes saved'}</span>
               {!draftRequiresSave && lastDraftAutoSaveAt && isCsvDirty && <span>Draft {new Date(lastDraftAutoSaveAt).toLocaleTimeString()}</span>}
             </div>
           </div>

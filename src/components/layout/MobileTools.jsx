@@ -52,35 +52,7 @@ const MobileTools = ({
   memorySettings,
   setMemorySettings,
   advancedDatasetStats,
-  isMultiSourceMode,
-  dirtySourceKeys,
-  isCsvDirty,
-  openFullPackPicker,
-  sourceDiagnostics,
-  sourceChangeSummaries,
-  sourcePack,
-  openSourcePicker,
-  removeSourceLayer,
-  saveUpdatedSource,
-  exportMergedDataset,
-  savedDecks,
-  selectedDeckId,
-  handleLoadDeck,
-  currentDeckName,
-  setCurrentDeckName,
-  handleSaveDeck,
-  handleDeleteDeckInit,
-  csvInputRef,
-  openManualAdd,
-  playlist,
-  tableViewMode,
-  exportTableCSV,
   setIsClearDialogOpen,
-  csvChangeSummary,
-  setIsChangeReviewOpen,
-  undoStack,
-  undoLastDataChange,
-  saveUpdatedCSV,
   generatorEngine,
   setGeneratorEngine,
   aiVoiceName,
@@ -134,12 +106,7 @@ const MobileTools = ({
   logContainerRef,
   storageRefreshToken,
   onDatasetCacheCleared,
-  onMasteryReset,
-  onStudyTrackingReset,
-  masteryByVocabId,
-  activityByVocabId,
   currentVocabIds,
-  onProgressRestored,
   textLibraryCatalog, activeTextDocument, activeTextDocumentTree, activeTextDocumentId, activeTextEditorModel = null, legacyTextAudioCount = null,
   textLibraryCommandBusy, textLibraryCommandError, handleTextLibrarySelectDocument, handleTextLibraryCreateDocument,
   handleTextLibraryCreateCollection, handleTextLibraryRenameDocument, handleTextLibraryMoveDocument, handleTextLibraryDeleteDocument, handleTextLibraryRenameCollection, handleTextLibraryDeleteCollection, handleTextLibraryStructuredCommand,
@@ -294,40 +261,12 @@ const MobileTools = ({
           />}
 
           {sidebarSection === 'data' && dataCommands}
-          {sidebarSection === 'data' && <MobileDataControls
+          {sidebarSection === 'data' && !dataCommands && <MobileDataControls
               bookQaMode={bookQaMode}
               onCreateBookQaSample={handleCreateBookQaSample}
               mode={mode}
-              isMultiSourceMode={isMultiSourceMode}
-              dirtySourceKeys={dirtySourceKeys}
               isSystemBusy={isSystemBusy}
-              isCsvDirty={isCsvDirty}
-              openFullPackPicker={openFullPackPicker}
-              sourceDiagnostics={sourceDiagnostics}
-              sourceChangeSummaries={sourceChangeSummaries}
-              sourcePack={sourcePack}
-              openSourcePicker={openSourcePicker}
-              removeSourceLayer={removeSourceLayer}
-              saveUpdatedSource={saveUpdatedSource}
-              exportMergedDataset={exportMergedDataset}
-              savedDecks={savedDecks}
-              selectedDeckId={selectedDeckId}
-              handleLoadDeck={handleLoadDeck}
-              currentDeckName={currentDeckName}
-              setCurrentDeckName={setCurrentDeckName}
-              handleSaveDeck={handleSaveDeck}
-              handleDeleteDeckInit={handleDeleteDeckInit}
-              csvInputRef={csvInputRef}
-              openManualAdd={openManualAdd}
-              playlist={playlist}
-              tableViewMode={tableViewMode}
-              exportTableCSV={exportTableCSV}
               setIsClearDialogOpen={setIsClearDialogOpen}
-              csvChangeSummary={csvChangeSummary}
-              setIsChangeReviewOpen={setIsChangeReviewOpen}
-              undoStack={undoStack}
-              undoLastDataChange={undoLastDataChange}
-              saveUpdatedCSV={saveUpdatedCSV}
               textLibraryCatalog={textLibraryCatalog}
               activeTextDocument={activeTextDocument}
               activeTextDocumentTree={activeTextDocumentTree}
@@ -411,12 +350,7 @@ const MobileTools = ({
               logContainerRef={logContainerRef}
               storageRefreshToken={storageRefreshToken}
               onDatasetCacheCleared={onDatasetCacheCleared}
-              onMasteryReset={onMasteryReset}
-              onStudyTrackingReset={onStudyTrackingReset}
-              masteryByVocabId={masteryByVocabId}
-              activityByVocabId={activityByVocabId}
               currentVocabIds={currentVocabIds}
-              onProgressRestored={onProgressRestored}
           />}
       </div>
   );

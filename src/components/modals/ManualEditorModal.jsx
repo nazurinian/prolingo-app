@@ -14,8 +14,6 @@ const READONLY_CLASS = 'mt-1 w-full rounded-lg border border-slate-200/80 dark:b
 const Editor = ({
   closeManualEditor,
   manualEditingId,
-  importedRowCount,
-  sequenceHighWater,
   manualForm,
   setManualForm,
   manualAdvancedOpen,
@@ -60,7 +58,7 @@ const Editor = ({
           ref={panelRef}
           role="dialog"
           aria-modal="true"
-          aria-label={manualEditingId ? 'Edit vocabulary' : 'Add manual vocabulary'}
+          aria-label={manualEditingId ? 'Edit vocabulary' : 'Add Card'}
           tabIndex={-1}
           className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92dvh] overflow-hidden flex flex-col overscroll-contain animate-in fade-in zoom-in-95 duration-200"
           onClick={e => e.stopPropagation()}
@@ -68,10 +66,10 @@ const Editor = ({
           <div className="px-4 py-3 border-b border-slate-200/90 dark:border-slate-800 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                {manualEditingId ? 'Edit Vocabulary' : 'Add Manual Vocabulary'}
+                {manualEditingId ? 'Edit Card' : 'Add Card'}
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Imported baseline: {importedRowCount} &middot; Highest audio slot: #{sequenceHighWater} &middot; Next slot: #{sequenceHighWater + 1}
+                Changes go to your draft. Use Save Changes to update the deck.
               </p>
             </div>
             <button
@@ -214,7 +212,7 @@ const Editor = ({
               className={`min-h-9 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${SHARED_CONTROL_TOKENS.focusRing}`}
             >
               <Save className="w-3.5 h-3.5" />
-              <span>{manualEditingId ? 'Save Changes' : 'Add Vocabulary'}</span>
+              <span>{manualEditingId ? 'Apply Edit' : 'Add Card'}</span>
             </button>
           </div>
         </div>

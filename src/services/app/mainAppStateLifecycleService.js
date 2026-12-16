@@ -58,7 +58,7 @@ export const executePlaylistContentSyncEffect = ({
 export const executeResetFullState = ({
   localAudioMapTable, localAudioMapText, setLocalAudioMapTable, setLocalAudioMapText,
   setAudioStatusTable, setAudioStatusText, setCurrentIndex, setMasterIndex, setStudyIndex,
-  setPlayingIndex, setPlayingContext, setStudyQueue, setTableViewMode, forceStopAll, addLog
+  setPlayingIndex, setPlayingContext, setTableViewMode, forceStopAll, addLog
 }) => {
     [...Object.values(localAudioMapTable), ...Object.values(localAudioMapText)].forEach(url => {
         try { URL.revokeObjectURL(url); } catch (e) { console.warn("Failed to revoke audio URL", e); }
@@ -72,7 +72,6 @@ export const executeResetFullState = ({
     setStudyIndex(null);
     setPlayingIndex(null);
     setPlayingContext(null);
-    setStudyQueue([]); 
     setTableViewMode('master');
     forceStopAll(); 
     addLog("System", "State fully reset.");

@@ -23,46 +23,9 @@ export function buildProLingoDemoDeckEntry(full = true) {
     meta: resolveDraftCacheMetadata(rows, 5, 0, 5, getMaxAssignedNoFromRecords, getMaxManualIdFromRecords) };
 }
 
-export const executeDraftAutosaveEffect = ({
-  isCsvDirty,
-  selectedDeckId,
-  currentDeckName,
-  tableContent,
-  csvBaselineContent,
-  sourcePack,
-  sequenceHighWater,
-  manualIdHighWater,
-  importedRowCount,
-  commitDeck,
-  setSelectedDeckId,
-  setLastDraftAutoSaveAt,
-  addLog
-}) => {
-      if (!isCsvDirty || currentDeckName !== selectedDeckId || !currentDeckName.trim()) return undefined;
-      const timer = window.setTimeout(async () => {
-          const records = parseTableRecords(tableContent);
-          const entry = {
-              content: tableContent,
-              baselineContent: csvBaselineContent,
-              sources: sourcePack,
-              meta: resolveDraftCacheMetadata(
-                  records,
-                  sequenceHighWater,
-                  manualIdHighWater,
-                  importedRowCount,
-                  getMaxAssignedNoFromRecords,
-                  getMaxManualIdFromRecords
-              )
-          };
-          if (!await commitDeck(currentDeckName, entry)) return;
-          setSelectedDeckId(currentDeckName);
-          setLastDraftAutoSaveAt(Date.now());
-      }, 700);
-      return () => window.clearTimeout(timer);
-};
-
 export const executeStartupRestoreEffect = ({
   setDeckStatus,
+  activate,
   setSavedDecks,
   setTableContent,
   setCsvBaselineContent,
@@ -99,11 +62,12 @@ export const executeStartupRestoreEffect = ({
     const name = last;
     const entry = normalizeDeckEntry(raw);
     setTableContent(entry.content);
-    setCsvBaselineContent(entry.baselineContent || canonicalizeTableContent(entry.content));
+    setCsvBaselineContent(entry.baselineContent);
     setSourcePack?.(normalizeSourcePack(entry.sources));
     setSequenceHighWater(entry.meta.maxAssignedNo);
     setManualIdHighWater(entry.meta.maxManualId || 0);
     setImportedRowCount(entry.meta.importedRowCount);
+    activate?.(raw.deckId);
     setSelectedDeckId?.(name);
     setCurrentDeckName?.(name);
     if (entry.content.trim()) setLockedStates(prev => ({ ...prev, table: true }));
@@ -112,39 +76,6 @@ export const executeStartupRestoreEffect = ({
   addLog('System', APP_READY_LOG);
 
     return () => forceStopAll();
-};
-
-export const executeSaveDeckCacheService = async ({
-  currentDeckName,
-  tableContent,
-  csvBaselineContent,
-  sourcePack,
-  sequenceHighWater,
-  manualIdHighWater,
-  importedRowCount,
-  commitDeck,
-  setSelectedDeckId,
-  addLog
-}) => {
-      if(!currentDeckName) return;
-      const records = parseTableRecords(tableContent);
-      const entry = {
-          content: tableContent,
-          baselineContent: csvBaselineContent,
-          sources: sourcePack,
-          meta: resolveDraftCacheMetadata(
-              records,
-              sequenceHighWater,
-              manualIdHighWater,
-              importedRowCount,
-              getMaxAssignedNoFromRecords,
-              getMaxManualIdFromRecords
-          )
-      };
-      if (!await commitDeck(currentDeckName, entry, { confirmReplace: true })) return;
-      setSelectedDeckId(currentDeckName);
-      addLog('Success', 'Draft saved to cache.');
-
 };
 
 export const executeLoadDeckCacheService = ({
@@ -180,7 +111,7 @@ export const executeLoadDeckCacheService = ({
           setManualIdHighWater(entry.meta.maxManualId || 0);
           setImportedRowCount(entry.meta.importedRowCount);
           setSourcePack(normalizeSourcePack(entry.sources));
-          setCsvBaselineContent(entry.baselineContent || canonicalizeTableContent(entry.content));
+          setCsvBaselineContent(entry.baselineContent);
           setTableContent(entry.content);
           setUndoStack([]);
           setMasterSearch('');

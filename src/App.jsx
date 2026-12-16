@@ -1,3 +1,4 @@
+import BookDemos from './components/text/management/BookDemos.jsx';
 import { resolveTableSpeech } from './domain/audio/browserTtsVoiceDecisionDomain.js';
 import TableDataCommands from './components/table/TableDataCommands.jsx';
 import { useTableViewport } from './hooks/useTableViewport.js';
@@ -8,16 +9,18 @@ import { storageMonitor } from './services/persistence/storageMonitor.js';
 import { useWorkOwner } from './hooks/useWorkOwner.js';
 import { prepareDeparture } from './services/navigation/departure.js';
 import { requestVisit, useAppNavigation, useNavigationLayer, useUnloadGuard } from './services/navigation/appNavigation.js';
-import { useTableDeckWriter } from './hooks/useTableDeckWriter.js';
+import { freeDeckName, useTableDeckWriter } from './hooks/useTableDeckWriter.js';
 /* ProLingo - Modular Application Shell */
 /* eslint-disable no-control-regex */
 // eslint-disable-next-line no-unused-vars
 import React, { useState, useEffect, useRef, memo, useMemo, useCallback, useLayoutEffect, useSyncExternalStore } from 'react';
 import { useMainAppPrimaryState } from './hooks/useMainAppPrimaryState';
 import { useMainAppRuntimeRefs } from './hooks/useMainAppRuntimeRefs';
-import { useMasteryProgressState } from './hooks/useMasteryProgressState';
+import { useDeckProgress, DeckProgress } from './hooks/useDeckProgress.js';
+import { initializeDecks } from './services/progress/deckProgress.js';
+import { withTableWriter } from './services/persistence/tableWriter.js';
+import DeckDialog from './components/table/DeckDialog.jsx';
 import { useMasteryFilterState } from './hooks/useMasteryFilterState';
-import { useStudyTrackingState } from './hooks/useStudyTrackingState';
 import { 
   Play, Pause, RotateCcw, Volume2, Settings, Trash2, List, Mic, Globe, 
   CheckCircle, Save, Upload, Table, SkipBack, SkipForward, X, 
@@ -104,8 +107,6 @@ import { resolvePlaybackNavigationReferenceState, resolvePlaybackNavigationTarge
 import { resolveGlobalPlayControlAction, resolveGlobalPlayFreshStartState, resolveGlobalPlayResumeItem, resolveGlobalPlayTargetContext, shouldAttemptGlobalPlayResume } from './domain/playback/globalPlaybackControlDomain';
 import { resolveIndependentPlaybackContext, resolveIndependentPlaybackControlAction, resolveNextPlaybackMode, shouldPausePlayback, shouldResumePlayback } from './domain/playback/playbackControlDomain';
 import { resolveSingleChangeRevertState } from './domain/dataset/changeRevertDomain';
-import { resolveStructuredDeleteRecords, resolveStructuredDeleteStudyQueue, shouldClearStructuredDeleteReference } from './domain/dataset/structuredDeleteDomain';
-import { filterStudyQueueByValidIds, resolveSnapshotValidIds } from './domain/dataset/datasetSnapshotRestoreDomain';
 import { resolveManualVocabularySaveState } from './domain/dataset/manualVocabularySaveDomain';
 import { resolveCsvImportState } from './domain/dataset/csvImportStateDomain';
 import { resolveCsvSaveMetadata } from './domain/dataset/csvSaveMetadataDomain';
@@ -148,8 +149,8 @@ import { createManagedBookSampleAuditionHost, INITIAL_SAMPLE_AUDITION_STATE } fr
 import { getBookContentStamp, getBookUnitSettingsStamp, normalizeBookInteraction, normalizeBookTiming, presentBookPlaybackOutcome, resolveBookPlaybackIntent, resolveBookTextClick } from './domain/text/bookPlaybackDomain.js';
 import { executeApplyPlaybackPreset, executeChangeVocabularyPlayOrder, executeMovePlaybackSequencePart, executeResetPlaybackDelays, executeResetPlaybackSequence, executeReshuffleVocabularyPlayback, executeSetPlaybackDelay, executeSetPlaybackSequencePartRepeat, executeShufflePlaybackSequence, executeTogglePlaybackSequencePart, resolvePlaybackSequencePartAvailable } from './services/playback/playbackConfigurationService';
 import { executeCsvImportFileService, executeFullPackImportService, executeSourceLayerImportService } from './services/persistence/datasetImportFileService';
-import { executeExportMergedDatasetService, executeExportTableCsvService, executeRemoveSourceLayerService, executeSaveUpdatedCsvService, executeSaveUpdatedSourceService } from './services/persistence/datasetPersistenceService';
-import { buildProLingoDemoDeckEntry, executeDeleteDeckCacheService, executeDraftAutosaveEffect, executeLoadDeckCacheService, executeSaveDeckCacheService, executeStartupRestoreEffect } from './services/persistence/deckCacheLifecycleService';
+import { buildSavedEntry, exportSavedCsv, executeRemoveSourceLayerService } from './services/persistence/datasetPersistenceService';
+import { buildProLingoDemoDeckEntry, executeDeleteDeckCacheService, executeLoadDeckCacheService, executeStartupRestoreEffect } from './services/persistence/deckCacheLifecycleService';
 import { executeControlSectionPersistenceEffect, executePlaybackDelaysPersistenceEffect, executePlaybackSequencePersistenceEffect, executeVocabularyPlayOrderPersistenceEffect, loadControlSectionPreference, loadPlaybackDelaysPreference, loadPlaybackSequencePreference, loadVocabularyPlayOrderPreference } from './services/persistence/preferencePersistenceService';
 import { executeCycleMasteryState } from './services/progress/masteryInteractionService';
 import { executeRecordStudyActivity } from './services/progress/studyTrackingInteractionService.js';
@@ -351,7 +352,7 @@ const MainApp = ({
     getEmptyBookQaSessionSnapshot
   );
   const {
-    mode, setMode, tableViewMode, setTableViewMode, studyQueue, setStudyQueue,
+    mode, setMode, tableViewMode, setTableViewMode,
     rangeInput, setRangeInput, tableContent, setTableContent, textContent, setTextContent, textIdentityState, setTextIdentityState,
     legacyTextBootstrapState, activeTextDocumentId: localActiveTextDocumentId, setActiveTextDocumentId: setLocalActiveTextDocumentId,
     textLibrarySnapshot: localTextLibrarySnapshot, setTextLibrarySnapshot: setLocalTextLibrarySnapshot,
@@ -411,9 +412,11 @@ const MainApp = ({
   const setTextLibrarySnapshot = bookQaMode ? rejectBookQaLocalSnapshotWrite : setLocalTextLibrarySnapshot;
   const setActiveTextDocumentId = bookQaMode ? rejectBookQaLocalSnapshotWrite : setLocalActiveTextDocumentId;
 
-  const { masteryByVocabId, setMasteryByVocabId } = useMasteryProgressState({ sessionOnly: isolatedBook });
+  const progress = useDeckProgress(!isolatedBook, selectedDeckId, savedDecks);
+  const { masteryByVocabId, setMasteryByVocabId, activityByVocabId, setActivityByVocabId,
+    queue: studyQueue, setStudyQueue } = progress;
   const { masteryFilter, setMasteryFilter } = useMasteryFilterState();
-  const { activityByVocabId, setActivityByVocabId } = useStudyTrackingState({ sessionOnly: isolatedBook });
+  const [deckDialog, setDeckDialog] = useState(null);
   // UI-only session metadata so loaded audio can show its provider without changing URL-only playback maps.
   const [generatedAudioMeta, setGeneratedAudioMeta] = useState({});
   // Final Text C2: canonical JSON source attachments live in Text IndexedDB META.
@@ -454,7 +457,7 @@ const MainApp = ({
     changeDeliveryHistory({ type: 'record', records }), [changeDeliveryHistory]);
   // v5.13.0 / R2: generated Table audio lives in a separate IndexedDB staging
   // database. React keeps metadata only; binary Blobs are resolved lazily.
-  const [deckStatus, setDeckStatus] = useState('available');
+  const [deckStatus, setDeckStatus] = useState('loading');
   const [playerDetails, setPlayerDetails] = useState(false);
   const [pendingFolder, setPendingFolder] = useState(null);
   const [legacyAttachment, setLegacyAttachment] = useState({});
@@ -666,29 +669,18 @@ const MainApp = ({
       item, setActivityByVocabId
   }), [setActivityByVocabId]);
 
-  const storageRefreshToken = `${Object.keys(savedDecks).length}:${Object.keys(masteryByVocabId).length}:${Object.keys(activityByVocabId).length}`;
+  const storageRefreshToken = `${progress.id}:${studyQueue.length}:${Object.keys(savedDecks).length}:${Object.keys(masteryByVocabId).length}:${Object.keys(activityByVocabId).length}`;
 
   const handleStorageDatasetCacheCleared = useCallback(() => {
+      forgetActiveDeck(selectedDeckId);
       setSavedDecks({});
+      progress.activate('');
       setSelectedDeckId('');
-  }, [setSavedDecks, setSelectedDeckId]);
-
-  const handleStorageMasteryReset = useCallback(() => {
-      setMasteryByVocabId({});
-  }, [setMasteryByVocabId]);
-
-  const handleStorageStudyTrackingReset = useCallback(() => {
-      setActivityByVocabId({});
-  }, [setActivityByVocabId]);
+  }, [setSavedDecks, setSelectedDeckId, selectedDeckId, progress.activate]);
 
   const currentProgressVocabIds = useMemo(() => playlist
       .filter(item => item?.isStructured && item?.vocabId)
       .map(item => item.vocabId), [playlist]);
-
-  const handleProgressRestored = useCallback(({ masteryByVocabId: nextMastery = {}, activityByVocabId: nextActivity = {} } = {}) => {
-      setMasteryByVocabId(nextMastery);
-      setActivityByVocabId(nextActivity);
-  }, [setMasteryByVocabId, setActivityByVocabId]);
 
   const studyQueueSet = useMemo(() => new Set(studyQueue), [studyQueue]);
 
@@ -697,8 +689,12 @@ const MainApp = ({
       [csvBaselineContent, tableContent]
   );
   const isCsvDirty = csvChangeSummary.isDirty;
-  const { manageDeck, commitDeck, selectDeck, needsDraftSave, draftRequiresSave, canLeave } = useTableDeckWriter({
-    enabled: !isolatedBook, selectedDeckId, currentDeckName, tableContent, sourcePack, savedDecks, setSavedDecks, isCsvDirty
+  const draftRequiresSave = Boolean(tableContent && !selectedDeckId);
+  const { manageDeck, commitDeck, selectDeck, canLeave } = useTableDeckWriter({
+    enabled: !isolatedBook && deckStatus === 'available', selectedDeckId, tableContent, csvBaselineContent,
+    sourcePack, savedDecks, setSavedDecks, sequenceHighWater, manualIdHighWater, importedRowCount,
+    setLastDraftAutoSaveAt, activate: progress.activate, syncProgress: progress.sync,
+    requestImportName: (existing, initial) => new Promise(resolve => setDeckDialog({ kind: 'import', initial, existing, resolve }))
   });
   const isMultiSourceMode = Boolean(sourcePack.main?.baselineContent);
   const sourceDiagnostics = useMemo(() => getSourceDiagnostics(sourcePack), [sourcePack]);
@@ -749,25 +745,8 @@ const MainApp = ({
     request: viewport.request, sessionId: viewport.id, followRuntimeRef: activeRowFollowRuntimeRef, paused: isPaused,
     activeIndex: viewport.browsing ? -1 : audibleRow
   });
-  useEffect(() => executeUnsavedCsvBeforeUnloadEffect({ isCsvDirty }), [isCsvDirty]);
-
-  useEffect(() => { setLastDraftAutoSaveAt(null); }, [tableContent, selectedDeckId]);
-  // v5.8.3: debounce-save the WORKING COPY to ProLingo cache. This never marks the CSV clean.
-  useEffect(() => isolatedBook ? undefined : executeDraftAutosaveEffect({
-      isCsvDirty: needsDraftSave(),
-      selectedDeckId,
-      currentDeckName,
-      tableContent,
-      csvBaselineContent,
-      sourcePack,
-      sequenceHighWater,
-      manualIdHighWater,
-      importedRowCount,
-      commitDeck,
-      setSelectedDeckId,
-      setLastDraftAutoSaveAt,
-      addLog
-  }), [isolatedBook, isCsvDirty, selectedDeckId, currentDeckName, tableContent, csvBaselineContent, sourcePack, sequenceHighWater, manualIdHighWater, importedRowCount]);
+  const unsavedDraft = draftRequiresSave || (Boolean(selectedDeckId) && savedDecks[selectedDeckId]?.content !== tableContent);
+  useEffect(() => executeUnsavedCsvBeforeUnloadEffect({ isCsvDirty: unsavedDraft }), [unsavedDraft]);
 
   const aiVoices = [
     { id: "Kore", label: "Kore (F)", gender: "Female" },
@@ -847,21 +826,26 @@ const MainApp = ({
       selectedIndonesianVoiceRef.current = selectedIndonesianVoice;
   }, [selectedIndonesianVoice]);
 
-  useEffect(() => isolatedBook ? undefined : executeStartupRestoreEffect({
-    setDeckStatus, setSavedDecks,
-    setTableContent,
-    setCsvBaselineContent,
-    setSequenceHighWater,
-    setManualIdHighWater,
-    setImportedRowCount,
-    setSourcePack,
-    setSelectedDeckId,
-    setCurrentDeckName,
-    setLockedStates,
-    addLog,
-    forceStopAll
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [isolatedBook]);
+  useEffect(() => {
+    if (isolatedBook) return;
+    let closed = false, cleanup;
+    withTableWriter(() => {
+      if (closed) return;
+      progress.sync(initializeDecks(localStorage, parseTableRecords));
+      setDeckStatus('available');
+      cleanup = executeStartupRestoreEffect({
+        setDeckStatus, setSavedDecks, setTableContent, setCsvBaselineContent, setSequenceHighWater,
+        setManualIdHighWater, setImportedRowCount, setSourcePack, setSelectedDeckId,
+        activate: progress.activate, setCurrentDeckName, setLockedStates, addLog, forceStopAll
+      });
+    }).catch(error => {
+      if (!closed) {
+        setDeckStatus('unavailable');
+        addLog('Warn', 'Table unavailable. ' + error.message);
+      }
+    });
+    return () => { closed = true; cleanup?.(); };
+  }, [isolatedBook]);
 
   // --- VOICE PERSISTENCE (Browser TTS) ---
   useEffect(() => executeBrowserTtsVoiceLifecycleEffect({
@@ -2098,7 +2082,7 @@ const MainApp = ({
   }, [productionBook, mode, playlist]);
   useEffect(() => {
     if (productionBook) storageMonitor.invalidate('table');
-  }, [productionBook, savedDecks, masteryByVocabId, activityByVocabId]);
+  }, [productionBook, savedDecks, progress.state]);
   useEffect(() => executePlaylistContentSyncEffect({
     tableProjection, mode, textIdentityState, textDatabaseStatus, setTextDatabaseStatus, setPlaylist, setBatchConfig, tableContent, sequenceHighWater,
     setSequenceHighWater, setManualIdHighWater, addLog
@@ -2124,7 +2108,7 @@ const MainApp = ({
     return executeResetFullState({
       localAudioMapTable, localAudioMapText, setLocalAudioMapTable, setLocalAudioMapText,
       setAudioStatusTable, setAudioStatusText, setCurrentIndex, setMasterIndex, setStudyIndex,
-      setPlayingIndex, setPlayingContext, setStudyQueue, setTableViewMode, forceStopAll, addLog
+      setPlayingIndex, setPlayingContext, setTableViewMode, forceStopAll, addLog
     });
   };
 
@@ -2139,20 +2123,20 @@ const MainApp = ({
   }, [tableContent]);
 
   const undoLastDataChange = () => !tableBusy() && executeUndoLastDataChange({
-      undoStack, forceStopAll, setTableContent, setStudyQueue, setUndoStack, addLog
+      undoStack, forceStopAll, setTableContent, setUndoStack, addLog
   });
 
   const applyChangeRevert = (id, type) => !tableBusy() && executeApplyChangeRevert({
       id, type, csvBaselineContent, tableContent, pushUndoSnapshot, forceStopAll,
-      setUndoStack, setStudyQueue, setTableContent, addLog
+      setUndoStack, setTableContent, addLog
   });
 
   const revertAllChanges = () => !tableBusy() && executeRevertAllChanges({
-      pushUndoSnapshot, csvBaselineContent, forceStopAll, setTableContent, setStudyQueue,
+      pushUndoSnapshot, csvBaselineContent, forceStopAll, setTableContent,
       setIsRevertAllConfirmOpen, setIsChangeReviewOpen, addLog
   });
 
-  const openManualAdd = () => executeOpenManualAdd({
+  const openManualAdd = () => selectedDeckId && executeOpenManualAdd({
     tableContent, sequenceHighWater, manualIdHighWater, setManualEditingId, setManualAdvancedOpen,
     setManualForm, setIsManualEditorOpen
   });
@@ -2178,47 +2162,25 @@ const MainApp = ({
       forceStopAll: () => {
         if (['master', 'study'].includes(playbackContextRef.current?.context)) forceStopAll();
       },
-      setTableContent, setStudyQueue, currentIndex, setCurrentIndex,
+      setTableContent, currentIndex, setCurrentIndex,
       playingIndex: ['master', 'study'].includes(playingContext) ? playingIndex : null,
       setPlayingIndex, expandedAdvancedId, setExpandedAdvancedId, addLog
   });
 
-  const exportTableCSV = (scope = 'master') => {
-    if (bookQaMode) return null;
-    return executeExportTableCsvService({
-      scope,
-      playlist,
-      studyQueueSet,
-      currentDeckName,
-      sequenceHighWater,
-      manualIdHighWater,
-      importedRowCount,
-      addLog
-    });
-  };
-
-
-  const saveUpdatedCSV = async () => {
-    if (bookQaMode) return null;
-    if (tableBusy()) return;
-    return executeSaveUpdatedCsvService({
-      isMultiSourceMode,
-      exportMergedDataset,
-      tableContent,
-      currentDeckName,
-      sequenceHighWater,
-      manualIdHighWater,
-      importedRowCount,
-      savedDecks,
-      commitDeck,
-      setSelectedDeckId,
-      setTableContent,
-      setCsvBaselineContent,
-      setUndoStack,
-      setIsChangeReviewOpen,
-      setIsRevertAllConfirmOpen,
-      addLog
-    });
+  const exportTableCSV = (scope = 'master') => !bookQaMode && selectedDeckId &&
+    exportSavedCsv(selectedDeckId, progress.id, scope, studyQueueSet);
+  const savedEntry = () => buildSavedEntry(tableContent, sourcePack, sequenceHighWater, manualIdHighWater, importedRowCount);
+  const saveChanges = async () => {
+    if (bookQaMode || tableBusy() || !selectedDeckId || !isCsvDirty) return;
+    try {
+      const entry = savedEntry();
+      if (!await commitDeck(selectedDeckId, entry)) return;
+      setCsvBaselineContent(entry.baselineContent);
+      setSourcePack(entry.sources);
+      setIsChangeReviewOpen(false);
+      setIsRevertAllConfirmOpen(false);
+      addLog('Success', 'Deck changes saved.');
+    } catch (error) { window.alert(error.message); }
   };
 
   const handleBatchRangeBlur = (field) => executeBatchRangeBlur({
@@ -2244,8 +2206,7 @@ const MainApp = ({
   const visibleQueue = useMemo(() => playlist.filter(row => studyQueueSet.has(row.id)).map(row => row.id),
     [playlist, studyQueueSet]);
   const clearStudyQueue = () => {
-    const visible = new Set(visibleQueue);
-    setStudyQueue(previous => previous.filter(id => !visible.has(id)));
+    setStudyQueue([]);
     addLog('Info', 'Study queue cleared for the current deck.');
   };
 
@@ -7415,20 +7376,23 @@ const MainApp = ({
   const openFullPackPicker = () => {
     if (bookQaMode) return null;
       if (isSystemBusy) return;
-      if (isCsvDirty) {
-          alert('Simpan atau Revert perubahan working copy dulu sebelum Load Full Pack.');
-          return;
-      }
       fullPackInputRef.current?.click();
+  };
+
+  const activateImportedDeck = name => {
+    setSelectedDeckId(name);
+    setTableViewMode('master');
+    setMasteryFilter('all');
+    setLegacyAttachment({});
+    setPendingFolder(null);
   };
 
   const handleFullPackUpload = async (e) => {
     if (bookQaMode) return null;
     return executeFullPackImportService({
       e,
-      isCsvDirty,
       setSourcePack,
-      setTableContent: value => { setStudyQueue([]); setTableContent(value); forceStopAll(); },
+      setTableContent: value => { setTableContent(value); forceStopAll(); },
       setCsvBaselineContent,
       setSequenceHighWater,
       setManualIdHighWater,
@@ -7438,7 +7402,7 @@ const MainApp = ({
       setMasterFilter,
       setExpandedAdvancedId,
       setCurrentDeckName,
-      setSelectedDeckId,
+      setSelectedDeckId: activateImportedDeck,
       setLockedStates,
       handleModeSwitch,
       commitDeck,
@@ -7449,7 +7413,7 @@ const MainApp = ({
   const openSourcePicker = (key) => {
     if (bookQaMode) return null;
       if (isSystemBusy) return;
-      if (isCsvDirty) {
+      if (key !== 'main' && isCsvDirty) {
           alert('Save or revert your unsaved working copy changes before replacing a source file so changes do not mix with the new baseline.');
           return;
       }
@@ -7464,8 +7428,8 @@ const MainApp = ({
 
   const handleSourceUpload = (e) => {
     if (bookQaMode) return null;
-    if (isCsvDirty || dirtySourceKeys.length) {
-      window.alert('Save updated sources or export and resolve working changes before replacing a source.');
+    if (sourceUploadKeyRef.current !== 'main' && isCsvDirty) {
+      window.alert('Save Changes or revert the draft first.');
       e.target.value = '';
       return;
     }
@@ -7477,7 +7441,7 @@ const MainApp = ({
       sourcePack,
       currentDeckName,
       setSourcePack,
-      setTableContent: value => { setStudyQueue([]); setTableContent(value); forceStopAll(); },
+      setTableContent: value => { setTableContent(value); forceStopAll(); },
       setCsvBaselineContent,
       setSequenceHighWater,
       setManualIdHighWater,
@@ -7490,7 +7454,7 @@ const MainApp = ({
       setLockedStates,
       handleModeSwitch,
       commitDeck,
-      setSelectedDeckId,
+      setSelectedDeckId: sourceUploadKeyRef.current === 'main' ? activateImportedDeck : setSelectedDeckId,
       addLog
     });
   };
@@ -7515,33 +7479,7 @@ const MainApp = ({
     });
   };
 
-  const saveUpdatedSource = async (key) => {
-    if (bookQaMode) return null;
-    if (tableBusy()) return;
-    return executeSaveUpdatedSourceService({
-      key,
-      sourcePack,
-      tableContent,
-      currentDeckName,
-      sequenceHighWater,
-      manualIdHighWater,
-      importedRowCount,
-      setSourcePack,
-      setCsvBaselineContent,
-      commitDeck,
-      setSelectedDeckId,
-      addLog
-    });
-  };
-
-  const exportMergedDataset = () => {
-    if (bookQaMode) return null;
-    return executeExportMergedDatasetService({
-      tableContent,
-      currentDeckName,
-      addLog
-    });
-  };
+  const exportSource = key => exportTableCSV(key);
 
   const handleInputContentChange = (val) => {
     if (mode === 'table') {
@@ -7550,29 +7488,12 @@ const MainApp = ({
     else setTextContent(val);
   };
 
-  const handleSaveDeck = () => {
-    if (bookQaMode) return null;
-    return executeSaveDeckCacheService({
-      currentDeckName,
-      tableContent,
-      csvBaselineContent,
-      sourcePack,
-      sequenceHighWater,
-      manualIdHighWater,
-      importedRowCount,
-      savedDecks,
-      csvChangeSummary,
-      commitDeck,
-      setSelectedDeckId,
-      addLog
-    });
-  };
-
-  const handleLoadDeck = (e) => {
-    if (bookQaMode) return null;
-    if (tableBusy()) return;
-    const latest = selectDeck(e.target.value);
-    return Boolean(latest && loadTableEntry(e.target.value, latest));
+  const handleLoadDeck = async e => {
+    const name = e.target.value;
+    if (bookQaMode || tableBusy() || !name) return false;
+    if (name === selectedDeckId && savedDecks[name]?.deckId === progress.id) return true;
+    const latest = await selectDeck(name);
+    return Boolean(latest && loadTableEntry(name, latest));
   };
   const loadTableEntry = (name, latest) => {
     const e = { target: { value: name } };
@@ -7588,7 +7509,7 @@ const MainApp = ({
       setImportedRowCount,
       setSourcePack,
       setCsvBaselineContent,
-      setTableContent: value => { setStudyQueue([]); setTableContent(value); forceStopAll(); },
+      setTableContent: value => { setTableContent(value); forceStopAll(); },
       setUndoStack,
       setMasterSearch,
       setMasterFilter,
@@ -7620,7 +7541,7 @@ const MainApp = ({
 
   const confirmDeleteDeck = () => {
     if (bookQaMode) return null;
-    if (tableBusy() || !canLeave()) return;
+    if (tableBusy()) return;
     return executeDeleteDeckCacheService({
       onDeleted() {
         forgetActiveDeck(selectedDeckId);
@@ -8290,7 +8211,7 @@ const MainApp = ({
       setImportedRowCount,
       setSourcePack,
       setCsvBaselineContent,
-      setTableContent: value => { setStudyQueue([]); setTableContent(value); forceStopAll(); },
+      setTableContent: value => { setTableContent(value); forceStopAll(); },
       setUndoStack,
       setMasterSearch,
       setMasterFilter,
@@ -8299,7 +8220,7 @@ const MainApp = ({
       setCurrentDeckName,
       setLockedStates,
       commitDeck,
-      setSelectedDeckId,
+      setSelectedDeckId: activateImportedDeck,
       resetFullState,
       addLog
     });
@@ -9156,7 +9077,38 @@ const MainApp = ({
     }));
   }, [playlist, retained, tableAudioVariantInventory, tableAudioBatchSessions, generatorEngine,
     edgeVoice, edgeIndonesianVoice, aiVoiceName, edgeRate, edgePitch]);
+  const requestDeck = kind => setDeckDialog({ kind, initial: kind === 'rename' ? selectedDeckId :
+    kind === 'duplicate' ? freeDeckName(savedDecks, currentDeckName + ' copy') : '' });
+  const submitDeck = async (name, add) => {
+    const { kind } = deckDialog;
+    if (kind === 'import') {
+      setDeckDialog(null);
+      deckDialog.resolve(name);
+      return;
+    }
+    const template = kind === 'rename' ? null : kind === 'duplicate' ? savedEntry()
+      : buildSavedEntry('', createEmptySourcePack(), 0, 0, 0);
+    const result = await manageDeck(name, template, { duplicate: kind === 'duplicate' });
+    if (!result) return;
+    setDeckDialog(null);
+    if (kind === 'rename') {
+      setSelectedDeckId(result.name);
+      setCurrentDeckName(result.name);
+    } else {
+      setTableDataOpen(false);
+      loadTableEntry(result.name, result.next);
+      if (add) executeOpenManualAdd({ setManualForm, setManualEditingId, setManualAdvancedOpen, setIsManualEditorOpen, tableContent: '', sequenceHighWater: 0, manualIdHighWater: 0 });
+    }
+  };
+  const hasSavedCards = useMemo(() => parseTableRecords(csvBaselineContent).length > 0, [csvBaselineContent]);
   const tableData = {
+    uid: progress.id, decks: savedDecks, content: tableContent, dirty: isCsvDirty, changes: csvChangeSummary,
+    hasSaved: hasSavedCards,
+    autosaved: savedDecks[selectedDeckId]?.content === tableContent,
+    review: () => setIsChangeReviewOpen(true), undo: undoLastDataChange, canUndo: undoStack.length > 0,
+    open: openTableDataManager, create: () => requestDeck('create'), duplicate: () => requestDeck('duplicate'),
+    rename: () => requestDeck('rename'), queueCount: visibleQueue.length,
+
     pendingFolder: pendingFolder?.playlist === playlist ? pendingFolder : null,
     approveFolder() {
       if (playlist !== currentRows.current || pendingFolder?.playlist !== playlist) return;
@@ -9203,22 +9155,13 @@ const MainApp = ({
       : tableViewMode === 'study' ? 'queue-empty' : playlist.length ? 'filtered-empty'
       : selectedDeckId ? 'selected-empty' : Object.keys(savedDecks).length ? 'inactive'
       : retained.length ? 'retained' : 'fresh',
-    load: name => handleLoadDeck({ target: { value: name } }), save: handleSaveDeck,
+    load: name => handleLoadDeck({ target: { value: name } }), save: saveChanges,
     remove: handleDeleteDeckInit, clear: () => setIsClearDialogOpen(true), add: openManualAdd,
     importCsv: () => csvInputRef.current?.click(), importPack: openFullPackPicker, openSourcePicker,
-    removeSourceLayer, saveUpdatedSource, exportTableCSV, exportMergedDataset,
+    removeSourceLayer, exportSource, exportTableCSV,
     async demo(full) {
-      const result = await manageDeck(full ? 'Demo Full + EXP' : 'Demo Standard', buildProLingoDemoDeckEntry(full));
+      const result = await manageDeck(full ? 'Demo Full + EXP' : 'Demo Standard', buildProLingoDemoDeckEntry(full), { autoName: true });
       return Boolean(result && loadTableEntry(result.name, result.next));
-    },
-    async rename() {
-      const name = window.prompt('New deck name', selectedDeckId);
-      if (!name || name === selectedDeckId) return;
-      const result = await manageDeck(name);
-      if (result) {
-        setSelectedDeckId(result.name);
-        setCurrentDeckName(result.name);
-      }
     },
     exportRecording(row) {
       return tableOperation(async () => {
@@ -9250,13 +9193,7 @@ const MainApp = ({
     setRate: (value) => handleActiveBrowserTtsRateChange(value, 'text'), meaningRate: activeBrowserTtsMeaningRate, setMeaningRate: (value) => handleActiveBrowserTtsRateChange(value, 'meaning'), ratesLinked: activeBrowserTtsRatesLinked, setRatesLinked: handleActiveBrowserTtsRatesLinkedChange, showIndonesianBrowserVoice: (mode === 'table' || structuredTextModeActive),
     structuredTextModeActive, textStructuredPreferences, defaultStructuredTextVoiceId, defaultStructuredMeaningVoiceId, handleStructuredTextDocumentVoiceChange, handleStructuredTextSpeakerVoiceChange, handleStructuredTextDisplayModeChange, handleStructuredTextPlaybackChannelModeChange, handleStructuredTextPlaybackRepresentationModeChange, handleStructuredTextPlaybackFeelChange,
     renderPlaybackSequenceBuilder, isMemoryMode, setIsMemoryMode, memorySettings,
-    setMemorySettings, advancedDatasetStats, isMultiSourceMode, dirtySourceKeys, isCsvDirty,
-    openFullPackPicker, sourceDiagnostics, sourceChangeSummaries, sourcePack, openSourcePicker,
-    removeSourceLayer, saveUpdatedSource, exportMergedDataset, savedDecks, selectedDeckId,
-    handleLoadDeck, currentDeckName, setCurrentDeckName, handleSaveDeck, handleDeleteDeckInit,
-    csvInputRef, openManualAdd, playlist, tableViewMode, exportTableCSV,
-    setIsClearDialogOpen, csvChangeSummary, setIsChangeReviewOpen, undoStack, undoLastDataChange,
-    saveUpdatedCSV, generatorEngine,
+    setMemorySettings, advancedDatasetStats, setIsClearDialogOpen, generatorEngine,
     setGeneratorEngine, aiVoiceName, setAiVoiceName, aiVoices,
     userApiKey, onUserApiKeyChange: handleUserApiKeyChange,
     geminiOwnerConfigured: geminiOwnerState.configured, geminiOwnerUnlocked: geminiOwnerState.unlocked,
@@ -9272,9 +9209,7 @@ const MainApp = ({
     onExportBatchSessions: ids => tableOperation(() => exportBatchSessions(ids)), onClearBatchStaging: id => tableOperation(() => clearBatchSessionStaging(id), { release: true }), onDeleteBatchHistory: id => tableOperation(() => deleteBatchSessionHistory(id)), directMp3Limit: DIRECT_MP3_BATCH_LIMIT,
     isBatchOpen: effectiveIsBatchOpen, setIsBatchOpen: setBatchOpenGuarded, showLogs, setShowLogs,
     systemLogs, logContainerRef, storageRefreshToken,
-    onDatasetCacheCleared: handleStorageDatasetCacheCleared, onMasteryReset: handleStorageMasteryReset,
-    onStudyTrackingReset: handleStorageStudyTrackingReset, masteryByVocabId, activityByVocabId,
-    currentVocabIds: currentProgressVocabIds, onProgressRestored: handleProgressRestored,
+    onDatasetCacheCleared: handleStorageDatasetCacheCleared, currentVocabIds: currentProgressVocabIds,
     textLibraryCatalog, activeTextDocument, activeTextDocumentTree: textLibraryShellDocumentTree, activeTextDocumentId, activeTextEditorModel,
     textLibraryCommandBusy: (textLibraryCommandBusy || isSystemBusy || structuredTextAudioGenerationState.running), textLibraryCommandError, handleTextLibrarySelectDocument, handleTextLibraryCreateDocument,
     handleTextLibraryCreateCollection, handleTextLibraryRenameDocument, handleTextLibraryMoveDocument, handleTextLibraryDeleteDocument, handleTextLibraryRenameCollection, handleTextLibraryDeleteCollection, handleTextLibraryStructuredCommand,
@@ -9648,7 +9583,7 @@ const MainApp = ({
       return (
         <section
           data-book-startup={bookStartupStatus}
-          className="flex h-full min-h-[55vh] items-center justify-center p-4 sm:p-6"
+          className="flex h-full min-h-0 overflow-y-auto p-4 sm:p-6"
         >
           <div className="w-full max-w-lg rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900/90 p-6 text-center shadow-xs space-y-4">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-indigo-600 dark:text-indigo-300">
@@ -9691,8 +9626,8 @@ const MainApp = ({
       return sharedTextReaderActive ? renderPlaylistContent() : <p role="status" className="p-4 text-sm">This Workspace cannot be opened in Book.</p>;
     }
     if (bookQaMode && !activeTextDocumentId) return (
-      <section data-book-empty-state="true" className="flex h-full min-h-[55vh] items-center justify-center p-4 sm:p-6">
-        <div className="w-full max-w-lg rounded-2xl border border-slate-200/90 bg-white p-6 text-center shadow-xs dark:border-slate-700/80 dark:bg-slate-900/90 space-y-4">
+      <section data-book-empty-state="true" className="flex h-full min-h-0 overflow-y-auto p-4 sm:p-6">
+        <div className="m-auto w-full max-w-lg rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-6 text-center shadow-xs dark:border-slate-700/80 dark:bg-slate-900/90 space-y-4">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-indigo-200/80 dark:border-indigo-800/70 bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300">
             <BookOpen aria-hidden="true" className="h-6 w-6" />
           </div>
@@ -9705,18 +9640,6 @@ const MainApp = ({
               Build structured bilingual Paragraphs, Conversations, or Mixed Books with Full, Card, Focus, and Segment views, synchronized Split/Full playback, and portable ZIP backups.
             </p>
           </div>
-          <ul className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-left">
-            {[
-              ['Adaptive Views', 'Full, Card, Focus & Segment reading'],
-              ['Flexible Audio', 'Browser TTS, Local Audio & Presets'],
-              ['Portable Data', 'JSON import and verified ZIP backup']
-            ].map(([heading, note]) => (
-              <li key={heading} className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 px-3 py-2">
-                <p className="text-[11px] font-bold text-slate-800 dark:text-slate-100">{heading}</p>
-                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">{note}</p>
-              </li>
-            ))}
-          </ul>
           {typeof onOpenBookQaData === 'function' && (
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
               <button
@@ -9737,6 +9660,10 @@ const MainApp = ({
               </button>
             </div>
           )}
+          {productionBook && bookQaSession && <BookDemos empty session={bookQaSession}
+            blocked={textLibraryCommandBusy || isSystemBusy || bookQaSessionState.pending || bookQaConnection.requiresRefresh}
+            dispatch={(command, options) => runTextLibraryUiCommand(() => bookQaSession.dispatch(command, options), { bookQaCapability: 'native-command' })}
+            onCreated={workspaceId => bookQaSession.navigate({ workspaceId })} />}
         </div>
       </section>
     );
@@ -9780,7 +9707,7 @@ const MainApp = ({
     scroller.addEventListener('scroll', remember);
     return () => scroller.removeEventListener('scroll', remember);
   }, [isMobile, appVisible, isSidebarOpen, mode, productionBook, bookQaMode]);
-  const deckRevision = useMemo(() => Symbol(), [tableContent, selectedDeckId]);
+  const deckRevision = useMemo(() => Symbol(), [tableContent, selectedDeckId, progress.id]);
   const connectionVisit = useMemo(() => bookQaConnection ? navigationId() : null, [bookQaConnection]);
   useLayoutEffect(() => {
     if (resumeMode) resumeMode.current = handleModeSwitch;
@@ -9814,16 +9741,16 @@ const MainApp = ({
     }
   });
 
-  return <PlaybackViewport.Provider value={viewport}><NowPlayingContext.Provider value={readNowPlaying}>{renderMainAppShellView({
+  return <DeckProgress.Provider value={progress}><PlaybackViewport.Provider value={viewport}><NowPlayingContext.Provider value={readNowPlaying}>{renderMainAppShellView({
     playerDetails, setPlayerDetails, dataCommands, tableData, tablePendingFolderCount: tableData.pendingFolder?.count || 0, onOpenTableData: mode === 'table' ? openTableDataManager : null, tableDataOpen, tableDataTab, onCloseTableData: () => setTableDataOpen(false), isMobile, showAppBar, isSidebarOpen, setIsSidebarOpen, goHome: handleGoHome, navigationWarning,
     bookQaMode, productionBook, handleCreateBookQaSample: requestBookQaSample, bookQaRefreshError, onOpenBookQaData: bookQaMode ? onOpenBookQaData : null, uatTabSlot, uatTable,
     bookQaDatabaseName: productionBook ? '' : bookQaConnection?.dbName || '',
     bookQaRefreshing,
     bookQaPending: Boolean(bookQaSessionState?.pending),
     onBookQaRefresh,
-    isSystemBusy, savedDecks, selectedDeckId, handleLoadDeck, handleDeleteDeckInit,
-    currentDeckName, setCurrentDeckName, handleSaveDeck, mode, isCsvDirty,
-    csvChangeSummary, saveUpdatedCSV, folderInputRef, audioZipInputRef, sourceInputRef, fullPackInputRef,
+    isSystemBusy, savedDecks, selectedDeckId, handleLoadDeck,
+    currentDeckName, mode, isCsvDirty,
+    csvChangeSummary, saveChanges, folderInputRef, audioZipInputRef, sourceInputRef, fullPackInputRef,
     handleFolderSelect, handleAudioZipSelect, handleSourceUpload, handleFullPackUpload, mobileTab, handleMobileTabSwitch,
     renderWorkspaceTabs, theme, setTheme, handleModeSwitch, sidebarSection, setSidebarSection,
     renderControlSectionTabs, currentMapCount, legacyTextAudioCount, renderStatusBadge, tableAudioVoiceOptions, tableLocalAudioVoiceMode, setTableLocalAudioVoiceMode, tableAudioVoicePriority, moveTableLocalAudioVoicePriority, preferLocalAudio: activePreferLocalAudio, setPreferLocalAudio: handleActivePreferLocalAudioChange,
@@ -9845,11 +9772,11 @@ const MainApp = ({
     textStructuredPreferences, defaultStructuredTextVoiceId, defaultStructuredMeaningVoiceId, handleStructuredTextDocumentVoiceChange, handleStructuredTextSpeakerVoiceChange, handleStructuredTextDisplayModeChange, handleStructuredTextPlaybackChannelModeChange, handleStructuredTextPlaybackRepresentationModeChange, handleStructuredTextPlaybackFeelChange,
     renderPlaybackSequenceBuilder, isMemoryMode, setIsMemoryMode,
     memorySettings, setMemorySettings, advancedDatasetStats, csvInputRef, handleCSVUpload,
-    openManualAdd, playlist, tableViewMode, exportTableCSV, rangeInput, setRangeInput, handleRangeAdd, setIsClearDialogOpen,
+    playlist, tableViewMode, rangeInput, setRangeInput, handleRangeAdd, setIsClearDialogOpen,
     setIsChangeReviewOpen, undoStack, undoLastDataChange, isMultiSourceMode, textareaRef,
     isLocked, textContent, handleInputContentChange, handleInsertTab, setLockedStates,
-    dirtySourceKeys, openFullPackPicker, sourceDiagnostics, sourceChangeSummaries, sourcePack,
-    openSourcePicker, removeSourceLayer, saveUpdatedSource, exportMergedDataset, lastDraftAutoSaveAt,
+    dirtySourceKeys, openFullPackPicker, sourceDiagnostics, sourcePack,
+    openSourcePicker, removeSourceLayer, exportSource, lastDraftAutoSaveAt,
     renderMobileTools, renderPlaylist, readGlobalPlayer,
     handleSmartNav: handlePlayerSmartNav, handleGlobalPlay: handlePlayerGlobalPlay, forceStopAll, playbackMode,
     cyclePlaybackMode, setPlaybackMode, setShowAppBar, structuredTextModeActive,
@@ -9862,8 +9789,9 @@ const MainApp = ({
     applyChangeRevert, setIsRevertAllConfirmOpen, isRevertAllConfirmOpen, revertAllChanges, isManualEditorOpen,
     closeManualEditor, manualEditingId, importedRowCount, sequenceHighWater, manualForm,
     setManualForm, manualAdvancedOpen, setManualAdvancedOpen, saveManualVocabulary, isClearDialogOpen,
-    detachTable: () => {
-      if (tableBusy() || !canLeave()) return false;
+    detachTable: async () => {
+      if (tableBusy() || !await canLeave()) return false;
+      progress.activate('');
       forgetActiveDeck(selectedDeckId);
       setSelectedDeckId('');
       setCurrentDeckName('Untitled Sheet');
@@ -9875,9 +9803,7 @@ const MainApp = ({
     setImportedRowCount, setUndoStack, setMasterSearch, setMasterFilter, setLocalAudioMapTable,
     setAudioStatusTable, setTextContent, setLocalAudioMapText, setAudioStatusText, resetFullState, resetTextState, pendingDeleteItem,
     setPendingDeleteItem, confirmDeleteStructuredItem, isDeleteDialogOpen, setIsDeleteDialogOpen, confirmDeleteDeck,
-    storageRefreshToken, onDatasetCacheCleared: handleStorageDatasetCacheCleared, onMasteryReset: handleStorageMasteryReset,
-    onStudyTrackingReset: handleStorageStudyTrackingReset, masteryByVocabId, activityByVocabId,
-    currentVocabIds: currentProgressVocabIds, onProgressRestored: handleProgressRestored,
+    storageRefreshToken, onDatasetCacheCleared: handleStorageDatasetCacheCleared, currentVocabIds: currentProgressVocabIds,
     textLibraryCatalog, activeTextDocument, activeTextDocumentTree: textLibraryShellDocumentTree, activeTextDocumentId, activeTextEditorModel,
     textLibraryCommandBusy: (textLibraryCommandBusy || structuredTextAudioGenerationState.running), textLibraryCommandError, handleTextLibrarySelectDocument, handleTextLibraryCreateDocument,
     handleTextLibraryCreateCollection, handleTextLibraryRenameDocument, handleTextLibraryMoveDocument, handleTextLibraryDeleteDocument, handleTextLibraryRenameCollection, handleTextLibraryDeleteCollection, handleTextLibraryStructuredCommand,
@@ -9949,7 +9875,8 @@ const MainApp = ({
         Add a {bookSampleRequest.type} sample to this Book QA Library. Existing Workspaces stay in place.
       </BookConfirmationDialog>
     )}
-  </NowPlayingContext.Provider></PlaybackViewport.Provider>;
+    {deckDialog && <DeckDialog {...deckDialog} decks={savedDecks} submit={submitDeck} cancel={() => { deckDialog.resolve?.(null); setDeckDialog(null); }} />}
+  </NowPlayingContext.Provider></PlaybackViewport.Provider></DeckProgress.Provider>;
 };
 
 // --- APP WRAPPER (Theme, Startup Preferences & View Logic) ---
